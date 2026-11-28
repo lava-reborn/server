@@ -257,6 +257,19 @@ def entered_over(vx, vy):
     return travel.N if vy > 0 else travel.S
 
 
+def entered_cell_over(leg, cell):
+    """The actual face crossed by this ray, including diagonal approaches."""
+    _started, sx, sy, vx, vy = leg
+    x, y = cell
+    tx = ((x if vx > 0 else x + 1) - sx) / vx if vx else -math.inf
+    ty = ((y if vy > 0 else y + 1) - sy) / vy if vy else -math.inf
+    if tx == ty:
+        return entered_over(vx, vy)
+    if tx > ty:
+        return travel.W if vx > 0 else travel.E
+    return travel.N if vy > 0 else travel.S
+
+
 def arrival_cell(loc, side, spawns):
     """A safe cell on the same edge, or no ambush if the weapons cover it."""
     start = travel.arrival_cell(loc, side)
@@ -416,9 +429,16 @@ class Encounters:
             guards = [(n.cell, n.type_id) for n in room.npcs.values() if n.type_id == 98]
         if not guards:
             return None
-        side = entered_over(leg[3], leg[4]) if leg else travel.W
+        side = entered_cell_over(leg, cell) if leg else travel.W
+        if leg is not None and side not in {edge for c, edge in travel.exit_sides(loc).items()
+                                           if c not in loc.obstacles}:
+            return None  # Never fall back to an unrelated entry behind a closed face.
         pos = arrival_cell(loc, side, guards)
         if pos is None:
+            return None
+        # A short diagonal crossing or a delayed callback may already have
+        # carried the walker out. Only this marked cell may intercept them.
+        if leg is not None and tuple(map(math.floor, sess.current_pos())) != cell:
             return None
         self.met[sess] = Meeting(key, loc.id, cell)
         self.stationary.add(sess)

@@ -4,7 +4,7 @@ from types import SimpleNamespace as NS
 from unittest.mock import patch
 import boundary_world as bw
 import encounters as e
-import rooms, world, combat
+import rooms, world, combat, travel
 from testkit import run_cases
 
 
@@ -15,6 +15,7 @@ class Walker:
         self.nick='patrol-test'; self.meetings=[]
     def skill_level(self): return 19
     def transport_now(self): return self.vehicle
+    def current_pos(self): return getattr(self,'map_pos',(5990.5,1750.5))
     def meet(self, loc, pos, x, y):
         self.loc=NS(id=loc); self.on_map=False; self.gx=x; self.gy=y
         self.meetings.append((loc,pos,x,y))
@@ -78,6 +79,37 @@ class BoundaryEncounters(unittest.IsolatedAsyncioTestCase):
         with patch.object(world,'location',return_value=loc):
             self.assertIsNone(manager.start_patrol(sess,(5990,1750),self.record))
         self.assertFalse(sess.meetings);self.assertNotIn(sess,manager.met)
+    async def test_patrol_uses_the_crossed_face_on_diagonal_approach(self):
+        loc=NS(id=self.record['id'],obstacles=set())
+        room=NS(loc=loc,npcs={100:rooms.NPC(1300,98,world.MOB)},combat=None,players={})
+        manager=e.Encounters(NS(get=lambda key:room));sess=Walker()
+        # East is the dominant velocity, but north is the last face crossed.
+        leg=(0,5989.9,1749.8,1,.6)
+        with patch.object(world,'location',return_value=loc), \
+             patch.object(e.travel,'exit_sides',return_value={20:travel.N,30:travel.S}), \
+             patch.object(e,'arrival_cell',return_value=20) as arrival:
+            self.assertIs(manager.start_patrol(sess,(5990,1750),self.record,leg),room)
+        arrival.assert_called_once_with(loc,travel.N,[(1300,98)])
+    async def test_patrol_never_falls_back_from_a_closed_face(self):
+        loc=NS(id=self.record['id'],obstacles=set())
+        room=NS(loc=loc,npcs={100:rooms.NPC(1300,98,world.MOB)},combat=None,players={})
+        manager=e.Encounters(NS(get=lambda key:room));sess=Walker()
+        with patch.object(world,'location',return_value=loc), \
+             patch.object(e.travel,'exit_sides',return_value={20:travel.N,30:travel.S}), \
+             patch.object(e,'arrival_cell') as arrival:
+            self.assertIsNone(manager.start_patrol(sess,(5990,1750),self.record,(0,5989.5,1750.5,1,0)))
+        arrival.assert_not_called()
+        self.assertFalse(sess.meetings);self.assertNotIn(sess,manager.met)
+    async def test_late_patrol_interception_does_not_pull_from_another_cell(self):
+        loc=NS(id=self.record['id'],obstacles=set())
+        room=NS(loc=loc,npcs={100:rooms.NPC(1300,98,world.MOB)},combat=None,players={})
+        manager=e.Encounters(NS(get=lambda key:room));sess=Walker();sess.map_pos=(5990.5,1751.01)
+        with patch.object(world,'location',return_value=loc), \
+             patch.object(e.travel,'exit_sides',return_value={20:travel.N,30:travel.S}), \
+             patch.object(e,'arrival_cell',return_value=20):
+            self.assertIsNone(manager.start_patrol(sess,(5990,1750),self.record,(0,5990.5,1749.5,0,1)))
+        self.assertFalse(sess.meetings);self.assertNotIn(sess,manager.met)
+        self.assertNotIn(sess,manager.stationary);self.assertFalse(manager.today)
     async def test_only_magrib_attacks_the_intercepted_player(self):
         sess=Walker();fighter=NS(sess=sess,eid=1,dead=False,interception=None,preparing=lambda:False)
         guard=NS(type_id=98,alive=True,target=None,stats=NS(can_attack=True))
