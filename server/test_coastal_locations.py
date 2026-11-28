@@ -106,7 +106,7 @@ class CoastalLocations(unittest.TestCase):
     def test_preliminary_coast_labels_are_absent_while_quest_oasis_is_retained(self):
         labels = json.loads((ROOT/'data/map_labels.json').read_text(encoding='utf-8'))['labels']
         self.assertFalse([row for row in labels if 'coastal_location' in row])
-        self.assertTrue(any(row.get('hide') and (row['x'],row['y'])==(5972,1738) for row in labels))
+        self.assertFalse([row for row in labels if (row['x'],row['y'])==(5972,1738)])
         self.assertEqual(world.cell_of(61),(5972,1738))
 
     def test_population_rebuild_preserves_profiles_without_global_bindings(self):
@@ -144,12 +144,12 @@ class CoastalLocations(unittest.TestCase):
         ET.SubElement(tree,'location',x='5972',y='1738',text='Оазис')
         ET.SubElement(tree,'location',x='5987',y='1699',text='Северный Оазис')
         raw=ET.tostring(tree,encoding='utf-8')
-        rules=[(r['x'],r['y'],r['was'],None) for r in withdrawals]+[(5972,1738,'Оазис',None)]
+        rules=[(r['x'],r['y'],r['was'],None) for r in withdrawals]
         edited,count=map_labels.apply(raw,rules)
-        self.assertEqual(count,15)
+        self.assertEqual(count,14)
         remaining=ET.fromstring(edited).findall('location')
         self.assertEqual([(r.get('x'),r.get('y'),r.get('text')) for r in remaining],
-                         [('5987','1699','Северный Оазис')])
+                         [('5972','1738','Оазис'), ('5987','1699','Северный Оазис')])
         self.assertEqual(map_labels.apply(edited,rules),(edited,0))
 
 

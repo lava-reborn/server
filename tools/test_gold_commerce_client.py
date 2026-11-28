@@ -205,9 +205,10 @@ class GoldCommerceClient(unittest.TestCase):
 
     def test_base_buyback_annotation_distinguishes_loot_gear_and_valuables(self):
         self.pan['trader'] = dict(smod=.85)
-        for root, expected, unit in ((4, '85% вместо 70%', 85), (0, 'Обычная: 70%', 70), (1, 'Обычная: 70%', 70)):
+        for root, expected, unit in ((4, '85% вместо 70%', 85), (0, 'Обычная: 70%', 70),
+                                     (1, 'Обычная: 70%', 70), (5, 'Обычная: 70%', 70)):
             item = self.item(g_sale_unit=0, a_sale_unit=70, a_base_sale_unit=unit,
-                             max_break_abs=0, max_break_cur=0)
+                             max_break_abs=100, max_break_cur=100, __break=100)
             item['rootID'] = root
             rows = Arr([])
             self.methods['addCost'].invoke(dict(item=item, __gcAddCostOrig=lambda arr: None), [rows])

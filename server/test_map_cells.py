@@ -163,10 +163,14 @@ try:
                        and c not in plan.bare)
     check("every hidden name with no place under it is decided: its square goes, stays with a why, or the"
           " picture has none there ('bare', with its why)", undecided, [])
-    check("bare text-only withdrawals include the fourteen preliminary coasts and Oasis; "
-          "the Hermit quest location is retained without erasing its neighbouring artwork",
+    check("bare text-only withdrawals include the fourteen preliminary coasts; "
+          "no live quest location is withdrawn",
           (len(plan.bare), sorted(set(plan.bare) - hidden), sorted(set(plan.bare) & live)),
-          (51, [], [(5972,1738)]))
+          (50, [], []))
+    check("the original Oasis quest cell keeps its caption and neighbouring artwork",
+          ((5972,1738) in live, (5972,1738) in hidden,
+           (5972,1738) in (set(plan.cells) | set(plan.bare) | set(plan.keep) | set(plan.paint))),
+          (True, False, False))
     eden_cells = EXPECTED_CELLS
     check("only Eden's town has the standard green marker; its sixty-one work cells are not painted",
           {c: colour for c, (colour, _why) in plan.paint.items() if c in eden_cells},
