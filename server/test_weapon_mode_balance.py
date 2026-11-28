@@ -245,6 +245,47 @@ class WeaponModeBalance(unittest.TestCase):
                         comparisons += 1
         self.assertGreater(comparisons, 1000)
 
+    def test_retail_smg_level_envelopes_keep_complete_magazine_progression(self):
+        # Same-level alternatives retain their own ranges and roles. Compare
+        # the best offered model/mode per level, not every model against every
+        # other model. Include partial final bursts and equal blueprint effects.
+        names = craft._by_name()
+        bases = [source for source in retail_automatic_types()
+                 if craft.mod_of(source) is None
+                 and items.params_of(source)['weapon_type'] == items.SMG]
+        effects = (None, *sorted({mod[1] for source in retail_automatic_types()
+                                 if (mod := craft.mod_of(source)) and mod[0] in bases}))
+        comparisons = 0
+        for gold in (False, True):
+            for effect in effects:
+                selected = {}
+                for base in bases:
+                    name = items.catalogue()[base][1]
+                    if name.endswith('_gold') != gold:
+                        continue
+                    source = base if effect is None else names.get(
+                        name.removesuffix('_gold') + '_mod_' + effect
+                        + ('_gold' if gold else ''))
+                    if source is not None:
+                        selected.setdefault(inventory.item_level(base), []).append(source)
+                for low, high in zip(sorted(selected), sorted(selected)[1:]):
+                    maximum = min(max(max(items.params_of(t)['max_range']) for t in selected[low]),
+                                  max(max(items.params_of(t)['max_range']) for t in selected[high]))
+                    for skill, spec, suffix in ((17, 3, '_KS'), (20, 5, '_KS'),
+                                                (17, 3, '_ST'), (17, 3, '_EK_G')):
+                        for distance in range(1, maximum + 1):
+                            lower = [row['dps'] for t in selected[low]
+                                     for row in automatic_mode_metrics(t, distance, skill, spec, suffix)]
+                            upper = [row['dps'] for t in selected[high]
+                                     for row in automatic_mode_metrics(t, distance, skill, spec, suffix)]
+                            if not lower or not upper:
+                                continue
+                            with self.subTest(gold=gold, effect=effect, levels=(low, high),
+                                              skill=skill, spec=spec, ammo=suffix, distance=distance):
+                                self.assertGreaterEqual(max(upper) + 1e-8, max(lower))
+                            comparisons += 1
+        self.assertGreater(comparisons, 2000)
+
     def test_f2000_accuracy_keeps_senior_tier_and_close_machinegun_role(self):
         names = craft._by_name()
         effects = (None, *sorted({mod[1] for source in retail_automatic_types()
