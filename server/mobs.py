@@ -853,7 +853,7 @@ def loot_for(st, rng, wanted=(), *, loc_id=None, ambush_camp=None,
     import bosses                  # late: keep module initialization separate
     blueprint = bosses.blueprint_for(loc_id, st.type_id)
     # Trash quantity x2 and ammo x3; equipment and gold chance gain at most
-    # x1.5 from scanners. Quests, objects, events and harvest stay separate.
+    # x1.75 from scanners. Quests, objects, events and harvest stay separate.
     scanner = min(3, max(1, scanner_multiplier)) if st.role != 'object' else 1
     multiplier = min(camp_loot.MAX_MULTIPLIER, multiplier) if st.role != 'object' else 1
     ordinary = carried(st, rng, multiplier / scanner) + roll_table(st.type_id, rng, multiplier,

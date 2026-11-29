@@ -34,7 +34,7 @@ class FixedRandom:
 
 class ScannerLoot(unittest.TestCase):
     def test_rare_chance_bonus_is_capped_without_raising_weaker_scanners(self):
-        for scanner, expected in ((1, 1), (1.25, 1.25), (1.5, 1.5), (3, 1.5), (9, 1.5)):
+        for scanner, expected in ((1, 1), (1.25, 1.25), (1.5, 1.5), (1.75, 1.75), (2, 1.75), (3, 1.75), (9, 1.75)):
             with self.subTest(scanner=scanner):
                 self.assertEqual(items.scanner_rare_multiplier(scanner), expected)
 
@@ -66,8 +66,8 @@ class ScannerLoot(unittest.TestCase):
             self.assertEqual(loot(1, .05), {41: 2, 333: 2, 334: 2, 6950: 2, ingot: 2, 3770: 1})
             self.assertEqual(loot(3, .05), {41: 4, 333: 4, 334: 4, 6950: 2, ingot: 2, 3770: 1})
             self.assertEqual(loot(1, .15), {41: 2, 334: 2, 3770: 1})
-            self.assertEqual(loot(3, .149), {41: 4, 334: 4, 6950: 2, ingot: 2, 3770: 1})
-            self.assertEqual(loot(3, .151), {41: 4, 334: 4, 3770: 1})
+            self.assertEqual(loot(3, .1749), {41: 4, 334: 4, 6950: 2, ingot: 2, 3770: 1})
+            self.assertEqual(loot(3, .1751), {41: 4, 334: 4, 3770: 1})
             self.assertEqual(loot(3, .31), {41: 4, 334: 4, 3770: 1})
             stats.role = 'object'
             self.assertEqual(loot(3, .05), loot(1, .05))
@@ -86,7 +86,7 @@ class ScannerLoot(unittest.TestCase):
                 patch.object(bosses, 'blueprint_for', return_value=None), \
                 patch.object(mob_equipment_loot, 'roll', return_value=[]):
             for gap_factor in (.75, 1, 1.3):
-                for scanner, rare_factor in ((1, 1), (1.25, 1.25), (3, 1.5)):
+                for scanner, rare_factor in ((1, 1), (1.25, 1.25), (3, 1.75)):
                     for draw, expected in ((.1 * gap_factor * rare_factor - 1e-9, types),
                                            (.1 * gap_factor * rare_factor + 1e-9, set())):
                         with self.subTest(gap_factor=gap_factor, scanner=scanner, draw=draw):
@@ -104,7 +104,7 @@ class ScannerLoot(unittest.TestCase):
                 patch.object(mobs, 'quest_roll', return_value=[]), \
                 patch.object(bosses, 'blueprint_for', return_value=None):
             for gap in (.25, .75, 1, 1.3):
-                for scanner, rare_factor in ((1, 1), (1.25, 1.25), (3, 1.5)):
+                for scanner, rare_factor in ((1, 1), (1.25, 1.25), (3, 1.75)):
                     factor = gap * rare_factor
                     threshold = 0
                     for kind, types, chance in categories:
@@ -195,7 +195,7 @@ class ScannerLoot(unittest.TestCase):
                     for scanner in (1, 3):
                         with self.subTest(profile=profile['id'], mob=type_id,
                                           category=kind, scanner=scanner):
-                            factor = 1 if scanner == 1 else 1.5
+                            factor = 1 if scanner == 1 else 1.75
                             drops = mobs.loot_for(stats, FixedRandom(midpoint * factor),
                                 loc_id=loc_id, killer_level=stats.level - 1,
                                 multiplier=scanner, scanner_multiplier=scanner)
@@ -210,7 +210,7 @@ class ScannerLoot(unittest.TestCase):
             text = names.ALL[items.DESC_ID_OFFSET + type_id]
             for fragment in ('Удваивает количество выпавшего мусора', 'утраивает количество патронов',
                              'повышает шанс выпадения на 200%',
-                             'ограничен +50% (в 1,5 раза)', 'Количество ценностей и снаряжения не меняется'):
+                             'ограничен +75% (в 1,75 раза)', 'Количество ценностей и снаряжения не меняется'):
                 self.assertIn(fragment, text)
 
 
@@ -235,7 +235,7 @@ class ScannerLootStorage(unittest.IsolatedAsyncioTestCase):
                     rc = NS(store=store, room=NS(loc=NS(id=84)), place=(84, 0, 0),
                             add_to_bag=lambda *args: None)
                     rc.drop_loot = lambda target: combat.RoomCombat.drop_loot(rc, target)
-                    factor = 1 if scanner == 1 else 1.5
+                    factor = 1 if scanner == 1 else 1.75
                     with patch.object(combat, 'RNG', FixedRandom(midpoint * factor)):
                         combat.RoomCombat.materialize_loot(rc, mob)
                         rows = store.items_of(combat.LOOT_OWNER)

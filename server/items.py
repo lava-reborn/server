@@ -1051,8 +1051,8 @@ def scanner_quantity_item(type_id):
 
 
 def scanner_rare_multiplier(scanner):
-    """Cap the scanner's chance bonus for equipment and gold loot at +50%."""
-    return min(1.5, max(1, scanner))
+    """Cap the scanner's chance bonus for equipment and gold loot at +75%."""
+    return min(1.75, max(1, scanner))
 
 
 def scanner_quantity_multiplier(type_id, scanner):
