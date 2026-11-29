@@ -8,6 +8,11 @@ def __blText(host, name, text, x, y, width, height, align):
     field = host[name]
     field.selectable = False
     field.embedFonts = True
+    # Match the game's embedded-font labels, including small text hinting.
+    field.antiAliasType = "advanced"
+    field.gridFitType = "subpixel"
+    if align == "left":
+        field.gridFitType = "pixel"
     field.textColor = 2236962
     format = new(TextFormat, "Arial", 12)
     format.align = align
@@ -249,7 +254,10 @@ def __blDelivery(obj):
         if fragment.index == None or fragment.index == 0:
             # The native "server" row always prints its fixed offline error.
             # Its event/system renderer accepts a literal notice in this same private tab.
-            this.newMessage(0 - 1, "events", peer, "<b>Сервер:</b> Персонаж ограничил список людей, которые могут ему писать.")
+            notice = "Персонаж ограничил список людей, которые могут ему писать."
+            if obj.param.own == 1:
+                notice = "Вы ограничили личные сообщения персонажу, которому хотите написать."
+            this.newMessage(0 - 1, "events", peer, "<b>Сервер:</b> " + notice)
         this.dispatchEvent({"type":"deliver"})
         return
     return this.__blDeliveryOrig(obj)
@@ -320,7 +328,7 @@ def artwork(tags):
            for name, ident in exports(payload) if name in owned}
     clean = []
     for code, payload, long_header in tags:
-        if code in definitions and struct.unpack_from('<H', payload)[0] in old:
+        if (code in definitions or code == 74) and struct.unpack_from('<H', payload)[0] in old:
             continue
         if code == 56:
             rows = [(name, ident) for name, ident in exports(payload) if name not in owned]
@@ -449,6 +457,9 @@ def artwork(tags):
                    + struct.pack('<HHHh', 0, 0, 0, 0) + b'\0'
                    + text.encode('utf-8') + b'\0')
         added.append((37, payload, True))
+        # The shipped label (1256) uses advanced text with zero thickness and
+        # sharpness. Use the game's centred-text subpixel grid for captions.
+        added.append((74, struct.pack('<HBffB', ids[name], 0x50, 0, 0, 0), False))
 
     def place_text(name, y):
         return (26, b'\x06' + struct.pack('<HH', 11, ids[name])

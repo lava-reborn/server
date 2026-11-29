@@ -51,9 +51,22 @@ class ChatBlacklist(unittest.IsolatedAsyncioTestCase):
             with self.subTest(sender=sender.nick):
                 self.clear()
                 sender.cmd_userMsg(dict(to=target.nick, entry='Do not deliver this'))
-                self.assertEqual(sender.writer.frames, [('cmdAck', dict(res=9, blocked=1))])
+                expected = dict(res=9, blocked=1)
+                if sender is self.a:
+                    expected['own'] = 1
+                self.assertEqual(sender.writer.frames, [('cmdAck', expected)])
                 self.assertEqual(target.writer.frames, [])
                 self.assertEqual(self.c.writer.frames, [])
+
+    def test_own_notice_wins_when_both_players_block_private_messages(self):
+        self.update(self.a, self.b, public=0, private=1)
+        self.update(self.b, self.a, public=0, private=1)
+        for sender, target in ((self.a, self.b), (self.b, self.a)):
+            self.clear()
+            sender.cmd_userMsg(dict(to=target.nick, entry='Do not deliver'))
+            self.assertEqual(sender.writer.frames, [('cmdAck', dict(res=9, blocked=1, own=1))])
+            self.assertEqual(target.writer.frames, [])
+            self.assertEqual(self.c.writer.frames, [])
 
     def test_public_only_restriction_does_not_block_private_messages(self):
         self.update(self.a, self.b, public=1, private=0)
@@ -154,7 +167,7 @@ class ChatBlacklist(unittest.IsolatedAsyncioTestCase):
         self.update(self.a, self.b, public=0, private=1)
         with patch.object(server.ONLINE, 'by_nick', return_value=None):
             self.a.cmd_userMsg(dict(to=self.b.nick.swapcase(), entry='Blocked while offline'))
-        self.assertEqual(self.a.writer.frames, [('cmdAck', dict(res=9, blocked=1))])
+        self.assertEqual(self.a.writer.frames, [('cmdAck', dict(res=9, blocked=1, own=1))])
         self.assertEqual(self.b.writer.frames, [])
         self.assertEqual(self.c.writer.frames, [])
 

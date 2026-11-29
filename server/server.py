@@ -2099,11 +2099,15 @@ class Session:
             return
         own = getattr(self, 'chat_blacklist', None)
         other = getattr(target, 'chat_blacklist', None)
-        if ((own is not None and (own.blocks_nick(nick)
-                                  or (target is not None and own.blocks(target.char_id, private=True))))
-                or (other is not None and other.blocks(self.char_id, private=True))):
-            # One FIFO acknowledgement; only the sender renders the private notice.
-            self.send("cmdAck", res=9, blocked=1)
+        own_block = own is not None and (own.blocks_nick(nick)
+                    or (target is not None and own.blocks(target.char_id, private=True)))
+        if own_block or (other is not None and other.blocks(self.char_id, private=True)):
+            # Prefer the sender's own restriction when both sides block LС.
+            # One FIFO acknowledgement; only the sender renders the notice.
+            flags = dict(res=9, blocked=1)
+            if own_block:
+                flags['own'] = 1
+            self.send("cmdAck", **flags)
             return
         if target is None or target is self:
             self.send("cmdAck", res=9)

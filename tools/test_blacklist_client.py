@@ -28,6 +28,19 @@ class BlacklistClient(unittest.TestCase):
         self.assertEqual(events, [dict(type='deliver')])
         self.assertEqual(native, [])
 
+    def test_own_restriction_has_its_own_sender_only_notice(self):
+        calls, events, native = [], [], []
+        chat = dict(sendWithName='Wrong mutable peer', newMessage=lambda *args:calls.append(args),
+                    dispatchEvent=lambda obj:events.append(obj),
+                    findTerminators=lambda text:dict(index=0),
+                    __blDeliveryOrig=lambda obj:native.append(obj))
+        self.methods['delivery'].invoke(chat, [dict(param=dict(res=9, blocked=1, own=1),
+            data=dict(to='Recipient', mess='Do not echo'))])
+        self.assertEqual(calls, [(-1, 'events', 'Recipient',
+            '<b>Сервер:</b> Вы ограничили личные сообщения персонажу, которому хотите написать.')])
+        self.assertEqual(events, [dict(type='deliver')])
+        self.assertEqual(native, [])
+
     def test_later_fragments_do_not_repeat_denial_notice(self):
         calls, events = [], []
         chat = dict(newMessage=lambda *args: calls.append(args),
