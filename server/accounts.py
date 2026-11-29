@@ -50,6 +50,13 @@ CREATE TABLE IF NOT EXISTS characters (
     on_map     INTEGER NOT NULL DEFAULT 0,
     UNIQUE (account_id, slot)
 );
+CREATE TABLE IF NOT EXISTS char_chat_blacklist (
+    char_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    ignored_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    hide_public INTEGER NOT NULL DEFAULT 1,
+    block_private INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (char_id, ignored_id)
+);
 CREATE TABLE IF NOT EXISTS char_training_profiles (
     char_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
     data TEXT NOT NULL

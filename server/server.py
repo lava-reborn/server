@@ -36,6 +36,7 @@ import accounts
 import auction
 import barter
 import bosses
+import chat_blacklist
 import clan_admin
 import clans
 import combat
@@ -551,6 +552,7 @@ class Session:
         # Letters: mail.py. Needs the directory to push a new letter to an
         # addressee who is online.
         self.mail = mail.Mail(self, STORE, ONLINE)
+        self.chat_blacklist = chat_blacklist.Blacklist(self, STORE)
         # The auction house: auction.py. Letters it files reach whoever is
         # online through the same directory.
         self.auction = auction.Auction(self, STORE, ONLINE)
@@ -589,6 +591,10 @@ class Session:
         talk incomplete until its base skill goals have been reached."""
         if self.closed:
             return
+        if _cmd[0] == "userMsg":
+            restrictions = getattr(self, 'chat_blacklist', None)
+            if restrictions is not None and restrictions.blocks_frame(params):
+                return
         if _cmd[0] == "userMsg" and params.get("from"):
             confined = eden.confined(self)
             group = params.get("group")
@@ -619,6 +625,9 @@ class Session:
         # from here is saved, then overwritten by the new copy's purse, and
         # the money exists twice.
         if self.closed:
+            return
+        if cmd == 'bl':
+            self.chat_blacklist.handle(params)
             return
         if cmd == 'tg' or getattr(self, 'training_ground', None) is not None:
             if training_ground.handle(self, cmd, params):
@@ -2087,6 +2096,14 @@ class Session:
         if eden.confined(self) or (target is not None and eden.confined(target)):
             self.send("cmdAck", res=inventory.RES_REFUSED)
             self.answer("Приватные сообщения на плантации Эдем недоступны.")
+            return
+        own = getattr(self, 'chat_blacklist', None)
+        other = getattr(target, 'chat_blacklist', None)
+        if ((own is not None and (own.blocks_nick(nick)
+                                  or (target is not None and own.blocks(target.char_id, private=True))))
+                or (other is not None and other.blocks(self.char_id, private=True))):
+            # One FIFO acknowledgement; only the sender renders the private notice.
+            self.send("cmdAck", res=9, blocked=1)
             return
         if target is None or target is self:
             self.send("cmdAck", res=9)
