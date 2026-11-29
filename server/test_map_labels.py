@@ -42,6 +42,19 @@ check("the three exact generic overlay labels become specialist names on the cur
 WAREHOUSE_LEVELS = {(5998, 1697): 8, (6002, 1738): 8, (5957, 1743): 12,
                     (5913, 1976): 12, (5931, 2031): 16, (5883, 2060): 16,
                     (6183, 1976): 17}
+PRISONS = {(5985, 1744): "Тюрьма Вади-Хальфы", (5903, 1996): "Тюрьма Донголы",
+           (6193, 1966): "Тюрьма Абу-Хамеда"}
+PRISON_LEVELS = {(5985, 1744): (6, 10), (5903, 1996): (11, 15),
+                 (6193, 1966): (16, 20)}
+
+
+def prison_wording(text, cell):
+    """Only the agreed clock, settlement window and city admission band change."""
+    text = text.replace("12:00", "13:00").replace("16:00", "17:00").replace("23:00", "21:00")
+    return text.replace(
+        "Внимание!!! Необходимо прибывать за 15 минут до встречи с охранниками.",
+        "30 минут боя, затем 10 минут на добивание и сдачу повязок.<br>Вход: %d-%d уровни."
+        % PRISON_LEVELS[cell])
 
 
 def warehouse_wording(text, cell):
@@ -266,8 +279,8 @@ for x, y, text in rows_of(raw, HALFA_BOX):
         continue
     if (x, y) == OLD_MARKET_CELL and text == OLD_MARKET % "Обмен G комплектов<br>":
         text = OLD_MARKET % ""
-    if (x, y) == (5985, 1744):
-        text = text.replace("12:00", "13:00").replace("16:00", "17:00").replace("23:00", "21:00")
+    if (x, y) in PRISONS:
+        text = prison_wording(text, (x, y))
     if (x, y, text) in CLOCK:
         text, clocked = CLOCK[(x, y, text)], clocked + 1
     if (x, y) in WAREHOUSE_LEVELS:
@@ -469,8 +482,6 @@ check("  ..and Вади-Хальфа's three still share the box from 19:00 to 2
 # across the river hid them (2026-10-13), and the pirates' two names and the
 # abandoned clan base's, until the owner's Абу-Хамед (2026-10-14) gave the
 # pirates their camp, their gold and the clock, and cut the clan base.
-PRISONS = {(5985, 1744): "Тюрьма Вади-Хальфы", (5903, 1996): "Тюрьма Донголы",
-           (6193, 1966): "Тюрьма Абу-Хамеда"}
 ORIGINAL = {(6045, 2017): "Третий Склад МКС", (5970, 1730): "Чёрный рынок"}
 MWAMBA = (6274, 1833)                                    # «Лагерь Большого Мвамбы», no hours
 TIMED = re.compile(r"\d\d:\d\d|\b\d\d\.\d\d\b|\d+ час|чертеж")
@@ -500,11 +511,12 @@ check("  ..each byte for byte as the file has it, «Лагерь Большог�
       [(rows_bytes(out, c), all(t.startswith(ORIGINAL.get(c, "Лагерь Большого Мвамбы"))
                                 for t in texts_at(out, *c))) for c in sorted(ORIGINAL) + [MWAMBA]],
       [(rows_bytes(raw, c), True) for c in sorted(ORIGINAL) + [MWAMBA]])
-check("the three prison labels change only the agreed hours, preserving names and other text",
+check("the three prison labels change only the agreed hours, settlement and admission text",
       [(rows_bytes(out, c), all(t.startswith(PRISONS[c]) for t in texts_at(out, *c)))
        for c in sorted(PRISONS)],
-      [([row.replace(b'12:00', b'13:00').replace(b'16:00', b'17:00')
-             .replace(b'23:00', b'21:00') for row in rows_bytes(raw, c)], True)
+      [([row.replace(M.escape(text).encode('utf-8'),
+                     M.escape(prison_wording(text, c)).encode('utf-8'), 1)
+         for row, text in zip(rows_bytes(raw, c), texts_at(raw, *c))], True)
        for c in sorted(PRISONS)])
 check("all prisons keep 13:00, 17:00 and 21:00 Moscow as their independent window",
       [WINDOWS['prison_' + town]['daily'] for town in ('wh', 'dn', 'ah')],

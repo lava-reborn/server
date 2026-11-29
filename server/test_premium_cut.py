@@ -248,25 +248,29 @@ try:
     PERMIT_RE = re.compile(r"гражданств|на жительств|ВНЖ", re.IGNORECASE)
     q158 = quests.get(158)
     row158 = {int(r["type"]): r for r in quests.table_rows()}[158]
+    entry_note = "<Br><Br>Вход в тюрьму: 6-10 уровни."
     check("«Охранник санатория особого режима» no longer asks for a residence permit",
           PERMIT in q158.texts[quests.START], False)
-    check("  ..the row's own start, kept over the original's, which still has it",
-          (q158.own_texts, q158.texts[quests.START] == row158["start"],
+    check("  ..the row's own start and agreed entry note, over the original's permit text",
+          (q158.own_texts, q158.texts[quests.START] == row158["start"] + entry_note,
            PERMIT in (orig_texts.quests()[158]["start"] or "")),
           (frozenset({"start"}), True, True))
     check("  ..the rest of it the original's", q158.texts[quests.FINISH],
           orig_texts.quests()[158]["finish"])
-    check("  ..ending on the guarding's half hour, not on a dangling break",
-          q158.texts[quests.START].endswith("нужно в течение 30 минут.</i>"), True)
+    check("  ..the guarding's half hour precedes the entry note, with no dangling break",
+          q158.texts[quests.START].endswith("нужно в течение 30 минут.</i>" + entry_note), True)
+    check("  ..the entry note matches the agreed admission band",
+          (q158.level, q158.max_level), (6, 10))
     # Word for word the original's start, cleaned, up to the cut sentence: the
     # row was once copied from texts.xml with the original's '\"Охранять\"',
     # which orig_texts unescapes and an own text kept, and the tooltip
     # showed the backslashes (2026-10-02).
     START158 = orig_texts.quests()[158]["start"]
     CUT158 = "<Br><Br><b>Если вы хотите быстро добраться до тюрьмы"
-    check("  ..and up to it the original's start, word for word, quotes plain",
+    check("  ..before the entry note, the original's start word for word, quotes plain",
           (CUT158 in START158, q158.texts[quests.START] == START158[:START158.index(CUT158)]
-             .replace("12:00", "13:00").replace("16:00", "17:00").replace("23:00", "21:00"),
+             .replace("12:00", "13:00").replace("16:00", "17:00").replace("23:00", "21:00")
+             + entry_note,
            '"Охранять"' in q158.texts[quests.START]),
           (True, True, True))
     check("  ..the row itself written clean, not cleaned at load",
