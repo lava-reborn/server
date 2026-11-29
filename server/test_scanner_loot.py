@@ -33,11 +33,6 @@ class FixedRandom:
 
 
 class ScannerLoot(unittest.TestCase):
-    def test_rare_chance_bonus_is_capped_without_raising_weaker_scanners(self):
-        for scanner, expected in ((1, 1), (1.25, 1.25), (1.5, 1.5), (1.75, 1.75), (2, 1.75), (3, 1.75), (9, 1.75)):
-            with self.subTest(scanner=scanner):
-                self.assertEqual(items.scanner_rare_multiplier(scanner), expected)
-
     def test_only_common_afro_loot_can_have_quantity_increased(self):
         for type_id in (41, 333, 334, 6092):
             self.assertTrue(items.scanner_quantity_item(type_id), type_id)
@@ -66,15 +61,14 @@ class ScannerLoot(unittest.TestCase):
             self.assertEqual(loot(1, .05), {41: 2, 333: 2, 334: 2, 6950: 2, ingot: 2, 3770: 1})
             self.assertEqual(loot(3, .05), {41: 4, 333: 4, 334: 4, 6950: 2, ingot: 2, 3770: 1})
             self.assertEqual(loot(1, .15), {41: 2, 334: 2, 3770: 1})
-            self.assertEqual(loot(3, .1749), {41: 4, 334: 4, 6950: 2, ingot: 2, 3770: 1})
-            self.assertEqual(loot(3, .1751), {41: 4, 334: 4, 3770: 1})
+            self.assertEqual(loot(3, .15), {41: 4, 334: 4, 6950: 2, ingot: 2, 3770: 1})
             self.assertEqual(loot(3, .31), {41: 4, 334: 4, 3770: 1})
             stats.role = 'object'
             self.assertEqual(loot(3, .05), loot(1, .05))
             stats.role = 'boss'
             self.assertEqual(loot(3, .99)[ingot], 2)
 
-    def test_scanner_caps_gold_probability_bonus_without_multiplying_the_item_count(self):
+    def test_scanner_triples_gold_probability_without_multiplying_the_item_count(self):
         stats = NS(role='mob', type_id=82, level=11)
         types = mortimer.VALUABLES | items.GOLD_INGOTS.keys() | {mortimer.SAND}
         rows = [(type_id, .1, True) for type_id in sorted(types)]
@@ -86,16 +80,16 @@ class ScannerLoot(unittest.TestCase):
                 patch.object(bosses, 'blueprint_for', return_value=None), \
                 patch.object(mob_equipment_loot, 'roll', return_value=[]):
             for gap_factor in (.75, 1, 1.3):
-                for scanner, rare_factor in ((1, 1), (1.25, 1.25), (3, 1.75)):
-                    for draw, expected in ((.1 * gap_factor * rare_factor - 1e-9, types),
-                                           (.1 * gap_factor * rare_factor + 1e-9, set())):
+                for scanner in (1, 3):
+                    for draw, expected in ((.1 * gap_factor * scanner - 1e-9, types),
+                                           (.1 * gap_factor * scanner + 1e-9, set())):
                         with self.subTest(gap_factor=gap_factor, scanner=scanner, draw=draw):
                             drops = mobs.loot_for(stats, FixedRandom(draw),
                                 multiplier=gap_factor * scanner, gold_multiplier=gap_factor,
                                 scanner_multiplier=scanner)
                             self.assertEqual(dict(drops), dict.fromkeys(expected, 1))
 
-    def test_each_equipment_category_caps_scanner_bonus_and_preserves_level_factor(self):
+    def test_each_equipment_category_gets_triple_probability_but_only_one_item(self):
         stats = mobs.stats(291)
         categories = mob_equipment_loot.categories(stats, 84)
         self.assertTrue(all(types for _kind, types, _chance in categories))
@@ -103,18 +97,14 @@ class ScannerLoot(unittest.TestCase):
                 patch.object(mobs, 'roll_table', return_value=[]), \
                 patch.object(mobs, 'quest_roll', return_value=[]), \
                 patch.object(bosses, 'blueprint_for', return_value=None):
-            for gap in (.25, .75, 1, 1.3):
-                for scanner, rare_factor in ((1, 1), (1.25, 1.25), (3, 1.75)):
-                    factor = gap * rare_factor
-                    threshold = 0
-                    for kind, types, chance in categories:
-                        threshold += chance
-                        with self.subTest(gap=gap, scanner=scanner, kind=kind):
-                            drops = mobs.loot_for(stats, FixedRandom(threshold * factor - 1e-9),
-                                loc_id=84, multiplier=gap * scanner, scanner_multiplier=scanner)
-                            self.assertEqual(drops, [(types[0], 1)])
-                    self.assertEqual(mobs.loot_for(stats, FixedRandom(threshold * factor + 1e-9),
-                        loc_id=84, multiplier=gap * scanner, scanner_multiplier=scanner), [])
+            threshold = 0
+            for _kind, types, chance in categories:
+                threshold += chance
+                drops = mobs.loot_for(stats, FixedRandom(threshold*3-1e-9), loc_id=84,
+                                      multiplier=3, scanner_multiplier=3)
+                self.assertEqual(drops, [(types[0], 1)])
+            self.assertEqual(mobs.loot_for(stats, FixedRandom(threshold*3), loc_id=84,
+                                          multiplier=3, scanner_multiplier=3), [])
 
     def test_trash_and_ammo_quantities_do_not_receive_a_second_probability_bonus(self):
         ammo = mobs.standard_ammunition_types().get(6092,6092)
@@ -195,8 +185,7 @@ class ScannerLoot(unittest.TestCase):
                     for scanner in (1, 3):
                         with self.subTest(profile=profile['id'], mob=type_id,
                                           category=kind, scanner=scanner):
-                            factor = 1 if scanner == 1 else 1.75
-                            drops = mobs.loot_for(stats, FixedRandom(midpoint * factor),
+                            drops = mobs.loot_for(stats, FixedRandom(midpoint * scanner),
                                 loc_id=loc_id, killer_level=stats.level - 1,
                                 multiplier=scanner, scanner_multiplier=scanner)
                             gear = [(t, n) for t, n in drops if mob_equipment_loot.kind_of(t)]
@@ -209,8 +198,7 @@ class ScannerLoot(unittest.TestCase):
         for type_id in (3789, 3826):
             text = names.ALL[items.DESC_ID_OFFSET + type_id]
             for fragment in ('Удваивает количество выпавшего мусора', 'утраивает количество патронов',
-                             'повышает шанс выпадения на 200%',
-                             'ограничен +75% (в 1,75 раза)', 'Количество ценностей и снаряжения не меняется'):
+                             'повышает шанс выпадения на 200%', 'Количество ценностей и снаряжения не меняется'):
                 self.assertIn(fragment, text)
 
 
@@ -235,8 +223,7 @@ class ScannerLootStorage(unittest.IsolatedAsyncioTestCase):
                     rc = NS(store=store, room=NS(loc=NS(id=84)), place=(84, 0, 0),
                             add_to_bag=lambda *args: None)
                     rc.drop_loot = lambda target: combat.RoomCombat.drop_loot(rc, target)
-                    factor = 1 if scanner == 1 else 1.75
-                    with patch.object(combat, 'RNG', FixedRandom(midpoint * factor)):
+                    with patch.object(combat, 'RNG', FixedRandom(midpoint * scanner)):
                         combat.RoomCombat.materialize_loot(rc, mob)
                         rows = store.items_of(combat.LOOT_OWNER)
                         gear = [r for r in rows if mob_equipment_loot.kind_of(r['type_id'])]
