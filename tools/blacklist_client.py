@@ -15,15 +15,13 @@ def __blText(host, name, text, x, y, width, height, align):
     field.text = text
     return field
 
-def __blButton(host, name, label, x, y, width, owner, method):
-    button = host.attachMovie("__blButton", name, host.getNextHighestDepth())
-    button._width = width
-    button._height = 21
+def __blButton(host, name, x, y, owner, method):
+    symbol = "__blAddButton"
+    if name == "remove":
+        symbol = "__blRemoveButton"
+    button = host.attachMovie(symbol, name, host.getNextHighestDepth())
     button._x = x
     button._y = y
-    # A sibling caption keeps the native button's skin scaling off the text.
-    field = _global.__blText(host, name + "Label", label, x, y + 1, width, 19, "center")
-    field.textColor = 13616814
     button.addEventListener("release", owner, method)
     return button
 
@@ -31,48 +29,22 @@ def __blInit():
     this.__blInitOrig()
     Object.registerClass("__blBookmark", lol.gpui.controls.ToggleButton)
     Object.registerClass("__blBookmarkHit", lol.gpui.controls.GPUIButton)
-    Object.registerClass("__blButton", lol.gpui.controls.GPUIButton)
-    ratio = 88 / 100
-    start = this.bookmark0_mc._x
-    # Native visual order is 0, 2, 1; the sound tab is not the last tab.
-    end = start
-    i = 0
-    while i < 3:
-        mc = this["bookmark" + String(i) + "_mc"]
-        end = Math.max(end, mc._x + mc._width)
-        i = i + 1
-    i = 0
-    while i < 3:
-        mc = this["bookmark" + String(i) + "_mc"]
-        hit = this["bookmark" + String(i) + "_btn"]
-        mc._x = start + (mc._x - start) * ratio
-        hit._x = start + (hit._x - start) * ratio
-        mc._xscale = mc._xscale * ratio
-        hit._xscale = hit._xscale * ratio
-        i = i + 1
-    x = start + (end - start) * ratio
-    # Like the three native tabs, place the skin behind the panel background
-    # and keep its shallow, separate clickable header above the background.
+    Object.registerClass("__blAddButton", lol.gpui.controls.GPUIButton)
+    Object.registerClass("__blRemoveButton", lol.gpui.controls.GPUIButton)
+    # Keep all original tab coordinates, sizes, labels and hit targets untouched.
+    # The short native tab fits the existing right-hand space at integer pixels.
+    x = Math.round(this.bookmark1_btn._x + this.bookmark1_btn._width) + 1
     tab = this.attachMovie("__blBookmark", "bookmark3_mc", this.bg.getDepth() - 1)
-    tab._width = end - x
-    tab._height = this.bookmark1_mc._height
     tab._x = x
     tab._y = this.bookmark1_mc._y
     tab.toggled = False
     hit = this.attachMovie("__blBookmarkHit", "bookmark3_btn", this.getNextHighestDepth())
-    hit._width = end - x
-    hit._height = this.bookmark1_btn._height
+    hit._width = 42
     hit._x = x
     hit._y = this.bookmark1_btn._y
     hit.data = 3
     hit.addEventListener("release", this, this.selectBookMark)
     this.initPage3 = "__blPage"
-    # Reuse the shipped label control and its embedded font, without scaling text.
-    this.__blTabTitle = this.attachMovie("gpuiLabel", "__blTitle", this.getNextHighestDepth())
-    this.__blTabTitle.label = "ЧС"
-    this.__blTabTitle.textColor = 13616814
-    this.__blTabTitle._x = x + (end - x - this.__blTabTitle._width) / 2
-    this.__blTabTitle._y = tab._y + 3
     this.__blRequest = 0
     this.__blRows = []
     this.__blStatus = ""
@@ -108,8 +80,8 @@ def __blDraw():
     this.cont = this.scrollPan.content
     host = this.cont
     _global.__blText(host, "title", "Чёрный список", 72, 1, 255, 22, "center")
-    this.__blAddButton = _global.__blButton(host, "add", "Добавить", 3, 0, 65, this, this.__blAdd)
-    this.__blRemoveButton = _global.__blButton(host, "remove", "Убрать", 343, 0, 65, this, this.__blRemove)
+    this.__blAddButton = _global.__blButton(host, "add", 3, 0, this, this.__blAdd)
+    this.__blRemoveButton = _global.__blButton(host, "remove", 343, 0, this, this.__blRemove)
     _global.__blText(host, "nickHeader", "Никнейм", 8, 32, 242, 21, "left")
     _global.__blText(host, "publicHeader", "Общие чаты", 251, 32, 101, 21, "center")
     _global.__blText(host, "privateHeader", "ЛС", 360, 32, 41, 21, "center")
@@ -271,9 +243,16 @@ def patches(Asm, undef):
 
 
 def artwork(tags):
-    """Borrow blank settings tab/button skins without altering original symbols."""
+    """Reuse native tab pixels and the unchanged 67x20 settings-close button.
+
+    The three original tabs are never resized or rewritten. Our short fourth
+    tab assembles the shipped end caps and centre strip at one pixel per pixel;
+    only the invisible hit target is resized. Captions use shipped Arial glyphs.
+    """
     import struct
+    import zlib
     import widescreen as w
+    from swfgen import BitWriter, rect, sbits
 
     def exports(payload):
         at = 2
@@ -284,12 +263,17 @@ def artwork(tags):
             yield payload[at:end].decode(), ident
             at = end + 1
 
-    owned = {'__blBookmark', '__blBookmarkHit', '__blButton'}
+    owned = {'__blBookmark', '__blBookmarkHit', '__blButton', '__blAddButton',
+             '__blRemoveButton', '__blTabMask', '__blTabChrome', '__blTabBody',
+             '__blTabCaption', '__blButtonUp', '__blClearCaption',
+             '__blAddCaption', '__blRemoveCaption'}
+    definitions = {2, 6, 7, 10, 11, 14, 20, 21, 22, 32, 33, 34, 35, 36,
+                   37, 39, 46, 48, 60, 75, 83, 84, 87, 90, 91}
     old = {ident for code, payload, _ in tags if code == 56
            for name, ident in exports(payload) if name in owned}
     clean = []
     for code, payload, long_header in tags:
-        if code == 39 and struct.unpack_from('<H', payload)[0] in old:
+        if code in definitions and struct.unpack_from('<H', payload)[0] in old:
             continue
         if code == 56:
             rows = [(name, ident) for name, ident in exports(payload) if name not in owned]
@@ -300,8 +284,10 @@ def artwork(tags):
         clean.append((code, payload, long_header))
     links = {name: ident for code, payload, _ in clean if code == 56
              for name, ident in exports(payload)}
-    definitions = {2, 6, 7, 10, 11, 14, 20, 21, 22, 32, 33, 34, 35, 36,
-                   37, 39, 46, 48, 60, 75, 83, 84, 87, 90, 91}
+    sprites = {struct.unpack_from('<H', payload)[0]: payload
+               for code, payload, _ in clean if code == 39}
+    shapes = {struct.unpack_from('<H', payload)[0]: (code, payload)
+              for code, payload, _ in clean if code in (2, 22, 32, 83)}
     used = set()
 
     def collect(records):
@@ -312,24 +298,142 @@ def artwork(tags):
                 collect(w.split_tags(b'\x08\0\0\0\0\0' + payload[4:]))
 
     collect(clean)
-    added, mapping = [], []
-    for source_name, name in (('bookmark_btn', '__blBookmark'),
-                              ('settingsBookMark_btn', '__blBookmarkHit'),
-                              ('settingBg_btn', '__blButton')):
-        source = next(p for c, p, _ in clean if c == 39
-                      and struct.unpack_from('<H', p)[0] == links[source_name])
+    ids = {}
+    for name in sorted(owned - {'__blButton'}):
         ident = next(i for i in range(1, 65536) if i not in used)
         used.add(ident)
-        children = w.split_tags(b'\x08\0\0\0\0\0' + source[4:])
-        if name == '__blBookmark':
-            # The original hotkey tab has its baked caption at depth six.
-            children = [t for t in children if not (t[0] == 26
-                        and struct.unpack_from('<H', t[1], 1)[0] == 6)]
-        payload = struct.pack('<H', ident) + source[2:4] + w.join_tags(b'', children)
-        added.append((39, payload, True))
-        mapping.append((name, ident))
+        ids[name] = ident
+    added = []
+
+    def matrix(a=20, d=20, x=0, y=0):
+        bw = BitWriter()
+        bw.u(1, 1)
+        n = sbits(a * 65536, d * 65536)
+        bw.u(5, n)
+        bw.s(n, a * 65536)
+        bw.s(n, d * 65536)
+        bw.u(1, 0)
+        n = sbits(x, y)
+        bw.u(5, n)
+        bw.s(n, x)
+        bw.s(n, y)
+        return bw.bytes()
+
+    def rectangles(name, bounds, fills, regions):
+        """Compose native bitmap strips without scaling their visible pixels."""
+        payload = struct.pack('<H', ids[name]) + rect(*bounds)
+        payload += bytes((len(fills),)) + b''.join(fills) + b'\0'
+        bits = max(1, len(fills).bit_length())
+        bw = BitWriter()
+        bw.u(4, bits)
+        bw.u(4, 0)
+        for style, x0, y0, x1, y1 in regions:
+            bw.u(1, 0)
+            bw.u(5, 5)  # MoveTo and FillStyle1.
+            n = sbits(x0, y0)
+            bw.u(5, n)
+            bw.s(n, x0)
+            bw.s(n, y0)
+            bw.u(bits, style)
+            for dx, dy in ((x1-x0, 0), (0, y1-y0), (x0-x1, 0), (0, y0-y1)):
+                value = dx or dy
+                n = max(2, sbits(value))
+                bw.u(1, 1)
+                bw.u(1, 1)
+                bw.u(4, n-2)
+                bw.u(1, 0)
+                bw.u(1, 1 if dy else 0)
+                bw.s(n, value)
+        bw.u(1, 0)
+        bw.u(5, 0)
+        added.append((22, payload + bw.bytes(), True))
+
+    def bitmap(ident, **transform):
+        return b'\x43' + struct.pack('<H', ident) + matrix(**transform)
+
+    # These are the source tab's exact left-cap, centre and underlay bitmaps.
+    # Guard the source artwork so a different asset pack cannot silently mismatch.
+    tab_source = sprites[links['bookmark_btn']]
+    tab_children = w.split_tags(b'\x08\0\0\0\0\0' + tab_source[4:])
+    tab_skin = next(p for c, p, _ in tab_children if c == 26
+                    and struct.unpack_from('<H', p, 1)[0] == 6)
+    skin_id = struct.unpack_from('<H', tab_skin, 3)[0]
+    skin = shapes[skin_id][1]
+    for native in (671, 672, 673):
+        if skin.count(b'\x43' + struct.pack('<H', native)) == 0:
+            raise ValueError('Unexpected native settings-tab artwork')
+    width = 42
+    rectangles('__blTabMask', (0, width*20, -80, 500), [b'\0\0\0\0'],
+               [(1, 0, -80, width*20, 500)])
+    rectangles('__blTabChrome', (0, width*20, 0, 500),
+               [bitmap(673), bitmap(672, x=280), bitmap(673, a=-20, x=width*20)],
+               [(1, 0, 0, 300, 500), (2, 280, 0, (width-14)*20, 500),
+                (3, (width-15)*20, 0, width*20, 500)])
+    rectangles('__blTabBody', (0, width*20, 240, 720), [bitmap(22, y=240)],
+               [(1, 0, 240, width*20, 720)])
+
+    font = next(struct.unpack_from('<H', p)[0] for c, p, _ in clean
+                if c == 75 and not p[2] & 1
+                and p[5:5+p[4]].rstrip(b'\0') == b'Arial')
+
+    def caption(name, text, width):
+        payload = (struct.pack('<H', ids[name]) + rect(0, width*20, 0, 360)
+                   + b'\x8d\x31' + struct.pack('<HH', font, 220)
+                   + bytes((170, 166, 138, 255, 2))
+                   + struct.pack('<HHHh', 0, 0, 0, 0) + b'\0'
+                   + text.encode('utf-8') + b'\0')
+        added.append((37, payload, True))
+
+    def place_text(name, y):
+        return (26, b'\x06' + struct.pack('<HH', 11, ids[name])
+                + matrix(a=1, d=1, y=y*20), True)
+
+    caption('__blTabCaption', 'ЧС', width)
+    replacements = {1: '__blTabMask', 6: '__blTabChrome', 9: '__blTabBody'}
+    children = []
+    for code, payload, long_header in tab_children:
+        if code == 26 and payload[0] & 2:
+            name = replacements.get(struct.unpack_from('<H', payload, 1)[0])
+            if name:
+                payload = payload[:3] + struct.pack('<H', ids[name]) + payload[5:]
+        children.append((code, payload, long_header))
+    children.insert(next(i for i, t in enumerate(children) if t[0] == 1),
+                    place_text('__blTabCaption', 1))
+    added.append((39, struct.pack('<H', ids['__blBookmark']) + tab_source[2:4]
+                  + w.join_tags(b'', children), True))
+    hit = sprites[links['settingsBookMark_btn']]
+    added.append((39, struct.pack('<H', ids['__blBookmarkHit']) + hit[2:], True))
+
+    # The screenshot's original settings-close button, including its pressed state.
+    # Only replace its caption bitmap; keep all frame geometry and textures intact.
+    button_source = sprites[links['sclose_btn']]
+    button_children = w.split_tags(b'\x08\0\0\0\0\0' + button_source[4:])
+    up = next(p for c, p, _ in button_children if c == 26 and p[0] & 2)
+    up_id = struct.unpack_from('<H', up, 3)[0]
+    up_code, up_shape = shapes[up_id]
+    marker = b'\x43' + struct.pack('<H', 655)
+    if up_code != 22 or up_shape.count(marker) != 1:
+        raise ValueError('Unexpected native settings-close caption')
+    clear = struct.pack('<HBHH', ids['__blClearCaption'], 5, 1, 1) + zlib.compress(b'\0'*4)
+    added.append((36, clear, True))
+    blank = struct.pack('<H', ids['__blButtonUp']) + up_shape[2:]
+    blank = blank.replace(marker, b'\x43' + struct.pack('<H', ids['__blClearCaption']))
+    added.append((up_code, blank, True))
+    for name, text, field in (('__blAddButton', 'Добавить', '__blAddCaption'),
+                               ('__blRemoveButton', 'Убрать', '__blRemoveCaption')):
+        caption(field, text, 67)
+        children = []
+        for code, payload, long_header in button_children:
+            if code == 26 and payload[0] & 2 and struct.unpack_from('<H', payload, 3)[0] == up_id:
+                payload = payload[:3] + struct.pack('<H', ids['__blButtonUp']) + payload[5:]
+            children.append((code, payload, long_header))
+        children.insert(next(i for i, t in enumerate(children) if t[0] == 1), place_text(field, 2))
+        added.append((39, struct.pack('<H', ids[name]) + button_source[2:4]
+                      + w.join_tags(b'', children), True))
+
+    mapping = sorted(ids.items())
     added.append((56, struct.pack('<H', len(mapping)) + b''.join(
-        struct.pack('<H', ident) + name.encode() + b'\0' for name, ident in mapping), False))
+        struct.pack('<H', ident) + name.encode() + b'\0' for name, ident in mapping), True))
     at = next(i for i, t in enumerate(clean) if t[0] == 1)
     clean[at:at] = added
     return clean
