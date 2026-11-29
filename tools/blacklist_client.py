@@ -7,13 +7,29 @@ def __blText(host, name, text, x, y, width, height, align):
     host.createTextField(name, host.getNextHighestDepth(), x, y, width, height)
     field = host[name]
     field.selectable = False
-    field.embedFonts = False
+    field.embedFonts = True
     field.textColor = 2236962
-    format = new(TextFormat, "Tahoma", 12)
+    format = new(TextFormat, "Arial", 12)
     format.align = align
     field.setNewTextFormat(format)
     field.text = text
     return field
+
+def __blWideSkin(owner, sourceName, name, depth):
+    # Copy the original pixels; insert one native texture strip in the centre.
+    # Neither captions nor tabs are part of these two background-only symbols.
+    source = owner.attachMovie(sourceName, "__blSkinSource", owner.getNextHighestDepth())
+    native = new(flash.display.BitmapData, 496, 483, True, 0)
+    native.draw(source)
+    source.removeMovieClip()
+    wide = new(flash.display.BitmapData, 544, 483, True, 0)
+    wide.copyPixels(native, new(flash.geom.Rectangle, 0, 0, 248, 483), new(flash.geom.Point, 0, 0))
+    wide.copyPixels(native, new(flash.geom.Rectangle, 200, 0, 48, 483), new(flash.geom.Point, 248, 0))
+    wide.copyPixels(native, new(flash.geom.Rectangle, 248, 0, 248, 483), new(flash.geom.Point, 296, 0))
+    native.dispose()
+    layer = owner.createEmptyMovieClip(name, depth)
+    layer.attachBitmap(wide, 0, "auto", False)
+    return wide
 
 def __blButton(host, name, x, y, owner, method):
     symbol = "__blAddButton"
@@ -31,15 +47,25 @@ def __blInit():
     Object.registerClass("__blBookmarkHit", lol.gpui.controls.GPUIButton)
     Object.registerClass("__blAddButton", lol.gpui.controls.GPUIButton)
     Object.registerClass("__blRemoveButton", lol.gpui.controls.GPUIButton)
-    # Keep all original tab coordinates, sizes, labels and hit targets untouched.
-    # The short native tab fits the existing right-hand space at integer pixels.
+    # Extend the native window, not its controls. Keep the original tab pixels,
+    # coordinates and separate foreground/background layering unchanged.
+    this.__blBackPixels = _global.__blWideSkin(this, "__blBackSkinSource", "__blWindowBack", this.bookmark0_mc.getDepth() - 1)
+    this.__blFrontPixels = _global.__blWideSkin(this, "__blFrontSkinSource", "__blWindowFront", this.bg.getDepth() + 1)
+    this.bg._alpha = 0
+    this.bg._width = Math.round(this.bg._width) + 48
+    this.default_btn._x = this.default_btn._x + 24
+    this.close_btn._x = this.close_btn._x + 24
+    this.scrollPan.setSize(467, 367)
+    window = this._parent._parent
+    window.closeBtn_mc._x = Math.round(this._x + this.bg._x + this.bg._width - window.closeBtn_mc._width)
+    window.resize()
     x = Math.round(this.bookmark1_btn._x + this.bookmark1_btn._width) + 1
     tab = this.attachMovie("__blBookmark", "bookmark3_mc", this.bg.getDepth() - 1)
     tab._x = x
     tab._y = this.bookmark1_mc._y
     tab.toggled = False
     hit = this.attachMovie("__blBookmarkHit", "bookmark3_btn", this.getNextHighestDepth())
-    hit._width = 42
+    hit._width = 56
     hit._x = x
     hit._y = this.bookmark1_btn._y
     hit.data = 3
@@ -79,24 +105,24 @@ def __blDraw():
     this.scrollPan.fillContent()
     this.cont = this.scrollPan.content
     host = this.cont
-    _global.__blText(host, "title", "Чёрный список", 72, 1, 255, 22, "center")
+    _global.__blText(host, "title", "Чёрный список", 78, 1, 305, 22, "center")
     this.__blAddButton = _global.__blButton(host, "add", 3, 0, this, this.__blAdd)
-    this.__blRemoveButton = _global.__blButton(host, "remove", 343, 0, this, this.__blRemove)
+    this.__blRemoveButton = _global.__blButton(host, "remove", 391, 0, this, this.__blRemove)
     _global.__blText(host, "nickHeader", "Никнейм", 8, 32, 242, 21, "left")
-    _global.__blText(host, "publicHeader", "Общие чаты", 251, 32, 101, 21, "center")
-    _global.__blText(host, "privateHeader", "ЛС", 360, 32, 41, 21, "center")
+    _global.__blText(host, "publicHeader", "Общие чаты", 299, 32, 101, 21, "center")
+    _global.__blText(host, "privateHeader", "ЛС", 408, 32, 41, 21, "center")
     host.lineStyle(1, 5328970, 100)
     host.moveTo(4, 54)
-    host.lineTo(407, 54)
+    host.lineTo(455, 54)
     i = 0
     while i < len(this.__blRows):
         row = this.__blRows[i]
         y = 59 + i * 28
         field = _global.__blText(host, "nick" + String(i), row.nick, 8, y, 240, 25, "left")
-        row.publicBox = host.attachMovie("checkBox0", "public" + String(i), host.getNextHighestDepth())
-        row.privateBox = host.attachMovie("checkBox0", "private" + String(i), host.getNextHighestDepth())
-        row.publicBox._x = 294
-        row.privateBox._x = 374
+        row.publicBox = host.attachMovie("checkBox", "public" + String(i), host.getNextHighestDepth())
+        row.privateBox = host.attachMovie("checkBox", "private" + String(i), host.getNextHighestDepth())
+        row.publicBox._x = 342
+        row.privateBox._x = 421
         row.publicBox._y = y + 4
         row.privateBox._y = y + 4
         row.publicBox.toggled = row.public == 1
@@ -106,14 +132,14 @@ def __blDraw():
         row.publicBox.addEventListener("release", this, this.__blToggle)
         row.privateBox.addEventListener("release", this, this.__blToggle)
         host.moveTo(4, y + 26)
-        host.lineTo(407, y + 26)
+        host.lineTo(455, y + 26)
         i = i + 1
     if len(this.__blRows) == 0:
         _global.__blText(host, "empty", "Чёрный список пуст", 8, 62, 390, 24, "left")
     status = this.__blStatus
     if this.__blPending:
         status = "Загрузка…"
-    _global.__blText(host, "status", status, 8, 97 + i * 28, 392, 40, "left")
+    _global.__blText(host, "status", status, 8, 97 + i * 28, 440, 40, "left")
     this.scrollPan.setPosition(0, 0)
     this.scrollPan.chekSize()
     this.__blBusy(this.__blPending)
@@ -199,6 +225,14 @@ def __blKill():
     this.__blDead = True
     this.__blXMC.removeEventListener("bl", this, this.__blReply)
     this.bookmark3_btn.removeEventListener("release", this, this.selectBookMark)
+    this.__blWindowBack.removeMovieClip()
+    this.__blWindowFront.removeMovieClip()
+    if this.__blBackPixels:
+        this.__blBackPixels.dispose()
+        this.__blBackPixels = None
+    if this.__blFrontPixels:
+        this.__blFrontPixels.dispose()
+        this.__blFrontPixels = None
     if this.__blDialog:
         this.__blDialog.removeEventListener("click", this, this.__blPromptDone)
         lol.core.SceneShifter.closeWindow("query")
@@ -238,7 +272,7 @@ def patches(Asm, undef):
                if name in ('__blPage', '__blDraw', '__blBusy', '__blSend', '__blReply', '__blAdd',
                            '__blRemove', '__blPrompt', '__blPromptDone', '__blToggle')]
     globals_ = [(name, params, body) for name, params, body in functions
-                if name in ('__blText', '__blButton')]
+                if name in ('__blText', '__blButton', '__blWideSkin')]
     return dict(globals=globals_, methods=methods, wraps=tuple(wraps))
 
 
@@ -263,7 +297,20 @@ def artwork(tags):
             yield payload[at:end].decode(), ident
             at = end + 1
 
-    owned = {'__blBookmark', '__blBookmarkHit', '__blButton', '__blAddButton',
+    # Retain an unmodified template so rebuilds can restore, then reapply,
+    # the background-only patch without accumulating window changes.
+    original_links = {name: ident for code, payload, _ in tags if code == 56
+                      for name, ident in exports(payload)}
+    original_id = original_links.get('__blSettingsOriginal')
+    settings_id = original_links['settingsInterface']
+    if original_id is not None:
+        original = next(p for c, p, _ in tags if c == 39
+                        and struct.unpack_from('<H', p)[0] == original_id)
+        tags = [(c, struct.pack('<H', settings_id) + original[2:], h)
+                if c == 39 and struct.unpack_from('<H', p)[0] == settings_id else (c,p,h)
+                for c,p,h in tags]
+    owned = {'__blSettingsOriginal', '__blBackSkinSource', '__blFrontSkinSource',
+             '__blBookmark', '__blBookmarkHit', '__blButton', '__blAddButton',
              '__blRemoveButton', '__blTabMask', '__blTabChrome', '__blTabBody',
              '__blTabCaption', '__blButtonUp', '__blClearCaption',
              '__blAddCaption', '__blRemoveCaption'}
@@ -304,6 +351,25 @@ def artwork(tags):
         used.add(ident)
         ids[name] = ident
     added = []
+    original = sprites[settings_id]
+    settings_children = w.split_tags(b'\x08\0\0\0\0\0' + original[4:])
+    added.append((39, struct.pack('<H', ids['__blSettingsOriginal']) + original[2:], True))
+    # Exact native layering: back below tabs, front above their underlays but
+    # below click targets. The invisible drag area remains the original bg clip.
+    def depth(record):
+        return struct.unpack_from('<H', record[1], 1)[0] if record[0] == 26 else None
+
+    for name, depths in (('__blBackSkinSource', {26}),
+                          ('__blFrontSkinSource', {60,85,86,92})):
+        children = [t for t in settings_children if depth(t) in depths]
+        if len(children) != len(depths):
+            raise ValueError('Unexpected native settings-window layers')
+        children += [(1, b'', False), (0, b'', False)]
+        added.append((39, struct.pack('<HH', ids[name], 1) + w.join_tags(b'', children), True))
+    children = [t for t in settings_children if depth(t) not in {26,85,86,92}]
+    patched = original[:4] + w.join_tags(b'', children)
+    clean = [(c, patched, h) if c == 39 and struct.unpack_from('<H',p)[0] == settings_id
+             else (c,p,h) for c,p,h in clean]
 
     def matrix(a=20, d=20, x=0, y=0):
         bw = BitWriter()
@@ -362,7 +428,7 @@ def artwork(tags):
     for native in (671, 672, 673):
         if skin.count(b'\x43' + struct.pack('<H', native)) == 0:
             raise ValueError('Unexpected native settings-tab artwork')
-    width = 42
+    width = 56
     rectangles('__blTabMask', (0, width*20, -80, 500), [b'\0\0\0\0'],
                [(1, 0, -80, width*20, 500)])
     rectangles('__blTabChrome', (0, width*20, 0, 500),
@@ -388,7 +454,8 @@ def artwork(tags):
         return (26, b'\x06' + struct.pack('<HH', 11, ids[name])
                 + matrix(a=1, d=1, y=y*20), True)
 
-    caption('__blTabCaption', 'ЧС', width)
+    # Compensate the native textfield bearing without moving its bounds.
+    caption('__blTabCaption', 'ЧС', width - 4)
     replacements = {1: '__blTabMask', 6: '__blTabChrome', 9: '__blTabBody'}
     children = []
     for code, payload, long_header in tab_children:

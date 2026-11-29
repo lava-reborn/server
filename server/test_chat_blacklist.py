@@ -112,5 +112,90 @@ class ChatBlacklist(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.items_of(owner), before)
 
 
+    def test_world_trade_and_location_handlers_filter_only_the_owners_incoming_messages(self):
+        self.update(self.a, self.b, public=1, private=0)
+        for channel, group in (('location', 0), ('trade', 4), ('world', 6)):
+            with self.subTest(channel=channel):
+                self.clear()
+                self.b.cmd_userMsg(dict(group=group, entry='Hidden from owner'))
+                self.assertEqual(self.a.writer.frames, [])
+                self.assertEqual(self.b.writer.frames, [('cmdAck', dict(res=0))])
+                self.assertEqual(self.c.writer.frames, [('userMsg', dict(
+                    group=group, nick=self.b.nick, entry='Hidden from owner',
+                    **{'from': self.b.pid}))])
+                # A different author in the same channel remains visible.
+                self.clear()
+                self.c.cmd_userMsg(dict(group=group, entry='Visible author'))
+                self.assertEqual(self.a.writer.frames[0][1]['entry'], 'Visible author')
+
+    def test_clearing_public_checkbox_restores_each_public_route_without_removing_entry(self):
+        self.update(self.a, self.b)
+        self.a.handle('bl', dict(op='set', nick=self.b.nick, public=0, private=1, req=3))
+        for group in (0, 4, 6):
+            with self.subTest(group=group):
+                self.clear()
+                self.b.cmd_userMsg(dict(group=group, entry='Public enabled again'))
+                self.assertEqual(self.a.writer.frames[0][1]['entry'], 'Public enabled again')
+        self.assertTrue(self.a.chat_blacklist.blocks(self.b.char_id, private=True))
+
+    def test_clearing_private_checkbox_restores_both_directions_but_keeps_public_ignore(self):
+        self.update(self.a, self.b)
+        self.a.handle('bl', dict(op='set', nick=self.b.nick, public=1, private=0, req=3))
+        for sender, recipient in ((self.a, self.b), (self.b, self.a)):
+            with self.subTest(sender=sender.nick):
+                self.clear()
+                sender.cmd_userMsg(dict(to=recipient.nick, entry='Private enabled again'))
+                self.assertEqual(sender.writer.frames, [('cmdAck', dict(res=0))])
+                self.assertEqual(recipient.writer.frames[0][1]['entry'], 'Private enabled again')
+                self.assertEqual(self.c.writer.frames, [])
+        self.assertTrue(self.a.chat_blacklist.blocks(self.b.char_id))
+
+    def test_offline_ignored_recipient_still_cannot_be_messaged_by_owner(self):
+        self.update(self.a, self.b, public=0, private=1)
+        with patch.object(server.ONLINE, 'by_nick', return_value=None):
+            self.a.cmd_userMsg(dict(to=self.b.nick.swapcase(), entry='Blocked while offline'))
+        self.assertEqual(self.a.writer.frames, [('cmdAck', dict(res=9, blocked=1))])
+        self.assertEqual(self.b.writer.frames, [])
+        self.assertEqual(self.c.writer.frames, [])
+
+    def test_removing_entry_restores_public_and_private_delivery(self):
+        self.update(self.a, self.b)
+        self.a.handle('bl', dict(op='remove', nick=self.b.nick, req=3))
+        for group in (0, 4, 6):
+            self.clear()
+            self.b.cmd_userMsg(dict(group=group, entry='Removed from blacklist'))
+            self.assertEqual(self.a.writer.frames[0][1]['entry'], 'Removed from blacklist')
+        for sender, recipient in ((self.a, self.b), (self.b, self.a)):
+            self.clear()
+            sender.cmd_userMsg(dict(to=recipient.nick, entry='Private restored'))
+            self.assertEqual(sender.writer.frames, [('cmdAck', dict(res=0))])
+            self.assertEqual(recipient.writer.frames[0][1]['entry'], 'Private restored')
+
+    def test_fresh_session_manager_loads_saved_flags_before_public_and_private_delivery(self):
+        self.update(self.a, self.b)
+        self.a.chat_blacklist = chat_blacklist.Blacklist(self.a, self.store)
+        for group in (0, 4, 6):
+            self.clear()
+            self.b.cmd_userMsg(dict(group=group, entry='Still ignored after reload'))
+            self.assertEqual(self.a.writer.frames, [])
+            self.assertEqual(self.c.writer.frames[0][1]['entry'], 'Still ignored after reload')
+        self.clear()
+        self.b.cmd_userMsg(dict(to=self.a.nick, entry='Still blocked after reload'))
+        self.assertEqual(self.b.writer.frames, [('cmdAck', dict(res=9, blocked=1))])
+        self.assertEqual(self.a.writer.frames, [])
+
+
+    def test_map_location_chat_also_filters_ignored_sender(self):
+        self.update(self.a, self.b, public=1, private=0)
+        world_chat = rooms.GlobalMapRoom(10)
+        world_chat.seen = {seat:set() for seat in self.case.players}
+        for seat in self.case.players:
+            seat.on_map = True
+        with patch.object(server, 'GMAP', world_chat):
+            self.b.cmd_userMsg(dict(group=0, entry='Nearby on global map'))
+        self.assertEqual(self.a.writer.frames, [])
+        self.assertEqual(self.c.writer.frames[0][1]['entry'], 'Nearby on global map')
+
+
 if __name__ == '__main__':
     run_cases(ChatBlacklist)
