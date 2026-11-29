@@ -51,6 +51,7 @@ import eden_harvest
 import eden_ground
 import effects
 import events
+import foliage
 import holdings
 import inventory
 import item_templates
@@ -711,7 +712,7 @@ def bullet_offset(cone, dist, rng=None):
 THROUGH_TYPES = frozenset((items.RIFLE, items.MACHINEGUN))
 THROUGH_SHARE = 0.5
 COVER_SHARE = 1.0 / 3
-BUSH_DAMAGE_SHARE = .75
+BUSH_DAMAGE_NUMERATOR, BUSH_DAMAGE_DENOMINATOR = foliage.damage_ratio()
 
 
 def on_target(offset, window=TARGET_SIZE):
@@ -3616,8 +3617,8 @@ class RoomCombat:
                 # Foliage absorbs damage once per bullet, not once per hex.
                 # A bush beyond this body cannot protect it from the shot.
                 if bush_hits and bush_hits[0] <= d:
-                    dmg = max(1, int(dmg * BUSH_DAMAGE_SHARE)) if dmg > 0 else 0
-                    st_dmg = max(1, int(st_dmg * BUSH_DAMAGE_SHARE)) if st_dmg > 0 else 0
+                    dmg = max(1, dmg * BUSH_DAMAGE_NUMERATOR // BUSH_DAMAGE_DENOMINATOR) if dmg > 0 else 0
+                    st_dmg = max(1, st_dmg * BUSH_DAMAGE_NUMERATOR // BUSH_DAMAGE_DENOMINATOR) if st_dmg > 0 else 0
                 h, s = self.bullet_damage(shooter, body, weapon, dmg, st_dmg, crit, rec[3])
                 h, s = ammunition_damage(weapon, h, s, rec[3])
                 if body not in machinegun_limits:

@@ -1059,8 +1059,10 @@ class ReleaseCatalogue(unittest.TestCase):
                 continue
             tested += 1
             for field in ('hp_max', 'sp_max'):
-                self.assertEqual(getattr(current, field),
-                                 max(getattr(original, field), round(source[field] / 1.5)))
+                expected = max(getattr(original, field), round(source[field] / 1.5))
+                if field == 'hp_max' and current.can_attack:
+                    expected = max(expected, {15: 400, 16: 430, 17: 460, 18: 490}.get(current.level, 0))
+                self.assertEqual(getattr(current, field), expected)
                 self.assertGreaterEqual(getattr(current, field), getattr(original, field))
             # Fresh instances cannot compound the reduction or edit the simulator.
             self.assertEqual(mobs.MobStats(int(key)).hp_max, current.hp_max)

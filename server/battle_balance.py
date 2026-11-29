@@ -229,7 +229,8 @@ def prepare_world_boss_defence(rc, target=None):
                 and mob.stats.role in ('mob', 'animal', 'turret') and mob.stats.can_attack]
     highest = max((stats.level for stats in ordinary), default=None)
     peers = [stats for stats in ordinary if stats.level == highest]
-    ceiling = ((highest, max(stats.armor for stats in peers), max(stats.crit_evade for stats in peers))
+    ceiling = ((highest, max(getattr(stats, 'world_boss_reference_armor', stats.armor)
+                             for stats in peers), max(stats.crit_evade for stats in peers))
                if peers else None)
     for mob in targets:
         mob._world_boss_defence_ceiling = ceiling
@@ -619,6 +620,30 @@ def ordinary_mob_reference():
 
 
 @lru_cache(maxsize=1)
+def ordinary_mob_defence():
+    """Approved HP/armour tuning after the common pool reduction, world mobs only."""
+    raw = json.loads(PATH.with_name('combat_balance.json').read_text(encoding='utf-8'))
+    if raw['source_commit'] != data()['source_commit']:
+        raise ValueError('Mob defence and equations have different sources')
+    rows = raw.get('ordinary_mob_defence', {})
+    if not isinstance(rows, dict):
+        raise ValueError('Invalid ordinary mob defence table')
+    result = {}
+    for key, row in rows.items():
+        mob_level = int(key)
+        if (str(mob_level) != key or not 1 <= mob_level <= 20
+                or not isinstance(row, dict) or not row or set(row) - {'hp_max', 'armor_mult'}):
+            raise ValueError('Invalid ordinary mob defence: ' + str(key))
+        hp, armour = row.get('hp_max'), row.get('armor_mult', 1)
+        if ('hp_max' in row and (type(hp) is not int or hp <= 0)
+                or isinstance(armour, bool) or not isinstance(armour, (int, float))
+                or not math.isfinite(armour) or not 1 <= armour <= 2):
+            raise ValueError('Invalid ordinary mob defence values: ' + key)
+        result[mob_level] = MappingProxyType(dict(row))
+    return MappingProxyType(result)
+
+
+@lru_cache(maxsize=1)
 def mob_weapons():
     """Existing plain A items, indexed once by NPC class and required level."""
     import items
@@ -841,6 +866,12 @@ def configure_mob(stats, *, health_scale=1, damage_scale=1, site=False):
     # Even creatures absent from the simulator retain the original pool floor.
     stats.hp_max = max(original_hp, round(stats.hp_max * health_scale / MOB_BALANCE_DIVISOR))
     stats.sp_max = max(original_sp, round(stats.sp_max * health_scale / MOB_BALANCE_DIVISOR))
+    if reference is not None:
+        # Preserve SP, bosses, animals, site copies and weapon damage budgets.
+        defence = ordinary_mob_defence().get(stats.level, {})
+        stats.hp_max = max(stats.hp_max, defence.get('hp_max', stats.hp_max))
+        stats.world_boss_reference_armor = stats.armor
+        stats.armor = round(stats.armor * defence.get('armor_mult', 1), 6)
     # A calibrated profile must not turn a native melee fighter into a gunner.
     if getattr(stats, 'melee_only', False):
         stats.weapon_class, stats.ranged = 'knife', False
