@@ -11,6 +11,7 @@ extra byte follows, and 8 for mob spawns, whose last four characters are the
 type id. A hex cell's number is gy * width + gx.
 """
 import json
+import foliage
 import math
 import eden_map
 import os
@@ -120,129 +121,9 @@ def _chunks(txt, tag, step):
     return [s[i:i + step] for i in range(0, len(s) - step + 1, step)]
 
 
-# Collision footprints, not the artwork's depth-sorting front. This round
-# bush was checked against its SWF and repeated original XML placements.
-# Other vegetation includes palms, trees and mixed scenery, so unknown
-# assets keep their existing obstruction. Library exports need the library
-# in the key: the same plant id can depict different objects there.
-_BUSH_FOOTPRINTS = {
-    ("ext", "", "LN_plant32.png"): ((-1, -1, "2"), (0, -1, "2"),
-        (-1, 0, "2"), (0, 0, "3"), (1, 0, "2"),
-        (-1, 1, "2"), (0, 1, "2")),
-}
-
-# Sides-library foliage, checked against the exported artwork and repeated
-# isolated collision components in original coast XMLs 17-24, 38-39, 54-57.
-# These are collision shapes, never sprite fronts or artwork bounding boxes.
-# Native low-plant height variants use one material code from 2, 3 or 4.
-# Prefer the complete larger shape where an original has two variants.
-_SIDE_BUSH_SHAPES = {
-    1: (((-1, 1), (0, -1), (0, 0), (1, 0)), ((-1, 1), (0, 0), (1, 0))),
-    2: (((0, -1), (0, 0), (1, 0)), ((0, 0), (1, 0))),
-    3: (((0, 0),),),
-    4: (((0, 0), (0, 1)), ((0, 0), (1, 0))),
-    5: (((-1, -1), (0, -2), (0, -1), (0, 0)), ((-1, -1), (0, -1), (0, 0))),
-    6: (((-1, -1), (0, -2), (0, -1), (0, 0)), ((-1, -1), (0, -1), (0, 0))),
-    7: (((0, 0),),), 8: (((0, 0),),), 9: (((0, 0),),), 10: (((0, 0),),),
-    11: (((0, -1), (0, 0), (1, 0)), ((0, 0), (1, 0))),
-    13: (((-1, -1), (-1, 0), (0, -1), (0, 0), (0, 1), (1, 0)),),
-    14: (((-1, -1), (0, -1), (0, 0)),),
-}
-_BUSH_VARIANTS = {
-    ("lib", "Sides", "plant%02d.png" % number):
-        tuple(tuple((dx, dy, "234") for dx, dy in shape) for shape in shapes)
-    for number, shapes in _SIDE_BUSH_SHAPES.items()
-}
-
-
-# Visually checked low vegetation without a tree trunk, rock or building.
-# It must not reserve a hard scenery box over a verified bush, but its own
-# cells remain hard until a separate collision footprint is verified.
-_LOW_VEGETATION = frozenset(
-    [("ext", "", "LN_plant%02d.png" % n) for n in
-     (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 16, 17, 18, 19, 20, 21, 22, 23, 26, 27, 31)]
-    + [("ext", "", "LN_CornPlant.png")]
-    + [("lib", library, "plant%02d.png" % n) for library, numbers in {
-        "Desert": (1, 2, 3, 4, 5),
-        "Sides": (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15),
-        "TrueSandDesert": (1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20),
-    }.items() for n in numbers]
-    + [("lib", "OW_Jungle_2", name) for name in ("bush1.png", "bush2.png")]
-    + [("lib", "Bandit_camp3", "grass%d.png" % n) for n in (1, 2, 3)]
-    + [("lib", "Noob_Zone_Nord", "plant%d.png" % n) for n in (1, 2, 3, 4, 5, 6, 7)])
-
-
 def _bush_cells(txt, attrs, width, height):
-    """Verified soft cover, counted once when loading a location.
-
-    A complete collision template is required. Codes changed by overlapping
-    walls/scenery stay hard. Unknown sprites reserve a conservative box of
-    their front and anchor; front is never used as a bush footprint. Row
-    bitmasks avoid expanding large artwork boxes into thousands of cells.
-    """
-    codes = {}
-    for c in _chunks(txt, "obstacles", 5):
-        point = int(c[:2], 16), int(c[2:4], 16)
-        codes.setdefault(point, set()).add(c[4].lower())
-    candidates, hard = [], {}
-
-    def reserve(points):
-        if not points:
-            return
-        left = max(0, min(x for x, _y in points))
-        right = min(width - 1, max(x for x, _y in points))
-        if right < left:
-            return
-        mask = ((1 << (right - left + 1)) - 1) << left
-        for y in range(max(0, min(y for _x, y in points)),
-                       min(height - 1, max(y for _x, y in points)) + 1):
-            hard[y] = hard.get(y, 0) | mask
-
-    try:
-        for match in re.finditer(r"<sprite\b([^>]*)>(.*?)</sprite>", txt, re.S):
-            at = dict(re.findall(r'(\w+)="([^"]*)"', match.group(1)))
-            kind = at.get("type") or "lib"
-            key = kind, attrs.get("library", "") if kind != "ext" else "", at.get("id", "")
-            native = _BUSH_FOOTPRINTS.get(key)
-            templates = (native,) if native is not None else _BUSH_VARIANTS.get(key, ())
-            anchors = "".join(match.group(2).split())
-            front = "".join(at.get("front", "").split())
-            if len(anchors) % 4 or len(front) % 4:
-                return frozenset()
-            if key in _LOW_VEGETATION and not templates:
-                continue
-            for i in range(0, len(anchors), 4):
-                ax, ay = int(anchors[i:i + 2], 16), int(anchors[i + 2:i + 4], 16)
-                complete = False
-                attempted = []
-                for template in templates:
-                    footprint = [(ax + dx + (1 if ay % 2 and dy % 2 else 0), ay + dy, code)
-                                 for dx, dy, code in template]
-                    attempted.extend((x, y) for x, y, _code in footprint)
-                    if all(0 <= x < width and 0 <= y < height
-                           and len(codes.get((x, y), ())) == 1
-                           and next(iter(codes[x, y])) in code
-                           for x, y, code in footprint):
-                        candidates.append([(x, y) for x, y, _code in footprint])
-                        complete = True
-                        break
-                if complete:
-                    continue
-                # A partial plant keeps every possible collision cell hard,
-                # including cells outside its unrelated depth-sorting front.
-                reserve(attempted)
-                points = [(ax, ay)]
-                # The client replaces a one-cell depth front with the
-                # anchor, including legacy front="0000" declarations.
-                for j in range(0, len(front) if len(front) > 4 else 0, 4):
-                    dx, dy = int(front[j:j + 2], 16) - 128, int(front[j + 2:j + 4], 16) - 128
-                    points.append((ax + dx + (1 if ay % 2 and dy % 2 else 0), ay + dy))
-                reserve(points)
-    except ValueError:
-        return frozenset()
-    return frozenset(y * width + x for footprint in candidates
-                     if not any(hard.get(y, 0) & (1 << x) for x, y in footprint)
-                     for x, y in footprint)
+    """Approved low plants pass shots; their movement grid stays unchanged."""
+    return foliage.cells(txt, attrs, width, height)
 
 
 # A location id is not always a file number. SSEmulator.getLocDescription

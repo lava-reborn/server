@@ -2,6 +2,7 @@
 // No updater, production credentials or remote game endpoint are used here.
 using System;
 using System.ComponentModel;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -22,9 +23,10 @@ static class TesterLauncher
 
     static Form window;
     static Label status, detail;
-    static Button play;
+    static Button play, another;
     static Meter progress;
     static Process backend, game;
+    static readonly List<Process> games = new List<Process>();
     static System.Windows.Forms.Timer timer;
     static string root, instance;
     static bool ready, polling, failed;
@@ -129,6 +131,9 @@ static class TesterLauncher
             play.ForeColor = Theme.OnAccent;
             play.Enabled = false;
             play.Click += delegate { Play(); };
+            another = AddButton("Ещё окно", 584, 200);
+            another.Enabled = false;
+            another.Click += delegate { LaunchGame(true); };
             AddButton("Аккаунты", 324, 240).Click += delegate {
                 try
                 {
@@ -150,7 +155,8 @@ static class TesterLauncher
                     catch (IOException) { }
                     backend.Dispose();
                 }
-                if (game != null) game.Dispose();
+                foreach (Process client in games) client.Dispose();
+                games.Clear();
             }
         }
     }
@@ -180,6 +186,7 @@ static class TesterLauncher
     {
         failed = true;
         play.Enabled = false;
+        another.Enabled = false;
         status.ForeColor = Theme.Red;
         status.Text = message;
     }
@@ -218,14 +225,13 @@ static class TesterLauncher
             if (!failed) Fail("Локальный сервер остановлен. Подробности — в state/startup.log.");
             return;
         }
-        if (game != null && game.HasExited)
-        {
-            game.Dispose();
-            game = null;
-            status.Text = "Клиент закрыт. Серверы готовы к повторному входу.";
-        }
-        // Preparation now finishes in the launcher, before Flash is opened.
-        play.Enabled = ready && game == null && !failed;
+        int before = games.Count;
+        int live = LiveGames();
+        if (before > 0 && live == 0)
+            status.Text = "Клиенты закрыты. Серверы готовы к повторному входу.";
+        // All clients share this launcher's one isolated backend.
+        play.Enabled = ready && live == 0 && !failed;
+        another.Enabled = ready && live > 0 && !failed;
         if (!ready && !failed && startup.Elapsed.TotalMinutes > 10)
             Fail("Подготовка затянулась. Подробности — в state/http.log.");
         if (ready || failed || polling) return;
@@ -261,9 +267,10 @@ static class TesterLauncher
                     {
                         ready = true;
                         status.Text = "Готово. Можно запускать игру.";
-                        detail.Text = "Ресурсы подготовлены.\n\nЗакройте игру и снова нажмите «Играть» для повторного входа.\n\n" +
+                        detail.Text = "Ресурсы подготовлены.\n\nКнопка «Ещё окно» открывает дополнительный клиент на этом же сервере.\n\n" +
                                       "Чтобы остановить локальные серверы, закройте лаунчер.";
-                        play.Enabled = game == null;
+                        play.Enabled = LiveGames() == 0;
+                        another.Enabled = games.Count > 0;
                     }
                 });
             }
@@ -271,18 +278,34 @@ static class TesterLauncher
         });
     }
 
-    static void Play()
+    static int LiveGames()
     {
-        if (!ready || failed || (game != null && !game.HasExited)) return;
+        for (int i = games.Count - 1; i >= 0; i--)
+        {
+            if (!games[i].HasExited) continue;
+            games[i].Dispose();
+            games.RemoveAt(i);
+        }
+        game = games.Count > 0 ? games[games.Count - 1] : null;
+        return games.Count;
+    }
+
+    static void Play() { LaunchGame(false); }
+
+    static void LaunchGame(bool additional)
+    {
+        if (!ready || failed || (!additional && LiveGames() > 0)) return;
         try
         {
             game = Process.Start(new ProcessStartInfo(Path.Combine(root, "player\\flashplayer_32_sa.exe"),
                 "\"http://127.0.0.1:18080/res/main.swf?vversion=1\"") {
                 WorkingDirectory = root, UseShellExecute = false
             });
+            games.Add(game);
             FlashContextMenu.Watch(game);
             play.Enabled = false;
-            status.Text = "Игра запущена.";
+            another.Enabled = true;
+            status.Text = "Открыто окон игры: " + games.Count;
         }
         catch (Win32Exception error) { status.Text = "Не удалось открыть игру: " + error.Message; }
     }
@@ -291,14 +314,16 @@ static class TesterLauncher
     {
         if (closing) return;
         closing = true;
-        if (game != null && !game.HasExited)
+        LiveGames();
+        foreach (Process client in games)
         {
-            game.CloseMainWindow();
-            if (!game.WaitForExit(3000))
+            if (client.HasExited) continue;
+            client.CloseMainWindow();
+            if (!client.WaitForExit(3000))
             {
                 closing = false;
                 args.Cancel = true;
-                MessageBox.Show("Сначала закройте окно игры, чтобы сохранить прогресс.");
+                MessageBox.Show("Сначала закройте все окна игры, чтобы сохранить прогресс.");
                 return;
             }
         }

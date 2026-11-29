@@ -701,11 +701,14 @@ def check_container(label, version, body):
         # except our marked DoAction and new bitmap must remain identical.
         w.patch_ceiling(original, 3840, 2160)
         from reflash_art import without_artwork as without_reflash_artwork
+        from reflash_art import artwork as reflash_artwork
+        from blacklist_client import artwork as blacklist_artwork
         keep = lambda tags: [t for t in without_reflash_artwork(w.without_online_art(tags))
                              if not (t[0] == 12 and w.MARK.encode() in t[1])]
-        check(label + ": the patch preserves all artwork and unrelated scripts",
-              keep(actual) == keep(chat_tabs.artwork(without_reflash_artwork(
-                  w.without_online_art(original)))), True)
+        expected = blacklist_artwork(reflash_artwork(chat_tabs.artwork(
+            without_reflash_artwork(w.without_online_art(original)))))
+        check(label + ": the patch preserves unrelated artwork and scripts outside approved UI patches",
+              keep(actual) == keep(expected), True)
 
 
 def fixture():

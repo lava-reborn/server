@@ -243,9 +243,12 @@ check("the counter is shot over in the six ranges and nowhere else: not in the o
 _l141 = world.location(141)
 _pairs = [(a, b) for a in range(0, _l141.width * _l141.height, 97)
           for b in range(13, _l141.width * _l141.height, 389)]
-check("  ..and elsewhere a shot's wall is line_of_fire's, pair for pair (%d pairs in 141)"
+# Approved bushes are shot through; all other native obstacles still stop fire.
+_hard141 = SimpleNamespace(width=_l141.width, height=_l141.height,
+                           obstacles=_l141.obstacles - _l141.bushes)
+check("  ..and outside the range only approved bushes are shot through, pair for pair (%d pairs in 141)"
       % len(_pairs),
-      [p for p in _pairs if combat.shot_wall(_l141, *p) != mobs.line_of_fire(_l141, *p)], [])
+      [p for p in _pairs if combat.shot_wall(_l141, *p) != mobs.line_of_fire(_hard141, *p)], [])
 q626 = stood(room(626))
 check("the quarry's stones stand in its pits, the control panel does not",
       (q626[977], q626[2022]), (18, 0))

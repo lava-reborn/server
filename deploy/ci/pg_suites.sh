@@ -62,6 +62,8 @@ SUITES+=(effect_clock_storage)
 SUITES+=(eden_ticket_storage)
 # Legacy parcel/auction gift-class migration and rollback.
 SUITES+=(hand_gift_storage)
+# Event-bound prison armbands use durable expiry and transactional quarantine.
+SUITES+=(prison_armband_storage)
 mkdir -p "$OUT"
 : > "$OUT/results"
 rm -f "$OUT/results.rerun"

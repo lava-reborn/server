@@ -393,7 +393,7 @@ try:
            [(159, DN_STATION)]))
     w = sched.window("prison_dn")
     check("  ..the uprising at the label's 13:00, 17:00 and 21:00 for half an hour, the gates"
-          " from a quarter before, the medics for the last five minutes",
+          " from a quarter before, the medics during minutes 30-40",
           (w.why.startswith("RECOVERED"), sorted(raw_w for raw_w in
                                                   json.load(open(events.schedule_path(),
                                                                  encoding=ENC))["windows"]
@@ -401,7 +401,7 @@ try:
            json.load(open(events.schedule_path(), encoding=ENC))["windows"]["prison_dn"]
            ["daily"],
            [(sched.gates[t][0].name, sched.gates[t][1]) for t in (632, 634, 635, 636)]),
-          (True, ["prison_dn", "prison_dn_gates", "prison_dn_medics"],
+          (True, ["prison_dn", "prison_dn_finish", "prison_dn_gates", "prison_dn_medics"],
            ["13:00", "17:00", "21:00"],
            [("prison_dn_gates", "both")] * 3 + [("prison_dn_gates", "hand_in")]))
     check("  ..the prisoners and the godfather drop the armband in 620-622, one each, and the"

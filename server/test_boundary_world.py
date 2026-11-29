@@ -1,5 +1,6 @@
 import copy,hashlib,json,unittest,tempfile
 from pathlib import Path
+from types import SimpleNamespace as NS
 from unittest.mock import patch
 import boundary_world as b
 
@@ -68,5 +69,47 @@ class BoundaryWorld(unittest.TestCase):
                 self.assertEqual(b.validation_problems({98:(0,98,'guard')}),[])
                 self.doc['cells']['4,4']['spawns']=[(0,98)]
                 self.assertTrue(any('obstacle' in s for s in b.validation_problems({98:(0,98,'guard')})))
+
+    def test_open_rock_scene_does_not_project_local_obstacles_onto_global_map(self):
+        record=self.doc['cells']['4,4']
+        record.update(no_map=False,global_entry=True)
+        # Reading local XML here used to project an invisible wall onto the map.
+        with patch('world.location',side_effect=AssertionError('No local geometry on the global map')):
+            for end in ((4.9,4.5),(4.1,4.5),(4.5,4.9),(4.5,4.1)):
+                with self.subTest(end=end):
+                    self.assertTrue(b.point_open(*end))
+                    self.assertEqual(b.clip_walk(4.5,4.5,*end),end)
+
+    def test_restricted_and_special_boundaries_keep_their_native_collision(self):
+        record=self.doc['cells']['4,4']
+        for no_map,global_entry,special in ((True,True,False),(False,False,False),(False,True,True)):
+            record.update(no_map=no_map,global_entry=global_entry)
+            self.doc['regions']={'eden':['4,4']} if special else {}
+            b.regions.cache_clear()
+            native=NS(width=4,height=4,obstacles={10})
+            with self.subTest(no_map=no_map,global_entry=global_entry,special=special), \
+                    patch('world.location',return_value=native) as location:
+                self.assertFalse(b.point_open(4.5,4.5))
+                location.assert_called_once_with(32772)
+                self.assertEqual(native.obstacles,{10})
+
+    def test_open_rock_still_respects_closed_faces_blockers_and_regions(self):
+        self.doc['cells']['4,4'].update(no_map=False,global_entry=True)
+        for end in ((5.5,4.5),(3.5,4.5),(4.5,5.5)):
+            with self.subTest(end=end):
+                result=b.clip_walk(4.5,4.5,*end)
+                self.assertEqual(tuple(map(int,result)),(4,4))
+        self.doc['regions']={}
+        b.regions.cache_clear()
+        self.assertEqual(b.clip_walk(4.5,4.5,4.5,5.5),(4.5,5.5))
+
+    def test_open_rock_cannot_bypass_the_neighbours_closed_face(self):
+        self.doc['cells']['4,4'].update(no_map=False,global_entry=True,allowed_exits=['E'])
+        self.doc['cells']['5,4']=dict(id=32773,boundary=True,no_map=False,
+                                     global_entry=True,allowed_exits=['E'])
+        result=b.clip_walk(4.5,4.5,5.5,4.5)
+        self.assertLess(result[0],5)
+        self.doc['cells']['5,4']['allowed_exits'].append('W')
+        self.assertEqual(b.clip_walk(4.5,4.5,5.5,4.5),(5.5,4.5))
 
 if __name__=='__main__':unittest.main()

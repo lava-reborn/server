@@ -72,7 +72,8 @@ class BossLocalResistance(unittest.TestCase):
                     highest = max(st.level for st in ordinary)
                     peers = [st for st in ordinary if st.level == highest]
                     self.assertEqual(mob._world_boss_defence_ceiling,
-                                     (highest, max(st.armor for st in peers), max(st.crit_evade for st in peers)))
+                                     (highest, max(getattr(st, 'world_boss_reference_armor', st.armor)
+                                                   for st in peers), max(st.crit_evade for st in peers)))
                     self.assertLessEqual(balance.target_defence_level(mob, True), min(mob.stats.level - 2, highest))
                     checked += 1
                 else:

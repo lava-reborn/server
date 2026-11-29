@@ -51,6 +51,8 @@ import eden_harvest
 import eden_ground
 import effects
 import events
+import prison_armbands
+import foliage
 import holdings
 import inventory
 import item_templates
@@ -711,7 +713,7 @@ def bullet_offset(cone, dist, rng=None):
 THROUGH_TYPES = frozenset((items.RIFLE, items.MACHINEGUN))
 THROUGH_SHARE = 0.5
 COVER_SHARE = 1.0 / 3
-BUSH_DAMAGE_SHARE = .75
+BUSH_DAMAGE_NUMERATOR, BUSH_DAMAGE_DENOMINATOR = foliage.damage_ratio()
 
 
 def on_target(offset, window=TARGET_SIZE):
@@ -2600,13 +2602,23 @@ class Fighter:
         if rc is None or not self.sess.char_id:
             return
         inv = self.sess.inv
-        losses = death_losses(inv.rows(), inv.locked)
-        if not losses:
-            return
+        rows = inv.rows()
+        losses = death_losses(rows, inv.locked)
         # None moves the row whole; a number splits that many pieces off.
         plan = [(row, None if n >= pieces_of(row) else n) for row, n in losses]
-        ground = self.store.drop_items(self.sess.char_id, plan, LOOT_OWNER,
-                                       inventory.BAG)
+        if any(row['type_id'] == prison_armbands.TYPE for row in rows):
+            try:
+                plan, ground = prison_armbands.death_drop(inv, plan)
+            except storage.CommitError:
+                inv.close_after_uncertain_commit()
+                return
+        else:
+            if not plan:
+                return
+            ground = self.store.drop_items(self.sess.char_id, plan, LOOT_OWNER,
+                                           inventory.BAG)
+        if not plan:
+            return
         if ground is None:
             # A row was no longer as it was read a moment ago, and nothing
             # at all was written: better nothing lost than half a death.
@@ -2698,7 +2710,7 @@ class Fighter:
             self.sess.push_money()
         log.info("  ..    %s resurrects (res_type=%d) and goes home",
                  self.sess.nick, res_type)
-        self.sess.go_home()
+        self.sess.go_home(reason=prison_armbands.DEATH_RESPAWN)
 
     # --- the loot window ------------------------------------------------------
     def open_loot(self, p):
@@ -2761,6 +2773,8 @@ class Fighter:
             self.ack(RES_TOO_FAR)
             return True
         Fighter.stop_movement(self)
+        if rc is not None and prison_armbands.prison_of(getattr(loc, 'id', None)):
+            prison_armbands.expire_ground(rc)
         bag = rc.loot.get(self.loot) if rc is not None else None
         if bag is not None and eden.inside(loc):
             eden_ground.refresh_bag(rc, bag)
@@ -2794,6 +2808,12 @@ class Fighter:
             if inv.total_weight() + inventory.weight_of(row) > inv.carry_limit():
                 self.ack(inventory.RES_OVERLOAD)
                 return True
+            if row['type_id'] == prison_armbands.TYPE:
+                if tuple(parsed[1:]) != (row['type_id'], row['root']):
+                    self.ack(inventory.RES_NOT_FOUND)
+                    return True
+                prison_armbands.pickup(self, bag, [row])
+                return True
             # The ack first: Loot.transferAck moves the item on res=0, and an
             # emptied bag's ss_loot;s_status=0 may only follow it.
             self.ack(inventory.RES_OK)
@@ -2808,7 +2828,8 @@ class Fighter:
                 self.ack(inventory.RES_REFUSED)
                 self.sess.answer(items.WEAPON_UNAVAILABLE)
                 return True
-            if eden.restricted_item(row["type_id"]) or gold_item(row["type_id"]):
+            if (row['type_id'] == prison_armbands.TYPE
+                    or eden.restricted_item(row["type_id"]) or gold_item(row["type_id"])):
                 # A shared ground bag must not bypass gold gear's binding.
                 # Plantation property cannot be handed to another worker or
                 # left behind to outlive its owner's release and cleanup.
@@ -2844,6 +2865,9 @@ class Fighter:
                     > inv.carry_limit():
                 # All or nothing: on res=0 the client moves every item itself.
                 self.ack(inventory.RES_OVERLOAD)
+                return True
+            if any(row['type_id'] == prison_armbands.TYPE for row in rows):
+                prison_armbands.pickup(self, bag, rows)
                 return True
             self.ack(inventory.RES_OK)
             # On res=0 the client moves every item its window shows into
@@ -3616,8 +3640,8 @@ class RoomCombat:
                 # Foliage absorbs damage once per bullet, not once per hex.
                 # A bush beyond this body cannot protect it from the shot.
                 if bush_hits and bush_hits[0] <= d:
-                    dmg = max(1, int(dmg * BUSH_DAMAGE_SHARE)) if dmg > 0 else 0
-                    st_dmg = max(1, int(st_dmg * BUSH_DAMAGE_SHARE)) if st_dmg > 0 else 0
+                    dmg = max(1, dmg * BUSH_DAMAGE_NUMERATOR // BUSH_DAMAGE_DENOMINATOR) if dmg > 0 else 0
+                    st_dmg = max(1, st_dmg * BUSH_DAMAGE_NUMERATOR // BUSH_DAMAGE_DENOMINATOR) if st_dmg > 0 else 0
                 h, s = self.bullet_damage(shooter, body, weapon, dmg, st_dmg, crit, rec[3])
                 h, s = ammunition_damage(weapon, h, s, rec[3])
                 if body not in machinegun_limits:
@@ -3930,6 +3954,7 @@ class RoomCombat:
                 bag.uniqs.append(r["uniq"])
             bag.until[r["uniq"]] = until[r["uniq"]]
         eden_ground.remember(self, bag, rows)
+        prison_armbands.register_ground(self)
         self.arm_bag(bag)
 
     def arm_bag(self, bag):
@@ -4015,11 +4040,16 @@ class RoomCombat:
                               scanner_multiplier=getattr(mob, "scanner_multiplier", 1),
                               box_player_kill=getattr(mob, 'box_player_kill', False),
                               box_weapon_type=getattr(mob, 'box_weapon_type', None))
-        extra = events.loot(self.room.loc.id, mob.type_id, RNG) + production.yield_of(mob.type_id)
+        # The single scheduled armband is independent of every random loot multiplier.
+        native = [(t, n) for t, n in native if t != prison_armbands.TYPE]
+        band_time = prison_armbands.clock()
+        band_event = prison_armbands.event_for(self.room.loc.id, band_time)
+        extra = events.loot(self.room.loc.id, mob.type_id, RNG, now=band_time) + production.yield_of(mob.type_id)
         extra = [(t, n) for t, n in extra if thing or not mob_equipment_loot.kind_of(t)
                  or (t in mob.quest_wants and mobs.personal_quest_item(t))]
         for type_id, count in native + extra:
-            if (restricted and not (mob.stats.role == 'boss' and type_id in items.GOLD_INGOTS)
+            if (restricted and type_id != prison_armbands.TYPE
+                    and not (mob.stats.role == 'boss' and type_id in items.GOLD_INGOTS)
                     and (type_id not in mob.quest_wants or not mobs.personal_quest_item(type_id))):
                 continue
             if items.out_of_game(type_id) or items.acquisition_blocked(type_id):
@@ -4042,7 +4072,13 @@ class RoomCombat:
                 if not thing and not (type_id in mob.quest_wants and mobs.personal_quest_item(type_id)):
                     fields.update(mob_equipment_loot.worn_fields(type_id, RNG))
                 root = fields.pop("root")
-                rows.append(self.store.create_item(LOOT_OWNER, type_id, root, **fields))
+                if type_id == prison_armbands.TYPE:
+                    with storage.atomic(self.store.db):
+                        row = self.store.create_item(LOOT_OWNER, type_id, root, **fields)
+                        prison_armbands.bind(self.store, row, band_event)
+                else:
+                    row = self.store.create_item(LOOT_OWNER, type_id, root, **fields)
+                rows.append(row)
                 count -= amount
         return rows
 
@@ -4105,6 +4141,11 @@ class RoomCombat:
         for its details itself; the details are pushed anyway, as on entry.
         One back already, or sent away meanwhile -- a window of events.py
         shut before its respawn came -- is not made again."""
+        if prison_armbands.prison_of(getattr(self.room.loc, 'id', None)):
+            window = events.table().owned.get((self.room.loc.id, mob.type_id))
+            if (window is not None and window.name in prison_armbands.PRISONS
+                    and window.slot(bosses.clock()) != mob.slot):
+                mob.away = True
         if mob.alive or mob.away:
             return
         mob.reset()

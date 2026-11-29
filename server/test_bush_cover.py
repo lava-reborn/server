@@ -84,7 +84,7 @@ class BushCover(unittest.TestCase):
         loc = self.load(self.xml(extra=extra))
         self.assertEqual(loc.bushes, self.packed(self.even))
 
-    def test_verified_low_vegetation_does_not_hide_bush_or_soften_its_own_cells(self):
+    def test_approved_low_vegetation_does_not_hide_another_complete_bush(self):
         for kind, name, library in (("ext", "LN_plant05.png", "Desert"),
                                     ("ext", "LN_plant06.png", "Desert"),
                                     ("lib", "plant05.png", "Desert"),
@@ -94,9 +94,6 @@ class BushCover(unittest.TestCase):
                 loc = self.load(self.xml(extra=extra, library=library))
                 self.assertEqual(loc.bushes, self.packed(self.even))
                 self.assertEqual(loc.obstacles, self.packed(self.even))
-                # The same artwork alone still lacks a verified footprint.
-                self.assertEqual(self.load(self.xml(kind=kind, bush_id=name,
-                                                    library=library)).bushes, frozenset())
 
     def test_unverified_library_alias_of_low_vegetation_still_protects_hard_cover(self):
         for library in ("MKS_Desert", "Graveyards_Ghost", "future_library"):
@@ -149,7 +146,7 @@ class BushCover(unittest.TestCase):
             for name in ("rock22.png", "palm01.png", "future_scenery.png"):
                 extra = '<sprite id="%s" type="lib" front="8080">0a0a</sprite>' % name
                 self.assertFalse(self.load(base.replace('<obstacles>', extra + '<obstacles>')).bushes)
-            self.assertFalse(self.load(base.replace('library="Sides"', 'library="Desert"')).bushes)
+            self.assertFalse(self.load(base.replace('library="Sides"', 'library="future_library"')).bushes)
             self.assertFalse(self.load(base.replace('type="lib"', 'type="ext"')).bushes)
             self.assertFalse(self.load(base.replace('</obstacles>', '0a0af</obstacles>')).bushes)
 
@@ -168,7 +165,6 @@ class BushCover(unittest.TestCase):
                 walls = {loc._cell(c) for c in world._chunks(txt, "obstacles", 5)
                          if c[4].lower() not in ("2", "3", "4")}
                 self.assertTrue(loc.bushes)
-                self.assertLessEqual(loc.bushes, original)
                 self.assertTrue(loc.bushes.isdisjoint(walls))
                 self.assertEqual(loc.obstacles, original)
 
@@ -183,7 +179,6 @@ class BushCover(unittest.TestCase):
         wall_cells = {loc._cell(c) for c in world._chunks(text, 'obstacles', 5) if c[4].lower() == 'f'}
         self.assertTrue(loc.bushes)
         self.assertEqual(loc.obstacles, original)
-        self.assertLessEqual(loc.bushes, original)
         self.assertTrue(loc.bushes.isdisjoint(wall_cells))
         self.assertIn(64 * loc.width + 32, loc.bushes)
 

@@ -1135,12 +1135,27 @@ def served(q, k, line):
     server serves it: the start carries its daily note and any skill goal
     after the original overlay (_say_per_day). What the suites hold the laid
     texts to (every «laid over the table's» check)."""
+    if q.type in (161, 162, 634, 635, 882, 883) and k in (START, NOTFINISH):
+        line = line.replace('они появятся за 5 минут до завершения турнира',
+                            'они появятся после 30 минут боя и останутся на 10 минут')
     if k != START:
         return line
     # Keep restored prison invitation/ride texts aligned with the owner's
     # schedule, including lines loaded from the original text archive.
     line = line.replace("12:00, 16:00 и 23:00", "13:00, 17:00 и 21:00")
     line = line.replace("12:00, 16:00 или 23:00", "13:00, 17:00 или 21:00")
+    if q.type in (161, 162, 634, 635, 882, 883):
+        note = ('<Br><Br>При смерти выпадает не больше 30% повязок, остаток сохраняется '
+                'до конца текущего события. Можно вернуться в ту же тюрьму. '
+                'При добровольном выходе и после ухода медиков остаток исчезает.')
+        if note not in line:
+            line += note
+    if q.type in (158, 161, 162, 634, 635, 636, 882, 883, 884):
+        band = ('от %d-го уровня' % q.level if q.max_level is None
+                else '%d-%d уровни' % (q.level, q.max_level))
+        note = '<Br><Br>Вход в тюрьму: %s.' % band
+        if note not in line:
+            line += note
     line = per_day_start(line, q.per_day)
     if q.complete_skills:
         labels = ("Ближний бой", "Стрельба", "Медицина", "Промышленность")
@@ -1170,11 +1185,7 @@ def _say_per_day():
 
 def _note(q):
     """_say_per_day for one quest."""
-    start = served(q, START, q.texts[START])
-    if start != q.texts[START]:
-        texts = list(q.texts)
-        texts[START] = start
-        q.texts = tuple(texts)
+    q.texts = tuple(served(q, k, text) for k, text in enumerate(q.texts))
 
 
 _say_per_day()

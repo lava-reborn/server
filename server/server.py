@@ -36,6 +36,7 @@ import accounts
 import auction
 import barter
 import bosses
+import chat_blacklist
 import clan_admin
 import clans
 import combat
@@ -45,6 +46,7 @@ import eden
 import eden_map
 import eden_shop
 import events
+import prison_armbands
 import holdings
 import inventory
 import items
@@ -551,6 +553,7 @@ class Session:
         # Letters: mail.py. Needs the directory to push a new letter to an
         # addressee who is online.
         self.mail = mail.Mail(self, STORE, ONLINE)
+        self.chat_blacklist = chat_blacklist.Blacklist(self, STORE)
         # The auction house: auction.py. Letters it files reach whoever is
         # online through the same directory.
         self.auction = auction.Auction(self, STORE, ONLINE)
@@ -589,6 +592,10 @@ class Session:
         talk incomplete until its base skill goals have been reached."""
         if self.closed:
             return
+        if _cmd[0] == "userMsg":
+            restrictions = getattr(self, 'chat_blacklist', None)
+            if restrictions is not None and restrictions.blocks_frame(params):
+                return
         if _cmd[0] == "userMsg" and params.get("from"):
             confined = eden.confined(self)
             group = params.get("group")
@@ -619,6 +626,9 @@ class Session:
         # from here is saved, then overwritten by the new copy's purse, and
         # the money exists twice.
         if self.closed:
+            return
+        if cmd == 'bl':
+            self.chat_blacklist.handle(params)
             return
         if cmd == 'tg' or getattr(self, 'training_ground', None) is not None:
             if training_ground.handle(self, cmd, params):
@@ -1440,10 +1450,13 @@ class Session:
         self.enter_location()
 
     # --- world -----------------------------------------------------------
-    def enter_location(self, *, global_entry=None):
+    def enter_location(self, *, global_entry=None, reason='travel'):
         # Only an explicit map arrival carries its fractional entry point.
         # Doors, quests and resurrection keep their own placement rules.
         self._global_entry = global_entry
+        source_loc = getattr(getattr(self, 'room', None), 'loc', None)
+        source_loc = getattr(source_loc, 'id', None)
+        prison_armbands.enforce_entry(self, source_loc)
         if getattr(self, "eden_sentence", None) or eden.inside(self.loc):
             eden.enforce(self, STORE, travel.home(
                 STORE.character(self.char_id), (START_LOC, GLOBAL_X, GLOBAL_Y)))
@@ -1484,7 +1497,7 @@ class Session:
         self.keep_lent()
         # Things that exist in certain places only (data/schedule.json
         # keep_in: the prison's armbands) stay there.
-        events.take_back(self)
+        events.take_back(self, reason=reason, source_loc=source_loc)
         self.send("lcall", id=self.loc.id,
                   ws=int(ROOMS.get(self.room_key()).ws),
                   ie=0, g_id=travel.geo_id(self.loc, self.gx, self.gy))
@@ -1742,7 +1755,7 @@ class Session:
                  self.loc.title, self.loc.file, self.pos, self.gx, self.gy)
         self.enter_location()
 
-    def go_home(self):
+    def go_home(self, *, reason='travel'):
         """Send the character home: an lcall into the location registered
         with on_conv;op=0, standing on its map cell -- the start it woke in
         until one is (cmd_newPers), the old start for a character made
@@ -1766,7 +1779,7 @@ class Session:
         self.cancel_travel()
         GMAP.leave(self)
         self.gx, self.gy = gx, gy
-        self.go_to(loc_id)
+        self.go_to(loc_id, reason=reason)
         log.info("  ..    %s goes home to %s (%s) at %d,%d",
                  self.nick, self.loc.title, self.loc.file, gx, gy)
 
@@ -1871,11 +1884,16 @@ class Session:
         self.enter_location(global_entry=pending)
         return True
 
-    def go_to(self, loc_id):
-        """Open a location and put the player at one of its own entry cells."""
+    def go_to(self, loc_id, *, reason='travel'):
+        """Open a location; only the resurrection handler names death_respawn."""
+        if prison_armbands.prison_of(loc_id):
+            why = prison_armbands.entry_error(loc_id, self.skill_level(), self.loc.id)
+            if why:
+                self.say(why)
+                return
         self.loc = world.location(loc_id)
         self.pos = self.loc.entry_cell()
-        self.enter_location()
+        self.enter_location(reason=reason)
 
     def meet(self, loc_id, pos, gx, gy):
         """Waylaid on the map (encounters.py): the figure stops where it is,
@@ -2087,6 +2105,18 @@ class Session:
         if eden.confined(self) or (target is not None and eden.confined(target)):
             self.send("cmdAck", res=inventory.RES_REFUSED)
             self.answer("Приватные сообщения на плантации Эдем недоступны.")
+            return
+        own = getattr(self, 'chat_blacklist', None)
+        other = getattr(target, 'chat_blacklist', None)
+        own_block = own is not None and (own.blocks_nick(nick)
+                    or (target is not None and own.blocks(target.char_id, private=True)))
+        if own_block or (other is not None and other.blocks(self.char_id, private=True)):
+            # Prefer the sender's own restriction when both sides block LС.
+            # One FIFO acknowledgement; only the sender renders the notice.
+            flags = dict(res=9, blocked=1)
+            if own_block:
+                flags['own'] = 1
+            self.send("cmdAck", **flags)
             return
         if target is None or target is self:
             self.send("cmdAck", res=9)
@@ -3904,7 +3934,8 @@ class Session:
                           else STORE.lock_quest_character(self.char_id))
                 if not locked:
                     raise ValueError("quest character no longer exists")
-                way = handler(p)
+                with prison_armbands.operation(self):
+                    way = handler(p)
         except Exception as exc:
             failed = exc
             character.__dict__.clear()
@@ -4266,6 +4297,10 @@ class Session:
                 self.send("cmdAck", res=RES_NOT_AVAILABLE)
                 self.say(str(why))
                 return
+        if not prison_armbands.hand_in_allowed(self, quest):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Повязки можно сдать медикам только в своей тюрьме до конца текущего события.")
+            return
         progress = json.loads(row["progress_json"])
         complete = row["complete"]
         if quest.counts_bag:
@@ -4588,6 +4623,10 @@ class Session:
         try:
             dest = travel.plan_quest_way(self.loc, quest.type,
                                          round(self.gx), round(self.gy))
+            if prison_armbands.prison_of(dest.loc_id):
+                why = prison_armbands.entry_error(dest.loc_id, self.skill_level(), self.loc.id)
+                if why:
+                    raise travel.Refused(why)
         except travel.Refused as why:
             self.say(str(why))
             self.refund_way(quest)
@@ -5306,6 +5345,7 @@ async def main():
     # From the first socket on, the error log takes no more than twenty
     # records of one kind a minute: anybody can send unknown commands by
     # the thousand. Everything above went in whole (errlog.serving).
+    prison_armbands.start(STORE, ONLINE)
     errlog.serving()
     game = await asyncio.start_server(handle_client, HOST, PORT)
     log.info("game server on %s:%d", HOST, PORT)
@@ -5355,6 +5395,7 @@ async def main():
     await stopping.wait()
     admin_task.cancel()
     auction_task.cancel()
+    prison_armbands.stop(STORE)
     await shutdown(servers)
 
 

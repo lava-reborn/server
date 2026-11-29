@@ -3343,6 +3343,14 @@ def injected(training=None):
     for name, params, body in commerce["globals"]:
         a.var("_global").push(name).function(params, body).op("setmember")
     wraps += commerce["wraps"]
+    from blacklist_client import patches as blacklist_patches
+    blacklist = blacklist_patches(Asm, UNDEF)
+    for name, params, body in blacklist['globals']:
+        a.var('_global').push(name).function(params, body).op('setmember')
+    for name, params, body in blacklist['methods']:
+        a.var('lol').member('gpui', 'SettingsInterface', 'prototype').push(name)
+        a.function(params, body).op('setmember')
+    wraps += blacklist['wraps']
     from quest_xp_client import patches as quest_xp_patches
     wraps += quest_xp_patches(Asm, UNDEF)['wraps']
     from inventory_controls_client import patches as inventory_controls_patches
@@ -3520,6 +3528,8 @@ def inject(tags, training=None):
     tags = private_tab_artwork(tags)
     from reflash_art import artwork as reflash_artwork
     tags = reflash_artwork(tags)
+    from blacklist_client import artwork as blacklist_artwork
+    tags = blacklist_artwork(tags)
     at = next(k for k, t in enumerate(tags) if t[0] == 1)
     tags[at:at] = online_art(tags) + [(12, injected(training), True)]
     return tags

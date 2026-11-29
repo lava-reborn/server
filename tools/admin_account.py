@@ -72,6 +72,7 @@ import storage  # noqa: E402
 # mail is first and counted twice on purpose: a character is on both sides of
 # a letter, and both sides have to go before characters can.
 CHILDREN = (
+    ("char_chat_blacklist", "char_id = ? OR ignored_id = ?", 2),
     ("mail", "to_char = ? OR from_char = ?", 2),
     ("map_marks", "char_id = ?", 1),
     ("char_quests", "char_id = ?", 1),
