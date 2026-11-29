@@ -154,9 +154,19 @@ def validation_problems(mob_types):
     return problems
 
 def point_open(x,y):
-    """Native second layer projected to the fractional global square."""
+    """Keep native subcell collision only for restricted boundary locations.
+
+    Ordinary rock scenes keep their obstacles locally. Projecting those hexes
+    onto an open global square creates invisible walls unrelated to map art.
+    Whole-cell blockers, region boundaries and closed faces are checked by
+    travel.walk/crossing independently of this local collision layer.
+    """
     record=cell_row(x,y)
     if not record or not record.get('boundary'):return True
+    key=f'{math.floor(x)},{math.floor(y)}'
+    if (record.get('global_entry',True) and not record.get('no_map')
+            and regions().get(key,'world')=='world'):
+        return True
     import world
     loc=world.location(record['id']);fx=x-math.floor(x);fy=y-math.floor(y)
     cell=min(loc.height-1,int(fy*loc.height))*loc.width+min(loc.width-1,int(fx*loc.width))
