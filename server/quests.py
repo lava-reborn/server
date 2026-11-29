@@ -1151,7 +1151,9 @@ def served(q, k, line):
         if note not in line:
             line += note
     if q.type in (158, 161, 162, 634, 635, 636, 882, 883, 884):
-        note = '<Br><Br>Вход в тюрьму: %d-%d уровни.' % (q.level, q.max_level)
+        band = ('от %d-го уровня' % q.level if q.max_level is None
+                else '%d-%d уровни' % (q.level, q.max_level))
+        note = '<Br><Br>Вход в тюрьму: %s.' % band
         if note not in line:
             line += note
     line = per_day_start(line, q.per_day)

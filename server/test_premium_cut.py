@@ -248,7 +248,7 @@ try:
     PERMIT_RE = re.compile(r"гражданств|на жительств|ВНЖ", re.IGNORECASE)
     q158 = quests.get(158)
     row158 = {int(r["type"]): r for r in quests.table_rows()}[158]
-    entry_note = "<Br><Br>Вход в тюрьму: 6-10 уровни."
+    entry_note = "<Br><Br>Вход в тюрьму: 8-12 уровни."
     check("«Охранник санатория особого режима» no longer asks for a residence permit",
           PERMIT in q158.texts[quests.START], False)
     check("  ..the row's own start and agreed entry note, over the original's permit text",
@@ -260,7 +260,7 @@ try:
     check("  ..the guarding's half hour precedes the entry note, with no dangling break",
           q158.texts[quests.START].endswith("нужно в течение 30 минут.</i>" + entry_note), True)
     check("  ..the entry note matches the agreed admission band",
-          (q158.level, q158.max_level), (6, 10))
+          (q158.level, q158.max_level), (8, 12))
     # Word for word the original's start, cleaned, up to the cut sentence: the
     # row was once copied from texts.xml with the original's '\"Охранять\"',
     # which orig_texts unescapes and an own text kept, and the tooltip

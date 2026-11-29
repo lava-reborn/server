@@ -57,9 +57,10 @@ def entry_error(loc_id, level, source_loc=None):
     if prison is None or prison_of(source_loc) == prison:
         return None
     gate = quests.get(ENTRY_QUESTS[prison][0])
-    if not gate.level <= level <= gate.max_level:
-        return ('Вход в эту тюрьму доступен персонажам %d-%d уровней.'
-                % (gate.level, gate.max_level))
+    if level < gate.level or gate.over_cap(level):
+        band = ('от %d-го уровня' % gate.level if gate.max_level is None
+                else '%d-%d уровней' % (gate.level, gate.max_level))
+        return 'Вход в эту тюрьму доступен персонажам %s.' % band
 
 
 def enforce_entry(sess, source_loc=None):

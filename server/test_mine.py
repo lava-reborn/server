@@ -203,17 +203,17 @@ for (key, qtype), rec in sorted(WAYS.items()):
     # test_abuhamed_quests holds. Every other way is held to the bare ride
     # here. Cinema's two cemetery passages also carry story requirements;
     # test_release_quest_content walks both complete branches and the return.
-    # Вади-Хальфа's prison rides now share its agreed 6-10 admission band;
+    # Вади-Хальфа's prison rides now share its agreed 8-12 admission band;
     # their rewards and all unrelated mine/passages rules remain unchanged.
     if not (qtype in (216, 217, 1682) or 351 <= qtype <= 449 or 279 <= qtype <= 286
             or 450 <= qtype <= 599 or 630 <= qtype <= 799 or 880 <= qtype <= 999):
         check("%s: quest %d is a bare ride with its agreed level gate" % (key, qtype),
               (q.kind, q.obj, q.rew_obj, q.rew_afro, q.rew_gold, q.repeatable,
                q.rew_loc, q.level, q.need_all, q.need_any),
-              (quests.DEL_OBJ, 0, [], 0, 0, 1, 1, {276: 16, 161: 6, 162: 6}.get(qtype, 0), [],
+              (quests.DEL_OBJ, 0, [], 0, 0, 1, 1, {276: 16, 161: 8, 162: 8}.get(qtype, 0), [],
                [OLD_ADITS, GOLD] if qtype == DOWN else []))
         if qtype in (161, 162):
-            check("%s: prison ride also rejects levels above 10" % key, q.max_level, 10)
+            check("%s: prison ride also rejects levels above 12" % key, q.max_level, 12)
         check("%s: taken, it is complete at once" % key,
               q.is_complete(q.fresh_progress()), True)
     check("%s: leading to a file that exists, with its reason" % key,

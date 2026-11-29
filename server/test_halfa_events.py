@@ -262,16 +262,16 @@ try:
                                                     Q[t].is_complete(Q[t].fresh_progress()))
                                                    for t in ways],
           [(True, quests.DEL_OBJ, 0, False, False, 1, 1,
-            6 if t in (GATE_W,GATE_S) else 0, [], True) for t in ways])
+            8 if t in (GATE_W,GATE_S) else 0, [], True) for t in ways])
     targets = {t: travel.plan_quest_way(world.location(src), t, *world.cell_of(YARD)).loc_id
                for src, t in ((STATION, RIDE), (YARD, BACK), (YARD, GATE_W), (YARD, GATE_S),
                               (CENTRE, EXIT))}
     check("  ..leading: the station to the yard and back, the western gate into 644, the"
           " southern into 645, Томас up to the yard",
           targets, {RIDE: YARD, BACK: STATION, GATE_W: WEST, GATE_S: SOUTH, EXIT: YARD})
-    check("the invitation is a talk of level 6, handed in only while the gates are open",
+    check("the invitation is a talk of level 8, handed in only while the gates are open",
           (Q[INVITE].kind, Q[INVITE].level, Q[INVITE].repeatable, SCHEDULE.gates[INVITE][1],
-           SCHEDULE.gates[INVITE][0].name), (quests.DEL_OBJ, 6, 0, "hand_in", "prison_wh_gates"))
+           SCHEDULE.gates[INVITE][0].name), (quests.DEL_OBJ, 8, 0, "hand_in", "prison_wh_gates"))
     check("the ride and the gates are the gates' window's, both ways",
           [(SCHEDULE.gates[t][0].name, SCHEDULE.gates[t][1]) for t in (RIDE, GATE_W, GATE_S)],
           [("prison_wh_gates", "both")] * 3)

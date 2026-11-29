@@ -44,17 +44,18 @@ WAREHOUSE_LEVELS = {(5998, 1697): 8, (6002, 1738): 8, (5957, 1743): 12,
                     (6183, 1976): 17}
 PRISONS = {(5985, 1744): "Тюрьма Вади-Хальфы", (5903, 1996): "Тюрьма Донголы",
            (6193, 1966): "Тюрьма Абу-Хамеда"}
-PRISON_LEVELS = {(5985, 1744): (6, 10), (5903, 1996): (11, 15),
-                 (6193, 1966): (16, 20)}
+PRISON_LEVELS = {(5985, 1744): (8, 12), (5903, 1996): (13, 15),
+                 (6193, 1966): (16, None)}
 
 
 def prison_wording(text, cell):
     """Only the agreed clock, settlement window and city admission band change."""
     text = text.replace("12:00", "13:00").replace("16:00", "17:00").replace("23:00", "21:00")
+    lo, hi = PRISON_LEVELS[cell]
+    label = "от %d-го уровня" % lo if hi is None else "%d-%d уровни" % (lo, hi)
     return text.replace(
         "Внимание!!! Необходимо прибывать за 15 минут до встречи с охранниками.",
-        "30 минут боя, затем 10 минут на добивание и сдачу повязок.<br>Вход: %d-%d уровни."
-        % PRISON_LEVELS[cell])
+        "30 минут боя, затем 10 минут на добивание и сдачу повязок.<br>Вход: %s." % label)
 
 
 def warehouse_wording(text, cell):

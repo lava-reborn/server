@@ -14,20 +14,22 @@ from types import SimpleNamespace as NS
 
 class PrisonSchedule(unittest.TestCase):
     def test_city_admission_bands_and_all_block_boundaries(self):
-        for prison,lo,hi in (('prison_wh',6,10),('prison_dn',11,15),('prison_ah',16,20)):
+        for prison,lo,hi in (('prison_wh',8,12),('prison_dn',13,15),('prison_ah',16,None)):
             for kind in bands.ENTRY_QUESTS[prison]:
                 q=quests.get(kind)
                 self.assertEqual((q.level,q.max_level),(lo,hi))
-                self.assertIn('%d-%d уровни'%(lo,hi),q.texts[1])
+                label = 'от %d-го уровня'%lo if hi is None else '%d-%d уровни'%(lo,hi)
+                self.assertIn(label,q.texts[1])
             for loc in bands.PRISONS[prison]:
-                for level in range(22):
-                    self.assertEqual(bands.entry_error(loc,level) is None,lo<=level<=hi,
+                for level in list(range(23)) + [30,100]:
+                    self.assertEqual(bands.entry_error(loc,level) is None,
+                                     level>=lo and (hi is None or level<=hi),
                                      (prison,loc,level))
                     self.assertIsNone(bands.entry_error(loc,level,loc))
                     self.assertIsNone(bands.entry_error(bands.YARDS[prison],level,loc))
 
     def test_saved_or_direct_entry_outside_band_returns_to_own_yard(self):
-        for loc,yard,level in ((647,176,11),(620,159,10),(652,177,15)):
+        for loc,yard,level in ((647,176,13),(620,159,12),(652,177,15)):
             messages=[]
             s=NS(loc=NS(id=loc),skill_level=lambda:level,say=messages.append)
             bands.enforce_entry(s)

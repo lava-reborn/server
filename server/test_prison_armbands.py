@@ -260,7 +260,7 @@ class PrisonArmbands(unittest.TestCase):
         self.place(176,1791)
         qid=self.take(161,1791)
         before=self.store.money(self.cid)
-        self.s.char.set_skill(1,11)
+        self.s.char.set_skill(1,13)
         self.frames.clear()
         self.s.cmd_q_co(dict(mob=1,q_id=qid,obj_idx=0))
         self.assertNotIn(0,self.acks())
@@ -278,7 +278,7 @@ class PrisonArmbands(unittest.TestCase):
         self.s.go_to(618)
         self.assertEqual(entries,[644])
         # Levelling up inside does not block walking to the medics or out.
-        self.s.char.set_skill(1,11)
+        self.s.char.set_skill(1,13)
         self.s.go_to(646)
         self.s.go_to(176)
         self.assertEqual(entries,[644,646,176])
