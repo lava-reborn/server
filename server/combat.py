@@ -2602,13 +2602,23 @@ class Fighter:
         if rc is None or not self.sess.char_id:
             return
         inv = self.sess.inv
-        losses = death_losses(inv.rows(), inv.locked)
-        if not losses:
-            return
+        rows = inv.rows()
+        losses = death_losses(rows, inv.locked)
         # None moves the row whole; a number splits that many pieces off.
         plan = [(row, None if n >= pieces_of(row) else n) for row, n in losses]
-        ground = self.store.drop_items(self.sess.char_id, plan, LOOT_OWNER,
-                                       inventory.BAG)
+        if any(row['type_id'] == prison_armbands.TYPE for row in rows):
+            try:
+                plan, ground = prison_armbands.death_drop(inv, plan)
+            except storage.CommitError:
+                inv.close_after_uncertain_commit()
+                return
+        else:
+            if not plan:
+                return
+            ground = self.store.drop_items(self.sess.char_id, plan, LOOT_OWNER,
+                                           inventory.BAG)
+        if not plan:
+            return
         if ground is None:
             # A row was no longer as it was read a moment ago, and nothing
             # at all was written: better nothing lost than half a death.
@@ -2763,7 +2773,7 @@ class Fighter:
             self.ack(RES_TOO_FAR)
             return True
         Fighter.stop_movement(self)
-        if rc is not None and prison_armbands.prison_of(loc.id):
+        if rc is not None and prison_armbands.prison_of(getattr(loc, 'id', None)):
             prison_armbands.expire_ground(rc)
         bag = rc.loot.get(self.loot) if rc is not None else None
         if bag is not None and eden.inside(loc):
@@ -4131,6 +4141,11 @@ class RoomCombat:
         for its details itself; the details are pushed anyway, as on entry.
         One back already, or sent away meanwhile -- a window of events.py
         shut before its respawn came -- is not made again."""
+        if prison_armbands.prison_of(getattr(self.room.loc, 'id', None)):
+            window = events.table().owned.get((self.room.loc.id, mob.type_id))
+            if (window is not None and window.name in prison_armbands.PRISONS
+                    and window.slot(bosses.clock()) != mob.slot):
+                mob.away = True
         if mob.alive or mob.away:
             return
         mob.reset()

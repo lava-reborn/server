@@ -4,7 +4,7 @@ gold rush -- the events package of the restoration's third stage.
 
 In process:
   * the windows on the Moscow clock: the prison's three a day, its gates a
-    quarter of an hour before, its medics for the last five minutes; the
+    quarter of an hour before, its medics during minutes 30-40; the
     seasons by the owner's dates; a window over midnight, a window before
     it, weekdays, a daily window inside a season and one laid over that;
     a table that does not hold together is refused;
@@ -15,9 +15,8 @@ In process:
     blocks' own (no post, lot, barter, stall or death takes it out); the
     blocks' sides and their being left only by their ways;
   * real rooms on a clock the test turns by hand: the prisoners break out
-    at noon and leave at half past, one killed comes back while it lasts and
-    not after, the godfather comes once, the medics for the last five
-    minutes under new ids each time, the guard of the blocks never; a room
+    at 13:00 and leave at 13:40, one killed comes back while it lasts and
+    not after, the godfather comes once, the medics during minutes 30-40 under new ids each time, the guard of the blocks never; a room
     built in the middle of it has it at once (a restart remembers nothing
     and needs nothing); the guards and Хассир shown under new ids at each
     edge of the gates, and the southern guard when the invitation is taken
@@ -25,7 +24,7 @@ In process:
   * a season on a table of its own, switched on and off by the date.
 On a socket:
   * a server whose clock starts just before noon, on a table where the
-    uprising lasts ninety seconds (the real one's rows, shorter windows) and
+    combat lasts sixty seconds plus thirty for settlement (the real one's rows, shorter windows) and
     a season holds Савин's stall in the black market: the stall in season,
     the gate shut and then open to a client that asks q_status as the real
     one does (on first sight of an NPC id, never by hand), the way down,
@@ -117,12 +116,12 @@ try:
            slots("prison_wh", [at(13, 30), at(18), at(21)])),
           (at(14), at(18), [False, False, True]))
     check("its gates: from a quarter of an hour before to the end ('прибывать за 15 минут')",
-          slots("prison_wh_gates", [at(12, 44, 59), at(12, 45), at(13, 29, 59), at(13, 30),
+          slots("prison_wh_gates", [at(12, 44, 59), at(12, 45), at(13, 39, 59), at(13, 40),
                                     at(20, 45), at(16, 50)]),
           [False, True, True, False, True, True])
-    check("its medics: the last five minutes ('появятся за 5 минут до завершения')",
-          slots("prison_wh_medics", [at(13, 24, 59), at(13, 25), at(13, 29, 59), at(13, 30),
-                                     at(17, 27), at(21, 26)]),
+    check("its medics: ten minutes after reinforcements stop",
+          slots("prison_wh_medics", [at(13, 29, 59), at(13, 30), at(13, 39, 59), at(13, 40),
+                                     at(17, 37), at(21, 36)]),
           [False, True, True, False, True, True])
     check("the opening is named by when it began, as the bosses' are",
           (SCHEDULE.window("prison_wh").slot(at(17, 10)),
@@ -262,7 +261,8 @@ try:
                                                     Q[t].rew_loc, Q[t].level, Q[t].need_all,
                                                     Q[t].is_complete(Q[t].fresh_progress()))
                                                    for t in ways],
-          [(True, quests.DEL_OBJ, 0, False, False, 1, 1, 0, [], True)] * 5)
+          [(True, quests.DEL_OBJ, 0, False, False, 1, 1,
+            6 if t in (GATE_W,GATE_S) else 0, [], True) for t in ways])
     targets = {t: travel.plan_quest_way(world.location(src), t, *world.cell_of(YARD)).loc_id
                for src, t in ((STATION, RIDE), (YARD, BACK), (YARD, GATE_W), (YARD, GATE_S),
                               (CENTRE, EXIT))}
@@ -335,7 +335,7 @@ try:
           ("Красная повязка ВХ", "Красная повязка, сорванная с ваших соперников"))
     band = items.params_of(BAND)
     check("  ..and is the blocks' own (events.kept): the quest flag and no exchange, so no letter,"
-          " lot, barter or stall takes it out, and a death does not drop it; the talon is not kept",
+          " lot, barter or stall takes it out; prison death quota is separate; the talon is not kept",
           (events.kept(BAND), band["quest"], band["exchang"], mail.postable(BAND),
            barter.tradable(BAND), combat.drops_on_death(BAND), events.kept(TALON)),
           (True, 1, 0, False, False, False, False))
@@ -483,8 +483,20 @@ async def _rooms():
         NOW[0] = at(13, 30)
         rc.keep_hours()
         got = seat.take()
-        check("at half past the other nine go back to the cells, the one in a fight stays",
-              (len(gone(got)), other.eid in cells.npcs, other.leaving), (9, True, True))
+        check("at 13:30 all survivors stay and can still fight during settlement",
+              (gone(got), len(cells.npcs), other.leaving), ([], 10, False))
+        last = rc.mobs[eid]
+        NOW[0] = at(13, 35)
+        rc.kill(last, None)
+        await asyncio.sleep(0.4)
+        check("a survivor killed during settlement drops one band but never respawns",
+              (last.alive, last.away, sum(store.item(u)['count'] for b in rc.loot.values()
+                 for u in b.uniqs if store.item(u)['type_id'] == BAND)), (False, True, 2))
+        seat.take()
+        NOW[0] = at(13, 40)
+        rc.keep_hours()
+        check("at 13:40 idle survivors leave; an ongoing fight follows the existing finish rule",
+              (len(gone(seat.take())), other.eid in cells.npcs, other.leaving), (8, True, True))
         other.target = None
         rc.keep_hours()
         check("  ..and goes when the fight is over", (gone(seat.take()), cells.npcs),
@@ -501,6 +513,10 @@ async def _rooms():
         check("one killed as the uprising ends is not made again when its respawn comes",
               (eid in cells.npcs, victim.alive, victim.away), (False, False, True))
         seat.take()
+        NOW[0] = at(17, 40)
+        rc.keep_hours()
+        check("settlement ends: the nine remaining idle prisoners leave",
+              (len(gone(seat.take())), cells.npcs), (9, {}))
         NOW[0] = at(21)
         rc.keep_hours()
         check("  ..but breaks out with the others at the next one, whole",
@@ -511,7 +527,7 @@ async def _rooms():
                 b.expiry.cancel()
 
         # The centre: Томас always, the godfather once an uprising, the medics
-        # for its last five minutes.
+        # during settlement.
         NOW[0] = at(12, 50)
         centre, rc2, seat2 = built(CENTRE, store)
         rc2.keep_hours()
@@ -530,27 +546,27 @@ async def _rooms():
         check("killed, he is not back while the uprising lasts (a boss comes once an opening)",
               (boss.eid in centre.npcs, boss.away), (False, True))
         seat2.take()
-        NOW[0] = at(13, 25)
+        NOW[0] = at(13, 30)
         rc2.keep_hours()
         got = seat2.take()
         first_medics = news(got)
-        check("at 13:25 the three medics come, as Commoners, with their details",
+        check("at 13:30 the three medics come, as Commoners, with their details",
               (sorted(centre.npcs[i].type_id for i in news(got)),
                sorted(p["rtype"] for n, p in got if n == "lch")),
               (MEDICS, [world.COMMONER] * 3))
-        NOW[0] = at(13, 30)
+        NOW[0] = at(13, 40)
         rc2.keep_hours()
-        check("at half past they go, and Томас stays",
+        check("at 13:40 they go, and Томас stays",
               (len(gone(seat2.take())), sorted(n.type_id for n in centre.npcs.values())), (3, [TOMAS]))
         NOW[0] = at(17)
         rc2.keep_hours()
         check("the godfather is back at four, whole",
               (boss.eid in centre.npcs, boss.hp == boss.hp_max), (True, True))
         seat2.take()
-        NOW[0] = at(17, 25)
+        NOW[0] = at(17, 30)
         rc2.keep_hours()
         again = news(seat2.take())
-        check("  ..and at 17:25 the medics come again under new ids: the client asks their rows"
+        check("  ..and at 17:30 the medics come again under new ids: the client asks their rows"
               " afresh (a day's task done yesterday is on offer again)",
               (sorted(centre.npcs[i].type_id for i in again), set(again) & set(first_medics)),
               (MEDICS, set()))
@@ -595,9 +611,9 @@ async def _rooms():
         rc5.keep_hours()
         check("  ..not again while the gates stay open (the uprising's start is no edge of theirs)",
               seat5.take(), [])
-        NOW[0] = at(13, 30)
+        NOW[0] = at(13, 40)
         rc5.keep_hours()
-        check("  ..and again at 13:30, when they shut",
+        check("  ..and again at 13:40, when they shut",
               sorted(yard.npcs[i].type_id for i in news(seat5.take())),
               sorted([WEST_GUARD, SOUTH_GUARD]))
         NOW[0] = at(14)
@@ -846,7 +862,10 @@ class Server:
         c.send("actPlayer;")
         c.until(lambda f: f[0] == "lcall")
         c.send("lenter;accept=1;")
-        return c, c.frames(1.5)
+        arrived = c.frames(1.5)
+        c.send("userMsg;entry=@/skill 1 8@;group=0;")
+        c.frames(0.3)
+        return c, arrived
 
     def char_id(self):
         st = accounts.Store(self.db)
@@ -913,12 +932,13 @@ def complete_of(frames):
     return [p["complete"] for n, p in frames if n.startswith("q_di_")]
 
 
-# The first server: the real table's rows, the uprising at 13:00 for ninety
-# seconds, its gates half a minute before, its medics the last thirty; and a
+# The first server: the real table's rows, the combat at 13:00 for sixty
+# seconds plus thirty for settlement, its gates half a minute before, its medics the last thirty; and a
 # season holding Савин's stall in the black market, the clock in it.
 with open(os.path.join(DATA, "schedule.json"), encoding="utf-8") as _fh:
     SHORT = json.load(_fh)
-SHORT["windows"]["prison_wh"].update(daily=["13:00"], minutes=1.5)
+SHORT["windows"]["prison_wh"].update(daily=["13:00"], minutes=1.0)
+SHORT["windows"]["prison_wh_finish"].update({"from": 0, "to": 1.5})
 SHORT["windows"]["prison_wh_gates"].update({"from": -0.5, "to": 1.5})
 SHORT["windows"]["prison_wh_medics"].update({"from": 1.0, "to": 1.5})
 SHORT["windows"].update(VALENTINE["windows"])

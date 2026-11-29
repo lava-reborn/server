@@ -8,19 +8,19 @@
     "21:00"
    ],
    "minutes": 30,
-   "why": "RECOVERED. The uprising in Вади-Хальфа's prison (m8, the blocks 644-648 under the yard 176, 5985,1744): the yard's map label «Усиление режима в 12:00, 16:00 и 23:00» (res/database/locations.xml; the wiki's «Тюрьма Вади-Хальфы» the same), and the guard's call 62258: «каждый день в 12:00, 16:00 и 23:00 заключенным требуется усиленная охрана, длится это безобразие недолго, всего пол часа», its hint «\"Охранять\" заключенных нужно в течение 30 минут» (62272). The prisoners and the godfather stand while it is open. Not the bosses' 14/18/22: the owner's rule is for world bosses and camp chiefs, and the prison keeps the times its label gives. Owner update 2026-10-27: start at 13:00, 17:00, 21:00 Moscow time to avoid even-hour world boss starts; duration and relative gates/medic offsets unchanged."
+   "why": "RECOVERED. The uprising in Вади-Хальфа's prison (m8, the blocks 644-648 under the yard 176, 5985,1744): the yard's map label «Усиление режима в 12:00, 16:00 и 23:00» (res/database/locations.xml; the wiki's «Тюрьма Вади-Хальфы» the same), and the guard's call 62258: «каждый день в 12:00, 16:00 и 23:00 заключенным требуется усиленная охрана, длится это безобразие недолго, всего пол часа», its hint «\"Охранять\" заключенных нужно в течение 30 минут» (62272). The prisoners and the godfather stand while it is open. Not the bosses' 14/18/22: the owner's rule is for world bosses and camp chiefs, and the prison keeps the times its label gives. Owner update 2026-10-27: start at 13:00, 17:00, 21:00 Moscow time to avoid even-hour world boss starts; duration and relative gates/medic offsets unchanged. Owner update 2026-11-29: reinforcements stop after 30 minutes; survivors remain during the following 10-minute settlement window."
   },
   "prison_wh_gates": {
    "of": "prison_wh",
    "from": -15,
-   "to": 30,
-   "why": "RECOVERED lead, DESIGNED end. The gates of the prison open a quarter of an hour before the uprising -- the label's «прибывать за 15 минут» -- and stay open while it lasts: the guards' ways into the blocks (161, 162), the station's ride to the yard (159) and the guard's hand-in of the invitation (158)."
+   "to": 40,
+   "why": "Owner update 2026-11-29: entry opens 15 minutes before combat and remains open through settlement at minute 40, including return after death. Existing admission requirements remain."
   },
   "prison_wh_medics": {
    "of": "prison_wh",
-   "from": 25,
-   "to": 30,
-   "why": "RECOVERED. The medics who pay for the armbands, Джеф, Аль-Назир and Томпсон (877-879, the centre block 646), come for the last five minutes: «Сдать задание можно медикам, они появятся за 5 минут до завершения турнира» (62272, 62273)."
+   "from": 30,
+   "to": 40,
+   "why": "Owner update 2026-11-29: medics arrive after 30 minutes of combat and remain for 10 minutes."
   },
   "prison_dn": {
    "daily": [
@@ -29,19 +29,19 @@
     "21:00"
    ],
    "minutes": 30,
-   "why": "RECOVERED (the owner's «и потом сделай донголу тоже», 2026-10-13). The uprising in Донгола's prison (m11, the blocks 618-622 under the yard 159, 5903,1996): the yard's map label «Тюрьма Донголы: Усиление режима в 12:00, 16:00 и 23:00» (res/database/locations.xml), the guard's call 62258 («каждый день в 12:00, 16:00 и 23:00 ... всего пол часа») and its hint «\"Охранять\" заключенных нужно в течение 30 минут», as Вади-Хальфа's prison_wh, at the same hours. Owner update 2026-10-27: start at 13:00, 17:00, 21:00 Moscow time to avoid even-hour world boss starts; duration and relative gates/medic offsets unchanged."
+   "why": "RECOVERED (the owner's «и потом сделай донголу тоже», 2026-10-13). The uprising in Донгола's prison (m11, the blocks 618-622 under the yard 159, 5903,1996): the yard's map label «Тюрьма Донголы: Усиление режима в 12:00, 16:00 и 23:00» (res/database/locations.xml), the guard's call 62258 («каждый день в 12:00, 16:00 и 23:00 ... всего пол часа») and its hint «\"Охранять\" заключенных нужно в течение 30 минут», as Вади-Хальфа's prison_wh, at the same hours. Owner update 2026-10-27: start at 13:00, 17:00, 21:00 Moscow time to avoid even-hour world boss starts; duration and relative gates/medic offsets unchanged. Owner update 2026-11-29: reinforcements stop after 30 minutes; survivors remain during the following 10-minute settlement window."
   },
   "prison_dn_gates": {
    "of": "prison_dn",
    "from": -15,
-   "to": 30,
-   "why": "RECOVERED lead, DESIGNED end, as prison_wh_gates (the owner's «и потом сделай донголу тоже», 2026-10-13): the label's «Внимание!!! Необходимо прибывать за 15 минут до встречи с охранниками». The gates of the prison open a quarter of an hour before the uprising and stay open while it lasts: the guards' ways into the blocks (634, 635), the station's ride to the yard (632) and the guard's hand-in of the invitation (636)."
+   "to": 40,
+   "why": "Owner update 2026-11-29: entry opens 15 minutes before combat and remains open through settlement at minute 40, including return after death. Existing admission requirements remain."
   },
   "prison_dn_medics": {
    "of": "prison_dn",
-   "from": 25,
-   "to": 30,
-   "why": "RECOVERED, as prison_wh_medics (the owner's «и потом сделай донголу тоже», 2026-10-13). The medics who pay for the armbands, Джеф, Аль-Назир and Томпсон (877-879, the centre block 622), come for the last five minutes: «Сдать задание можно медикам, они появятся за 5 минут до завершения турнира» (62272, 62273)."
+   "from": 30,
+   "to": 40,
+   "why": "Owner update 2026-11-29: medics arrive after 30 minutes of combat and remain for 10 minutes."
   },
   "prison_ah": {
    "daily": [
@@ -50,19 +50,19 @@
     "21:00"
    ],
    "minutes": 30,
-   "why": "RECOVERED (the owner's «сделай потом абу хамед в таком же формате», 2026-10-14). The uprising in Абу-Хамед's prison (m19, the blocks 649-653 under the yard 177, 6193,1966): the yard's map label «Тюрьма Абу-Хамеда:<br>Усиление режима в 12:00, 16:00 и 23:00» (L154, res/database/locations.xml), the guard's call 62258 («каждый день в 12:00, 16:00 и 23:00 ... всего пол часа») and its hint «\"Охранять\" заключенных нужно в течение 30 минут», as Вади-Хальфа's prison_wh and Донгола's prison_dn, at the same hours. Owner update 2026-10-27: start at 13:00, 17:00, 21:00 Moscow time to avoid even-hour world boss starts; duration and relative gates/medic offsets unchanged."
+   "why": "RECOVERED (the owner's «сделай потом абу хамед в таком же формате», 2026-10-14). The uprising in Абу-Хамед's prison (m19, the blocks 649-653 under the yard 177, 6193,1966): the yard's map label «Тюрьма Абу-Хамеда:<br>Усиление режима в 12:00, 16:00 и 23:00» (L154, res/database/locations.xml), the guard's call 62258 («каждый день в 12:00, 16:00 и 23:00 ... всего пол часа») and its hint «\"Охранять\" заключенных нужно в течение 30 минут», as Вади-Хальфа's prison_wh and Донгола's prison_dn, at the same hours. Owner update 2026-10-27: start at 13:00, 17:00, 21:00 Moscow time to avoid even-hour world boss starts; duration and relative gates/medic offsets unchanged. Owner update 2026-11-29: reinforcements stop after 30 minutes; survivors remain during the following 10-minute settlement window."
   },
   "prison_ah_gates": {
    "of": "prison_ah",
    "from": -15,
-   "to": 30,
-   "why": "RECOVERED lead, DESIGNED end, as prison_wh_gates and prison_dn_gates (the owner's «сделай потом абу хамед в таком же формате», 2026-10-14): the label's «Внимание!!! Необходимо прибывать за 15 минут до встречи с охранниками». The gates of the prison open a quarter of an hour before the uprising and stay open while it lasts: the guards' ways into the blocks (882, 883), the station's ride to the yard (880) and the guard's hand-in of the invitation (884)."
+   "to": 40,
+   "why": "Owner update 2026-11-29: entry opens 15 minutes before combat and remains open through settlement at minute 40, including return after death. Existing admission requirements remain."
   },
   "prison_ah_medics": {
    "of": "prison_ah",
-   "from": 25,
-   "to": 30,
-   "why": "RECOVERED, as prison_wh_medics and prison_dn_medics (the owner's «сделай потом абу хамед в таком же формате», 2026-10-14). The medics who pay for the armbands, Джеф, Аль-Назир and Томпсон (877-879, the centre block 651), come for the last five minutes: «Сдать задание можно медикам, они появятся за 5 минут до завершения турнира» (62272, 62273)."
+   "from": 30,
+   "to": 40,
+   "why": "Owner update 2026-11-29: medics arrive after 30 minutes of combat and remain for 10 minutes."
   },
   "wh_box": {
    "daily": [
@@ -171,6 +171,24 @@
    "from": 0,
    "to": 75,
    "why": "DESIGNED owner-approved 2026-11-22: successful capturer pays 1500000 afro from its clan treasury by Saturday 21:15, no automatic renewal."
+  },
+  "prison_wh_finish": {
+   "of": "prison_wh",
+   "from": 0,
+   "to": 40,
+   "why": "Owner update 2026-11-29: event identity and armband lifetime include 30 minutes of reinforcement spawns and 10 minutes to finish survivors and hand in. No new waves after minute 30."
+  },
+  "prison_dn_finish": {
+   "of": "prison_dn",
+   "from": 0,
+   "to": 40,
+   "why": "Owner update 2026-11-29: event identity and armband lifetime include 30 minutes of reinforcement spawns and 10 minutes to finish survivors and hand in. No new waves after minute 30."
+  },
+  "prison_ah_finish": {
+   "of": "prison_ah",
+   "from": 0,
+   "to": 40,
+   "why": "Owner update 2026-11-29: event identity and armband lifetime include 30 minutes of reinforcement spawns and 10 minutes to finish survivors and hand in. No new waves after minute 30."
   }
  },
  "spawns": [
@@ -223,7 +241,7 @@
     878,
     879
    ],
-   "why": "RECOVERED people, place and time. uf_RewardMan_1..3, «Джеф<Br>Патологоанатом», «Аль-Назир<Br>Коронер», «Томпсон<Br>Судмедэксперт» (62318-62320; the wiki: «Центральный блок» тюрьмы), who take the armbands, for the last five minutes of the uprising."
+   "why": "Owner update 2026-11-29: the same three medics accept armbands in the centre during minutes 30-40."
   },
   {
    "window": "lusher_road1",
@@ -289,7 +307,7 @@
     878,
     879
    ],
-   "why": "RECOVERED people, place and time (the owner's «и потом сделай донголу тоже», 2026-10-13). Джеф, Аль-Назир and Томпсон (877-879) stand in Донгола's centre block too (its file), and take the armbands there for the last five minutes of its uprising."
+   "why": "Owner update 2026-11-29: the same three medics accept armbands in the centre during minutes 30-40."
   },
   {
    "window": "prison_ah",
@@ -331,7 +349,7 @@
     878,
     879
    ],
-   "why": "RECOVERED people, place and time (the owner's «сделай потом абу хамед в таком же формате», 2026-10-14). Джеф, Аль-Назир and Томпсон (877-879) stand in Абу-Хамед's centre block too (its file), and take the armbands there for the last five minutes of its uprising."
+   "why": "Owner update 2026-11-29: the same three medics accept armbands in the centre during minutes 30-40."
   }
  ],
  "held_out": [
@@ -761,7 +779,7 @@
     652,
     653
    ],
-   "why": "RECOVERED rule. Томас, who leads out of the prison, «При выходе отбирает все повязки» (the wiki's «Томас»): the armbands stay in the blocks, whichever way the player leaves -- Томас's «Выход», a death sent home, a login elsewhere. DESIGNED: and no other way either -- the frame of a thing kept in carries the quest flag and no exchange (server/events.py kept, items.static_info), so no letter, lot, barter or stall takes one out, and a death does not drop it. Since 2026-10-13 (the owner's «и потом сделай донголу тоже», 2026-10-13) the row holds Донгола's blocks too, 618-622: one row for the one armband of both prisons, since server/events.py take_back reads every keep_in row on its own -- a second row for 2476 would take the armbands away in Донгола's blocks for not being Вади-Хальфа's, and the other way round. The prisons touch nowhere: leaving either is leaving the row's places. Since 2026-10-14 (the owner's «сделай потом абу хамед в таком же формате», 2026-10-14) the row holds Абу-Хамед's blocks too, 649-653, by the same rule: one row for the one armband of the three prisons. The prisons touch nowhere: leaving any is leaving the row's places."
+   "why": "Owner update 2026-11-29: prison_armbands implements the event-bound exception. Death inside the matching prison drops at most floor(30% of valid bands) into ordinary ground loot; the remainder survives respawn outside until minute 40. Voluntary exit revokes the remainder. Ground bands keep the same event and prison binding. Other keep_in rules are unchanged."
   }
  ]
 }

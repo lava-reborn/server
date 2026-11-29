@@ -1456,6 +1456,7 @@ class Session:
         self._global_entry = global_entry
         source_loc = getattr(getattr(self, 'room', None), 'loc', None)
         source_loc = getattr(source_loc, 'id', None)
+        prison_armbands.enforce_entry(self, source_loc)
         if getattr(self, "eden_sentence", None) or eden.inside(self.loc):
             eden.enforce(self, STORE, travel.home(
                 STORE.character(self.char_id), (START_LOC, GLOBAL_X, GLOBAL_Y)))
@@ -1885,6 +1886,11 @@ class Session:
 
     def go_to(self, loc_id, *, reason='travel'):
         """Open a location; only the resurrection handler names death_respawn."""
+        if prison_armbands.prison_of(loc_id):
+            why = prison_armbands.entry_error(loc_id, self.skill_level(), self.loc.id)
+            if why:
+                self.say(why)
+                return
         self.loc = world.location(loc_id)
         self.pos = self.loc.entry_cell()
         self.enter_location(reason=reason)
@@ -4617,6 +4623,10 @@ class Session:
         try:
             dest = travel.plan_quest_way(self.loc, quest.type,
                                          round(self.gx), round(self.gy))
+            if prison_armbands.prison_of(dest.loc_id):
+                why = prison_armbands.entry_error(dest.loc_id, self.skill_level(), self.loc.id)
+                if why:
+                    raise travel.Refused(why)
         except travel.Refused as why:
             self.say(str(why))
             self.refund_way(quest)

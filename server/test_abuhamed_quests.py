@@ -437,12 +437,12 @@ try:
            sorted(ways.get(883, ())), sorted(ways.get(880, ())), sorted(ways.get(881, ()))),
           ([(651, YARD)], [(YARD, 649)], [(YARD, 650)], [(STATION, YARD)], [(YARD, STATION)]))
     check("  ..the uprising at the label's 13:00, 17:00 and 21:00 (L154) for half an hour, the"
-          " gates from a quarter before, the medics for the last five minutes",
+          " gates from a quarter before, the medics during minutes 30-40",
           (sched.window("prison_ah").why.startswith("RECOVERED"),
            sorted(k for k in sraw["windows"] if k.startswith("prison_ah")),
            sraw["windows"]["prison_ah"]["daily"], sraw["windows"]["prison_ah"]["minutes"],
            [(sched.gates[t][0].name, sched.gates[t][1]) for t in (880, 882, 883, 884)]),
-          (True, ["prison_ah", "prison_ah_gates", "prison_ah_medics"],
+          (True, ["prison_ah", "prison_ah_finish", "prison_ah_gates", "prison_ah_medics"],
            ["13:00", "17:00", "21:00"], 30,
            [("prison_ah_gates", "both")] * 3 + [("prison_ah_gates", "hand_in")]))
     check("  ..the prisoners and the godfather drop the armband in 651-653, one each, and the"
@@ -457,10 +457,10 @@ try:
                                             if m in PRISONERS_AH) for t in range(164, 169)},
           {t: True for t in range(164, 169)})
     check("  ..Абу-Хамед's «Охранник санатория особого режима» (884): Веласкес's, handed in to"
-          " the southern guard 1796 at the gates, 158's start word for word, level 17",
+          " the southern guard 1796 at the gates, 158's start word for word, level 16",
           (real[884].give, real[884].take, raw[884]["start"] == raw[158]["start"],
            real[884].own_texts, real[884].level),
-          ([VELASQUEZ], [1796], True, frozenset(["start"]), 17))
+          ([VELASQUEZ], [1796], True, frozenset(["start"]), 16))
 
     # The mines' gates and the lotteries.
     check("the mines' gates: down at levels 15-20 from the surface to the control room, up at"

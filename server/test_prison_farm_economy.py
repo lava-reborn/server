@@ -20,7 +20,7 @@ class PrisonFarmEconomy(unittest.TestCase):
 
     def setUp(self):
         GoldCommerce.setUp(self)
-        self.medic_time = datetime(2026, 11, 23, 13, 25,
+        self.medic_time = datetime(2026, 11, 23, 13, 30,
                                   tzinfo=bosses.ZONE).timestamp()
         self.clock = patch.object(bosses, 'clock', return_value=self.medic_time)
         self.clock.start()
@@ -135,7 +135,7 @@ class PrisonFarmEconomy(unittest.TestCase):
             window = events.table().window('prison_' + town + '_medics')
             self.assertFalse(window.is_open(self.medic_time - 1))
             self.assertTrue(window.is_open(self.medic_time))
-            self.assertFalse(window.is_open(self.medic_time + 300))
+            self.assertFalse(window.is_open(self.medic_time + 600))
         self.assertEqual(quests.get(169).service, True)
         for _ in range(server.DAILY_MAX):
             self.inv.give_pieces(2476, 10)

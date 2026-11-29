@@ -33,13 +33,15 @@ class MobDefenceLadder(unittest.TestCase):
             self.assertEqual(mobs.MobStats(type_id).armor,self.old_stats(type_id).armor)
 
     def test_armour_buff_cannot_raise_the_room_boss_defence_ceiling(self):
-        defender=mobs.MobStats(173)
-        boss=NS(stats=NS(role='boss'),type_id=269)
-        room=NS(mobs={1:NS(stats=defender),2:boss})
-        with patch.object(balance,'world_boss_damage_references',return_value={269:None}):
-            balance.prepare_world_boss_defence(room)
-        self.assertEqual(boss._world_boss_defence_ceiling[1],62)
-        self.assertAlmostEqual(defender.armor,68.2)
+        for type_id,old_armor,new_armor in ((173,62,68.2),(179,85.5,94.05)):
+            with self.subTest(type_id=type_id):
+                defender=mobs.MobStats(type_id)
+                boss=NS(stats=NS(role='boss'),type_id=269)
+                room=NS(mobs={1:NS(stats=defender),2:boss})
+                with patch.object(balance,'world_boss_damage_references',return_value={269:None}):
+                    balance.prepare_world_boss_defence(room)
+                self.assertEqual(boss._world_boss_defence_ceiling[1],old_armor)
+                self.assertAlmostEqual(defender.armor,new_armor)
 
     def test_site_defenders_bosses_and_crocodiles_keep_their_previous_stats(self):
         for type_id in (269,1706,98):

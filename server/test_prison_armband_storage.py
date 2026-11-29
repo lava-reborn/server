@@ -128,5 +128,68 @@ class PrisonStorage(unittest.TestCase):
         self.assertEqual(bands.metadata(self.store,row['uniq']),before)
         self.assertEqual(self.store.item(row['uniq'])['char_id'],0)
 
+    def test_death_cap_is_global_floor_and_cannot_be_evaded_by_splitting_stock(self):
+        for count in (1,2,3,4,9,10,11,33,100):
+            with self.subTest(count=count):
+                self.s.inv.give_pieces(bands.TYPE,count)
+                plan,ground=bands.death_drop(self.s.inv,[])
+                lost=sum(r['count'] for r in ground)
+                self.assertEqual(lost,count*30//100)
+                self.assertEqual(self.s.inv.bag_pieces().get(bands.TYPE,0),count-lost)
+                self.assertTrue(all(bands.live(bands.metadata(self.store,r['uniq']),self.now[0])
+                                    for r in ground))
+                self.now[0]=bands.event_for(647).end
+                bands.sweep(self.store)
+                self.now[0]-=60
+
+    def test_split_death_binding_and_ordinary_loot_roll_back_together(self):
+        rows=self.s.inv.give_pieces(bands.TYPE,10)
+        ordinary=self.s.inv.create(3156)
+        before={r['uniq']:dict(r) for r in self.s.inv.rows()}
+        self.frames.clear()
+        original=self.store.drop_items
+        def fail(*args):
+            original(*args)
+            raise RuntimeError('after death ownership update')
+        with patch.object(self.store,'drop_items',side_effect=fail):
+            with self.assertRaises(RuntimeError):
+                bands.death_drop(self.s.inv,[(ordinary,None)])
+        self.assertEqual({r['uniq']:dict(r) for r in self.s.inv.rows()},before)
+        self.assertEqual(self.s.inv.bag_pieces().get(bands.TYPE),10)
+        self.assertTrue(all(bands.metadata(self.store,r['uniq']) for r in rows))
+        self.assertEqual(self.frames,[])
+
+    def test_settlement_window_has_one_identity_and_expires_at_minute_forty(self):
+        row=self.s.inv.create(bands.TYPE)
+        event=bands.event_for(647)
+        self.assertEqual(event.end-event.start,40*60)
+        self.now[0]=event.start+35*60
+        self.assertEqual(bands.event_for(647),event)
+        self.assertTrue(bands.live(bands.metadata(self.store,row['uniq']),self.now[0]))
+        self.now[0]=event.end
+        self.assertIsNone(bands.event_for(647))
+        self.assertFalse(bands.live(bands.metadata(self.store,row['uniq']),self.now[0]))
+
+    def test_ten_separate_stacks_still_drop_three_pieces(self):
+        for _ in range(10):
+            self.s.inv.create(bands.TYPE)
+        plan,ground=bands.death_drop(self.s.inv,[])
+        self.assertEqual(sum(r['count'] for r in ground),3)
+        self.assertEqual(self.s.inv.bag_pieces().get(bands.TYPE),7)
+
+    def test_new_split_binding_failure_rolls_back_both_halves(self):
+        row=self.s.inv.create(bands.TYPE,count=10)
+        original=bands.bind
+        def fail(*args):
+            original(*args)
+            raise RuntimeError('after binding the split')
+        with patch.object(bands,'bind',side_effect=fail):
+            with self.assertRaises(RuntimeError):
+                bands.death_drop(self.s.inv,[])
+        self.assertEqual(self.store.item(row['uniq']),row)
+        self.assertEqual(self.s.inv.bag_pieces().get(bands.TYPE),10)
+        self.assertEqual(self.store.db.execute('SELECT COUNT(*) AS n FROM items WHERE char_id=0 AND type_id=?',
+                                               (bands.TYPE,)).fetchone()['n'],0)
+
 
 if __name__=='__main__':run_cases(PrisonStorage)

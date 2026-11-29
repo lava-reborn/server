@@ -309,6 +309,10 @@ def artwork(tags):
     # the background-only patch without accumulating window changes.
     original_links = {name: ident for code, payload, _ in tags if code == 56
                       for name, ident in exports(payload)}
+    # Container fixtures and non-settings SWFs have no settings artwork to patch.
+    # A real settings symbol is still checked strictly below.
+    if 'settingsInterface' not in original_links:
+        return tags
     original_id = original_links.get('__blSettingsOriginal')
     settings_id = original_links['settingsInterface']
     if original_id is not None:

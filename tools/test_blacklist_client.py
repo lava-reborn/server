@@ -3,10 +3,16 @@ import unittest
 
 import widescreen as w
 from avm_test import Arr, Function
-from blacklist_client import patches
+from blacklist_client import patches, artwork
 
 
 class BlacklistClient(unittest.TestCase):
+    def test_artwork_leaves_non_settings_swf_container_unchanged(self):
+        tags = [(56, b'\x01\x00\x02\x00fixtureIcon\x00', False), (0, b'', False)]
+        before = list(tags)
+        self.assertIs(artwork(tags), tags)
+        self.assertEqual(tags, before)
+
     def setUp(self):
         self.env = dict(_global={}, String=str)
         spec = patches(w.Asm, w.UNDEF)

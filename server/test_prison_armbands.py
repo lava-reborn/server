@@ -255,6 +255,34 @@ class PrisonArmbands(unittest.TestCase):
                 self.assertEqual(q.per_day,0)
                 self.assertTrue(events.quest_open(quest,True))
 
+    def test_old_entry_quest_and_direct_teleport_cannot_bypass_level_cap(self):
+        self.s.char.set_skill(1,8)
+        self.place(176,1791)
+        qid=self.take(161,1791)
+        before=self.store.money(self.cid)
+        self.s.char.set_skill(1,11)
+        self.frames.clear()
+        self.s.cmd_q_co(dict(mob=1,q_id=qid,obj_idx=0))
+        self.assertNotIn(0,self.acks())
+        self.assertEqual(self.s.loc.id,176)
+        self.assertEqual(self.store.money(self.cid),before)
+        self.assertTrue(self.store.has_quest(self.cid,161))
+        entries=[]
+        self.s.enter_location=lambda **kw:entries.append(self.s.loc.id)
+        self.s.go_to(644)
+        self.assertEqual(entries,[])
+        self.assertEqual(self.s.loc.id,176)
+        self.s.char.set_skill(1,8)
+        self.s.go_to(644)
+        self.assertEqual(entries,[644])
+        self.s.go_to(618)
+        self.assertEqual(entries,[644])
+        # Levelling up inside does not block walking to the medics or out.
+        self.s.char.set_skill(1,11)
+        self.s.go_to(646)
+        self.s.go_to(176)
+        self.assertEqual(entries,[644,646,176])
+
     def test_real_database_reopen_keeps_binding_but_not_expired_stock(self):
         rows=self.give(3)
         self.depart()
@@ -316,6 +344,41 @@ class PrisonGround(unittest.IsolatedAsyncioTestCase):
         self.case.loc.id=647
         bands.register_ground(self.rc)
         self.assertIn(self.rc,bands._GROUND)
+
+    async def test_death_bag_drops_thirty_percent_and_return_recovers_same_event_bands(self):
+        self.s.inv.give_pieces(bands.TYPE,10)
+        original=bands.event_for(647)
+        with patch.object(combat,'death_losses',return_value=[]):
+            self.s.combat.drop_on_death()
+        self.assertEqual(self.s.inv.bag_pieces().get(bands.TYPE),7)
+        bag=self.rc.loot[self.s.pos]
+        ground=[self.store.item(u) for u in bag.uniqs]
+        self.assertEqual(sum(r['count'] for r in ground),3)
+        self.assertTrue(all(bands.metadata(self.store,r['uniq'])['event_start']==original.start
+                            and bands.metadata(self.store,r['uniq'])['expires_at']==original.end
+                            for r in ground))
+        origin=self.s.loc
+        self.s.loc=world.location(41)
+        bands.reconcile(self.s,bands.DEATH_RESPAWN,647)
+        self.assertEqual(self.s.inv.bag_pieces().get(bands.TYPE),7)
+        with patch.object(combat,'death_losses',return_value=[]):
+            self.s.combat.drop_on_death()
+        self.assertEqual(self.s.inv.bag_pieces().get(bands.TYPE),7)
+        self.s.loc=origin
+        bands.reconcile(self.s)
+        self.s.combat.open_loot(dict(target=self.s.pos))
+        self.s.writer.frames.clear()
+        self.s.combat.ss_upd(dict(s_status=3))
+        self.assertEqual(self.acks(),[0])
+        self.assertEqual(self.s.inv.bag_pieces().get(bands.TYPE),10)
+        with patch.object(combat,'death_losses',return_value=[]):
+            self.s.combat.drop_on_death()
+        self.assertEqual(self.s.inv.bag_pieces().get(bands.TYPE),7)
+        self.now[0]=original.end
+        bands.sweep(self.store,NS(by_char={self.s.char_id:self.s}))
+        self.assertNotIn(bands.TYPE,self.s.inv.bag_pieces())
+        self.assertEqual(self.store.db.execute('SELECT COUNT(*) AS n FROM items WHERE type_id=?',
+                                               (bands.TYPE,)).fetchone()['n'],0)
 
     async def test_empty_prison_ground_needs_no_expiry_query(self):
         with patch.object(self.store.db,'execute',side_effect=AssertionError('Unexpected query')):

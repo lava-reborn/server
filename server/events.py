@@ -520,6 +520,17 @@ def keep(rc):
             slots[e.window.name] = e.window.slot(t)
         due = slots[e.window.name]
         if e.root == world.MOB:
+            # Prison reinforcements stop at 30 minutes. Existing survivors
+            # remain available during settlement, without spawning a new wave.
+            import prison_armbands
+            if due is None and e.window.name in prison_armbands.PRISONS:
+                finish_name = e.window.name + '_finish'
+                if finish_name not in slots:
+                    slots[finish_name] = table().window(finish_name).slot(t)
+                finish = slots[finish_name]
+                if (finish is not None and e.mob is not None and e.mob.alive
+                        and e.mob.slot == finish):
+                    due = finish
             _keep_mob(rc, e, due)
         else:
             _keep_npc(rc.room, e, due)

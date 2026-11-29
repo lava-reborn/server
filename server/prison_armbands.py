@@ -14,6 +14,10 @@ DEATH_RESPAWN = 'death_respawn'
 PRISONS = {'prison_wh': frozenset(range(644, 649)),
            'prison_dn': frozenset(range(618, 623)),
            'prison_ah': frozenset(range(649, 654))}
+ENTRY_QUESTS = {'prison_wh': (161, 162, 158),
+                'prison_dn': (634, 635, 636),
+                'prison_ah': (882, 883, 884)}
+YARDS = {'prison_wh': 176, 'prison_dn': 159, 'prison_ah': 177}
 _SCHEDULERS = weakref.WeakKeyDictionary()
 _GROUND = weakref.WeakSet()
 log = logging.getLogger('lava')
@@ -46,21 +50,50 @@ def prison_of(loc_id):
     return next((name for name, locs in PRISONS.items() if loc_id in locs), None)
 
 
+def entry_error(loc_id, level, source_loc=None):
+    """Shared level gate; internal movement and every outbound route stay open."""
+    import quests
+    prison = prison_of(loc_id)
+    if prison is None or prison_of(source_loc) == prison:
+        return None
+    gate = quests.get(ENTRY_QUESTS[prison][0])
+    if not gate.level <= level <= gate.max_level:
+        return ('Вход в эту тюрьму доступен персонажам %d-%d уровней.'
+                % (gate.level, gate.max_level))
+
+
+def enforce_entry(sess, source_loc=None):
+    """Final server guard for reconnects and routes assigning loc directly."""
+    import world
+    prison = prison_of(sess.loc.id)
+    if prison is None or prison_of(source_loc) == prison:
+        return
+    why = entry_error(sess.loc.id, sess.skill_level(), source_loc)
+    if why:
+        sess.say(why)
+        sess.loc = world.location(YARDS[prison])
+        sess.gx, sess.gy = world.cell_of(sess.loc.id)
+        sess.pos = sess.loc.entry_cell()
+        sess._global_entry = None
+
+
 def event_for(loc_id, now=None):
     import events
     prison = prison_of(loc_id)
     if prison is None:
         return None
-    window = events.table().window(prison)
-    start = window.slot(clock() if now is None else now)
-    return None if start is None else Event(prison, int(start), int(start + window.minutes * 60))
+    window = events.table().window(prison + '_finish')
+    now = clock() if now is None else now
+    start = window.slot(now)
+    return None if start is None else Event(prison, int(start),
+                                           int(start + (window.span[1] - window.span[0]) * 60))
 
 
 def live(meta, now):
     import events
     if meta is None or meta['prison'] not in PRISONS or now >= meta['expires_at']:
         return False
-    return events.table().window(meta['prison']).slot(now) == meta['event_start']
+    return events.table().window(meta['prison'] + '_finish').slot(now) == meta['event_start']
 
 
 def metadata(store, uniq):
@@ -218,6 +251,48 @@ def take_pieces(inv, n, slots):
         else:
             inv.push_di(row)
     return taken
+
+
+class _StaleDeathDrop(Exception):
+    pass
+
+
+def death_drop(inv, ordinary_plan):
+    """At most floor(30% of valid bands), across all stacks, bound atomically.
+
+    Ordinary death rules still decide other items. Outside the matching prison
+    the retained remainder cannot be passed on by dying again.
+    """
+    import inventory
+    store, sess = inv.store, inv.sess
+    plan = list(ordinary_plan)
+    try:
+        with storage.atomic(store.db):
+            if not store.lock_quest_character(inv.char_id):
+                return plan, None
+            with operation(sess):
+                here = event_for(getattr(sess.loc, 'id', None), clock(sess))
+                rows = inv.rows()
+                valid = valid_ids(sess, rows) if here else set()
+                rows = [r for r in rows if r['uniq'] in valid and r['uniq'] not in inv.locked]
+                left = sum(r['count'] for r in rows) * 30 // 100
+                for row in rows:
+                    n = min(left, row['count'])
+                    if n:
+                        plan.append((row, None if n == row['count'] else n))
+                        left -= n
+                if not plan:
+                    return plan, []
+                ground = store.drop_items(inv.char_id, plan, 0, inventory.BAG)
+                if ground is None:
+                    raise _StaleDeathDrop()
+                for (source, _n), dropped in zip(plan, ground):
+                    if source['type_id'] == TYPE and dropped['uniq'] != source['uniq']:
+                        meta = metadata(store, source['uniq'])
+                        bind(store, dropped, Event(meta['prison'], meta['event_start'], meta['expires_at']))
+        return plan, ground
+    except _StaleDeathDrop:
+        return plan, None
 
 
 def register_ground(rc):
