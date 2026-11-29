@@ -81,6 +81,7 @@ import gold_trade
 import holdings
 import mortimer
 import items
+import prison_armbands
 import item_templates
 import pace
 import progression
@@ -1101,6 +1102,8 @@ class Inventory:
         # existing serial with another type is not the same item.
         if (row["type_id"], row["root"]) != parsed[1:]:
             return None
+        if row['type_id'] == prison_armbands.TYPE and not prison_armbands.valid_owned(self.sess, row):
+            return None
         return row
 
     def find(self, text):
@@ -1182,6 +1185,8 @@ class Inventory:
             raise ValueError("Equipment above level %d is not released" % items.PLAYER_GEAR_MAX_LEVEL)
 
     def create(self, type_id, count=1, slot=BAG, char_id=None):
+        if type_id == prison_armbands.TYPE:
+            return prison_armbands.create(self, count, slot, char_id)
         self.validate_creation(type_id)
         f = new_fields(type_id, count)
         f["slot"] = slot
@@ -1195,8 +1200,12 @@ class Inventory:
         -- not the hands, the body or the bank -- and not what lies on the
         table in a barter (locked). A stack counts its size."""
         out = {}
-        for r in self.rows():
+        rows = self.rows()
+        valid_bands = prison_armbands.valid_ids(self.sess, rows)
+        for r in rows:
             if r["slot"] == BAG and r["uniq"] not in self.locked:
+                if r['type_id'] == prison_armbands.TYPE and r['uniq'] not in valid_bands:
+                    continue
                 n = r["count"] if items.heapable(r["type_id"]) else 1
                 out[r["type_id"]] = out.get(r["type_id"], 0) + n
         return out
@@ -1210,6 +1219,8 @@ class Inventory:
         body (reclaim_pieces): ss_obj_status 0 takes an id away from
         wherever it is, and what that changes of the gear is the caller's
         to recount (server.GEAR_COMMANDS)."""
+        if type_id == prison_armbands.TYPE:
+            return prison_armbands.take_pieces(self, n, slots)
         taken = 0
         for row in self.rows():
             if taken >= n:
@@ -1925,6 +1936,9 @@ class Inventory:
         row = self.find(p.get("obj"))
         if not row:
             self.ack(RES_NOT_FOUND)
+            return
+        if row['type_id'] == prison_armbands.TYPE:
+            self.ack(RES_REFUSED)
             return
         import eden
         discard_banana = (row['type_id'] in eden.BANANAS and row['slot'] == BAG
@@ -3214,6 +3228,9 @@ class Inventory:
             row = self.find(p.get('obj')) if putting else self.find_banked(p.get('obj'))
             if row is None or (putting and row['slot'] != BAG):
                 self.ack(RES_NOT_FOUND)
+                return
+            if row['type_id'] == prison_armbands.TYPE:
+                self.ack(RES_REFUSED)
                 return
             if putting and self.bank_weight() + weight_of(row) > self.bank_max():
                 self.ack(RES_BANK_FULL)

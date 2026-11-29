@@ -102,6 +102,9 @@ def transfer(inv, text, count, expected, putting):
         if (row is None or (row['type_id'], row['root']) != parsed[1:]
                 or row['slot'] != source_slot or row['uniq'] in inv.locked):
             raise Refused('Предмет уже перемещён или недоступен')
+        import prison_armbands
+        if row['type_id'] == prison_armbands.TYPE:
+            raise Refused('Тюремные повязки нельзя хранить в банке')
         if row['count'] != expected or not 1 <= count <= expected:
             raise Refused('Количество изменилось; откройте выбор заново')
         group = key(row)

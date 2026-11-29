@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import patch
 
 import chat_blacklist
+import party
 import rooms
 import server
 import test_release_battle as fixtures
@@ -19,6 +20,12 @@ class ChatBlacklist(unittest.IsolatedAsyncioTestCase):
         for seat in self.case.players:
             directory.add(seat)
         self.enterContext(patch.object(server, 'ONLINE', directory))
+        parties = party.Parties(directory)
+        group = party.Party(self.a.char_id)
+        group.members = [seat.char_id for seat in self.case.players]
+        group.present = set(group.members)
+        parties.by_char = {cid: group for cid in group.members}
+        self.enterContext(patch.object(server, 'PARTIES', parties))
         self.clear()
 
     async def asyncTearDown(self):
@@ -77,19 +84,30 @@ class ChatBlacklist(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(target.writer.frames[0][0], 'userMsg')
             self.assertEqual(target.writer.frames[0][1]['entry'], 'Allowed')
 
-    def test_all_public_routes_include_clan_character_id_and_preserve_system_lines(self):
+    def test_public_routes_filter_and_preserve_system_lines(self):
         self.update(self.a, self.b, public=1, private=0)
-        for group in (0, 1, 2, 4, 6):
+        for group in (0, 1, 4, 6):
             with self.subTest(group=group):
                 self.clear()
                 params = dict(group=group, nick=self.b.nick, entry='Hidden')
-                params.update({'player': self.b.char_id} if group == 2 else {'from': self.b.pid})
+                params.update({'from': self.b.pid})
                 self.a.send('userMsg', **params)
                 self.c.send('userMsg', **params)
                 self.assertEqual(self.a.writer.frames, [])
                 self.assertEqual(len(self.c.writer.frames), 1)
         self.a.answer('System line')
         self.assertEqual(self.a.writer.frames[-1][1]['entry'], 'System line')
+
+    def test_clan_remains_visible_for_every_checkbox_combination(self):
+        for public in (0, 1):
+            for private in (0, 1):
+                self.update(self.a, self.b, public=public, private=private)
+                for group in (2,):
+                    self.clear()
+                    params = dict(group=group, nick=self.b.nick, entry='Coordination remains visible')
+                    params.update({'player':self.b.char_id} if group == 2 else {'from':self.b.pid})
+                    self.a.send('userMsg', **params)
+                    self.assertEqual(self.a.writer.frames[0][1]['entry'],params['entry'])
 
     def test_private_only_restriction_keeps_public_messages(self):
         self.update(self.a, self.b, public=0, private=1)
@@ -103,7 +121,8 @@ class ChatBlacklist(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.store.db, 'execute', side_effect=AssertionError('Unexpected query')):
             for _ in range(10):
                 self.assertTrue(manager.blocks_frame({'group': 4, 'from': self.b.pid}))
-                self.assertTrue(manager.blocks_frame({'group': 2, 'player': self.b.char_id}))
+                self.assertTrue(manager.blocks_frame({'group': 1, 'from': self.b.pid}))
+                self.assertFalse(manager.blocks_frame({'group': 2, 'player': self.b.char_id}))
 
     def test_invalid_targets_and_flags_do_not_change_existing_restrictions(self):
         self.a.handle('bl', dict(op='add', nick=self.a.nick, req=1))
@@ -127,7 +146,7 @@ class ChatBlacklist(unittest.IsolatedAsyncioTestCase):
 
     def test_world_trade_and_location_handlers_filter_only_the_owners_incoming_messages(self):
         self.update(self.a, self.b, public=1, private=0)
-        for channel, group in (('location', 0), ('trade', 4), ('world', 6)):
+        for channel, group in (('location', 0), ('party', 1), ('trade', 4), ('world', 6)):
             with self.subTest(channel=channel):
                 self.clear()
                 self.b.cmd_userMsg(dict(group=group, entry='Hidden from owner'))
@@ -144,7 +163,7 @@ class ChatBlacklist(unittest.IsolatedAsyncioTestCase):
     def test_clearing_public_checkbox_restores_each_public_route_without_removing_entry(self):
         self.update(self.a, self.b)
         self.a.handle('bl', dict(op='set', nick=self.b.nick, public=0, private=1, req=3))
-        for group in (0, 4, 6):
+        for group in (0, 1, 4, 6):
             with self.subTest(group=group):
                 self.clear()
                 self.b.cmd_userMsg(dict(group=group, entry='Public enabled again'))
@@ -174,7 +193,7 @@ class ChatBlacklist(unittest.IsolatedAsyncioTestCase):
     def test_removing_entry_restores_public_and_private_delivery(self):
         self.update(self.a, self.b)
         self.a.handle('bl', dict(op='remove', nick=self.b.nick, req=3))
-        for group in (0, 4, 6):
+        for group in (0, 1, 4, 6):
             self.clear()
             self.b.cmd_userMsg(dict(group=group, entry='Removed from blacklist'))
             self.assertEqual(self.a.writer.frames[0][1]['entry'], 'Removed from blacklist')
@@ -187,7 +206,7 @@ class ChatBlacklist(unittest.IsolatedAsyncioTestCase):
     def test_fresh_session_manager_loads_saved_flags_before_public_and_private_delivery(self):
         self.update(self.a, self.b)
         self.a.chat_blacklist = chat_blacklist.Blacklist(self.a, self.store)
-        for group in (0, 4, 6):
+        for group in (0, 1, 4, 6):
             self.clear()
             self.b.cmd_userMsg(dict(group=group, entry='Still ignored after reload'))
             self.assertEqual(self.a.writer.frames, [])

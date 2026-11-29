@@ -686,12 +686,17 @@ def quest_open(quest_type, carried=False):
     return window.is_open(bosses.clock())
 
 
-def loot(loc_id, mob_type, rng):
+def loot(loc_id, mob_type, rng, *, now=None):
     """[(type, pieces)] a creature killed here carries on top of its own
     table (combat.RoomCombat.drop_loot): a prisoner's red armband."""
     import items  # Late import: items also reads event tables.
     out = []
     for obj, num, chance in table().loot.get((int(loc_id), int(mob_type)), ()):
+        import prison_armbands
+        if obj == prison_armbands.TYPE:
+            if prison_armbands.event_for(loc_id, now) is not None and not any(t == obj for t, _n in out):
+                out.append((obj, 1))
+            continue
         if not items.acquisition_blocked(obj) and (chance >= 1 or rng.random() < chance):
             out.append((obj, num))
     return out
@@ -706,20 +711,23 @@ def kept(type_id):
     return any(int(type_id) in types for types, _locs in table().keep_in)
 
 
-def take_back(sess):
+def take_back(sess, *, reason='travel', source_loc=None):
     """Things that exist in certain places only (keep_in) taken away from a
     character arriving anywhere else, whichever way -- the way out handed
     in, a death sent home, a login put back elsewhere -- out of the bag, the
     hands, the body and the bank (Inventory.reclaim_pieces). Before the
     lcall, as Session.keep_lent, while the client still has the bag. Returns
-    how many pieces went."""
+    how many pieces went. Event-bound armbands use their separate death-retention policy."""
     if not sess.char_id or sess.loc is None:
         return 0
-    taken = 0
+    import prison_armbands
+    taken = prison_armbands.reconcile(sess, reason, source_loc)
     for types, locs in table().keep_in:
         if sess.loc.id in locs:
             continue
         for t in sorted(types):
+            if t == prison_armbands.TYPE:
+                continue
             taken += sess.inv.reclaim_pieces(t, 1 << 30)
     if taken:
         log.info("  ..    %d pieces stay behind: %s is not where they are kept",

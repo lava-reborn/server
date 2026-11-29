@@ -46,6 +46,7 @@ import eden
 import eden_map
 import eden_shop
 import events
+import prison_armbands
 import holdings
 import inventory
 import items
@@ -1449,10 +1450,12 @@ class Session:
         self.enter_location()
 
     # --- world -----------------------------------------------------------
-    def enter_location(self, *, global_entry=None):
+    def enter_location(self, *, global_entry=None, reason='travel'):
         # Only an explicit map arrival carries its fractional entry point.
         # Doors, quests and resurrection keep their own placement rules.
         self._global_entry = global_entry
+        source_loc = getattr(getattr(self, 'room', None), 'loc', None)
+        source_loc = getattr(source_loc, 'id', None)
         if getattr(self, "eden_sentence", None) or eden.inside(self.loc):
             eden.enforce(self, STORE, travel.home(
                 STORE.character(self.char_id), (START_LOC, GLOBAL_X, GLOBAL_Y)))
@@ -1493,7 +1496,7 @@ class Session:
         self.keep_lent()
         # Things that exist in certain places only (data/schedule.json
         # keep_in: the prison's armbands) stay there.
-        events.take_back(self)
+        events.take_back(self, reason=reason, source_loc=source_loc)
         self.send("lcall", id=self.loc.id,
                   ws=int(ROOMS.get(self.room_key()).ws),
                   ie=0, g_id=travel.geo_id(self.loc, self.gx, self.gy))
@@ -1751,7 +1754,7 @@ class Session:
                  self.loc.title, self.loc.file, self.pos, self.gx, self.gy)
         self.enter_location()
 
-    def go_home(self):
+    def go_home(self, *, reason='travel'):
         """Send the character home: an lcall into the location registered
         with on_conv;op=0, standing on its map cell -- the start it woke in
         until one is (cmd_newPers), the old start for a character made
@@ -1775,7 +1778,7 @@ class Session:
         self.cancel_travel()
         GMAP.leave(self)
         self.gx, self.gy = gx, gy
-        self.go_to(loc_id)
+        self.go_to(loc_id, reason=reason)
         log.info("  ..    %s goes home to %s (%s) at %d,%d",
                  self.nick, self.loc.title, self.loc.file, gx, gy)
 
@@ -1880,11 +1883,11 @@ class Session:
         self.enter_location(global_entry=pending)
         return True
 
-    def go_to(self, loc_id):
-        """Open a location and put the player at one of its own entry cells."""
+    def go_to(self, loc_id, *, reason='travel'):
+        """Open a location; only the resurrection handler names death_respawn."""
         self.loc = world.location(loc_id)
         self.pos = self.loc.entry_cell()
-        self.enter_location()
+        self.enter_location(reason=reason)
 
     def meet(self, loc_id, pos, gx, gy):
         """Waylaid on the map (encounters.py): the figure stops where it is,
@@ -3925,7 +3928,8 @@ class Session:
                           else STORE.lock_quest_character(self.char_id))
                 if not locked:
                     raise ValueError("quest character no longer exists")
-                way = handler(p)
+                with prison_armbands.operation(self):
+                    way = handler(p)
         except Exception as exc:
             failed = exc
             character.__dict__.clear()
@@ -4287,6 +4291,10 @@ class Session:
                 self.send("cmdAck", res=RES_NOT_AVAILABLE)
                 self.say(str(why))
                 return
+        if not prison_armbands.hand_in_allowed(self, quest):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Повязки можно сдать медикам только в своей тюрьме до конца текущего события.")
+            return
         progress = json.loads(row["progress_json"])
         complete = row["complete"]
         if quest.counts_bag:
@@ -5327,6 +5335,7 @@ async def main():
     # From the first socket on, the error log takes no more than twenty
     # records of one kind a minute: anybody can send unknown commands by
     # the thousand. Everything above went in whole (errlog.serving).
+    prison_armbands.start(STORE, ONLINE)
     errlog.serving()
     game = await asyncio.start_server(handle_client, HOST, PORT)
     log.info("game server on %s:%d", HOST, PORT)
@@ -5376,6 +5385,7 @@ async def main():
     await stopping.wait()
     admin_task.cancel()
     auction_task.cancel()
+    prison_armbands.stop(STORE)
     await shutdown(servers)
 
 

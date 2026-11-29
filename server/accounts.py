@@ -119,6 +119,20 @@ CREATE TABLE IF NOT EXISTS items (
     use_count     INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS items_by_char ON items (char_id);
+CREATE TABLE IF NOT EXISTS prison_armbands (
+    uniq INTEGER PRIMARY KEY REFERENCES items(uniq) ON DELETE CASCADE,
+    prison TEXT NOT NULL,
+    event_start INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    retained_outside INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS prison_armbands_expiry ON prison_armbands (expires_at);
+CREATE TABLE IF NOT EXISTS prison_armband_legacy (
+    uniq INTEGER PRIMARY KEY,
+    char_id INTEGER NOT NULL,
+    snapshot_json TEXT NOT NULL,
+    archived_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS char_quests (
     -- AUTOINCREMENT on purpose: a plain rowid is reused once the highest row
     -- is deleted, and a hand-in deletes its row, so the very next quest

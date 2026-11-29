@@ -380,7 +380,7 @@ try:
                   for mob in PRISONERS + [GODFATHER])))
     rng = __import__("random").Random(3)
     check("  ..(events.loot: a prisoner in the cells, nobody in the yard)",
-          (events.loot(NORTH_CELLS, 1113, rng), events.loot(YARD, 1113, rng)), ([(BAND, 1)], []))
+          (events.loot(NORTH_CELLS, 1113, rng, now=at(13)), events.loot(YARD, 1113, rng, now=at(13))), ([(BAND, 1)], []))
 
     # Who stands: the file's own, left to the room or to the schedule.
     def stands(lid):

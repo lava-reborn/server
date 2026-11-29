@@ -37,13 +37,15 @@ class Blacklist:
     def blocks_frame(self, params):
         import rooms  # Keep the Session/rooms/combat startup order unchanged.
         group = params.get('group')
-        sender = params.get('player') if group == 2 else params.get('from')
+        # The public checkbox includes party chat; clan chat stays visible.
+        if group not in (None, -1, 0, 1, 4, 6):
+            return False
+        sender = params.get('from')
         if not isinstance(sender, int) or sender <= 0:
             return False
-        if group != 2:
-            if not rooms.is_player_id(sender):
-                return False
-            sender -= rooms.PLAYER_ID_BASE
+        if not rooms.is_player_id(sender):
+            return False
+        sender -= rooms.PLAYER_ID_BASE
         return self.blocks(sender, private=group in (None, -1))
 
     def snapshot(self, request, error=''):

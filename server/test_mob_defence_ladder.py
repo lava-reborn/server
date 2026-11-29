@@ -19,16 +19,16 @@ class MobDefenceLadder(unittest.TestCase):
             with self.subTest(level=after.level):
                 self.assertEqual(before.hp_max,376)
                 self.assertEqual(after.hp_max,hp)
-                for name in ('sp_max','armor','xp_pool','xp_mult','weapon_type_id','balanced_modes','crit','crit_evade'):
-                    self.assertEqual(getattr(after,name),getattr(before,name),name)
+                for name in ('sp_max','armor','xp_pool','xp_mult','weapon_type_id','balanced_modes','dmg_min','dmg_max','shots','range','attack_ap','attack_time','crit','crit_evade'):
+                    self.assertEqual(getattr(after,name,None),getattr(before,name,None),name)
 
     def test_armour_changes_only_at_11_and_12_without_changing_hp(self):
         for type_id,expected in ((173,68.2),(179,94.05)):
             before=self.old_stats(type_id);after=mobs.MobStats(type_id)
             self.assertAlmostEqual(after.armor,expected)
             self.assertAlmostEqual(after.armor,before.armor*1.1)
-            self.assertEqual((after.hp_max,after.sp_max,after.balanced_modes),
-                             (before.hp_max,before.sp_max,before.balanced_modes))
+            self.assertEqual((after.hp_max,after.sp_max,getattr(after,'balanced_modes',None)),
+                             (before.hp_max,before.sp_max,getattr(before,'balanced_modes',None)))
         for type_id in (191,399,403,769,773,98):
             self.assertEqual(mobs.MobStats(type_id).armor,self.old_stats(type_id).armor)
 
@@ -52,8 +52,8 @@ class MobDefenceLadder(unittest.TestCase):
             balance.configure_mob(after,site=True)
             with patch.object(balance,'ordinary_mob_defence',return_value={}):
                 balance.configure_mob(before,site=True)
-            self.assertEqual((after.hp_max,after.sp_max,after.armor,after.balanced_modes),
-                             (before.hp_max,before.sp_max,before.armor,before.balanced_modes))
+            self.assertEqual((after.hp_max,after.sp_max,after.armor,getattr(after,'balanced_modes',None)),
+                             (before.hp_max,before.sp_max,before.armor,getattr(before,'balanced_modes',None)))
 
 
 if __name__=='__main__':
