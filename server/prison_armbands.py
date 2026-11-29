@@ -221,11 +221,16 @@ def take_pieces(inv, n, slots):
 
 
 def register_ground(rc):
-    _GROUND.add(rc)
+    # Rooms are cached for the whole server lifetime. Unrelated world loot
+    # must not enlarge the prison deadline sweep or cause extra SQL reads.
+    if prison_of(rc.room.loc.id) is not None:
+        _GROUND.add(rc)
 
 
 def expire_ground(rc, now=None):
     """Reuse the existing ran_out/transfer acknowledgements for stale loot windows."""
+    if not rc.loot:
+        return
     import time
     now = clock() if now is None else now
     due = {r['uniq'] for r in rc.store.db.execute(

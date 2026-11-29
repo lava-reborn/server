@@ -308,6 +308,19 @@ class PrisonGround(unittest.IsolatedAsyncioTestCase):
     def acks(self):
         return [p['res'] for c,p in self.s.writer.frames if c=='cmdAck']
 
+    async def test_only_prison_rooms_register_for_armband_expiry(self):
+        self.assertNotIn(self.rc,bands._GROUND)
+        self.case.loc.id=100
+        bands.register_ground(self.rc)
+        self.assertNotIn(self.rc,bands._GROUND)
+        self.case.loc.id=647
+        bands.register_ground(self.rc)
+        self.assertIn(self.rc,bands._GROUND)
+
+    async def test_empty_prison_ground_needs_no_expiry_query(self):
+        with patch.object(self.store.db,'execute',side_effect=AssertionError('Unexpected query')):
+            bands.expire_ground(self.rc)
+
     async def test_native_pickup_commits_once_and_rejects_forged_identity_and_discard(self):
         row=self.ground();oid=inventory.oid_of(row)
         forged=inventory.oid_of(dict(row,type_id=3156))
