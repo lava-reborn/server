@@ -30,10 +30,17 @@ def __blButton(host, name, label, x, y, width, owner, method):
 def __blInit():
     this.__blInitOrig()
     Object.registerClass("__blBookmark", lol.gpui.controls.ToggleButton)
+    Object.registerClass("__blBookmarkHit", lol.gpui.controls.GPUIButton)
     Object.registerClass("__blButton", lol.gpui.controls.GPUIButton)
     ratio = 88 / 100
     start = this.bookmark0_mc._x
-    end = this.bookmark2_mc._x + this.bookmark2_mc._width
+    # Native visual order is 0, 2, 1; the sound tab is not the last tab.
+    end = start
+    i = 0
+    while i < 3:
+        mc = this["bookmark" + String(i) + "_mc"]
+        end = Math.max(end, mc._x + mc._width)
+        i = i + 1
     i = 0
     while i < 3:
         mc = this["bookmark" + String(i) + "_mc"]
@@ -44,17 +51,28 @@ def __blInit():
         hit._xscale = hit._xscale * ratio
         i = i + 1
     x = start + (end - start) * ratio
-    tab = this.attachMovie("__blBookmark", "bookmark3_mc", this.getNextHighestDepth())
+    # Like the three native tabs, place the skin behind the panel background
+    # and keep its shallow, separate clickable header above the background.
+    tab = this.attachMovie("__blBookmark", "bookmark3_mc", this.bg.getDepth() - 1)
     tab._width = end - x
-    tab._height = this.bookmark2_mc._height
+    tab._height = this.bookmark1_mc._height
     tab._x = x
-    tab._y = this.bookmark2_mc._y
-    tab.data = 3
-    tab.addEventListener("release", this, this.selectBookMark)
-    this.bookmark3_btn = tab
+    tab._y = this.bookmark1_mc._y
+    tab.toggled = False
+    hit = this.attachMovie("__blBookmarkHit", "bookmark3_btn", this.getNextHighestDepth())
+    hit._width = end - x
+    hit._height = this.bookmark1_btn._height
+    hit._x = x
+    hit._y = this.bookmark1_btn._y
+    hit.data = 3
+    hit.addEventListener("release", this, this.selectBookMark)
     this.initPage3 = "__blPage"
-    this.__blTabTitle = _global.__blText(this, "__blTitle", "ЧС", x, tab._y + 3, end - x, 19, "center")
+    # Reuse the shipped label control and its embedded font, without scaling text.
+    this.__blTabTitle = this.attachMovie("gpuiLabel", "__blTitle", this.getNextHighestDepth())
+    this.__blTabTitle.label = "ЧС"
     this.__blTabTitle.textColor = 13616814
+    this.__blTabTitle._x = x + (end - x - this.__blTabTitle._width) / 2
+    this.__blTabTitle._y = tab._y + 3
     this.__blRequest = 0
     this.__blRows = []
     this.__blStatus = ""
@@ -266,7 +284,7 @@ def artwork(tags):
             yield payload[at:end].decode(), ident
             at = end + 1
 
-    owned = {'__blBookmark', '__blButton'}
+    owned = {'__blBookmark', '__blBookmarkHit', '__blButton'}
     old = {ident for code, payload, _ in tags if code == 56
            for name, ident in exports(payload) if name in owned}
     clean = []
@@ -295,7 +313,9 @@ def artwork(tags):
 
     collect(clean)
     added, mapping = [], []
-    for source_name, name in (('bookmark_btn', '__blBookmark'), ('settingBg_btn', '__blButton')):
+    for source_name, name in (('bookmark_btn', '__blBookmark'),
+                              ('settingsBookMark_btn', '__blBookmarkHit'),
+                              ('settingBg_btn', '__blButton')):
         source = next(p for c, p, _ in clean if c == 39
                       and struct.unpack_from('<H', p)[0] == links[source_name])
         ident = next(i for i in range(1, 65536) if i not in used)
