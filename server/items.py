@@ -1050,6 +1050,11 @@ def scanner_quantity_item(type_id):
     return bool(si.get('cost') and not (si.get('g_cost') or si.get('quest')))
 
 
+def scanner_rare_multiplier(scanner):
+    """Cap the scanner's chance bonus for equipment and gold loot at +50%."""
+    return min(1.5, max(1, scanner))
+
+
 def scanner_quantity_multiplier(type_id, scanner):
     """A +200% scanner doubles trash and triples ammunition, once."""
     if not scanner_quantity_item(type_id):
