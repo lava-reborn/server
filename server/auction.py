@@ -463,9 +463,8 @@ class Auction:
         if row is None or row["slot"] != inventory.BAG:
             return self.refuse("Выставить можно только предмет из рюкзака")
         si = items.params_of(row["type_id"]) or {}
-        # The same transfer restrictions as barter and outgoing player mail.
-        from barter import tradable
-        if not tradable(row["type_id"]):
+        # Some original manuals allow auctions while forbidding barter/mail.
+        if not gold_trade.auctionable(row["type_id"]):
             return self.refuse("Этот предмет непередаваемый")
         cost = inventory.as_sent(gold_trade.auction_base(row["type_id"]))
         if not cost:

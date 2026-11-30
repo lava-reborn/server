@@ -21,6 +21,27 @@ from testkit import run_cases
 
 
 class ReleaseQuests(unittest.TestCase):
+    def test_garden_entrance_reaches_fridge_without_using_the_main_house_component(self):
+        house = world.location(671)
+        fridge = next(c for c,t in house.spawns if t == 1264)
+        corpse = next(c for c,t in house.spawns if t == 1416)
+        garden = travel.plan_quest_way(world.location(188), 456, 5862, 1836)
+        main = travel.plan_quest_way(world.location(188), 452, 5862, 1836)
+        reaches = lambda start,target: mobs.find_path(house, start,
+            lambda c: progression.within_reach(c,target,house.width,house.height),
+            {c for c,t in house.spawns}, limit=house.width*house.height)
+        path = reaches(garden.pos, fridge)
+        self.assertTrue(path and progression.within_reach(path[-1],fridge,house.width,house.height))
+        path = reaches(main.pos, corpse)
+        self.assertTrue(path and progression.within_reach(path[-1],corpse,house.width,house.height))
+        self.assertNotEqual(garden.pos, main.pos)
+        back = travel.plan_quest_way(house, 458, 5862, 1836)
+        self.assertEqual(back.loc_id, 188)
+
+    def test_bad_explicit_return_pair_is_refused_instead_of_using_another_door(self):
+        with self.assertRaises(travel.Refused):
+            travel.door_arrival(world.location(671), 188, return_quest=999999)
+
     def setUp(self):
         self.store = accounts.Store(':memory:')
         self.enterContext(patch.object(server, 'STORE', self.store))

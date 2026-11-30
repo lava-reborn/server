@@ -19,6 +19,10 @@ BLUEPRINT_SALE_DISCOUNT = 3
 NPC_SALE_SHARE = Fraction(7, 10)
 BASE_SALE_SHARE = Fraction(17, 20)
 
+# Original manual articles explicitly allow auctions but prohibit barter.
+# Keep this exception limited to the eleven identified books, not quest items.
+AUCTION_ONLY_MANUALS = frozenset(range(4312, 4323))
+
 
 # Twice the agreed 175-kill afro income around the source camp. Legacy
 # levels 18-20 use the last available tier at/below 17, with acquisition off.
@@ -72,6 +76,16 @@ def transferable(type_id):
     return bool(params and not protected(type_id, params)
                 and not items.acquisition_blocked(type_id)
                 and (params.get('exchang') or gold_priced(type_id, params)))
+
+
+def auctionable(type_id):
+    """Auction permission is separate from direct barter/player mail."""
+    if transferable(type_id):
+        return True
+    params = items.params_of(type_id) or {}
+    return bool(type_id in AUCTION_ONLY_MANUALS and params
+                and not protected(type_id, params)
+                and not items.acquisition_blocked(type_id))
 
 
 def afro_blueprint(type_id, params=None):
@@ -254,4 +268,5 @@ def client_fields(type_id):
                 g_sale_unit=gold_sale, bp_sell=int(blueprint_sellable),
                 a_sale_cap=afro_sale_cap(type_id, params),
                 g_transfer=int(transferable(type_id)),
+                g_auction=int(auctionable(type_id)),
                 g_auction_base=auction_base(type_id))

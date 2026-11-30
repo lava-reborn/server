@@ -60,6 +60,7 @@ def __gcInitialize(obj):
     this.bp_sell = obj.bp_sell
     this.a_sale_cap = obj.a_sale_cap
     this.g_transfer = obj.g_transfer
+    this.g_auction = obj.g_auction
     this.g_auction_base = obj.g_auction_base
     this.eden_sale_unit = obj.eden_sale_unit
     this.eden_sale_gold = obj.eden_sale_gold
@@ -286,7 +287,9 @@ def __gcCountMoney():
 
 def __gcAuctionCheck():
     item = this.currDDOperation.fromItem
-    transfer = item.getProp("g_transfer")
+    transfer = item.getProp("g_auction")
+    if transfer == None:
+        transfer = item.getProp("g_transfer")
     if transfer == None:
         return this.__gcAuctionCheckOrig()
     if not transfer:

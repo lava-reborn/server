@@ -29,6 +29,38 @@ class GoldCommerce(unittest.TestCase):
         import world
         self.s.room.npc = lambda n: (0, 123, world.TRADER)
 
+    def test_all_eleven_manuals_allow_auction_but_not_barter_or_player_mail(self):
+        for t in range(4312, 4323):
+            with self.subTest(book=t):
+                self.assertEqual(items.wiki()[t]['auction'], 1)
+                self.assertTrue(gold_trade.auctionable(t))
+                self.assertFalse(barter.tradable(t))
+                self.assertFalse(mail.postable(t))
+                self.assertEqual(gold_trade.client_fields(t)['g_auction'], 1)
+                self.assertEqual(gold_trade.client_fields(t)['g_transfer'], 0)
+        for t in (234, 3941, 60027):
+            self.assertFalse(gold_trade.auctionable(t))
+        self.assertTrue(gold_trade.auctionable(5047))
+
+    def test_manual_can_be_listed_once_and_returned_without_opening_other_transfers(self):
+        row = self.give(4312)
+        house = auction.Auction(self.s, self.store, NS(by_pid=lambda pid: None))
+        house.at_auctioneer = lambda p: True
+        request = dict(obj=inventory.oid_of(row), time=24, a_bid=100, a_buyout=200)
+        before = self.store.money(self.cid)
+        self.assertEqual(house._create(request)[0], 0)
+        self.assertEqual(self.store.money(self.cid), (before[0] - 1, before[1]))
+        self.assertNotEqual(house._create(request)[0], 0)
+        lots = self.store.auction_active(0)
+        self.assertEqual(len(lots), 1)
+        self.assertEqual(lots[0]['type_id'], 4312)
+        self.assertEqual(house._op(dict(obj=inventory.oid_of(row), type=auction.TAKEOFF))[0], 0)
+        letters = self.store.mail_inbox(self.cid)
+        self.assertEqual(len(letters), 1)
+        snap = json.loads(letters[0]['items_json'])
+        self.assertEqual([(r['type_id'], r['count']) for r in snap], [(4312, 1)])
+        self.assertFalse(mail.postable(4312))
+
     def quote(self, row, n=1):
         self.frames.clear()
         p = dict(obj=inventory.oid_of(row), param=n)
