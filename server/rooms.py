@@ -629,7 +629,10 @@ class Directory:
         if old is not None and old is not sess:
             log.info("  ..    %s logged in again, dropping the older socket",
                      sess.nick)
-            old.close()
+            if hasattr(old, "evict_replaced"):
+                old.evict_replaced("other_device")
+            else:
+                old.close()
         self.by_char[sess.char_id] = sess
 
     def remove(self, sess):

@@ -66,6 +66,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "server"))
 
 import accounts  # noqa: E402  (needs the path above)
+import device_guard  # noqa: E402
 import storage  # noqa: E402
 
 # Everything that hangs off a character, in the order the foreign keys allow.
@@ -704,12 +705,81 @@ def cmd_clan_op(db, args):
     return wait_done(db, action, args.wait)
 
 
+def _infer_whitelist_kind(value, explicit_kind):
+    if explicit_kind:
+        return explicit_kind
+    try:
+        device_guard.normalize_whitelist_entry("ip", value)
+        return "ip"
+    except ValueError:
+        return "login"
+
+
+def cmd_whitelist(db, _args):
+    if not has_table(db, "multi_account_whitelist"):
+        print("(no multi_account_whitelist table yet)")
+        return 0
+    rows = db.execute(
+        "SELECT kind, value, note, created_at FROM multi_account_whitelist"
+        " ORDER BY kind, value").fetchall()
+    print("%-8s %-28s %-18s %s" % ("kind", "value", "created", "note"))
+    for row in rows:
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(int(row["created_at"])))
+        print("%-8s %-28s %-18s %s" % (row["kind"], row["value"], when, row["note"]))
+    if not rows:
+        print("(empty)")
+    return 0
+
+
+def cmd_whitelist_add(db, args):
+    if not has_table(db, "multi_account_whitelist"):
+        with db.schema_lock():
+            db.create_schema(accounts.SCHEMA)
+    kind = _infer_whitelist_kind(args.login, args.kind)
+    try:
+        norm_kind, norm_val = device_guard.normalize_whitelist_entry(kind, args.login)
+    except ValueError as exc:
+        sys.exit(str(exc))
+    now = int(time.time())
+    note = (args.note or "").strip()
+    with db:
+        db.replace(
+            "multi_account_whitelist",
+            ("kind", "value", "note", "created_at"),
+            [(norm_kind, norm_val, note, now)],
+            conflict=("kind", "value"),
+        )
+    print("whitelisted %s %s%s" % (norm_kind, norm_val, (" (%s)" % note) if note else ""))
+    return 0
+
+
+def cmd_whitelist_remove(db, args):
+    if not has_table(db, "multi_account_whitelist"):
+        print("not found")
+        return 1
+    kind = _infer_whitelist_kind(args.login, args.kind)
+    try:
+        norm_kind, norm_val = device_guard.normalize_whitelist_entry(kind, args.login)
+    except ValueError as exc:
+        sys.exit(str(exc))
+    with db:
+        cur = db.execute(
+            "DELETE FROM multi_account_whitelist WHERE kind = ? AND value = ?",
+            (norm_kind, norm_val))
+    if not cur.rowcount:
+        print("not found: %s %s" % (norm_kind, norm_val))
+        return 1
+    print("removed %s %s" % (norm_kind, norm_val))
+    return 0
+
+
 COMMANDS = {"list": cmd_list, "create": cmd_create, "delete": cmd_delete,
             "passwd": cmd_passwd, "clans": cmd_clans, "clan": cmd_clan,
-            "holdings": cmd_holdings}
+            "holdings": cmd_holdings, "whitelist": cmd_whitelist,
+            "whitelist-add": cmd_whitelist_add, "whitelist-remove": cmd_whitelist_remove}
 COMMANDS.update({name: cmd_clan_op for name in CLAN_OPS})
 # The commands that name nothing.
-BARE = ("list", "clans", "holdings")
+BARE = ("list", "clans", "holdings", "whitelist")
 
 
 def main(argv=None):
@@ -738,6 +808,10 @@ def main(argv=None):
                         help="clan-*: the name the queue's log shows (default console)")
     parser.add_argument("--wait", type=float, default=15.0,
                         help="clan-*: seconds to wait for the game's answer")
+    parser.add_argument("--kind", choices=("login", "ip"),
+                        help="whitelist-add/remove: entry kind (auto-detected if omitted)")
+    parser.add_argument("--note", default="",
+                        help="whitelist-add: reason or comment for the whitelist entry")
     args = parser.parse_args(argv)
     if args.command not in BARE and not args.login:
         parser.error("%s needs a %s" % (args.command, "clan" if args.command.startswith("clan")
