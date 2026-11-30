@@ -679,7 +679,7 @@ def roll_table(type_id, rng, multiplier=1, *, gold_multiplier=1, guarantee_ingot
             out.append((t, count_of(type_id, t)))
             continue
         if t in items.GOLD_INGOTS or t in mortimer.VALUABLES or t == mortimer.SAND:
-            factor = gold_multiplier * scanner_multiplier
+            factor = gold_multiplier * items.scanner_rare_multiplier(scanner_multiplier)
         elif items.scanner_quantity_item(t):
             factor = multiplier / scanner_multiplier
         else:
@@ -860,8 +860,9 @@ def loot_for(st, rng, wanted=(), *, loc_id=None, ambush_camp=None,
         return out
     import bosses                  # late: keep module initialization separate
     blueprint = bosses.blueprint_for(loc_id, st.type_id)
-    # Trash quantity x2 and ammo x3; other ordinary loot and equipment
-    # gain probability only. Quests, objects, events and harvest stay separate.
+    # Trash quantity x2 and ammo x3; valuables and equipment gain
+    # probability only, with the scanner contribution capped at x2.
+    # Quests, objects, events and harvest stay separate.
     scanner = min(3, max(1, scanner_multiplier)) if st.role != 'object' else 1
     multiplier = min(camp_loot.MAX_MULTIPLIER, multiplier) if st.role != 'object' else 1
     ordinary = carried(st, rng, multiplier / scanner) + roll_table(st.type_id, rng, multiplier,
@@ -890,8 +891,9 @@ def loot_for(st, rng, wanted=(), *, loc_id=None, ambush_camp=None,
         chance = bosses.blueprint_drop_chance(killer_level, blueprint_level)
         if rng.random() < min(1, chance * multiplier):
             out.append((blueprint, 1))
+    rare_multiplier = multiplier / scanner * items.scanner_rare_multiplier(scanner)
     out += mob_equipment_loot.roll(st, rng, loc_id=loc_id, ambush_camp=ambush_camp,
-                                  multiplier=multiplier, protected=personal)
+                                  multiplier=rare_multiplier, protected=personal)
     return maghrib_tokens.patrol_loot(out, loc_id, st.type_id, ambush_camp)
 
 
