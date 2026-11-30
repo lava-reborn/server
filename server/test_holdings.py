@@ -172,7 +172,7 @@ def acks(frames):
     return [p["res"] for p in named(frames, "cmdAck")]
 
 
-def login(login_name, char_name, new=True):
+def login(login_name, char_name, new=True, slot=0):
     """A session playing the character: on a body of his still standing on war
     ground (Session.linger) selPers hands this socket to that session, and from
     there on it is the one the client talks to, as in handle_client."""
@@ -182,7 +182,7 @@ def login(login_name, char_name, new=True):
         run(sess, "newPers;res=1;sex=0;name=@%s@;" % char_name)
         run(sess, "actPlayer;")
     else:
-        run(sess, "selPers;num=0;")
+        run(sess, "selPers;num=%d;" % slot)
         sess = sess.resumed or sess
     run(sess, "lenter;accept=1;")
     return sess
@@ -677,7 +677,9 @@ async def main():
            STORE.quest(legacy_qid) is not None),
           ([server.RES_NOT_AVAILABLE], *before, True))
     alice.close()
-    alice2 = login("alice", "Alice2")
+    # newPers enforces one character per account; seed a legacy second slot directly.
+    _, alice2_slot = STORE.create_character(alice.account["id"], "Alice2", 0, 1)
+    alice2 = login("alice", "Alice2", new=False, slot=alice2_slot)
     admit(wolves, alice2, days=3)
     level(alice2, 8)
     into(alice2, SEVER)

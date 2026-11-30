@@ -178,6 +178,8 @@ try:
     check("replacing the socket ends at three, never four",
           (bool(replaced), replaced[-1:] == [3], max(replaced, default=0) <= 3),
           (True, True, True))
+    check("the replaced connection got sessionReplaced before closing",
+          ("sessionReplaced", {"reason": "other_device"}) in bob2.frames(), True)
     check("the replaced connection was closed", bob2.sock.recv(1), b"")
     bob3.send("logout;")
     check("logout updates the remaining player", counts(alice.frames()), [2])
