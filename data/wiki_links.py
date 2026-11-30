@@ -143,6 +143,10 @@ AMMO_NAMES = {
 # arabic number of the roman numeral in the title, {r} the numeral itself.
 PIKODIN = {1: "50", 2: "80", 3: "99"}
 MANUAL = [
+    # The live wiki's УФО.png is the original 130x58 emitter artwork:
+    # ufo_gun_0 (1569), not the later 164x59 ufo_gun_pistols (6023/6214).
+    # Its filename is Russian, so the automatic icon-name linker misses it.
+    (r"^Излучатель пистолет$", ["ufo_gun_0"], 0.95),
     (r"^Анестетик МК ([IVX]+)$", ["Anesthetic_MK_{n}", "Anesthetic_MK_{n}_Gold"], 0.85),
     (r"^Анестетик \+$", ["Anesthetic_Plus"], 0.85),
     (r"^Анестетик$", ["Anesthetic_noob"], 0.5),

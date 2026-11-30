@@ -3620,6 +3620,21 @@ class Session:
                     and loc is not None and travel.quest_way(loc, quest.type) is not None
                     and holdings.paid_base_for(STORE, loc.id, self.char_id) is not None)
 
+    def bar_entry_allowed(self, quest):
+        """The bar admits a currently registered resident; its exit is free.
+
+        Read persisted status for this entry only. A stale session or an
+        expiring status cannot authorize a later hand-in or held passage.
+        """
+        if quest.type != quests.BAR_ENTRY:
+            return True
+        loc = getattr(self, "loc", None)
+        if loc is None or loc.id != quests.BAR_STREET or not self.char_id:
+            return False
+        row = STORE.character(self.char_id)
+        return bool(row and row["premium"] in (residence.REGISTRATION, residence.PERMIT)
+                    and (row["premium_until"] is None or row["premium_until"] > time.time()))
+
     def quest_available(self, quest, state=None):
         """Whether this player may take or carry the quest right now.
 
@@ -3666,6 +3681,8 @@ class Session:
         if not eden.allowed(self, quest):
             return False
         if not self.base_entry_allowed(quest):
+            return False
+        if not self.bar_entry_allowed(quest):
             return False
         if (quest.type in quests.CLAN_BASE_EXITS
                 and (getattr(self, 'loc', None) is None
@@ -4292,6 +4309,10 @@ class Session:
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             self.answer("В бункер могут входить только участники клана, оплатившего аренду этой базы.")
             return
+        if not self.bar_entry_allowed(quest):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Для входа в бар нужна действующая прописка или ВНЖ.")
+            return
         if quest.type in eden.QUESTS:
             # Both placement and sentence are checked again under the quest
             # character lock. A forged/stale journal cannot pay for an escape.
@@ -4705,7 +4726,7 @@ class Session:
             self.refund_way(quest)
             return
         if (quest.over_cap(self.skill_level()) or quest.level > self.skill_level()
-                or not self.base_entry_allowed(quest)):
+                or not self.base_entry_allowed(quest) or not self.bar_entry_allowed(quest)):
             self.refund_way(quest)
             return
         hold = self.hold_line("отправитесь")

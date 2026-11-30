@@ -3,7 +3,7 @@
   "by_root": {
    "ammo": 123,
    "coldarm": 116,
-   "firearm": 965,
+   "firearm": 966,
    "heal": 133,
    "simple": 640,
    "trophy": 8,
@@ -11,8 +11,8 @@
   },
   "conflicts": 394,
   "fields": "ss_si_* names as in server/items.py; sellable/auction/drop_on_death/ammo_calibre/*_pct/name_ru/desc_ru are wiki extras the server may ignore",
-  "generated": "2026-10-11",
-  "items": 2061,
+  "generated": "2026-11-30",
+  "items": 2067,
   "source": "data/wiki (CC BY-SA, lava-online.fandom.com/ru) via data/wiki_links.json"
  },
  "items": {
@@ -1519,6 +1519,90 @@
    "sellable": 0,
    "weight": 1000
   },
+  "1569": {
+   "_wiki": {
+    "column": "-[0]",
+    "confidence": 0.95,
+    "method": "manual",
+    "page": "Излучатель пистолет",
+    "variant": "A"
+   },
+   "ammo_calibre": "Блок питания ЭК",
+   "clip_size": 10,
+   "cost": 12000,
+   "desc_ru": "Пистолет, высокая мощность и не менее высокая стоимость ремонта.",
+   "end_opt_range": [
+    4,
+    0,
+    0
+   ],
+   "exchang": 0,
+   "fire_costs": [
+    11,
+    0,
+    0
+   ],
+   "fire_mods": [
+    1,
+    0,
+    0
+   ],
+   "fire_times": [
+    500,
+    0,
+    0
+   ],
+   "h_damage_max": [
+    600,
+    0,
+    0
+   ],
+   "h_damage_min": [
+    200,
+    0,
+    0
+   ],
+   "max_break_abs": 10000,
+   "max_range": [
+    7,
+    0,
+    0
+   ],
+   "name_ru": "Излучатель пистолет",
+   "need_skills": [
+    7
+   ],
+   "need_skills_m": 2,
+   "opt_range": [
+    2,
+    0,
+    0
+   ],
+   "piercing": [
+    0,
+    0,
+    0
+   ],
+   "premium": 0,
+   "sellable": 0,
+   "st_damage_max": [
+    0,
+    0,
+    0
+   ],
+   "st_damage_min": [
+    0,
+    0,
+    0
+   ],
+   "target_size": [
+    0.399,
+    0,
+    0
+   ],
+   "weapon_type": 0,
+   "weight": 1531
+  },
   "1570": {
    "_wiki": {
     "column": "-[0]",
@@ -1529,6 +1613,7 @@
    },
    "ammo_calibre": "Блок питания ЭК",
    "clip_size": 10,
+   "cost": 12000,
    "desc_ru": "Дробовик, в разном режиме генерирует разное кол-во поражающих элементов.",
    "end_opt_range": [
     10,
@@ -1561,6 +1646,7 @@
     250,
     200
    ],
+   "max_break_abs": 10000,
    "max_range": [
     10,
     10,

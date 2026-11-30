@@ -980,6 +980,8 @@ REPLACED_WAREHOUSE_REWARDS = frozenset(range(765, 772))
 # lifts remain open, including for a character who left the clan inside.
 CLAN_BASE_ENTRIES = frozenset((18201, 18203))
 CLAN_BASE_EXITS = frozenset((18202, 18204))
+BAR_ENTRY, BAR_EXIT = 18401, 18402
+BAR_LOCATION, BAR_STREET = 1010, 79
 
 
 

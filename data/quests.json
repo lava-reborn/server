@@ -964,8 +964,8 @@
       "start": "<hint><B>Задание №B81000054</B></Br></hint><Br>Алоха %имя%, решил всё-таки кинуть китайца? Правильно, у меня карты поточней. Давай сюда 10 монет и получишь карту старого Дирижёра. Поищешь клад по координатам, указанных в карте, иногда это занимает почти час. Зато награда может быть мозговыносимой. Мортимер мне тут за чашкой, сам%sex?:а% знаешь чего, говорил, что приносят ему отрытые где-то в песках слитки. Это для размышлений на досуге. Остерегайся других охотников за сокровищами. Вот тебе саперная лопатка. Без неё не выкопать.<Br>",
       "notfinish": "<hint><B>Задание №B81000054</B></Br></hint><Br>Нет монеток, нет и карты.<Br>",
       "finish": "Удачи тебе. Бойся нежданных гостей. А лопату брось в яме, мне не нужна она боле, не нужна.",
-      "give": [],
-      "take": [],
+      "give": [806],
+      "take": [806],
       "objs": [
         {"obj": 46652, "num": 10}
       ],
@@ -990,7 +990,7 @@
       "q_type": 0,
       "loc": 0,
       "finish_loc": -1,
-      "why": "RECOVERED texts (texts.xml 41523 name, 41531-41533, №B81000054) and giver: бармен Чакки (806, dn_pm_ChakkiBarmen, in Донгола's bar «Пьяный Ослик» 1010), whose maps are «самые точные» (Мастер Тиль's 41456): ten «Серебристая монета» (46652) for a map of Дирижер's and the shovel. SWITCHED OFF (give/take []): the bar is Донгола's and has no way in yet. To switch on with Донгола: give/take [806]."
+      "why": "RECOVERED texts (texts.xml 41523 name, 41531-41533, №B81000054) and giver: бармен Чакки (806, dn_pm_ChakkiBarmen, in Донгола's bar «Пьяный Ослик» 1010), whose maps are «самые точные» (Мастер Тиль's 41456): ten «Серебристая монета» (46652) for a map of Дирижер's and the shovel. Restored 2026-11-30 with the owner-approved registered/permit bar entrance. Native Chakki 806 in room 1010; original 10-coin requirement and existing map/shovel rewards unchanged. Old promissory notes and other premium story branches remain off."
     },
     {
       "type": 260,
@@ -15884,6 +15884,52 @@
       "loc": 128,
       "finish_loc": 128,
       "why": "DESIGNED owner-approved 2026-11-22: any retail A0 (30 G) +6 G -> ordinary A1 (36 G), then the archived pouch recipe. No new item stats, no daily experiment claim, condition preserved."
+    },
+    {
+      "type": 18401,
+      "kind": "del_obj",
+      "name": "Спуститься в бар",
+      "start": "Для входа в бар нужна действующая прописка или ВНЖ. Поговорите с Джонни, чтобы спуститься в бар.",
+      "finish": "Проходите скорее. Будьте внимательны, не споткнитесь о ступеньку.",
+      "notfinish": "",
+      "own_texts": ["name", "start", "notfinish", "finish"],
+      "give": [804],
+      "take": [804],
+      "obj": 0,
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "rew_loc": 1,
+      "repeatable": 1,
+      "level": 0,
+      "q_type": 0,
+      "loc": 48146395,
+      "finish_loc": 48146395,
+      "why": "RECOVERED native bar and bouncers 804/805, wiki bar and Johnny pages, original archive texts 48116-48121 (version 57533397). DESIGNED explicit passage cells beside the native bouncers. Owner 2026-11-30: current registration or permit for entry, no promissory-note payouts or combat branch activation; free exit even after status expiry."
+    },
+    {
+      "type": 18402,
+      "kind": "del_obj",
+      "name": "Покинуть бар",
+      "start": "Поговорите с Джонни, чтобы вернуться в жилой квартал Донголы.",
+      "finish": "Будьте внимательны, не споткнитесь о ступеньку.",
+      "notfinish": "",
+      "own_texts": ["name", "start", "notfinish", "finish"],
+      "give": [805],
+      "take": [805],
+      "obj": 0,
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "rew_loc": 1,
+      "repeatable": 1,
+      "level": 0,
+      "q_type": 0,
+      "loc": 48146395,
+      "finish_loc": 48146395,
+      "why": "RECOVERED native bar and bouncers 804/805, wiki bar and Johnny pages, original archive texts 48116-48121 (version 57533397). DESIGNED explicit passage cells beside the native bouncers. Owner 2026-11-30: current registration or permit for entry, no promissory-note payouts or combat branch activation; free exit even after status expiry."
     }
   ]
 }

@@ -84,14 +84,15 @@
     "pages": 23
    },
    "Коллекционное оружие": {
-    "candidates": 8,
-    "linked": 31,
+    "candidates": 7,
+    "linked": 32,
     "methods": {
-     "firearm_class_level": 8,
+     "firearm_class_level": 7,
      "hand": 3,
      "icon_exact": 25,
      "icon_prefix": 2,
-     "icon_revprefix": 1
+     "icon_revprefix": 1,
+     "manual": 1
     },
     "pages": 40
    },
@@ -152,25 +153,27 @@
     "pages": 16
    },
    "Огнестрел": {
-    "candidates": 46,
-    "linked": 333,
+    "candidates": 45,
+    "linked": 334,
     "methods": {
-     "firearm_class_level": 48,
+     "firearm_class_level": 47,
      "hand": 305,
      "icon_exact": 20,
      "icon_prefix": 5,
+     "manual": 1,
      "title": 1
     },
     "pages": 401
    },
    "Огнестрельное оружие": {
-    "candidates": 46,
-    "linked": 333,
+    "candidates": 45,
+    "linked": 334,
     "methods": {
-     "firearm_class_level": 48,
+     "firearm_class_level": 47,
      "hand": 305,
      "icon_exact": 20,
      "icon_prefix": 5,
+     "manual": 1,
      "title": 1
     },
     "pages": 401
@@ -274,13 +277,13 @@
     "pages": 198
    }
   },
-  "generated": "2026-10-11",
+  "generated": "2026-11-30",
   "knife_mod": {
    "I": "damage_actionpoints",
    "II": "actionpoint",
    "III": "damage"
   },
-  "linked_type_ids": 2080,
+  "linked_type_ids": 2081,
   "mod_suffix": {
    "II": "weight",
    "III": "perception",
@@ -613,6 +616,9 @@
   ],
   "1562": [
    "Голова «Горбика»"
+  ],
+  "1569": [
+   "Излучатель пистолет"
   ],
   "1570": [
    "Излучатель (Дробовик)"
@@ -42647,41 +42653,22 @@
     "Огнестрельное оружие",
     "Пистолеты"
    ],
-   "confidence": 0.3,
+   "confidence": 0.95,
    "kind": "firearm",
    "links": [
     {
-     "candidates": [
-      {
-       "family": "pistols_1_lvl_7",
-       "type_ids": [
-        44402
-       ]
-      },
-      {
-       "family": "pistols_2_lvl_7",
-       "type_ids": [
-        44442
-       ]
-      }
-     ],
-     "column": "",
-     "confidence": 0.3,
-     "key": "pistols lvl 7 A",
-     "level": 7,
-     "method": "firearm_class_level",
+     "confidence": 0.95,
+     "key": "Излучатель пистолет",
+     "method": "manual",
      "names": [
-      "pistols_1_lvl_7",
-      "pistols_2_lvl_7"
+      "ufo_gun_0"
      ],
      "type_ids": [
-      44402,
-      44442
+      1569
      ],
      "variants": {
       "A": [
-       44402,
-       44442
+       1569
       ]
      }
     }
