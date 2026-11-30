@@ -811,6 +811,18 @@ class Session:
             self.send("sessionReplaced", reason=Str(reason))
         self.close()
 
+    def evict_other_account_sessions(self, *, keep_char_id=None):
+        """Drop any other live session of this account so only one character plays at once."""
+        if not self.account:
+            return
+        acc_id = self.account["id"]
+        for other in list(ONLINE):
+            if (other is not self and not other.closed
+                    and getattr(other, "account", None)
+                    and other.account["id"] == acc_id
+                    and (keep_char_id is None or other.char_id != keep_char_id)):
+                other.evict_replaced("other_device")
+
     def should_linger(self):
         """Dangerous ground, excluding the mines and training ranges."""
         return (COMBAT_LINGER > 0 and self.room is not None
@@ -1249,11 +1261,6 @@ class Session:
         if self.char_id is not None or self.char is not None:
             self.send("cmdAck", res=1)
             return
-        # 1 account = 1 character (lava-reborn/server#41): refuse a second
-        # character even if a modified client ignores can_create=0.
-        if self.characters or STORE.characters(self.account["id"]):
-            self.send("cmdAck", res=1)
-            return
         name = (p.get("name") or "").strip()
         if not name:
             self.send("cmdAck", res=5)          # invalid characters in name
@@ -1310,15 +1317,7 @@ class Session:
                     self.send("sessionBlocked", reason=Str("device_in_use"))
                     self.close()
                     return
-                # If a legacy account holds another live character session,
-                # drop it too so one account never runs two active sessions.
-                for other in list(ONLINE):
-                    if (other is not self and not other.closed
-                            and getattr(other, "account", None)
-                            and self.account
-                            and other.account["id"] == self.account["id"]
-                            and other.char_id != c["id"]):
-                        other.evict_replaced("other_device")
+                self.evict_other_account_sessions(keep_char_id=c["id"])
                 # The same character on another socket is put away before
                 # this one is loaded, not after (ONLINE.add would close it
                 # only at enter_location): its close() saves what it holds
@@ -1494,6 +1493,7 @@ class Session:
             self.send("sessionBlocked", reason=Str("device_in_use"))
             self.close()
             return
+        self.evict_other_account_sessions(keep_char_id=self.char_id)
         self.send("cmdAck", res=0)
         self.enter_location()
 

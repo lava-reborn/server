@@ -1,4 +1,4 @@
-"""Single-account-per-device guard, 1-char cap, session eviction and whitelist."""
+"""Single-account-per-device guard, single active char per account, eviction and whitelist."""
 import os
 import subprocess
 import sys
@@ -81,7 +81,7 @@ class DeviceGuardCases(unittest.IsolatedAsyncioTestCase):
         self.sessions.append(sess)
         return sess
 
-    def _enter(self, login, peer, *, hello_extra=None):
+    def _enter(self, login, peer, *, hello_extra=None, slot=0):
         sess = self._connect(peer)
         hello = {"minor": 2, "major": 0}
         if hello_extra:
@@ -89,10 +89,10 @@ class DeviceGuardCases(unittest.IsolatedAsyncioTestCase):
         sess.handle("hello", hello)
         sess.handle("login", {"hash": accounts.credential(login, "secret")})
         sess.writer.frames.clear()
-        sess.handle("selPers", {"num": 0})
+        sess.handle("selPers", {"num": slot})
         return sess
 
-    async def test_one_account_one_character_enforced_in_newPers(self):
+    async def test_account_allows_multiple_characters_but_only_one_active_at_a_time(self):
         self.store.register("solo", "secret")
         s1 = self._connect(("203.0.113.10", 50001))
         s1.handle("hello", {"minor": 2, "major": 0})
@@ -100,16 +100,35 @@ class DeviceGuardCases(unittest.IsolatedAsyncioTestCase):
         s1.writer.frames.clear()
         s1.handle("newPers", {"res": 1, "sex": 0, "name": "SoloOne"})
         self.assertEqual(s1.writer.frames, [("cmdAck", {"res": 0})])
-        s1.close(force=True)
+        s1.handle("actPlayer", {})
+        self.assertFalse(s1.closed)
 
-        # Even on a fresh socket, a second newPers on the same account is refused.
-        s2 = self._connect(("203.0.113.10", 50002))
+        # Creating a second character on the same account is allowed; activating it evicts the first.
+        s2 = self._connect(("198.51.100.20", 50002))
         s2.handle("hello", {"minor": 2, "major": 0})
         s2.handle("login", {"hash": accounts.credential("solo", "secret")})
         s2.writer.frames.clear()
         s2.handle("newPers", {"res": 1, "sex": 0, "name": "SoloTwo"})
-        self.assertEqual(s2.writer.frames, [("cmdAck", {"res": 1})])
-        self.assertEqual(len(self.store.characters(s2.account["id"])), 1)
+        self.assertEqual(s2.writer.frames, [("cmdAck", {"res": 0})])
+        self.assertEqual(len(self.store.characters(s2.account["id"])), 2)
+        self.assertFalse(s1.closed)
+
+        s1.writer.frames.clear()
+        s2.handle("actPlayer", {})
+        self.assertTrue(s1.closed)
+        self.assertIn(("sessionReplaced", {"reason": "other_device"}), s1.writer.frames)
+        self.assertFalse(s2.closed)
+        self.assertNotIn(s1.char_id, self.online.by_char)
+        self.assertIs(self.online.by_char.get(s2.char_id), s2)
+
+        # Selecting the first character again via selPers evicts the second character.
+        s2.writer.frames.clear()
+        s3 = self._enter("solo", ("203.0.113.10", 50003), slot=0)
+        self.assertTrue(s2.closed)
+        self.assertIn(("sessionReplaced", {"reason": "other_device"}), s2.writer.frames)
+        self.assertFalse(s3.closed)
+        self.assertNotIn(s2.char_id, self.online.by_char)
+        self.assertIs(self.online.by_char.get(s3.char_id), s3)
 
     async def test_trusted_gateway_hello_and_anti_spoofing(self):
         # From a trusted gateway IP, client_ip and device are accepted.
