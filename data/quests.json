@@ -979,9 +979,7 @@
       "rew_random": [
         {"obj": 5504, "num": 1, "w": 1},
         {"obj": 5505, "num": 1, "w": 1},
-        {"obj": 5506, "num": 1, "w": 1},
         {"obj": 5507, "num": 1, "w": 1},
-        {"obj": 5508, "num": 1, "w": 1},
         {"obj": 5509, "num": 1, "w": 1},
         {"obj": 5510, "num": 1, "w": 1}
       ],
@@ -990,7 +988,7 @@
       "q_type": 0,
       "loc": 0,
       "finish_loc": -1,
-      "why": "RECOVERED texts (texts.xml 41523 name, 41531-41533, №B81000054) and giver: бармен Чакки (806, dn_pm_ChakkiBarmen, in Донгола's bar «Пьяный Ослик» 1010), whose maps are «самые точные» (Мастер Тиль's 41456): ten «Серебристая монета» (46652) for a map of Дирижер's and the shovel. Restored 2026-11-30 with the owner-approved registered/permit bar entrance. Native Chakki 806 in room 1010; original 10-coin requirement and existing map/shovel rewards unchanged. Old promissory notes and other premium story branches remain off."
+      "why": "RECOVERED texts (texts.xml 41523 name, 41531-41533, №B81000054) and giver: бармен Чакки (806, dn_pm_ChakkiBarmen, in Донгола's bar «Пьяный Ослик» 1010), whose maps are «самые точные» (Мастер Тиль's 41456): ten «Серебристая монета» (46652) for a map of Дирижер's and the shovel. Restored 2026-11-30 with the owner-approved registered/permit bar entrance. Native Chakki 806 in room 1010; original 10-coin requirement and existing map/shovel rewards unchanged. Old promissory notes and other premium story branches remain off. Closed-destination maps 5506 (Meroe, quest 262) and 5508 (retired Sand Cobra, quest 264) are not offered, as in the existing map seller 250. Five reachable maps retain equal weights; coin cost, shovel and dig rewards unchanged."
     },
     {
       "type": 260,

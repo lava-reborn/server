@@ -151,6 +151,29 @@ class BarRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(self.finish(qid, 806), [0])
         self.assertEqual(self.s.inv.bag_pieces(), bag)
 
+    async def test_every_offered_map_can_be_dug_at_its_native_npc(self):
+        routes = {5504: (260, 68, 2096), 5505: (261, 146, 2097),
+                  5507: (263, 139, 2099), 5509: (265, 262, 2101),
+                  5510: (266, 189, 2102)}
+        exchange = quests.get(259)
+        self.assertEqual({t for t, _, _ in exchange.rew_random}, set(routes))
+        self.assertTrue(all(n == w == 1 for _, n, w in exchange.rew_random))
+        for map_id, (kind, loc, npc) in routes.items():
+            self.at(1010)
+            self.s.inv.give_pieces(46652, 10)
+            qid, acks = self.take(259, 806)
+            self.assertEqual(acks, [0])
+            with patch.object(exchange, 'draw', return_value=(map_id, 1)):
+                self.assertEqual(self.finish(qid, 806), [0])
+            self.at(loc)
+            self.assertIsNotNone(world.cell_of(loc))
+            self.s.pos = self.s.room.npc(self.npc(npc))[0]
+            qid, acks = self.take(kind, npc)
+            self.assertEqual(acks, [0])
+            self.assertEqual(self.finish(qid, npc), [0])
+            self.assertNotIn(map_id, self.s.inv.bag_pieces())
+            self.assertNotIn(3191, self.s.inv.bag_pieces())
+
     async def test_failed_reward_rolls_back_coins_and_history(self):
         self.at(1010)
         self.s.inv.give_pieces(46652, 10)
