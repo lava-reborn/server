@@ -1282,7 +1282,8 @@ def not_on_ground(type_id):
     came: Ян Дуглас's notes out of his bag are 41's notes too. Neither may
     the lab's daily part be passed to another character through a bag."""
     t = int(type_id)
-    return t == LABORANT_PART or t in _LENT or (START_OBJ_NOT_ON_GROUND and t in _HANDED)
+    from maghrib_tokens import FESTIVAL
+    return t in (LABORANT_PART, FESTIVAL) or t in _LENT or (START_OBJ_NOT_ON_GROUND and t in _HANDED)
 
 
 def lent(type_id):

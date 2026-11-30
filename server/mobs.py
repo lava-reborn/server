@@ -774,6 +774,12 @@ def personal_quest_item(type_id):
                             or type_id in items.GOLD_INGOTS)
 
 
+def quest_drop_survives_cutoff(type_id):
+    """Wanted magazine pages and legacy tokens survive; ordinary grey loot does not."""
+    from maghrib_tokens import ORDINARY
+    return personal_quest_item(type_id) or type_id == ORDINARY or 420 <= type_id <= 435
+
+
 def quest_roll(type_id, wanted, rng, excluded_groups=()):
     """[(type_id, 1)] of the quest rows that came up for a corpse, given the
     things a quest of those who brought it down still asks for (wanted, as
@@ -838,11 +844,13 @@ def loot_for(st, rng, wanted=(), *, loc_id=None, ambush_camp=None,
     drop_loot still turns away anything out of the game (items.out_of_game),
     whatever a list says."""
     import coasts
+    import maghrib_tokens
+    wanted = maghrib_tokens.wanted_here(wanted, loc_id)
     if coasts.without_loot(loc_id, getattr(st, 'type_id', None)):
         return []
     if st.role != 'object' and (multiplier <= 0 or
             (killer_level is not None and loot_level_factor(st.level - killer_level) <= 0)):
-        personal = [t for t in wanted if personal_quest_item(t)]
+        personal = [t for t in wanted if quest_drop_survives_cutoff(t)]
         out = quest_roll(st.type_id, personal, rng) if personal else []
         if st.role == 'boss':
             # The level cutoff excludes ordinary loot, not a boss's ingots.
@@ -884,7 +892,7 @@ def loot_for(st, rng, wanted=(), *, loc_id=None, ambush_camp=None,
             out.append((blueprint, 1))
     out += mob_equipment_loot.roll(st, rng, loc_id=loc_id, ambush_camp=ambush_camp,
                                   multiplier=multiplier, protected=personal)
-    return out
+    return maghrib_tokens.patrol_loot(out, loc_id, st.type_id, ambush_camp)
 
 
 _STATS = {}

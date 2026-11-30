@@ -1245,6 +1245,20 @@
    "need_skills_m": 0,
    "need_specs_m": 0,
    "need_attribs_m": 0
+  },
+  "60027": {
+   "cost": 0,
+   "g_cost": 0,
+   "weight": 150,
+   "max_count": 100,
+   "quest": 1,
+   "exchang": 0,
+   "auction": 0,
+   "sellable": 0,
+   "drop_on_death": 0,
+   "name_ru": "Квестовый жетон Магриба",
+   "desc_ru": "Личный жетон лагерного Магриба для задания «Весёлый праздник». Нельзя передавать или продавать.",
+   "desc": 3060027
   }
  }
 }

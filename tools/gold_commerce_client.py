@@ -51,6 +51,7 @@ def __gcTradeInit():
 def __gcInitialize(obj):
     this.__gcInitializeOrig(obj)
     this.g_restore_base = obj.g_restore_base
+    this.a_restore_base = obj.a_restore_base
     this.a_sale_unit = obj.a_sale_unit
     this.g_sale_unit = obj.g_sale_unit
     this.a_base_sale_unit = obj.a_base_sale_unit

@@ -82,15 +82,15 @@ STATUS_RENTALS = {int(k): v for k, v in _DATA["status_rentals"].items()}
 for _offer, _option in STATUS_RENTALS.items():
     _base = TABLE[int(_option["base_type"])]
     _status = int(_option["required_status"])
-    _label = "по прописке" if _status == 1 else "по ВНЖ"
-    _requirement = "действующая прописка или ВНЖ" if _status == 1 else "действующий ВНЖ"
+    _label = {0: "за афро", 1: "по прописке", 2: "по ВНЖ"}[_status]
+    _requirement = ("Прописка и ВНЖ не требуются." if not _status else
+                    "Требуется " + ("действующая прописка или ВНЖ" if _status == 1 else "действующий ВНЖ")
+                    + ". Срок ограничен сроком статуса; допускается выход за него менее чем на сутки.")
     if _offer in TABLE:
         raise ValueError("status rental offer overwrites a vehicle type")
     TABLE[_offer] = dict(_base, type=_offer, base_type=int(_option["base_type"]),
                          name=_base["name"] + " (" + _label + ")",
-                         desc=(_base.get("desc") or "") + "<br>Аренда за афро; требуется "
-                              + _requirement + ". Срок ограничен сроком статуса;"
-                              " допускается выход за него менее чем на сутки.",
+                         desc=(_base.get("desc") or "") + "<br>Аренда за афро. " + _requirement,
                          premium=0, required_status=_status,
                          cost=int(_option["cost"]), g_cost=0)
 for _type in (4, 5):

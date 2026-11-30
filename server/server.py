@@ -53,6 +53,7 @@ import inventory
 import items
 import keepsakes
 import mail
+import maghrib_tokens
 import mobs
 import movement
 import names
@@ -3655,6 +3656,13 @@ class Session:
         does keep_lent taking all of it back away from its stay_in): a
         lesson dropped by mistake is the player's to take again at once.
         """
+        if quest.type == 224:
+            legacy = maghrib_tokens.LEGACY_QUEST
+            # This is a compatibility version of the same one-off, not a
+            # mutually exclusive story branch that feeds() may reopen.
+            if ((legacy in state.active or state.done(legacy)) if state is not None else
+                    (STORE.has_quest(self.char_id, legacy) or STORE.quest_done(self.char_id, legacy))):
+                return False
         if not eden.allowed(self, quest):
             return False
         if not self.base_entry_allowed(quest):

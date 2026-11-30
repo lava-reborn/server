@@ -3530,6 +3530,8 @@ def inject(tags, training=None):
     tags = reflash_artwork(tags)
     from blacklist_client import artwork as blacklist_artwork
     tags = blacklist_artwork(tags)
+    from restore_price_client import artwork as restore_artwork
+    tags = restore_artwork(tags)
     at = next(k for k, t in enumerate(tags) if t[0] == 1)
     tags[at:at] = online_art(tags) + [(12, injected(training), True)]
     return tags

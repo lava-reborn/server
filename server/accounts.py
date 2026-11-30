@@ -842,6 +842,7 @@ def migrate(db):
     for row in orphans:
         seed_stats(db, row["id"])
     db.commit()
+    run_once(db, "maghrib-festival-personal-token-2026-11-30", preserve_maghrib_festival)
     run_once(db, "heal-relink-2026-09-23", relink_heals)
     run_once(db, "retire-black-market-placeholders-2026-09-28", retire_placeholders)
     run_once(db, "money-ledger-opening-2026-09-28", open_ledger)
@@ -879,6 +880,17 @@ def migrate(db):
                         " a retired thing by", RETIRED_ITEMS_FIX)
         else:
             run_once(db, RETIRED_ITEMS_FIX, lambda d: retire_items(d, *test))
+
+
+def preserve_maghrib_festival(db):
+    """Grandfather active festival instances without changing any owned item.
+
+    Their stable q_id and saved progress now use the legacy definition. Old
+    completed 224 history still closes the one-off; legacy completion excludes
+    a new 224 too. Never infer which owner's ordinary token was quest loot.
+    """
+    from maghrib_tokens import LEGACY_QUEST
+    db.execute("UPDATE char_quests SET type=? WHERE type=224", (LEGACY_QUEST,))
 
 
 def restore_spec_access(db):
