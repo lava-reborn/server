@@ -534,6 +534,16 @@ CREATE TABLE IF NOT EXISTS site_orders (
     result    TEXT                -- the words the site shows the player
 );
 CREATE INDEX IF NOT EXISTS site_orders_pending ON site_orders (done_at, id);
+CREATE TABLE IF NOT EXISTS multi_account_whitelist (
+    -- Accounts ('login') or IP/CIDR networks ('ip') exempt from the
+    -- single-account-per-device rule (lava-reborn/server#41): family
+    -- households behind one router, QA testers, or staff.
+    kind       TEXT    NOT NULL,
+    value      TEXT    NOT NULL,
+    note       TEXT    NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (kind, value)
+);
 """
 
 # The sources a row of the money ledger names (money_ledger.source). A
@@ -3675,6 +3685,36 @@ class Store:
 
     def close(self):
         self.db.close()
+
+    def whitelist_entries(self):
+        """All multi-account whitelist rows, ordered by kind and value."""
+        return [dict(r) for r in self.db.execute(
+            "SELECT kind, value, note, created_at FROM multi_account_whitelist"
+            " ORDER BY kind, value").fetchall()]
+
+    def whitelist_add(self, kind, value, note="", when=None):
+        """Insert or update a multi-account whitelist entry (kind: 'login' or 'ip')."""
+        import device_guard
+        norm_kind, norm_val = device_guard.normalize_whitelist_entry(kind, value)
+        now = int(time.time()) if when is None else int(when)
+        with self.db:
+            self.db.replace(
+                "multi_account_whitelist",
+                ("kind", "value", "note", "created_at"),
+                [(norm_kind, norm_val, (note or "").strip(), now)],
+                conflict=("kind", "value"),
+            )
+        return dict(kind=norm_kind, value=norm_val, note=(note or "").strip(), created_at=now)
+
+    def whitelist_remove(self, kind, value):
+        """Delete a multi-account whitelist entry; returns True if a row was removed."""
+        import device_guard
+        norm_kind, norm_val = device_guard.normalize_whitelist_entry(kind, value)
+        with self.db:
+            cur = self.db.execute(
+                "DELETE FROM multi_account_whitelist WHERE kind = ? AND value = ?",
+                (norm_kind, norm_val))
+        return cur.rowcount > 0
 
     def effects_for(self, char_id):
         return [dict(row) for row in self.db.execute(

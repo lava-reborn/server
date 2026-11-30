@@ -42,6 +42,7 @@ import clans
 import combat
 import craft
 import encounters
+import device_guard
 import eden
 import eden_map
 import eden_shop
@@ -112,6 +113,7 @@ PREMIUM_TRANSPORT_REFUSED = "транспорт %d — (P), выведен из 
 # /home refused -- is not one of them and always comes (Session.answer).
 SERVER_CHAT = os.environ.get("LAVA_SERVER_CHAT", "").strip().lower() not in (
     "", "0", "no", "off", "false")
+DEVICE_GUARD = device_guard.Policy.from_env()
 STORE = accounts.Store()
 if CHEATS and not storage.using_postgres(STORE.db):
     bosses._OFFSET = bosses.restore_test_offset(
@@ -477,6 +479,9 @@ class Session:
     def __init__(self, writer, peer):
         self.writer = writer
         self.peer = peer
+        self.peer_ip = device_guard.peer_ip(peer)
+        self.effective_ip = self.peer_ip
+        self.device_id = ""
         self.closed = False
         # A closed transport can still own a vulnerable body. A reconnect
         # hands that Session to handle_client through the fresh one's
@@ -716,6 +721,7 @@ class Session:
         # within 20s, or Session.helloTimeOutFunction drops the connection.
         self.online_counter = p.get("online") in (1, 2)
         self.online_names = p.get("online") == 2
+        self.effective_ip, self.device_id = DEVICE_GUARD.resolve_hello(self.peer_ip, p)
         self.send("hello", minor=2, major=0)
 
     def cmd_login(self, p):
@@ -794,6 +800,28 @@ class Session:
 
     def cmd_logout(self, p):
         self.close()
+
+    def evict_replaced(self, reason="other_device"):
+        """Notify an active client that another device took over, then close it.
+
+        Flash ignores unknown frames and returns to login on TCP close without
+        auto-reconnecting; the Go gateway maps sessionReplaced to WS 4001.
+        """
+        if not self.closed:
+            self.send("sessionReplaced", reason=Str(reason))
+        self.close()
+
+    def evict_other_account_sessions(self, *, keep_char_id=None):
+        """Drop any other live session of this account so only one character plays at once."""
+        if not self.account:
+            return
+        acc_id = self.account["id"]
+        for other in list(ONLINE):
+            if (other is not self and not other.closed
+                    and getattr(other, "account", None)
+                    and other.account["id"] == acc_id
+                    and (keep_char_id is None or other.char_id != keep_char_id)):
+                other.evict_replaced("other_device")
 
     def should_linger(self):
         """Dangerous ground, excluding the mines and training ranges."""
@@ -1282,6 +1310,14 @@ class Session:
         slot = int(p.get("num", 0))
         for c in self.characters:
             if c["slot"] == slot:
+                conflict = DEVICE_GUARD.conflict(self, ONLINE, STORE)
+                if conflict is not None:
+                    log.info("  ..    refused %s: device/ip already active under %s",
+                             c["name"], conflict.nick)
+                    self.send("sessionBlocked", reason=Str("device_in_use"))
+                    self.close()
+                    return
+                self.evict_other_account_sessions(keep_char_id=c["id"])
                 # The same character on another socket is put away before
                 # this one is loaded, not after (ONLINE.add would close it
                 # only at enter_location): its close() saves what it holds
@@ -1292,7 +1328,7 @@ class Session:
                 if old is not None and old is not self:
                     log.info("  ..    %s logged in again, dropping the older socket",
                              c["name"])
-                    old.close()
+                    old.evict_replaced("other_device")
                     if old.linger is not None:
                         # Rebase persisted buffs before taking over the socket:
                         # a failed SQL write must leave the old body recoverable.
@@ -1302,6 +1338,9 @@ class Session:
                         old.linger.cancel()
                         old.linger = None
                         old.writer, old.peer = self.writer, self.peer
+                        old.peer_ip = self.peer_ip
+                        old.effective_ip = self.effective_ip
+                        old.device_id = self.device_id
                         old.closed = False
                         old.resume_loading = True
                         old.online_counter = self.online_counter
@@ -1446,6 +1485,15 @@ class Session:
         if not self.char_id:
             self.send("cmdAck", res=1)
             return
+        conflict = DEVICE_GUARD.conflict(self, ONLINE, STORE)
+        if conflict is not None:
+            log.info("  ..    refused %s: device/ip already active under %s",
+                     self.nick, conflict.nick)
+            self.send("cmdAck", res=4)
+            self.send("sessionBlocked", reason=Str("device_in_use"))
+            self.close()
+            return
+        self.evict_other_account_sessions(keep_char_id=self.char_id)
         self.send("cmdAck", res=0)
         self.enter_location()
 
