@@ -609,12 +609,17 @@ class GlobalMapRoom:
             vx, vy, ox, oy = positions
             send_to(viewer, "newUser", dict(id=other.pid,
                         dx=int(round(vx - ox)), dy=int(round(vy - oy))))
-        self._send_move(viewer, other)
+        self._send_move(viewer, other, positions=positions)
 
-    def _send_move(self, viewer, other):
+    def _send_move(self, viewer, other, *, positions=None):
         """userMove on the map is absolute: dx/dy are the cell, fractional in
-        flight, vx/vy cells per second. t is read and never used."""
-        positions = self.visible_positions(viewer, other)
+        flight, vx/vy cells per second. t is read and never used.
+
+        _introduce supplies its authorized snapshot so newUser and userMove
+        describe the same point, without another boundary-crossing sample.
+        """
+        if positions is None:
+            positions = self.visible_positions(viewer, other)
         if positions is None:
             return False
         _vx, _vy, x, y = positions

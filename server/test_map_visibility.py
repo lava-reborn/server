@@ -173,6 +173,83 @@ class MapVisibilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(handle.cancelled())
         self.a.step_on_map.assert_called_once()
 
+    async def test_hidden_eden_offline_and_unknown_targets_have_the_same_refusal(self):
+        replies = []
+        for mode in ('hidden', 'eden', 'offline', 'unknown'):
+            with self.subTest(mode=mode):
+                self.directory.add(self.b)
+                self.b.gx = 6071.0
+                self.b.loc = server.world.location(server.eden.CENTER) if mode == 'eden' else None
+                pid = self.b.pid
+                if mode == 'offline':
+                    self.directory.remove(self.b)
+                elif mode == 'unknown':
+                    pid = 999999999
+                self.a.intercept(self.c.pid)
+                chase_timer = self.a.chase_timer
+                arrival = self.departing_leg(self.a)
+                self.clear_frames()
+                with patch.object(self.a, 'current_pos', return_value=(5970.0, 1730.5)), \
+                        patch.object(self.a, 'audit_hidden_intercept') as audit:
+                    self.a.cmd_moveTo({'trg': str(pid)})
+                audit.assert_called_once_with(pid)
+                self.assertIsNone(self.a.chase)
+                self.assertIsNone(self.a.leg)
+                self.assertTrue(chase_timer.cancelled())
+                self.assertTrue(arrival.cancelled())
+                self.assertEqual(self.a.writer.frames, [
+                    ('userMove', dict(id=0, dx=5970.0, dy=1730.5, vx=0, vy=0, t=0))])
+                replies.append(list(self.a.writer.frames))
+        self.assertTrue(all(reply == replies[0] for reply in replies))
+
+    async def test_hidden_eden_target_preserves_manual_movement(self):
+        arrival = self.departing_leg(self.a)
+        original = self.a.leg
+        self.b.gx += 100
+        self.b.loc = server.world.location(server.eden.CENTER)
+        with patch.object(self.a, 'audit_hidden_intercept') as audit:
+            self.a.intercept(self.b.pid)
+        audit.assert_called_once_with(self.b.pid)
+        self.assertIs(self.a.leg, original)
+        self.assertFalse(arrival.cancelled())
+        self.assertEqual(self.a.writer.frames, [])
+
+    async def test_visible_eden_target_stops_previous_pursuit(self):
+        self.a.intercept(self.c.pid)
+        arrival = self.departing_leg(self.a)
+        self.b.loc = server.world.location(server.eden.CENTER)
+        with patch.object(self.a, 'audit_hidden_intercept') as audit:
+            self.a.intercept(self.b.pid)
+        audit.assert_not_called()
+        self.assertIsNone(self.a.chase)
+        self.assertIsNone(self.a.leg)
+        self.assertTrue(arrival.cancelled())
+        self.a.step_on_map.assert_called_once()
+
+    async def test_confined_requester_stops_pursuit_without_looking_up_target(self):
+        self.a.intercept(self.b.pid)
+        arrival = self.departing_leg(self.a)
+        self.a.loc = server.world.location(server.eden.CENTER)
+        with patch.object(self.directory, 'by_pid') as lookup:
+            self.a.intercept(self.c.pid)
+        lookup.assert_not_called()
+        self.assertIsNone(self.a.chase)
+        self.assertIsNone(self.a.leg)
+        self.assertTrue(arrival.cancelled())
+
+    async def test_closed_pursuer_does_not_send_an_arrival(self):
+        self.a.intercept(self.b.pid)
+        chase_timer = self.a.chase_timer
+        self.departing_leg(self.a)
+        self.a.closed = True
+        with patch.object(self.a, 'arrive') as arrive:
+            self.a.lose_chase()
+        arrive.assert_not_called()
+        self.assertIsNone(self.a.chase)
+        self.assertIsNone(self.a.chase_timer)
+        self.assertTrue(chase_timer.cancelled())
+        self.assertEqual(self.a.writer.frames, [])
+
     async def test_target_movement_rechecks_visibility_before_rescheduling(self):
         self.a.intercept(self.b.pid)
         handle = self.a.chase_timer
@@ -254,6 +331,23 @@ class MapVisibilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.map._send_move(self.a, self.b))
         self.b.current_pos.assert_called_once()
         self.assertEqual(self.a.writer.frames[-1][1]['dx'], 5971.0)
+
+    async def test_introduction_keeps_position_and_liveness_frames_in_one_sample(self):
+        for already_told in (False, True):
+            with self.subTest(already_told=already_told):
+                self.map.told[self.a] = {self.b.pid} if already_told else set()
+                self.clear_frames()
+                x, y = self.a.gx + server.VIEW_RADIUS, self.a.gy
+                with patch.object(self.a, 'current_pos', return_value=(self.a.gx, y)) as viewer, \
+                        patch.object(self.b, 'current_pos', side_effect=[(x, y), (x + .1, y)]) as target:
+                    self.map._introduce(self.a, self.b)
+                expected = ['userMove'] if already_told else ['newUser', 'userMove']
+                self.assertEqual([cmd for cmd, _ in self.a.writer.frames], expected)
+                move = self.a.writer.frames[-1][1]
+                self.assertEqual((move['dx'], move['dy']), (x, y))
+                self.assertIn(self.b.pid, self.map.told[self.a])
+                viewer.assert_called_once()
+                target.assert_called_once()
 
     async def test_interpolated_positions_not_old_cells_decide_visibility(self):
         self.b.gx = self.a.gx + 1

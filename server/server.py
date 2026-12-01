@@ -2592,7 +2592,7 @@ class Session:
     def lose_chase(self):
         """Stop a pursuit at our current position without following a hidden leg."""
         self.stop_chase()
-        if self.on_map and self.leg is not None:
+        if self.on_map and not self.closed and self.leg is not None:
             x, y = self.current_pos()
             self.cancel_travel()
             self.arrive(x, y)
@@ -2601,13 +2601,20 @@ class Session:
         """Only a currently visible map player can start a pursuit."""
         was_chasing = self.chase is not None
         self.stop_chase()
-        other = ONLINE.by_pid(pid) if pid else None
-        if eden.confined(self) or (other is not None and eden.confined(other)):
+        if eden.confined(self):
+            if was_chasing:
+                self.lose_chase()
             return
+        other = ONLINE.by_pid(pid) if pid else None
         if other is None or not GMAP.can_see(self, other):
             # Old map figures may linger briefly on an unmodified client.
             # Refuse identically for an unknown, hidden or departed target.
             self.audit_hidden_intercept(pid)
+            if was_chasing:
+                self.lose_chase()
+            return
+        # Target-specific restrictions must not reveal a hidden player's state.
+        if eden.confined(other):
             if was_chasing:
                 self.lose_chase()
             return
