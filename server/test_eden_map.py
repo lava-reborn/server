@@ -268,10 +268,13 @@ class EdenMapTests(unittest.IsolatedAsyncioTestCase):
         self.other.on_map = True
         self.directory.add(self.s)
         self.directory.add(self.other)
-        self.s.intercept(self.other.pid)
-        self.assertIsNone(self.s.chase)
-        self.other.intercept(self.s.pid)
-        self.assertIsNone(self.other.chase)
+        global_map = rooms.GlobalMapRoom(server.VIEW_RADIUS)
+        global_map.seen = {self.s: set(), self.other: set()}
+        with patch.object(server, 'GMAP', global_map):
+            self.s.intercept(self.other.pid)
+            self.assertIsNone(self.s.chase)
+            self.other.intercept(self.s.pid)
+            self.assertIsNone(self.other.chase)
         with patch.object(self.s, 'enter_cell') as enter:
             self.s.caught(self.other, 5858.5, 1929.5)
             enter.assert_not_called()
