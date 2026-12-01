@@ -1036,6 +1036,7 @@ class Session:
             (char_id, magazine_migration.BIZON_DAMAGE_CLIP_A, magazine_migration.CAPACITY)).fetchall()]
         magazine_migration.normalize(STORE, char_id, legacy_guns)
         quests.recover_cinema(STORE, char_id)
+        quests.recover_water_stone(STORE, char_id)
         prototype.recover_assembly(STORE, char_id)
         # Anything worn in a slot it does not fit (a row from before the
         # slot_type fix) goes back to the bag before the gear is counted,
@@ -4180,6 +4181,15 @@ class Session:
                 self.hand_in_way(*way)
         return True
 
+    def recover_water_stone(self):
+        restored = quests.recover_water_stone(STORE, self.char_id)
+        if restored:
+            for row in self.inv.rows():
+                if row['type_id'] in restored:
+                    self.inv.push_status(row, 1)
+                    self.inv.push_di(row)
+            self.count_bag()
+
     def cmd_q_st(self, p):
         self.quest_write(self.take_quest, p)
 
@@ -4203,6 +4213,8 @@ class Session:
             self.send("cmdAck", res=RES_NO_SUCH)
             return
         quest = quests.get(offered[idx])
+        if quest.type == 574:
+            self.recover_water_stone()
         if quest.type == 216:
             restored = quests.recover_cinema(STORE, self.char_id, at_loc=self.loc.id)
             for row in self.inv.rows():
@@ -4500,6 +4512,8 @@ class Session:
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             self.answer("Повязки можно сдать медикам только в своей тюрьме до конца текущего события.")
             return
+        if quest.type == 574:
+            self.recover_water_stone()
         progress = json.loads(row["progress_json"])
         complete = row["complete"]
         if quest.counts_bag:

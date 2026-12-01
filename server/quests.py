@@ -409,6 +409,27 @@ def recover_cinema(store, char_id, at_loc=None):
         return restored
 
 
+def recover_water_stone(store, char_id):
+    """Replace a lost one-off intermediate, never a finished quest's reward.
+
+    The producer's persisted completion is required; the consumer's completion
+    closes recovery forever. All owned slots count, including bank/equipment.
+    Character locking serializes recovery and the ordinary transactional hand-in.
+    """
+    import inventory
+    import storage
+    with storage.atomic(store.db):
+        if not store.lock_quest_character(char_id):
+            return []
+        if (not store.quest_done(char_id, 573) or store.quest_done(char_id, 574)
+                or any(r['type_id'] == 5736 for r in store.items_of(char_id))):
+            return []
+        fields = inventory.new_fields(5736)
+        root = fields.pop('root')
+        store.create_item(char_id, 5736, root, **fields)
+        return [5736]
+
+
 def companion_paths(path):
     """The tables that come with data/quests.json: every data/questgen_*.json
     beside it, in name order, each {"quests": [...]} like the main one (not

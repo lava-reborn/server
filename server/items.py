@@ -1145,7 +1145,7 @@ OWN_ARTICLE_PRICE.update((t, 100) for t in CRAT_TOOLS)
 # are personal, unsellable and retained on death. Keep repair prices intact.
 EMITTER_KNIFE = 1547
 PERSONAL_EMITTERS = frozenset((1569, 1570, 1571, 1572))
-PERSONAL_QUEST_REWARDS = frozenset({3941, quests.LABORANT_PART}) | PERSONAL_EMITTERS
+PERSONAL_QUEST_REWARDS = frozenset({3941, 5736, quests.LABORANT_PART}) | PERSONAL_EMITTERS
 QUEST_GIFTS_UNSOLD = frozenset({3914, quests.LABORANT_PART})
 
 # Things a quest asks for that fall only for it (mobs.QUEST_TIER) and that the
@@ -1348,6 +1348,9 @@ def static_info(type_id):
             info[1]["exchang"] = 0
         if type_id in PERSONAL_EMITTERS:
             info[1]['sell_mod'] = 0
+        if type_id == 5736:
+            # Recoverable, worthless intermediate of Maris's water chain.
+            info[1].update(quest=1, exchang=0, cost=0, g_cost=0)
         if type_id == quests.BAR_VOUCHER:
             info[1].update(quest=1, exchang=0, cost=0, g_cost=0,
                            desc=DESC_ID_OFFSET + type_id)

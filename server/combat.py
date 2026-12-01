@@ -3880,7 +3880,8 @@ class RoomCombat:
         the bag lies on the ground for whoever picks it up; each against his
         own bag (quests.wanted_things), so once one has enough it stops.
         Empty for a creature with no quest rows, and nothing is asked then."""
-        if not mobs.quest_table(mob.type_id):
+        if (not mobs.quest_table(mob.type_id)
+                and not any(t == 6942 for t, _chance, _valuable in mobs.loot_table(mob.type_id))):
             return frozenset()
         fighters = []
         if QUEST_LOOT_FOR_ALL_WHO_HARMED:

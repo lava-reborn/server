@@ -775,9 +775,14 @@ def personal_quest_item(type_id):
 
 
 def quest_drop_survives_cutoff(type_id):
-    """Wanted magazine pages and legacy tokens survive; ordinary grey loot does not."""
+    """Wanted quest sources survive; ordinary grey loot still does not.
+
+    Soap, shovel, film and rope retain their native trade rules. The exception
+    only supplies the active errand's missing count, at the existing chance.
+    """
     from maghrib_tokens import ORDINARY
-    return personal_quest_item(type_id) or type_id == ORDINARY or 420 <= type_id <= 435
+    return (personal_quest_item(type_id) or type_id == ORDINARY
+            or 420 <= type_id <= 435 or type_id in (3940, 5734, 5735, 6942))
 
 
 def quest_roll(type_id, wanted, rng, excluded_groups=()):
@@ -852,6 +857,10 @@ def loot_for(st, rng, wanted=(), *, loc_id=None, ambush_camp=None,
             (killer_level is not None and loot_level_factor(st.level - killer_level) <= 0)):
         personal = [t for t in wanted if quest_drop_survives_cutoff(t)]
         out = quest_roll(st.type_id, personal, rng) if personal else []
+        if 6942 in wanted:
+            # Keep rope's native valuable table/carriers/chance, without a
+            # scanner bonus or restoring any other ordinary grey loot.
+            out += [(t, 1) for t, _n in roll_table(st.type_id, rng) if t == 6942]
         if st.role == 'boss':
             # The level cutoff excludes ordinary loot, not a boss's ingots.
             # Its native ingot kinds/counts are certain at every level.

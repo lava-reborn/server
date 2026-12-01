@@ -872,6 +872,11 @@ def configure_mob(stats, *, health_scale=1, damage_scale=1, site=False):
         stats.hp_max = max(stats.hp_max, defence.get('hp_max', stats.hp_max))
         stats.world_boss_reference_armor = stats.armor
         stats.armor = round(stats.armor * defence.get('armor_mult', 1), 6)
+    import caravan_cargo
+    pools = caravan_cargo.CAMEL_VITALS.get(stats.type_id)
+    if pools is not None:
+        # Apply the site scale once, after generic/simulator pool calibration.
+        stats.hp_max, stats.sp_max = (max(1, round(n * health_scale)) for n in pools)
     # A calibrated profile must not turn a native melee fighter into a gunner.
     if getattr(stats, 'melee_only', False):
         stats.weapon_class, stats.ranged = 'knife', False
