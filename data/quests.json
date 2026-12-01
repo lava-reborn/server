@@ -11530,12 +11530,13 @@
     {
       "type": 703,
       "kind": "bring_l_obj",
-      "name": "Сборка оружия",
-      "start": "*Техномастер восхищенно смотрит на деталь.*<Br>Потрясающее качество. Конструктор - просто гений. Интересно, кто бы это мог быть, почему мы его до сих пор не знаем... Вот что. Принеси мне еще три детали и я помогу тебе собрать отличное оружие.<Br><Br><b>Задача:</b> принести техномастеру еще три детали<Br><Br><b>Примечание:</b> данное задание можно выполнять не чаще 1 раза в сутки.",
-      "notfinish": "Ну как, удалось достать другие детали?",
-      "finish": "Представляешь, потенциал этих деталей такой, что из них при небольшой модификации можно собрать все что угодно. Я еще сам до конца не понимаю, как это у автора получилось. Впрочем, что я болтаю, вот твой ствол! Мои поздравления!",
-      "give": [],
-      "take": [],
+      "name": "Сборка оружия на выбор",
+      "start": "Принесите четыре разные детали оружия. В награду можно выбрать G36, РПД, US Army M24 или «Бизон» ПП-19. Сборка доступна один раз в сутки.",
+      "notfinish": "Нужны четыре разные детали оружия в рюкзаке.",
+      "finish": "Готово. Заберите выбранное оружие.",
+      "own_texts": ["name", "start", "notfinish", "finish"],
+      "give": [646],
+      "take": [646],
       "objs": [
         {
           "obj": 1310,
@@ -11580,7 +11581,7 @@
     {
       "type": 18403,
       "kind": "bring_l_obj",
-      "name": "Сборка оружия",
+      "name": "Сборка «Прототипа»",
       "start": "*Техномастер восхищенно смотрит на деталь.*<Br>Потрясающее качество. Конструктор - просто гений. Интересно, кто бы это мог быть, почему мы его до сих пор не знаем... Вот что. Принеси мне еще три детали и я помогу тебе собрать отличное оружие.<Br><Br><b>Задача:</b> принести техномастеру еще три детали<Br><Br>Для сборки нужны четыре разные детали оружия.<Br>Награда: Прототип. Доступно с 13-го уровня, один раз на персонажа.",
       "notfinish": "Ну как, удалось достать другие детали?",
       "finish": "Представляешь, потенциал этих деталей такой, что из них при небольшой модификации можно собрать все что угодно. Я еще сам до конца не понимаю, как это у автора получилось. Впрочем, что я болтаю, вот твой Прототип! Мои поздравления!",
@@ -11622,11 +11623,8 @@
       "need_quest": 701,
       "loc": 48154586,
       "finish_loc": 48154586,
-      "why": "RECOVERED original dialogue/route 60007–60040 and wiki Прототип revision 15728 → Сборка оружия; Техномастер revision 15392 → Dongola old market. Owner 2026-12-01: four distinct parts → Prototype, once per character from level 13. New final identity preserves eligibility after old adapted 703 rewards; active old instances migrate without deleting items or history (prototype.recover_assembly). Original daily note is intentionally replaced, no extra assembly fee.",
-      "own_texts": [
-        "start",
-        "finish"
-      ]
+      "why": "RECOVERED original dialogue/route 60007–60040 and wiki Прототип revision 15728 → Сборка оружия; Техномастер revision 15392 → Dongola old market. Owner 2026-12-01: four distinct parts → Prototype, once per character from level 13. Separate from the preserved adapted weapon-choice assembly703: existing703 journals and completion history stay unchanged, and old recipients remain eligible for Prototype18403. No extra assembly fee.",
+      "own_texts": ["name", "start", "finish"]
     },
     {
       "type": 704,

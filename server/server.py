@@ -63,7 +63,6 @@ import party
 import rooms
 import residence
 import progression
-import prototype
 import production
 import quests
 import quest_state
@@ -1037,7 +1036,6 @@ class Session:
         magazine_migration.normalize(STORE, char_id, legacy_guns)
         quests.recover_cinema(STORE, char_id)
         quests.recover_water_stone(STORE, char_id)
-        prototype.recover_assembly(STORE, char_id)
         # Anything worn in a slot it does not fit (a row from before the
         # slot_type fix) goes back to the bag before the gear is counted,
         # and so does anything above the character's level (the level rule).

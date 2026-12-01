@@ -1,4 +1,4 @@
-"""Dongola's restored Prototype: explicit profile and legacy journal migration.
+"""Dongola's restored Prototype: explicit profile and separate one-off assembly.
 
 Identity/art: original objects.xml 1314 universal_quest_rifle.
 Published numbers: original wiki Прототип, revision 15728 (2013-10-06).
@@ -37,25 +37,3 @@ def profile():
                 max_range=[12, 1, 1], opt_range=[8, 1, 1],
                 end_opt_range=[12, 1, 1], target_size=[0.396, 1, 1],
                 piercing=[1, 1, 1])
-
-
-def recover_assembly(store, char_id):
-    """Retype only an active old assembly before its journal is published.
-
-    Keep the instance ID, progress, all parts and all old completion history.
-    The restored final has its own one-off history, so old gun recipients
-    remain eligible. Selling or losing the weapon never resets that history.
-    An already present new instance is left alone, never overwritten.
-    """
-    import storage
-    with storage.atomic(store.db):
-        if not store.lock_quest_character(char_id):
-            return False
-        changed = store.db.execute(
-            'UPDATE char_quests SET type=? WHERE char_id=? AND type=?'
-            ' AND NOT EXISTS (SELECT 1 FROM char_quests WHERE char_id=? AND type=?)',
-            (ASSEMBLY, char_id, LEGACY_ASSEMBLY, char_id, ASSEMBLY))
-        if changed.rowcount:
-            store.quests_changed(char_id)
-            return True
-    return False

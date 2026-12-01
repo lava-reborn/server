@@ -8,6 +8,7 @@ import logging
 import os
 import random
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -160,23 +161,65 @@ class PrototypeRoute(unittest.IsolatedAsyncioTestCase):
         self.assertIn((700, 608), self.arrivals)
         self.assertIn((704, 1009), self.arrivals)
 
-    async def test_legacy_history_and_active_instance_keep_new_entitlement(self):
+    async def test_old_journal_survives_login_and_both_rewards_spend_separate_parts(self):
         cid = self.s.char_id
-        self.store.db.execute('INSERT INTO char_quests_done (char_id,type,done_at) VALUES (?,?,?)',
-                              (cid, prototype.LEGACY_ASSEMBLY, 1))
+        for kind in (701, prototype.LEGACY_ASSEMBLY):
+            self.store.db.execute('INSERT INTO char_quests_done (char_id,type,done_at) VALUES (?,?,?)',
+                                  (cid, kind, 1))
         self.store.db.commit()
-        old = self.store.take_quest(cid, prototype.LEGACY_ASSEMBLY, {}, False)
-        self.assertTrue(prototype.recover_assembly(self.store, cid))
-        self.assertEqual(self.store.quest(old)['type'], prototype.ASSEMBLY)
+        old = self.store.take_quest(cid, prototype.LEGACY_ASSEMBLY, {}, True)
+        self.at(50, 646)
+        new = self.take(prototype.ASSEMBLY)
+        self.s.load_character(cid)
+        self.assertEqual(self.store.quest(old)['type'], prototype.LEGACY_ASSEMBLY)
+        self.assertEqual(self.store.quest(new)['type'], prototype.ASSEMBLY)
+        self.assertEqual(len(self.store.quests(cid)), 2)
         self.assertTrue(self.store.quest_done(cid, prototype.LEGACY_ASSEMBLY))
-        self.assertFalse(prototype.recover_assembly(self.store, cid))
-        self.assertEqual(len(self.store.quests(cid)), 1)
+        self.assertFalse(self.store.quest_done(cid, prototype.ASSEMBLY))
         for part in prototype.PARTS:
             self.s.inv.give_pieces(part, 1)
-        self.at(50, 646)
-        self.assertEqual(self.finish(old), [0])
+        self.assertEqual(self.finish(old, 2), [0])
+        self.assertEqual(self.s.inv.bag_pieces().get(25815), 1)
+        self.assertFalse(any(self.s.inv.bag_pieces().get(t, 0) for t in prototype.PARTS))
+        self.assertNotEqual(self.finish(new), [0])
+        self.assertIsNotNone(self.store.quest(new))
+        self.assertFalse(self.store.quest_done(cid, prototype.ASSEMBLY))
+        self.assertNotIn(prototype.WEAPON, self.s.inv.bag_pieces())
+        for part in prototype.PARTS:
+            self.s.inv.give_pieces(part, 1)
+        self.assertEqual(self.finish(new), [0])
+        self.assertEqual(self.s.inv.bag_pieces().get(prototype.WEAPON), 1)
         self.assertTrue(self.store.quest_done(cid, prototype.ASSEMBLY))
+        self.assertNotEqual(self.finish(old, 2), [0])
+        self.assertNotEqual(self.finish(new), [0])
+        self.s.load_character(cid)
+        self.assertFalse(self.s.quest_available(quests.get(prototype.ASSEMBLY)))
         self.assertTrue(self.store.quest_done(cid, prototype.LEGACY_ASSEMBLY))
+
+    async def test_old_choices_and_daily_limit_stay_available_after_prototype(self):
+        cid = self.s.char_id
+        for kind in (701, prototype.ASSEMBLY):
+            self.store.db.execute('INSERT INTO char_quests_done (char_id,type,done_at) VALUES (?,?,?)',
+                                  (cid, kind, 1))
+        self.store.db.commit()
+        self.at(50, 646)
+        epoch = time.time()
+        options = (25299, 25001, 25815, 26185)
+        for index, weapon in enumerate(options):
+            with self.subTest(weapon=weapon), patch('time.time', return_value=epoch + index * 86400):
+                self.assertTrue(self.s.quest_available(quests.get(prototype.LEGACY_ASSEMBLY)))
+                qid = self.take(prototype.LEGACY_ASSEMBLY)
+                before = self.s.inv.bag_pieces()
+                for part in prototype.PARTS:
+                    self.s.inv.give_pieces(part, 1)
+                self.assertEqual(self.finish(qid, index), [0])
+                after = self.s.inv.bag_pieces()
+                for option in options:
+                    self.assertEqual(after.get(option, 0) - before.get(option, 0), int(option == weapon))
+                self.assertFalse(any(after.get(t, 0) for t in prototype.PARTS))
+                self.assertFalse(self.s.quest_available(quests.get(prototype.LEGACY_ASSEMBLY)))
+                self.assertFalse(self.s.quest_available(quests.get(prototype.ASSEMBLY)))
+                self.assertNotEqual(self.finish(qid, index), [0])
 
     async def test_reward_failure_rolls_back_parts_history_and_journal(self):
         cid = self.s.char_id
@@ -320,7 +363,13 @@ class PrototypeRules(unittest.TestCase):
         self.assertNotIn('в сутки', final.texts[quests.START])
         self.assertIn('один раз на персонажа', final.texts[quests.START])
         self.assertEqual(quests.get(695).level, 13)
-        self.assertNotIn(prototype.LEGACY_ASSEMBLY, quests.given_by(646))
+        self.assertIn(prototype.LEGACY_ASSEMBLY, quests.given_by(646))
+        old = quests.get(prototype.LEGACY_ASSEMBLY)
+        self.assertEqual(old.rew_obj, [25299, 25001, 25815, 26185])
+        self.assertEqual((old.repeatable, old.per_day), (1, 1))
+        self.assertEqual(old.name, 'Сборка оружия на выбор')
+        self.assertEqual(final.name, 'Сборка «Прототипа»')
+        self.assertIn('один раз в сутки', old.texts[quests.START])
 
     def test_receipt_and_item_state_survive_database_reopen(self):
         with tempfile.TemporaryDirectory() as path:
