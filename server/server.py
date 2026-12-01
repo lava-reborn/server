@@ -2568,19 +2568,48 @@ class Session:
     # Long enough to cross the valley, short enough that a pursuit nobody is
     # watching does not run forever.
     CHASE_LIMIT = 300.0
+    INTERCEPT_AUDIT_INTERVAL = 5.0
+
+    def audit_hidden_intercept(self, pid):
+        """Rate-limited evidence for review, not a verdict about the client."""
+        now = asyncio.get_running_loop().time()
+        self._hidden_intercepts = getattr(self, '_hidden_intercepts', 0) + 1
+        if now < getattr(self, '_hidden_intercept_log_at', float('-inf')):
+            return
+        self._hidden_intercept_log_at = now + self.INTERCEPT_AUDIT_INTERVAL
+        known = pid in GMAP.told.get(self, ())
+        other = ONLINE.by_pid(pid)
+        distance = None
+        if self.on_map and other is not None and other.on_map:
+            x, y = self.current_pos()
+            ox, oy = other.current_pos()
+            distance = round(math.hypot(ox - x, oy - y), 3)
+        log.warning('map_guard denied_intercept char=%s nick=%r target=%s '
+                    'previously_shown=%s distance=%s radius=%s total=%s',
+                    self.char_id, self.nick, pid, known, distance,
+                    GMAP.radius, self._hidden_intercepts)
+
+    def lose_chase(self):
+        """Stop a pursuit at our current position without following a hidden leg."""
+        self.stop_chase()
+        if self.on_map and self.leg is not None:
+            x, y = self.current_pos()
+            self.cancel_travel()
+            self.arrive(x, y)
 
     def intercept(self, pid):
-        """Start running down another player on the map."""
+        """Only a currently visible map player can start a pursuit."""
+        was_chasing = self.chase is not None
         self.stop_chase()
         other = ONLINE.by_pid(pid) if pid else None
         if eden.confined(self) or (other is not None and eden.confined(other)):
             return
-        if other is None or other is self or not other.on_map:
-            # Gone into a location, logged out, or never there. The client
-            # has no frame for a refused interception (GlobalMap.interceptAck
-            # is empty), so there is nothing to say: the figure simply does
-            # not set off.
-            self.stop_chase()
+        if other is None or not GMAP.can_see(self, other):
+            # Old map figures may linger briefly on an unmodified client.
+            # Refuse identically for an unknown, hidden or departed target.
+            self.audit_hidden_intercept(pid)
+            if was_chasing:
+                self.lose_chase()
             return
         self.chase = pid
         self.chase_until = asyncio.get_running_loop().time() + self.CHASE_LIMIT
@@ -2588,17 +2617,19 @@ class Session:
 
     def pursue(self):
         """One beat of the chase: aim at where the quarry is now."""
-        self.chase_timer = None
-        pid, self.chase = self.chase, None
-        if pid is None or not self.on_map:
+        if self.chase_timer is not None:
+            self.chase_timer.cancel()
+            self.chase_timer = None
+        pid = self.chase
+        if pid is None:
             return
         loop = asyncio.get_running_loop()
         other = ONLINE.by_pid(pid)
-        if (other is None or not other.on_map
-                or loop.time() >= self.chase_until):
+        positions = GMAP.visible_positions(self, other) if other is not None else None
+        if positions is None or loop.time() >= self.chase_until:
+            self.lose_chase()
             return
-        x, y = self.current_pos()
-        ox, oy = other.current_pos()
+        x, y, ox, oy = positions
         dx, dy = ox - x, oy - y
         if (dx * dx + dy * dy) ** 0.5 <= self.CHASE_CAUGHT:
             self.caught(other, ox, oy)
@@ -2616,19 +2647,24 @@ class Session:
         the event loop wakes after the two figures have already crossed.
         """
         other = ONLINE.by_pid(self.chase) if self.chase else None
-        if other is None or not self.on_map or not other.on_map:
+        positions = GMAP.visible_positions(self, other) if other is not None else None
+        if positions is None:
+            if self.chase is not None:
+                self.lose_chase()
             return
         loop = asyncio.get_running_loop()
         now = loop.time()
-        delay = min(self.CHASE_BEAT, max(0.0, self.chase_until - now))
+        if now >= self.chase_until:
+            self.lose_chase()
+            return
+        delay = min(self.CHASE_BEAT, self.chase_until - now)
         if self.chase_timer is not None:
             delay = min(delay, max(0.0, self.chase_timer.when() - now))
             self.chase_timer.cancel()
         for walker in (self, other):
             if walker.arrival is not None:
                 delay = min(delay, max(0.0, walker.arrival.when() - now))
-        x, y = self.current_pos()
-        ox, oy = other.current_pos()
+        x, y, ox, oy = positions
         vx, vy = self.leg[3:] if self.leg else (0.0, 0.0)
         ovx, ovy = other.leg[3:] if other.leg else (0.0, 0.0)
         dx, dy, dvx, dvy = ox - x, oy - y, ovx - vx, ovy - vy
@@ -2648,9 +2684,11 @@ class Session:
 
     def chase_contact(self, other, state, x, y):
         """A predicted contact is valid only while both movements still match."""
+        if self.chase != other.pid:
+            return
         self.chase_timer = None
-        if (self.chase == other.pid and ONLINE.by_pid(other.pid) is other
-                and self.on_map and other.on_map and not self.closed and not other.closed
+        if (ONLINE.by_pid(other.pid) is other and GMAP.can_see(self, other)
+                and asyncio.get_running_loop().time() < self.chase_until
                 and state == (self.leg, self.gx, self.gy, other.leg, other.gx, other.gy)):
             self.caught(other, x, y)
         else:

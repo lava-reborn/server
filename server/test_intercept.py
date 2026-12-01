@@ -72,6 +72,8 @@ class Walker(server.Session):
         self.chase_until = 0.0
         self.sent = []
         server.ONLINE.add(self)
+        server.GMAP.seen[self] = set()
+        server.GMAP.told[self] = set()
 
     def travel_speed(self):
         return self.speed / server.TRAVEL_SPEED
@@ -93,14 +95,17 @@ def calls(walker):
 
 def scene():
     server.ONLINE.by_char.clear()
+    server.GMAP.seen.clear()
+    server.GMAP.told.clear()
     return Walker(1, 5970.8), Walker(2, 5972.2)
 
 
 # --- contact and movement changes, in process ------------------------------
 try:
     with patch.object(server, "ONLINE", server.rooms.Directory()), \
-            patch.object(server, "GMAP", SimpleNamespace(moved=lambda s: None,
-                                                         leave=lambda s: None)), \
+            patch.object(server, "GMAP", server.rooms.GlobalMapRoom(server.VIEW_RADIUS)), \
+            patch.object(server.GMAP, "moved", lambda s: None), \
+            patch.object(server.GMAP, "leave", lambda s: None), \
             patch.object(server, "ENCOUNTERS", SimpleNamespace(arm=lambda *a: None,
                                                                disarm=lambda s: None)), \
             patch.object(server.combat, "prepare_interception", lambda *a: None), \

@@ -508,8 +508,13 @@ class GlobalMapRoom:
         for other, shown in self.seen.items():
             if sess in shown:
                 shown.discard(sess)
-                if stop is not None:
-                    send_to(other, "userMove", stop)
+                if stop is not None and not other.closed and other.on_map:
+                    x, y = other.current_pos()
+                    # enter_cell may already have rounded sess.gx/gy. Check
+                    # the actual departing point, not that replacement cell.
+                    dx, dy = x - stop['dx'], y - stop['dy']
+                    if dx * dx + dy * dy <= self.radius * self.radius:
+                        send_to(other, "userMove", stop)
         if not self.seen and self._timer is not None:
             self._timer.cancel()
             self._timer = None
@@ -524,8 +529,8 @@ class GlobalMapRoom:
             else:
                 self.legs.pop(sess, None)
         for other, shown in self.seen.items():
-            if sess in shown:
-                self._send_move(other, sess)
+            if sess in shown and not self._send_move(other, sess):
+                shown.discard(sess)
 
     def chat(self, sess, raw):
         """Location chat on the map reaches nearby map players only.
@@ -538,16 +543,32 @@ class GlobalMapRoom:
         if sess not in self.seen or sess.closed or not sess.on_map:
             return
         for other in self.seen:
-            if (other is not sess and other.on_map and not other.closed
-                    and self._within(sess, other)):
+            if self.can_see(other, sess):
                 send_to(other, "userMsg", dict(group=0, nick=Str(sess.nick),
                            entry=Str(raw), **{"from": sess.pid}))
 
     # --- internals -------------------------------------------------------
+    def visible_positions(self, viewer, other):
+        """Sample and authorize one pair; outgoing coordinates use this same sample."""
+        if (viewer is other or viewer not in self.seen or other not in self.seen
+                or viewer.closed or other.closed or not viewer.on_map or not other.on_map):
+            return None
+        ax, ay = viewer.current_pos()
+        bx, by = other.current_pos()
+        dx, dy = ax - bx, ay - by
+        if dx * dx + dy * dy <= self.radius * self.radius:
+            return ax, ay, bx, by
+        return None
+
+    def can_see(self, viewer, other):
+        """Authorize against live positions, never the heartbeat's cached set."""
+        return self.visible_positions(viewer, other) is not None
+
     def _within(self, a, b):
         ax, ay = a.current_pos()
         bx, by = b.current_pos()
-        return (ax - bx) ** 2 + (ay - by) ** 2 <= self.radius ** 2
+        dx, dy = ax - bx, ay - by
+        return dx * dx + dy * dy <= self.radius * self.radius
 
     def _refresh(self):
         """Bring each viewer's shown set in line with who is in radius:
@@ -559,8 +580,7 @@ class GlobalMapRoom:
         for gone in [s for s in self.seen if s.closed or not s.on_map]:
             self.leave(gone)
         for viewer, shown in self.seen.items():
-            visible = {o for o in self.seen
-                       if o is not viewer and self._within(viewer, o)}
+            visible = {o for o in self.seen if self.can_see(viewer, o)}
             for other in visible - shown:
                 self._introduce(viewer, other)
             shown.clear()
@@ -580,11 +600,13 @@ class GlobalMapRoom:
         player the client has none of under that id and moves the one it
         has otherwise (GlobalMap.userMove), so every later introduction is
         that frame alone, right whether the timer has gone off or not."""
+        positions = self.visible_positions(viewer, other)
+        if positions is None:
+            return
         told = self.told.setdefault(viewer, set())
         if other.pid not in told:
             told.add(other.pid)
-            vx, vy = viewer.current_pos()
-            ox, oy = other.current_pos()
+            vx, vy, ox, oy = positions
             send_to(viewer, "newUser", dict(id=other.pid,
                         dx=int(round(vx - ox)), dy=int(round(vy - oy))))
         self._send_move(viewer, other)
@@ -592,9 +614,12 @@ class GlobalMapRoom:
     def _send_move(self, viewer, other):
         """userMove on the map is absolute: dx/dy are the cell, fractional in
         flight, vx/vy cells per second. t is read and never used."""
-        x, y = other.current_pos()
+        positions = self.visible_positions(viewer, other)
+        if positions is None:
+            return False
+        _vx, _vy, x, y = positions
         speed_x, speed_y = (other.leg[3], other.leg[4]) if other.leg else (0, 0)
-        send_to(viewer, "userMove", dict(id=other.pid, dx=x, dy=y,
+        return send_to(viewer, "userMove", dict(id=other.pid, dx=x, dy=y,
                     vx=speed_x, vy=speed_y, t=0))
 
     def _arm(self):
