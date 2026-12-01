@@ -441,7 +441,7 @@ class StatPipeline(unittest.IsolatedAsyncioTestCase):
 
     async def test_real_fire_crit_separates_permanent_and_temporary_ratings_for_every_class_and_ammo(self):
         from types import SimpleNamespace as NS
-        guns = (25566, 25943, 25201, 25803, 24990, 26177)
+        guns = (25566, 25943, 25201, 25803, 24990, 26177, items.PROTOTYPE)
         rc = combat.RoomCombat.__new__(combat.RoomCombat)
         for gun in guns:
             params = items.params_of(gun)

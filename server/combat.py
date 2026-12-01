@@ -63,6 +63,7 @@ import names
 import orig_texts
 import pace
 import production
+import prototype
 import progression
 import quests
 import rooms
@@ -523,7 +524,10 @@ def drops_on_death(type_id):
     if rec is not None and "drop_on_death" in rec and not rec["drop_on_death"]:
         return False
     si = items.params_of(type_id)
+    import caravan_cargo
     if si is None or si.get("quest") or type_id == items.ADMIN_GUN \
+            or type_id in caravan_cargo.PACKS \
+            or type_id in prototype.KEPT_ON_DEATH or type_id == items.EMITTER_KNIFE \
             or type_id in items.PERSONAL_QUEST_REWARDS:
         return False
     if quests.kept_on_death(type_id):
@@ -1253,6 +1257,11 @@ class Fighter:
         self.recovery_until = 0.0
         self.last_hit = -1e9
         self.end_duels()
+        rc = self.rc
+        if rc is not None:
+            for mob in rc.mobs.values():
+                if mob.target is self:
+                    rc.mob_release(mob)
 
     def moved(self, cells):
         """The player walked. The client drops its aim bar and autofire on
@@ -1427,7 +1436,7 @@ class Fighter:
         """
         self.dead = bool(row is not None and row["death"])
 
-    def close(self):
+    def close(self, *, preserve_interception=False):
         """Connection gone. Must not raise: Session.close runs this before
         the position and the character are written.
 
@@ -1436,7 +1445,7 @@ class Fighter:
         where a corpse was left.
         """
         try:
-            if self.interception is not None:
+            if self.interception is not None and not preserve_interception:
                 self.interception.cancel()
             self.cancel_timers()
             self.loot = None
@@ -1786,6 +1795,11 @@ class Fighter:
             self.ack(inventory.RES_REFUSED)
             sess.answer(items.WEAPON_UNAVAILABLE)
             return
+        if row is not None and row['root'] == items.FIRE_ARM and row['ammo_count'] > 0 \
+                and items.ammunition_use_error(row['ammo_type']):
+            self.ack(inventory.RES_REFUSED)
+            sess.answer(items.AMMUNITION_UNAVAILABLE)
+            return
         why = inventory.weapon_requirement_error(row, self.character()) if row is not None else None
         if why:
             self.ack(inventory.RES_LEVEL)
@@ -1947,6 +1961,12 @@ class Fighter:
         if row is not None and items.weapon_use_error(row['type_id']):
             Fighter.action_cancelled(self, stop_aim=True)
             self.sess.answer(items.WEAPON_UNAVAILABLE)
+            self.c_ap()
+            return
+        if row is not None and row['root'] == items.FIRE_ARM and row['ammo_count'] > 0 \
+                and items.ammunition_use_error(row['ammo_type']):
+            Fighter.action_cancelled(self, stop_aim=True)
+            self.sess.answer(items.AMMUNITION_UNAVAILABLE)
             self.c_ap()
             return
         if (row is None or row["slot"] != inventory.PRIMARY or row["brk"] <= 0
@@ -2802,7 +2822,8 @@ class Fighter:
                     eden_ground.take(self, bag, [row])
                 return True
             if (items.acquisition_blocked(row["type_id"])
-                    or row["type_id"] == quests.LABORANT_PART):
+                    or row["type_id"] == quests.LABORANT_PART
+                    or row["type_id"] in items.PERSONAL_EMITTERS):
                 self.ack(inventory.RES_REFUSED)
                 return True
             if inv.total_weight() + inventory.weight_of(row) > inv.carry_limit():
@@ -2837,7 +2858,8 @@ class Fighter:
                 # failed transfer ack restores the item on the client.
                 self.ack(inventory.RES_REFUSED)
                 return True
-            if quests.not_on_ground(row["type_id"]):
+            if (quests.not_on_ground(row["type_id"])
+                    or row["type_id"] in items.PERSONAL_EMITTERS):
                 # A quest's parcel stays with whoever it was handed to
                 # (quests.START_OBJ_NOT_ON_GROUND). Before any bag is put
                 # down; on anything but 0 Loot.transferAck puts it back in
@@ -2858,7 +2880,8 @@ class Fighter:
                 eden_ground.take(self, bag, rows)
                 return True
             if any(items.acquisition_blocked(r["type_id"])
-                   or r["type_id"] == quests.LABORANT_PART for r in rows):
+                   or r["type_id"] == quests.LABORANT_PART
+                   or r["type_id"] in items.PERSONAL_EMITTERS for r in rows):
                 self.ack(inventory.RES_REFUSED)
                 return True
             if inv.total_weight() + sum(inventory.weight_of(r) for r in rows) \
@@ -3199,6 +3222,12 @@ class RoomCombat:
         (deleteTimerLeaveLocation)."""
         if self.room.ws and not self.hostilities(now() if t is None else t):
             self.set_ws(False)
+        # Reuse the room's existing combat clock and immediate death/peace
+        # notifications; no separate polling loop or database reads.
+        for fighter in self.fighters():
+            presence = getattr(fighter.sess, 'linger', None)
+            if presence is not None:
+                presence.check()
 
     def set_ws(self, on):
         """lch;ws to everyone here. The client resets its bar to maxAP on
@@ -3676,6 +3705,8 @@ class RoomCombat:
         if eden_harvest.native_kill(self, victim, killer):
             return
         if victim.is_player:
+            if victim.dead:
+                return
             victim.die(killer)
             if killer is not None and killer.is_player and killer is not victim:
                 killer.pvp_kill(victim)

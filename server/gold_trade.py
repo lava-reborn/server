@@ -153,7 +153,8 @@ def effective_sale_share(type_id, share):
 def afro_sale_unit(type_id, params, share=NPC_SALE_SHARE):
     """Healthy A-gear/consumable payout; purchase and repair fields stay separate."""
     if (items.root_of(type_id) not in (*items.BREAKABLE_ROOTS, items.HEAL, items.AMMO, items.TRASH)
-            or params.get("quest") or type_id in mortimer.VALUABLES or gold_priced(type_id, params)
+            or params.get("quest") or type_id in items.PERSONAL_EMITTERS
+            or type_id in mortimer.VALUABLES or gold_priced(type_id, params)
             or params.get("cost", 0) <= 0):
         return 0
     share = effective_sale_share(type_id, share)

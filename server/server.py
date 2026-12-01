@@ -41,6 +41,7 @@ import clan_admin
 import clans
 import combat
 import craft
+import disconnected
 import encounters
 import device_guard
 import eden
@@ -62,6 +63,7 @@ import party
 import rooms
 import residence
 import progression
+import prototype
 import production
 import quests
 import quest_state
@@ -86,9 +88,12 @@ PORT = int(os.environ.get("LAVA_PORT", "9775"))
 # that drops NET_BIND_SERVICE cannot have it at all, and 0 turns the second
 # listener off outright: the policy is also answered inline on the game port.
 POLICY_PORT = int(os.environ.get("LAVA_POLICY_PORT", "843"))
-COMBAT_LINGER = float(os.environ.get("LAVA_COMBAT_LINGER", "900"))
+COMBAT_LINGER = float(os.environ.get("LAVA_COMBAT_LINGER", "180"))
 if not math.isfinite(COMBAT_LINGER) or COMBAT_LINGER < 0:
     raise ValueError("LAVA_COMBAT_LINGER must be finite and nonnegative")
+# Retain the existing test/deployment opt-out and shortened test deadlines;
+# an old fifteen-minute override must not extend the new ordinary deadline.
+COMBAT_LINGER = min(COMBAT_LINGER, disconnected.NORMAL_DURATION)
 
 # /goto, /give and /money in chat. Off unless a test run turns them on: they
 # are the admin panel's business now, and on a server other people are on
@@ -826,14 +831,29 @@ class Session:
 
     def should_linger(self):
         """Dangerous ground, excluding the mines and training ranges."""
-        return (COMBAT_LINGER > 0 and self.room is not None
-                and self.loc.war and not self.combat.dead and not self.on_map
+        return (COMBAT_LINGER > 0 and self.char_id and not self.combat.dead
+                and (self.on_map or self.loc.war
                 and self.loc.id not in production.ORE_ROCKS
                 and self.loc.id not in {626, 628, 629, 630}  # quarry pits
-                and self.loc.id not in world.SHOOT_OVER)
+                and self.loc.id not in world.SHOOT_OVER
+                and self.training_ground is None))
+
+    def presence_in_combat(self):
+        """Only this actor's fight, including pursuers and its own PvP duels."""
+        fighter, room = self.combat, self.room
+        if fighter.dead or room is None or self not in room.players:
+            return False
+        if fighter.in_combat():
+            return True
+        rc = fighter.rc
+        if any(m.alive and m.target is fighter for m in rc.mobs.values()):
+            return True
+        return any(not other.dead and other.sess in room.players
+                   for other in fighter.duels)
 
     def expire_linger(self):
-        self.close(force=True)
+        if self.linger is not None:
+            self.linger.finish()
 
     def close(self, force=False):
         """Put the character away and drop the connection.
@@ -844,17 +864,30 @@ class Session:
         lingering body on timeout, death, kick or server shutdown.
         """
         training_ground.cancel_entry(self)
-        if getattr(self, 'training_ground', None) is not None:
+        was_training = getattr(self, 'training_ground', None) is not None
+        if was_training:
             training_ground.suspend(self)
+            force = True
         if self.closed and (not force or self.linger is None):
             return
+        retain = not force and not self.closed and self.should_linger()
+        started = asyncio.get_running_loop().time() if retain else None
+        # Freeze before any persistence work, not at the end of a route or
+        # after a potentially slow database write of paused effect time.
+        if self.on_map:
+            self.gx, self.gy = self.current_pos()
+            self.cancel_travel()
+        elif self.walk is not None:
+            self.pos = self.live_cell()
+            if retain and self.room is not None:
+                self.room.broadcast(("userMove", dict(
+                    id=self.pid, path=[self.pos, self.pos])), exclude=self)
         active = getattr(self, 'effects', None)
         if active is not None:
             active.pause()
-        if not force and not self.closed and self.should_linger():
+        if retain:
             self.closed = True
-            self.linger = asyncio.get_running_loop().call_later(
-                COMBAT_LINGER, self.expire_linger)
+            self.linger = disconnected.Presence(self, COMBAT_LINGER, started=started)
             try:
                 self.barter.close()
                 self.cancel_travel()
@@ -862,22 +895,27 @@ class Session:
                 self.cancel_way()
                 self.inv.close()
                 self.upgrader.left()
-                self.combat.close()
-                if self.walk is not None:
-                    self.pos = self.live_cell()
-                    # LocWalker.startMove needs two cells. A zero-length
-                    # leg stops observers without breakMv, which would
-                    # remove their own pending move acknowledgement.
-                    self.room.broadcast(("userMove", dict(
-                        id=self.pid, path=[self.pos, self.pos])))
+                self.combat.close(preserve_interception=True)
                 PARTIES.disconnected(self)
                 CLANS.offline(self)
                 broadcast_online_count()
+                if self.on_map:
+                    GMAP.moved(self)
+                    self.update_chasers()
+                elif self.room is None:
+                    # A disconnect during loading still produces a real,
+                    # safely placed target without waiting for client lenter.
+                    self.cmd_lenter({})
                 self.save_place()
                 self.char.save(STORE)
+            except Exception:
+                log.exception('could not retain disconnected character %s', self.char_id)
+                self._failed_location_entry = True
+                self.close(force=True)
             finally:
                 self.writer.close()
-            log.info("  ..    %s remains for %s seconds", self.nick, COMBAT_LINGER)
+            log.info("  ..    %s disconnected: ordinary %s seconds, maximum %s",
+                     self.nick, COMBAT_LINGER, disconnected.MAX_DURATION)
             return
         if self.linger is not None:
             self.linger.cancel()
@@ -998,6 +1036,7 @@ class Session:
             (char_id, magazine_migration.BIZON_DAMAGE_CLIP_A, magazine_migration.CAPACITY)).fetchall()]
         magazine_migration.normalize(STORE, char_id, legacy_guns)
         quests.recover_cinema(STORE, char_id)
+        prototype.recover_assembly(STORE, char_id)
         # Anything worn in a slot it does not fit (a row from before the
         # slot_type fix) goes back to the bag before the gear is counted,
         # and so does anything above the character's level (the level rule).
@@ -1352,8 +1391,14 @@ class Session:
                         PARTIES.online(old)
                         CLANS.online(old)
                         broadcast_online_count()
-                        old.send("lcall", id=old.loc.id, ws=int(old.room.ws),
-                                 ie=0, g_id=travel.geo_id(old.loc, old.gx, old.gy))
+                        if old.on_map:
+                            old.resume_loading = False
+                            old.send('gmap', x=old.gx, y=old.gy, v_rad=VIEW_RADIUS)
+                            old.send_marks()
+                            GMAP.enter(old, resumed=True)
+                        else:
+                            old.send("lcall", id=old.loc.id, ws=int(old.room.ws),
+                                     ie=0, g_id=travel.geo_id(old.loc, old.gx, old.gy))
                         return
                 self.active = c
                 self.char_id = c["id"]
@@ -1524,12 +1569,14 @@ class Session:
             broadcast_online_count()
         # A party member back on a socket: the others hear "в сети" and
         # this client gets the roster. A no-op on every later lcall.
-        PARTIES.online(self)
+        if not self.closed:
+            PARTIES.online(self)
         # The same for a clan: the client's own fellow, a member's standings,
         # "online" to the roster holders. Also once a session.
-        CLANS.online(self)
+        if not self.closed:
+            CLANS.online(self)
         # Check the linked range once per selected character, not per move/map.
-        if self.training_resume_char != self.char_id:
+        if not self.closed and self.training_resume_char != self.char_id:
             # One attempt per selected character/session, including a failed
             # restore. Ordinary location changes must not retry a broken save.
             self.training_resume_char = self.char_id
@@ -1550,6 +1597,10 @@ class Session:
         self.send("lcall", id=self.loc.id,
                   ws=int(ROOMS.get(self.room_key()).ws),
                   ie=0, g_id=travel.geo_id(self.loc, self.gx, self.gy))
+        if self.closed and self.linger is not None:
+            self.linger.entered()
+            if self.linger is not None:
+                self.cmd_lenter({})
 
     def keep_lent(self):
         """Take back what a quest lent to be used in certain places only
@@ -1634,7 +1685,7 @@ class Session:
                 # and its escape route against actors that arrived meanwhile.
                 try:
                     self.pos = location_entry.choose(self.loc, *pending[3:],
-                        occupied=movement.get(destination).occupied(exclude=self),
+                        occupied=self.entry_occupancy(destination),
                         near_exits=location_entry.has_combat_mobs(destination))
                 except location_entry.NoSafeEntry:
                     # lcall has already replaced the client's old location.
@@ -1905,7 +1956,7 @@ class Session:
             combat.room_combat(room, STORE).keep_hours()
             try:
                 pos = location_entry.choose(loc, x, y,
-                    occupied=movement.get(room).occupied(exclude=self),
+                    occupied=self.entry_occupancy(room),
                     near_exits=location_entry.has_combat_mobs(room))
             except location_entry.NoSafeEntry:
                 if acknowledge:
@@ -1933,7 +1984,15 @@ class Session:
         self.enter_location(global_entry=pending)
         return True
 
-    def go_to(self, loc_id, *, reason='travel'):
+    def entry_occupancy(self, room):
+        """Disconnected arrivals cannot overlap even peaceful players/loaders."""
+        occupied = movement.get(room).occupied(exclude=None if self.closed else self)
+        if self.closed:
+            occupied.update(s.pos for s in ONLINE if s is not self
+                            and not s.on_map and s.room_key() == room.key)
+        return occupied
+
+    def go_to(self, loc_id, *, reason='travel', pos=None):
         """Open a location; only the resurrection handler names death_respawn."""
         if prison_armbands.prison_of(loc_id):
             why = prison_armbands.entry_error(loc_id, self.skill_level(), self.loc.id)
@@ -1941,7 +2000,7 @@ class Session:
                 self.say(why)
                 return
         self.loc = world.location(loc_id)
-        self.pos = self.loc.entry_cell()
+        self.pos = self.loc.entry_cell() if pos is None else pos
         self.enter_location(reason=reason)
 
     def meet(self, loc_id, pos, gx, gy):
@@ -2726,7 +2785,9 @@ class Session:
         then уход от врага по локациям) -- and in the Nubian valley they
         cannot, which this does not overrule either.
         """
-        if eden.confined(self) or eden.confined(other) or eden_map.inside_cell(ox, oy):
+        if (self.closed or not self.on_map or not other.on_map
+                or other.closed and other.linger is None
+                or eden.confined(self) or eden.confined(other) or eden_map.inside_cell(ox, oy)):
             self.stop_chase()
             return
         gx, gy = math.floor(ox), math.floor(oy)
@@ -2750,16 +2811,24 @@ class Session:
         other.say("%s настиг вас." % self.nick)
         # The pursuer goes in first, so the cell is resolved from the
         # position that was just confirmed to both clients.
-        self.enter_cell(oriented=False)
-        if other.on_map and not other.closed:
+        if not self.enter_cell(oriented=False):
+            return
+        if other.on_map and (not other.closed or other.linger is not None):
             other.cancel_travel()
             other.gx, other.gy = self.gx, self.gy
             other.on_map = False
             GMAP.leave(other)
-            other.go_to(self.loc.id)
             if positions is not None:
-                self.pos, other.pos = positions
-            combat.prepare_interception(self.combat, other.combat)
+                self.pos = positions[0]
+            try:
+                other.go_to(self.loc.id, pos=positions[1] if positions is not None else None)
+            except Exception:
+                if other.closed and other.linger is not None:
+                    other._failed_location_entry = True
+                    other.expire_linger()
+                raise
+            if not other.closed or other.linger is not None:
+                combat.prepare_interception(self.combat, other.combat)
 
     def stop_chase(self):
         if self.chase_timer is not None:
@@ -3621,19 +3690,27 @@ class Session:
                     and holdings.paid_base_for(STORE, loc.id, self.char_id) is not None)
 
     def bar_entry_allowed(self, quest):
-        """The bar admits a currently registered resident; its exit is free.
+        """Bar entry/vouchers need a current resident; the exit stays free.
 
-        Read persisted status for this entry only. A stale session or an
+        Read persisted status for these services only. A stale session or an
         expiring status cannot authorize a later hand-in or held passage.
         """
-        if quest.type != quests.BAR_ENTRY:
+        if quest.type != quests.BAR_ENTRY and quest.type not in quests.BAR_RESIDENT_SERVICES:
             return True
         loc = getattr(self, "loc", None)
-        if loc is None or loc.id != quests.BAR_STREET or not self.char_id:
+        target = quests.BAR_STREET if quest.type == quests.BAR_ENTRY else quests.BAR_LOCATION
+        if loc is None or loc.id != target or not self.char_id:
             return False
         row = STORE.character(self.char_id)
-        return bool(row and row["premium"] in (residence.REGISTRATION, residence.PERMIT)
-                    and (row["premium_until"] is None or row["premium_until"] > time.time()))
+        allowed = bool(row and row["premium"] in (residence.REGISTRATION, residence.PERMIT)
+                       and (row["premium_until"] is None or row["premium_until"] > time.time()))
+        if allowed and quest.type == quests.BAR_VOUCHER_ISSUE:
+            # Old voucher holders redeem theirs; status renewal never creates
+            # another entitlement, even after the paid voucher was removed.
+            return (not STORE.quest_done(self.char_id, quests.BAR_VOUCHER_PAYOUT)
+                    and not any(r['type_id'] == quests.BAR_VOUCHER
+                                for r in STORE.items_of(self.char_id)))
+        return allowed
 
     def quest_available(self, quest, state=None):
         """Whether this player may take or carry the quest right now.

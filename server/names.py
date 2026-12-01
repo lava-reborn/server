@@ -23,6 +23,7 @@ import items
 import npcs
 import orig_texts
 import quests
+import prototype
 import sets
 import setcraft
 import transport
@@ -136,6 +137,10 @@ ALL.update(SET_STRINGS)
 # in the same breath as the numbers that make it what it is.
 ALL[items.STRING_ID_OFFSET + items.ADMIN_GUN] = "Админский ствол"
 
+# Original Prototype identity, plus the owner-approved retention policy.
+ALL[items.STRING_ID_OFFSET + items.PROTOTYPE] = prototype.NAME
+ALL[items.DESC_ID_OFFSET + items.PROTOTYPE] = prototype.DESCRIPTION
+
 # The cigarette (41) is what a creature with no parts of its own leaves in
 # its bag (mobs.FALLBACK_LOOT: a camel, a jackal, a goat), and neither the
 # original's text nor the wiki names it, so it reached the player as
@@ -212,6 +217,30 @@ for _type, (_root, _internal_name) in items.catalogue().items():
             _quality = re.search(r'_(OT_PS|KS|ST|OT|EK|BB|SB|SHK)(?:_G)?$', _internal_name, re.I)
             _source = _AMMO_QUALITY_DESCS.get(_quality[1].upper()) if _quality else None
             ALL[_did] = ORIG_ITEM_DESCS.get(items.DESC_ID_OFFSET + _source, _AMMO_GENERIC) if _source else _AMMO_GENERIC
+        if items.ammunition_use_error(_type):
+            ALL[_did] += '<br>' + items.AMMUNITION_UNAVAILABLE + '.'
+
+ALL[items.STRING_ID_OFFSET + items.EMITTER_KNIFE] = 'Излучатель (нож)'
+ALL[items.DESC_ID_OFFSET + items.EMITTER_KNIFE] = (
+    'Исходная форма излучателя. Можно передавать и продавать на аукционе. '
+    'Не выпадает при смерти.')
+for _type in items.PERSONAL_EMITTERS:
+    _did = items.DESC_ID_OFFSET + _type
+    ALL[_did] = (ALL.get(_did, '') + '<br>' if ALL.get(_did) else '') + (
+        'Персональный предмет. Нельзя передать, продать или выбросить. '
+        'Не выпадает при смерти. Можно удалить.')
+
+import caravan_cargo
+for _type, _title in caravan_cargo.TITLES.items():
+    ALL[items.STRING_ID_OFFSET + _type] = _title
+    ALL[items.DESC_ID_OFFSET + _type] = (
+        'Эддай в жилом квартале Вади-Хальфы откроет тюк за '
+        f'{caravan_cargo.OPENING_FEES[_type]:,} афро и выдаст одну случайную главу самоучителя. '
+        'Можно передавать и продавать на аукционе. Не выпадает при смерти.').replace(',', ' ')
+ALL[items.STRING_ID_OFFSET + 2186] = 'Вексель ЦСЦ'
+ALL[items.DESC_ID_OFFSET + 2186] = (
+    'Бармен Чакки в баре «Пьяный Ослик» в Донголе выплатит 10 G '
+    'при действующей прописке или ВНЖ с 12-го уровня. Один раз на персонажа.')
 
 # These four original gifts are hand items (COLD_ARM), not the MOD A0 belts.
 for _type_id, (_attribute, _amount) in items.HAND_VALENTINES.items():

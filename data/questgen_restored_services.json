@@ -1,0 +1,513 @@
+{
+  "quests": [
+    {
+      "type": 18404,
+      "kind": "del_obj",
+      "name": "Получить вексель ЦСЦ",
+      "start": "Вексель ЦСЦ выдаётся один раз на персонажа с 12-го уровня по действующей прописке или ВНЖ. Его можно обналичить у Чакки за 10 G.",
+      "notfinish": "Нужна действующая прописка или ВНЖ.",
+      "finish": "Ваш вексель. Обналичить его можно здесь же.",
+      "give": [
+        806
+      ],
+      "take": [
+        806
+      ],
+      "obj": 0,
+      "rew_obj": [
+        2186
+      ],
+      "num_rew_obj": [
+        1
+      ],
+      "repeatable": 0,
+      "service": true,
+      "level": 12,
+      "q_type": 0,
+      "why": "Owner-approved Reborn adaptation, 2026-12-01: one voucher/payout per character, shared by registration and residence permit, including old eligible unclaimed characters. Native qBarCheck 2186. Issued by the existing Chakki in the restored bar, not by a new NPC."
+    },
+    {
+      "type": 18405,
+      "kind": "bring_l_obj",
+      "name": "Обналичить вексель ЦСЦ",
+      "start": "Принесите вексель ЦСЦ. Выплата — 10 G, один раз на персонажа с 12-го уровня при действующей прописке или ВНЖ.",
+      "notfinish": "Нужны вексель ЦСЦ и действующая прописка или ВНЖ.",
+      "finish": "Получите 10 G по вашему векселю.",
+      "give": [
+        806
+      ],
+      "take": [
+        806
+      ],
+      "objs": [
+        {
+          "obj": 2186,
+          "num": 1,
+          "mobs": []
+        }
+      ],
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_gold": 1000,
+      "repeatable": 0,
+      "service": true,
+      "level": 12,
+      "q_type": 0,
+      "why": "Original dialogue names the voucher and Chakki in Dongola. Owner-approved adaptation: 10 G for either active resident status, one lifetime payout with a shared receipt. Existing voucher holders need not claim a new voucher. Status and history are checked at take and hand-in under the ordinary quest transaction."
+    },
+    {
+      "type": 18406,
+      "kind": "bring_l_obj",
+      "name": "Открыть тюк Магриба",
+      "start": "Принесите тюк. За открытие будет списано 5 000 афро. Вы получите одну случайную главу самоучителя.",
+      "notfinish": "Давай тюк и деньги.",
+      "finish": "Держи главу самоучителя.",
+      "give": [
+        6763
+      ],
+      "take": [
+        6763
+      ],
+      "objs": [
+        {
+          "obj": 4881,
+          "num": 1,
+          "mobs": []
+        }
+      ],
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_random": [
+        {
+          "obj": 5065,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5066,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5067,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5068,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5069,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5070,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5071,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5072,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5073,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5074,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5075,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5076,
+          "num": 1,
+          "w": 1
+        }
+      ],
+      "cost_afro": 5000,
+      "repeatable": 1,
+      "service": true,
+      "level": 0,
+      "q_type": 0,
+      "why": "Original wiki: four «Открыть тюк …» quests, Eddai in Halfa residential quarter; native camel_case identities and the listed book chapter pools. Owner-approved fees 5000/10000/15000/20000 A, one uniformly selected chapter, no daily cap or residence gate. This restores opening services, not caravan encounter spawns."
+    },
+    {
+      "type": 18407,
+      "kind": "bring_l_obj",
+      "name": "Открыть тюк работорговцев",
+      "start": "Принесите тюк. За открытие будет списано 10 000 афро. Вы получите одну случайную главу самоучителя.",
+      "notfinish": "Давай тюк и деньги.",
+      "finish": "Держи главу самоучителя.",
+      "give": [
+        6763
+      ],
+      "take": [
+        6763
+      ],
+      "objs": [
+        {
+          "obj": 4882,
+          "num": 1,
+          "mobs": []
+        }
+      ],
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_random": [
+        {
+          "obj": 5077,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5078,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5079,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5080,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5081,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5082,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5101,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5102,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5103,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5104,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5105,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5106,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5089,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5090,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5091,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5092,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5093,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5094,
+          "num": 1,
+          "w": 1
+        }
+      ],
+      "cost_afro": 10000,
+      "repeatable": 1,
+      "service": true,
+      "level": 0,
+      "q_type": 0,
+      "why": "Original wiki: four «Открыть тюк …» quests, Eddai in Halfa residential quarter; native camel_case identities and the listed book chapter pools. Owner-approved fees 5000/10000/15000/20000 A, one uniformly selected chapter, no daily cap or residence gate. This restores opening services, not caravan encounter spawns."
+    },
+    {
+      "type": 18408,
+      "kind": "bring_l_obj",
+      "name": "Открыть тюк военного корована",
+      "start": "Принесите тюк. За открытие будет списано 15 000 афро. Вы получите одну случайную главу самоучителя.",
+      "notfinish": "Давай тюк и деньги.",
+      "finish": "Держи главу самоучителя.",
+      "give": [
+        6763
+      ],
+      "take": [
+        6763
+      ],
+      "objs": [
+        {
+          "obj": 4883,
+          "num": 1,
+          "mobs": []
+        }
+      ],
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_random": [
+        {
+          "obj": 5083,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5084,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5085,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5086,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5087,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5088,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5095,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5096,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5097,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5098,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5099,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5100,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5059,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5060,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5061,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5062,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5063,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5064,
+          "num": 1,
+          "w": 1
+        }
+      ],
+      "cost_afro": 15000,
+      "repeatable": 1,
+      "service": true,
+      "level": 0,
+      "q_type": 0,
+      "why": "Original wiki: four «Открыть тюк …» quests, Eddai in Halfa residential quarter; native camel_case identities and the listed book chapter pools. Owner-approved fees 5000/10000/15000/20000 A, one uniformly selected chapter, no daily cap or residence gate. This restores opening services, not caravan encounter spawns."
+    },
+    {
+      "type": 18409,
+      "kind": "bring_l_obj",
+      "name": "Открыть тюк корована особого назначения",
+      "start": "Принесите тюк. За открытие будет списано 20 000 афро. Вы получите одну случайную главу самоучителя.",
+      "notfinish": "Давай тюк и деньги.",
+      "finish": "Держи главу самоучителя.",
+      "give": [
+        6763
+      ],
+      "take": [
+        6763
+      ],
+      "objs": [
+        {
+          "obj": 4884,
+          "num": 1,
+          "mobs": []
+        }
+      ],
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_random": [
+        {
+          "obj": 5041,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5042,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5043,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5044,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5045,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5046,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5047,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5048,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5049,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5050,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5051,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5052,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5053,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5054,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5055,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5056,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5057,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5058,
+          "num": 1,
+          "w": 1
+        }
+      ],
+      "cost_afro": 20000,
+      "repeatable": 1,
+      "service": true,
+      "level": 0,
+      "q_type": 0,
+      "why": "Original wiki: four «Открыть тюк …» quests, Eddai in Halfa residential quarter; native camel_case identities and the listed book chapter pools. Owner-approved fees 5000/10000/15000/20000 A, one uniformly selected chapter, no daily cap or residence gate. This restores opening services, not caravan encounter spawns."
+    }
+  ]
+}

@@ -96,13 +96,15 @@ flags = {}
 for rec in wiki.values():
     key = rec.get("drop_on_death", "none")
     flags[key] = flags.get(key, 0) + 1
-check("the wiki's column, as it reached items_wiki.json: 88 да, 557 нет, 1421 silent"
+check("the wiki's column, as it reached items_wiki.json: 88 да, 557 нет, 1422 silent"
       " (with the belts and the gun stalls' lines of 2026-09-28, the 595 records of the"
       " 48 gun articles of 9-20 linked for the stalls by city level, 2026-10-10, and the"
       " six of the three belts linked for the gold pouches, 2026-10-11, none of which"
       " states the column; restored Репарин I–III, Кориобелаодор and MOD A1 add five"
-      " more records without this column)",
-      (flags.get(1), flags.get(0), flags.get("none")), (88, 557, 1421))
+      " more records without this column; restored original emitter 1569 adds one)",
+      (flags.get(1), flags.get(0), flags.get("none")), (88, 557, 1422))
+check("the restored original emitter does not invent a wiki death-drop rule",
+      wiki[1569].get("drop_on_death", "none"), "none")
 check("the five restored items do not invent a wiki death-drop rule",
       [(t, wiki[t].get("drop_on_death", "none")) for t in (3474, 3475, 3476, 3726, 3897)],
       [(3474, "none"), (3475, "none"), (3476, "none"), (3726, "none"), (3897, "none")])

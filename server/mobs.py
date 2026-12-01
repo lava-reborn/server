@@ -894,7 +894,9 @@ def loot_for(st, rng, wanted=(), *, loc_id=None, ambush_camp=None,
     rare_multiplier = multiplier / scanner * items.scanner_rare_multiplier(scanner)
     out += mob_equipment_loot.roll(st, rng, loc_id=loc_id, ambush_camp=ambush_camp,
                                   multiplier=rare_multiplier, protected=personal)
-    return maghrib_tokens.patrol_loot(out, loc_id, st.type_id, ambush_camp)
+    import caravan_cargo
+    return caravan_cargo.with_cargo(
+        maghrib_tokens.patrol_loot(out, loc_id, st.type_id, ambush_camp), st.type_id)
 
 
 _STATS = {}

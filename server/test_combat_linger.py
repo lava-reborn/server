@@ -53,7 +53,7 @@ def create(name, loc_id=100):
 
 async def in_process():
     # --- the rules, in process --------------------------------------------
-    check("default body lifetime is fifteen minutes", server.COMBAT_LINGER, 900)
+    check("default ordinary body lifetime is three minutes", server.COMBAT_LINGER, 180)
     peace = create("Peace", 181)
     peace.close()
     check("peaceful logout immediately removes the player",
@@ -96,8 +96,8 @@ async def in_process():
           [("userMove", dict(id=body.pid, path=[start, start]))])
     check("the disconnected body leaves the online counter",
           [p["count"] for n, p in witness.writer.frames if n == "online"], [1])
-    check("the default timeout is scheduled fifteen minutes ahead",
-          899 < timer.when() - asyncio.get_running_loop().time() <= 900, True)
+    check("the ordinary timeout is scheduled three minutes ahead",
+          179 < timer.when() - asyncio.get_running_loop().time() <= 180, True)
     body.close()
     check("duplicate close does not extend the lifetime", body.linger is timer, True)
     before = body.pos

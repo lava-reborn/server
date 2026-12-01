@@ -11307,20 +11307,26 @@
       "start": "Мой агент сообщил, что в подземных катакомбах под нашим городом помимо всяких бездомных бродяг стали появляться какие-то странные вооруженные люди. Они ищут что-то ценное. Что именно? Я думаю тебе стоит это выяснить.<Br><Br><b>Задача:</b> поговорить с агентом Фарисом",
       "notfinish": "",
       "finish": "Приветствую!",
-      "give": [646],
-      "take": [6504],
+      "give": [
+        646
+      ],
+      "take": [
+        6504
+      ],
       "obj": 0,
       "rew_obj": [],
       "num_rew_obj": [],
       "rew_afro": 0,
       "rew_gold": 0,
-      "rew_xp": {"medicine": 20},
+      "rew_xp": {
+        "medicine": 20
+      },
       "repeatable": 0,
-      "level": 12,
+      "level": 13,
       "q_type": 0,
       "loc": 48154586,
       "finish_loc": 48146395,
-      "why": "RECOVERED texts (texts.xml 60007-60009), the catacombs under Донгола (60007-60043; the owner's «и потом сделай донголу тоже», 2026-10-13): the Техномастер (646, 48763, the Старый рынок 50), his agent Фарис (6504, «Агент Фарис» 10320, the Жилой квартал 79), the policemen Тариф (678 at the sewer's door in 79, 674 inside, «Тариф<Br>полицейский» 48764) and Наим (675, 48765, undercover among the Люшер's men in the collector 608), the tramp (676, «БОМЖ» 48766, 607) and the box of weapon parts (677, «Ящик с деталями оружия» 48767) in the cellar 1009. The sewer 607 and the collector 608 open into each other by their sides (the WORLD package); the cellar has neither sides nor doors, and ways lead in and out (DESIGNED). «Возможная опасность»: «Мой агент сообщил ... поговорить с агентом Фарисом». DESIGNED giver: the Техномастер, to whom «Деталь оружия» (60031) sends the player back -- «вернуться к техномастеру», «своему знакомому техномастеру» -- so the chain is his from its start (the plan guessed Соренсен). +20 Медицина and level 12 DESIGNED."
+      "why": "RECOVERED texts (texts.xml 60007-60009), the catacombs under Донгола (60007-60043; the owner's «и потом сделай донголу тоже», 2026-10-13): the Техномастер (646, 48763, the Старый рынок 50), his agent Фарис (6504, «Агент Фарис» 10320, the Жилой квартал 79), the policemen Тариф (678 at the sewer's door in 79, 674 inside, «Тариф<Br>полицейский» 48764) and Наим (675, 48765, undercover among the Люшер's men in the collector 608), the tramp (676, «БОМЖ» 48766, 607) and the box of weapon parts (677, «Ящик с деталями оружия» 48767) in the cellar 1009. The sewer 607 and the collector 608 open into each other by their sides (the WORLD package); the cellar has neither sides nor doors, and ways lead in and out (DESIGNED). «Возможная опасность»: «Мой агент сообщил ... поговорить с агентом Фарисом». DESIGNED giver: the Техномастер, to whom «Деталь оружия» (60031) sends the player back -- «вернуться к техномастеру», «своему знакомому техномастеру» -- so the chain is his from its start (the plan guessed Соренсен). +20 Медицина and level 12 DESIGNED. Owner 2026-12-01: the restored Prototype chain starts at level 13."
     },
     {
       "type": 696,
@@ -11425,14 +11431,18 @@
       "type": 700,
       "kind": "del_obj",
       "name": "Бери и беги!",
-      "start": "Вы пробрались в подвал. Осмотрев его, вы обнаружили неприметный ящик со всяким скарбом. Судя по всему в нем и хранятся уникальные детали для отличного оружия<Br><Br><b>Задача:</b> осмотреть ящик",
+      "start": "Вы пробрались в подвал. Осмотрев его, вы обнаружили неприметный ящик со всяким скарбом. Судя по всему в нем и хранятся уникальные детали для отличного оружия<Br><Br><b>Задача:</b> осмотреть ящик<Br><Br>Вы получите одну случайную деталь оружия: по 25% на каждую из четырёх. Детали могут повторяться.",
       "notfinish": "Ящик стоит крепко запертый. Без конверта с деньгами никто не собирается помогать вам его открыть.",
       "finish": "Отдав деньги полицейскому и оставив его смотреть за выходом, вы вскрываете ящик. Однако как только вы начинаете осматривать его содержимое, как слышите приближающийся дружный топот многочисленной толпы охранников с верхних этажей. Не долго думая вы хватаете первую попавшуюся деталь и убегаете по тайному ходу обратно в канализации.",
-      "give": [677],
-      "take": [677],
+      "give": [
+        677
+      ],
+      "take": [
+        677
+      ],
       "obj": 0,
-      "rew_obj": [1310, 1311, 1312, 1313],
-      "num_rew_obj": [1, 1, 1, 1],
+      "rew_obj": [],
+      "num_rew_obj": [],
       "rew_afro": 0,
       "rew_gold": 0,
       "rew_loc": 1,
@@ -11442,7 +11452,32 @@
       "need_quest": 699,
       "loc": 48146395,
       "finish_loc": 48146395,
-      "why": "RECOVERED texts (texts.xml 60026-60029), the catacombs under Донгола (60007-60043; the owner's «и потом сделай донголу тоже», 2026-10-13): the Техномастер (646, 48763, the Старый рынок 50), his agent Фарис (6504, «Агент Фарис» 10320, the Жилой квартал 79), the policemen Тариф (678 at the sewer's door in 79, 674 inside, «Тариф<Br>полицейский» 48764) and Наим (675, 48765, undercover among the Люшер's men in the collector 608), the tramp (676, «БОМЖ» 48766, 607) and the box of weapon parts (677, «Ящик с деталями оружия» 48767) in the cellar 1009. The sewer 607 and the collector 608 open into each other by their sides (the WORLD package); the cellar has neither sides nor doors, and ways lead in and out (DESIGNED). «Бери и беги!»: at the box, «хватаете первую попавшуюся деталь и убегаете по тайному ходу обратно в канализации» -- one of the four «Первая .. Четвертая часть оружия» (1310-1313) and a way (under '1009') back to the collector 608. DESIGNED: the part is the player's choice of the four (rew_obj), not a draw, so that four trips -- four envelopes, 120 000 afro -- assemble a gun (703). Repeatable after the first: every trip in is another envelope (704)."
+      "why": "RECOVERED texts (texts.xml 60026-60029), the catacombs under Донгола (60007-60043; the owner's «и потом сделай донголу тоже», 2026-10-13): the Техномастер (646, 48763, the Старый рынок 50), his agent Фарис (6504, «Агент Фарис» 10320, the Жилой квартал 79), the policemen Тариф (678 at the sewer's door in 79, 674 inside, «Тариф<Br>полицейский» 48764) and Наим (675, 48765, undercover among the Люшер's men in the collector 608), the tramp (676, «БОМЖ» 48766, 607) and the box of weapon parts (677, «Ящик с деталями оружия» 48767) in the cellar 1009. The sewer 607 and the collector 608 open into each other by their sides (the WORLD package); the cellar has neither sides nor doors, and ways lead in and out (DESIGNED). «Бери и беги!»: at the box, «хватаете первую попавшуюся деталь и убегаете по тайному ходу обратно в канализации» -- one of the four «Первая .. Четвертая часть оружия» (1310-1313) and a way (under '1009') back to the collector 608. Owner-approved reconstruction 2026-12-01: one random part with equal weights, 25% each, repeats allowed. The original weights are unknown. No chosen reward. Every new cellar entry still consumes one 30000-afro envelope through 699/704.",
+      "rew_random": [
+        {
+          "obj": 1310,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 1311,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 1312,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 1313,
+          "num": 1,
+          "w": 1
+        }
+      ],
+      "own_texts": [
+        "start"
+      ]
     },
     {
       "type": 701,
@@ -11497,16 +11532,38 @@
       "start": "*Техномастер восхищенно смотрит на деталь.*<Br>Потрясающее качество. Конструктор - просто гений. Интересно, кто бы это мог быть, почему мы его до сих пор не знаем... Вот что. Принеси мне еще три детали и я помогу тебе собрать отличное оружие.<Br><Br><b>Задача:</b> принести техномастеру еще три детали<Br><Br><b>Примечание:</b> данное задание можно выполнять не чаще 1 раза в сутки.",
       "notfinish": "Ну как, удалось достать другие детали?",
       "finish": "Представляешь, потенциал этих деталей такой, что из них при небольшой модификации можно собрать все что угодно. Я еще сам до конца не понимаю, как это у автора получилось. Впрочем, что я болтаю, вот твой ствол! Мои поздравления!",
-      "give": [646],
-      "take": [646],
+      "give": [],
+      "take": [],
       "objs": [
-        {"obj": 1310, "num": 1},
-        {"obj": 1311, "num": 1},
-        {"obj": 1312, "num": 1},
-        {"obj": 1313, "num": 1}
+        {
+          "obj": 1310,
+          "num": 1
+        },
+        {
+          "obj": 1311,
+          "num": 1
+        },
+        {
+          "obj": 1312,
+          "num": 1
+        },
+        {
+          "obj": 1313,
+          "num": 1
+        }
       ],
-      "rew_obj": [25299, 25001, 25815, 26185],
-      "num_rew_obj": [1, 1, 1, 1],
+      "rew_obj": [
+        25299,
+        25001,
+        25815,
+        26185
+      ],
+      "num_rew_obj": [
+        1,
+        1,
+        1,
+        1
+      ],
       "rew_afro": 0,
       "rew_gold": 0,
       "repeatable": 1,
@@ -11516,7 +11573,58 @@
       "need_quest": 701,
       "loc": 48154586,
       "finish_loc": 48154586,
-      "why": "RECOVERED texts (texts.xml 60033-60036), the catacombs under Донгола (60007-60043; the owner's «и потом сделай донголу тоже», 2026-10-13): the Техномастер (646, 48763, the Старый рынок 50), his agent Фарис (6504, «Агент Фарис» 10320, the Жилой квартал 79), the policemen Тариф (678 at the sewer's door in 79, 674 inside, «Тариф<Br>полицейский» 48764) and Наим (675, 48765, undercover among the Люшер's men in the collector 608), the tramp (676, «БОМЖ» 48766, 607) and the box of weapon parts (677, «Ящик с деталями оружия» 48767) in the cellar 1009. The sewer 607 and the collector 608 open into each other by their sides (the WORLD package); the cellar has neither sides nor doors, and ways lead in and out (DESIGNED). «Сборка оружия»: «принести техномастеру еще три детали» -- the four parts (1310-1313), the one he saw and three more, «не чаще 1 раза в сутки» (per_day 1). «Из них при небольшой модификации можно собрать все что угодно ... вот твой ствол!»: DESIGNED, the choice of a gun of the band's top with two modifications, which elsewhere only the masters' blueprints give -- G36 (25299, precision and range), РПД (25001, precision and range), US Army M24 (25815, damage and clip), Бизон ПП-19 (26185, damage and clip, the band's best sub-machine gun)."
+      "why": "RECOVERED texts (texts.xml 60033-60036), the catacombs under Донгола (60007-60043; the owner's «и потом сделай донголу тоже», 2026-10-13): the Техномастер (646, 48763, the Старый рынок 50), his agent Фарис (6504, «Агент Фарис» 10320, the Жилой квартал 79), the policemen Тариф (678 at the sewer's door in 79, 674 inside, «Тариф<Br>полицейский» 48764) and Наим (675, 48765, undercover among the Люшер's men in the collector 608), the tramp (676, «БОМЖ» 48766, 607) and the box of weapon parts (677, «Ящик с деталями оружия» 48767) in the cellar 1009. The sewer 607 and the collector 608 open into each other by their sides (the WORLD package); the cellar has neither sides nor doors, and ways lead in and out (DESIGNED). «Сборка оружия»: «принести техномастеру еще три детали» -- the four parts (1310-1313), the one he saw and three more, «не чаще 1 раза в сутки» (per_day 1). «Из них при небольшой модификации можно собрать все что угодно ... вот твой ствол!»: DESIGNED, the choice of a gun of the band's top with two modifications, which elsewhere only the masters' blueprints give -- G36 (25299, precision and range), РПД (25001, precision and range), US Army M24 (25815, damage and clip), Бизон ПП-19 (26185, damage and clip, the band's best sub-machine gun). LEGACY HISTORY ONLY since 2026-12-01: replaced by 18403, same story and NPC; active instances migrate on character selection."
+    },
+    {
+      "type": 18403,
+      "kind": "bring_l_obj",
+      "name": "Сборка оружия",
+      "start": "*Техномастер восхищенно смотрит на деталь.*<Br>Потрясающее качество. Конструктор - просто гений. Интересно, кто бы это мог быть, почему мы его до сих пор не знаем... Вот что. Принеси мне еще три детали и я помогу тебе собрать отличное оружие.<Br><Br><b>Задача:</b> принести техномастеру еще три детали<Br><Br>Для сборки нужны четыре разные детали оружия.<Br>Награда: Прототип. Доступно с 13-го уровня, один раз на персонажа.",
+      "notfinish": "Ну как, удалось достать другие детали?",
+      "finish": "Представляешь, потенциал этих деталей такой, что из них при небольшой модификации можно собрать все что угодно. Я еще сам до конца не понимаю, как это у автора получилось. Впрочем, что я болтаю, вот твой Прототип! Мои поздравления!",
+      "give": [
+        646
+      ],
+      "take": [
+        646
+      ],
+      "objs": [
+        {
+          "obj": 1310,
+          "num": 1
+        },
+        {
+          "obj": 1311,
+          "num": 1
+        },
+        {
+          "obj": 1312,
+          "num": 1
+        },
+        {
+          "obj": 1313,
+          "num": 1
+        }
+      ],
+      "rew_obj": [
+        1314
+      ],
+      "num_rew_obj": [
+        1
+      ],
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "repeatable": 0,
+      "level": 13,
+      "q_type": 0,
+      "need_quest": 701,
+      "loc": 48154586,
+      "finish_loc": 48154586,
+      "why": "RECOVERED original dialogue/route 60007–60040 and wiki Прототип revision 15728 → Сборка оружия; Техномастер revision 15392 → Dongola old market. Owner 2026-12-01: four distinct parts → Prototype, once per character from level 13. New final identity preserves eligibility after old adapted 703 rewards; active old instances migrate without deleting items or history (prototype.recover_assembly). Original daily note is intentionally replaced, no extra assembly fee.",
+      "own_texts": [
+        "start",
+        "finish"
+      ]
     },
     {
       "type": 704,
