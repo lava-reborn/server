@@ -102,11 +102,11 @@ from testkit import check, fails  # noqa: E402
 MT = world.mob_types()
 # 771, the box of Абу-Хамед's Центр, is Абу-Хамед's since 2026-10-14 (the owner's
 # «сделай потом абу хамед в таком же формате»; server/test_abuhamed_quests).
-DONGOLA = [t for t in range(630, 800) if t not in (703, 765, 766, 767, 771)] + [18403]
+DONGOLA = [t for t in range(630, 800) if t not in (765, 766, 767, 771)] + [18403]
 # The plan's blocks (DESIGN.md 5.0); the cut ones stay empty.
 BLOCKS = {"rides": range(630, 632), "prison": range(632, 638), "amin": range(638, 645),
           "friends": range(645, 654), "meeting": range(654, 666), "butchers": range(666, 671),
-          "lusher": range(671, 689), "well": range(689, 695), "catacombs": [t for t in range(695, 708) if t != 703] + [18403],
+          "lusher": range(671, 689), "well": range(689, 695), "catacombs": list(range(695, 708)) + [18403],
           "quarry": range(708, 715), "gates": range(715, 721), "lottery": range(721, 725),
           "muhammad": range(725, 738), "jones": range(738, 750), "spell": range(750, 757),
           "messenger": range(757, 762), "reserve": range(762, 765),
@@ -117,7 +117,7 @@ EXPECT = {"rides": [630, 631], "prison": list(range(632, 637)),
           "amin": list(range(638, 645)), "friends": list(range(645, 654)),
           "meeting": list(range(654, 665)), "butchers": list(range(666, 671)),
           "lusher": list(range(671, 688)), "well": list(range(689, 695)),
-          "catacombs": [t for t in range(695, 708) if t != 703] + [18403], "quarry": list(range(708, 715)),
+          "catacombs": list(range(695, 708)) + [18403], "quarry": list(range(708, 715)),
           "gates": list(range(715, 721)), "lottery": [721, 722],
           "muhammad": list(range(725, 736)), "jones": list(range(738, 750)),
           "spell": list(range(750, 757)), "messenger": [757, 758],
