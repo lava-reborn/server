@@ -22,6 +22,7 @@ import logging
 from collections import namedtuple
 
 import camp_elites
+import disconnected
 import eden
 
 import names
@@ -552,7 +553,7 @@ class GlobalMapRoom:
         """Sample and authorize one pair; outgoing coordinates use this same sample."""
         if (viewer is other or viewer not in self.seen or other not in self.seen
                 or viewer.closed or not viewer.on_map or not other.on_map
-                or other.closed and getattr(other, 'linger', None) is None):
+                or other.closed and not disconnected.retained_on_map(other)):
             return None
         ax, ay = viewer.current_pos()
         bx, by = other.current_pos()
@@ -579,7 +580,7 @@ class GlobalMapRoom:
         # not call leave(). Beaten on, he would stand on every viewer's map
         # where he left it for as long as they looked.
         for gone in [s for s in self.seen if not s.on_map
-                     or s.closed and getattr(s, 'linger', None) is None]:
+                     or s.closed and not disconnected.retained_on_map(s)]:
             self.leave(gone)
         for viewer, shown in self.seen.items():
             visible = {o for o in self.seen if self.can_see(viewer, o)}

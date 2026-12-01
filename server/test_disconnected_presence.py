@@ -10,6 +10,7 @@ import accounts
 import clans
 import combat
 import disconnected
+import device_guard
 import inventory
 import items
 import location_entry
@@ -132,6 +133,70 @@ class DisconnectedPresence(unittest.IsolatedAsyncioTestCase):
         fresh.handle('selPers', dict(num=0))
         self.assertIs(fresh.resumed, body)
         return fresh
+
+    async def test_retained_map_target_obeys_live_visibility_and_cannot_view_others(self):
+        body = self.player('VisibleBody')
+        hunter = self.player('VisibleHunter')
+        self.on_map(body)
+        self.on_map(hunter)
+        body.close()
+        state = body.linger
+        self.gmap._refresh()
+        self.assertTrue(self.gmap.can_see(hunter, body))
+        self.assertFalse(self.gmap.can_see(body, hunter))
+        hunter.gx += self.gmap.radius + 1
+        self.assertFalse(self.gmap.can_see(hunter, body))
+        hunter.intercept(body.pid)
+        self.assertIsNone(hunter.chase)
+        self.assertTrue(body.on_map)
+        hunter.gx, hunter.gy = body.current_pos()
+        hunter.intercept(body.pid)
+        self.assertFalse(body.on_map)
+        hunter.handle('lenter', dict(accept=1))
+        self.assertIs(body.room, hunter.room)
+        self.assertIs(body.linger, state)
+
+    async def test_lingering_body_keeps_device_guard_until_ordinary_expiry(self):
+        body = self.player('DeviceBody')
+        other = self.player('DeviceOther')
+        body.effective_ip = other.effective_ip = '203.0.113.12'
+        body.device_id = other.device_id = 'a' * 32
+        self.on_map(body)
+        body.close()
+        policy = device_guard.Policy(enabled=True)
+        self.assertIs(policy.conflict(other, self.directory, self.store), body)
+        self.clock.advance(disconnected.NORMAL_DURATION)
+        self.assert_gone(body)
+        self.assertIsNone(policy.conflict(other, self.directory, self.store))
+
+    async def test_late_presence_callback_does_not_extend_map_visibility(self):
+        body = self.player('DelayedMapBody')
+        hunter = self.player('DelayedMapHunter')
+        self.on_map(body)
+        self.on_map(hunter)
+        body.close()
+        self.assertTrue(self.gmap.can_see(hunter, body))
+        # A busy event loop: time moves, the entry callback has not run yet.
+        self.clock.t += disconnected.GLOBAL_DELAY
+        self.assertTrue(body.on_map)
+        self.assertTrue(body.linger.current())
+        self.assertFalse(self.gmap.can_see(hunter, body))
+
+    async def test_reconnect_hands_device_identity_to_the_same_retained_body(self):
+        body = self.player('IdentityBody')
+        self.on_map(body)
+        body.device_id = 'a' * 32
+        body.effective_ip = '203.0.113.11'
+        body.close()
+        fresh = server.Session(Writer(), ('198.51.100.27', 50001))
+        self.sessions.append(fresh)
+        fresh.handle('hello', dict(minor=2, major=0))
+        fresh.handle('login', dict(hash=accounts.credential(body.nick, 'test-only')))
+        fresh.handle('selPers', dict(num=0))
+        self.assertIs(fresh.resumed, body)
+        self.assertEqual((body.peer_ip, body.effective_ip, body.device_id),
+                         ('198.51.100.27', '198.51.100.27', ''))
+        self.assertIs(self.directory.by_char.get(body.char_id), body)
 
     def assert_gone(self, body, old_room=None):
         self.assertTrue(body.closed)
@@ -397,6 +462,7 @@ class DisconnectedPresence(unittest.IsolatedAsyncioTestCase):
         self.on_map(hunter)
         body.close()
         hunter.chase = body.pid
+        hunter.chase_until = self.clock.time() + hunter.CHASE_LIMIT
         snapshot = (hunter.leg, hunter.gx, hunter.gy, body.leg, body.gx, body.gy)
         hunter.chase_contact(body, snapshot, *body.current_pos())
         self.assertFalse(body.on_map)

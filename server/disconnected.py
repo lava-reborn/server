@@ -9,6 +9,17 @@ MAX_DURATION = 600
 log = logging.getLogger('lava')
 
 
+def retained_on_map(sess):
+    """Only a current server presence may expose an offline target for 30s.
+
+    A stale TimerHandle/object is not a presence entitlement. The clock
+    gate also covers a delayed entry callback without extending visibility.
+    """
+    state = getattr(sess, 'linger', None)
+    return (isinstance(state, Presence) and state.sess is sess and state.current()
+            and sess.on_map and state.loop.time() < state.started + GLOBAL_DELAY)
+
+
 class Presence:
     def __init__(self, sess, duration=NORMAL_DURATION, *, started=None):
         self.sess = sess
