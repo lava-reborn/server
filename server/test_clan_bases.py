@@ -214,7 +214,7 @@ class ClanBases(unittest.TestCase):
                 room = rooms.Room(world.location(base.loc), rooms.IdAllocator(), world.mob_types())
                 rc = combat.RoomCombat(room, self.store)
                 frames = []
-                s = NS(room=room, char_id=self.cid,
+                s = NS(room=room, char_id=self.cid, writer=object(),
                        send=lambda command, **p: frames.append((command, p)),
                        combat=NS(rc=rc, mob_info=lambda eid: dict(lvl=rc.mobs[eid].level),
                                  after_npc_info=lambda eid: None))

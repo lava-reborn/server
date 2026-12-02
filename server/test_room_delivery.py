@@ -16,6 +16,31 @@ class RoomDelivery(unittest.TestCase):
             self.assertEqual(params, dict(id=0, status=0,
                                          recovery_ms=value))
 
+    def test_npc_detail_delivery_isolated_and_resumes_with_a_new_transport(self):
+        closed, delivered = [], []
+        first = NS(close=lambda: closed.append('closed'))
+        sess = NS(writer=first)
+        def broken(_npc):
+            raise BrokenPipeError('gone during NPC details')
+        sess.send_npc_info = broken
+        self.assertFalse(rooms.send_npc_info_to(sess, 800001))
+        self.assertFalse(rooms.send_npc_info_to(sess, 800002))
+        self.assertEqual(closed, ['closed'])
+        sess.writer = NS(close=lambda: None)
+        sess.send_npc_info = lambda npc: delivered.append(npc)
+        self.assertTrue(rooms.send_npc_info_to(sess, 800003))
+        self.assertEqual(delivered, [800003])
+        self.assertIsNone(sess._failed_fanout_writer)
+
+    def test_npc_detail_delivery_keeps_programming_errors_visible(self):
+        closed = []
+        def invalid(_npc):
+            raise TypeError('invalid NPC construction')
+        sess = NS(writer=NS(close=lambda: closed.append(True)), send_npc_info=invalid)
+        with self.assertRaisesRegex(TypeError, 'invalid NPC construction'):
+            rooms.send_npc_info_to(sess, 800001)
+        self.assertEqual(closed, [])
+
     def test_programming_errors_are_not_disguised_as_a_disconnected_player(self):
         closed = []
         def invalid(*_args,**_kwargs):

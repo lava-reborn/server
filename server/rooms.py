@@ -87,6 +87,15 @@ def viewer_frame(cmd, params):
 
 def send_to(sess, command, params):
     """Fanout delivery: a stale recipient cannot abort another player's action."""
+    return _deliver_to(sess, lambda: sess.send(command, **params))
+
+
+def send_npc_info_to(sess, npc_id):
+    """NPC details use the same per-recipient transport guard as other frames."""
+    return _deliver_to(sess, lambda: sess.send_npc_info(npc_id))
+
+
+def _deliver_to(sess, deliver):
     writer = sess.writer
     failed = getattr(sess, '_failed_fanout_writer', None)
     if failed is writer:
@@ -98,7 +107,7 @@ def send_to(sess, command, params):
         sess._failed_fanout_writer = writer
         return False
     try:
-        sess.send(command, **params)
+        deliver()
     except OSError as exc:
         # Let the connection's finally clean up outside the current fanout.
         # Session.close here would recursively broadcast presence/departure.

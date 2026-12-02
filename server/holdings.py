@@ -939,10 +939,11 @@ def _touch_quests(s):
 
 
 def _resend_flag(room, s):
+    import rooms
     for eid, npc in list(room.npcs.items()):
         if npc.type_id == s.flag or (s.kind == 'base' and npc.type_id in (s.boss,) + s.guards + s.troops):
             for sess in list(room.players):
-                sess.send_npc_info(eid)
+                rooms.send_npc_info_to(sess, eid)
 
 
 def changed(sessions, s):

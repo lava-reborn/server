@@ -3922,7 +3922,7 @@ class RoomCombat:
         RoomCombat.materialize_loot(self, mob)
         for sess in witnesses:
             if sess in self.room.players:
-                sess.send("lch", lostUser=mob.eid)
+                rooms.send_to(sess, "lch", dict(lostUser=mob.eid))
         # A warehouse's boss settles its holding (holdings.settle) before the
         # hours below take it away -- and with LAVA_BOSS_HOURS=off, when it is
         # an ordinary mob, too. A database that will not take it costs the

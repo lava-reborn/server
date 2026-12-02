@@ -135,6 +135,96 @@ class Laborant(unittest.TestCase):
                     site.key, self.clan, slot, self.cid, slot + 1), (None, 'ok'))
         events.keep(self.rc)
 
+    def test_laborant_arrival_reaches_other_players_after_a_spectator_disconnects(self):
+        for failed_phase in ('placement', 'details'):
+            with self.subTest(phase=failed_phase):
+                fresh = rooms.Room(self.room.loc, rooms.IdAllocator(), server.world.mob_types())
+                rc = combat.room_combat(fresh, self.store)
+                self.s.room, self.s.loc = fresh, fresh.loc
+                self.s.frames.clear()
+                stale = self.native(self.other)
+                stale.room, stale.loc = fresh, fresh.loc
+                stale.writer = NS(close=lambda: None)
+                fresh.players.update({stale: None, self.s: None})
+                def broken(*_args, **_kwargs):
+                    raise BrokenPipeError('spectator disconnected')
+                if failed_phase == 'placement':
+                    stale.send = broken
+                else:
+                    stale.send_npc_info = broken
+                events.keep(rc)
+                lab = next(e for e, n in fresh.npcs.items() if n.type_id == quests.LABORANT_NPC)
+                self.assertIn(('lch', dict(newUser=lab, pos=fresh.npcs[lab].cell,
+                                          rtype=fresh.npcs[lab].root)), self.s.frames)
+                self.assertTrue(any(n.startswith('userInfo') and p.get('id') == lab
+                                    for n, p in self.s.frames))
+                self.s.frames.clear()
+                events.keep(rc)
+                self.assertFalse(any(n == 'lch' and p.get('newUser') == lab
+                                     for n, p in self.s.frames))
+
+    def test_laborant_offer_refresh_reaches_other_players_after_details_disconnect(self):
+        stale = self.native(self.other)
+        stale.writer = NS(close=lambda: None)
+        self.room.players.clear()
+        self.room.players.update({stale: None, self.s: None})
+        previous = self.lab()
+        def broken(*_args, **_kwargs):
+            raise ConnectionResetError('spectator disconnected during NPC info')
+        stale.send_npc_info = broken
+        self.s.frames.clear()
+        events.touch(quests.LABORANT_NPC)
+        events.keep(self.rc)
+        lab = self.lab()
+        self.assertNotEqual(lab, previous)
+        self.assertIn(('lch', dict(lostUser=previous)), self.s.frames)
+        self.assertTrue(any(n == 'lch' and p.get('newUser') == lab for n, p in self.s.frames))
+        self.assertTrue(any(n.startswith('userInfo') and p.get('id') == lab
+                            for n, p in self.s.frames))
+
+    def test_native_warehouse_kill_settles_despite_disconnected_corpse_or_flag_viewer(self):
+        for failed_phase in ('corpse', 'flag'):
+            with self.subTest(phase=failed_phase):
+                self.store.holding_clear('wh_ah_center', 'admin')
+                fresh = rooms.Room(self.room.loc, rooms.IdAllocator(), server.world.mob_types())
+                rc = combat.room_combat(fresh, self.store)
+                self.s.room, self.s.loc = fresh, fresh.loc
+                stale = self.native(self.other)
+                stale.room, stale.loc = fresh, fresh.loc
+                stale.writer = NS(close=lambda: None)
+                fresh.players.update({stale: None, self.s: None})
+                rc.keep_hours()
+                boss = next(m for m in rc.mobs.values() if m.type_id == 7454)
+                boss.capture_harm = {self.cid: 1, self.other: 1}
+                async def kill_and_fade():
+                    rc.kill(boss, self.s.combat)
+                    self.assertIsNotNone(boss.capture)
+                    def broken(*_args, **_kwargs):
+                        raise BrokenPipeError('spectator disconnected after kill')
+                    if failed_phase == 'corpse':
+                        stale.send = broken
+                    else:
+                        stale.send_npc_info = broken
+                    rc.corpse_gone(boss, [stale, self.s])
+                    events.keep(rc)
+                self.s.frames.clear()
+                asyncio.run(kill_and_fade())
+                self.assertEqual(self.store.holding('wh_ah_center')['clan_id'], self.clan)
+                self.assertIsNone(boss.capture)
+                self.assertTrue(boss.away)
+                self.assertEqual(self.store.boss_kills([rc.boss_spot(boss)]),
+                                 {rc.boss_spot(boss): boss.slot})
+                self.assertTrue(self.s.quest_available(quests.get(quests.LABORANT_DETAIL)))
+                flag = next(e for e, n in fresh.npcs.items() if n.type_id == 1011)
+                self.assertTrue(any(n == 'userInfo_Trader' and p.get('id') == flag
+                                    for n, p in self.s.frames))
+                lab = next(e for e, n in fresh.npcs.items() if n.type_id == quests.LABORANT_NPC)
+                self.assertTrue(any(n == 'lch' and p.get('newUser') == lab for n, p in self.s.frames))
+                # The persistent boss kill prevents replay after rebuilding the room.
+                restored = rooms.Room(fresh.loc, rooms.IdAllocator(), server.world.mob_types())
+                restored_rc = combat.room_combat(restored, self.store)
+                self.assertFalse(next(m for m in restored_rc.mobs.values() if m.type_id == 7454).alive)
+
     def test_local_lab_retry_resets_only_own_current_detail_and_shared_craft(self):
         self.enterContext(patch.object(server, 'CHEATS', True))
         day = self.s.day_start()
