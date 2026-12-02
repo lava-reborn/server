@@ -231,11 +231,11 @@ class StatPipeline(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((shot.dmin, shot.dmax, shot.sdmin, shot.sdmax), (1100, 2200, 550, 1100))
                 self.assertEqual(self.s.combat.prepare_melee((100, 200), dict(type_id=6240)), (100, 200))
                 for distance in (1, 5, 10, 20):
-                    base = combat.hit_probability(weapon.cone * .8, distance, .95)
+                    base = combat.hit_probability(weapon.cone * .8, distance, 1)
                     actual = combat.hit_probability(shot.cone, distance, shot.hit_cap)
                     self.assertAlmostEqual(actual, base * ratio)
                 self.assertAlmostEqual(shot.cone, weapon.cone * .8 / ratio)
-                self.assertAlmostEqual(shot.hit_cap, .95 * ratio)
+                self.assertAlmostEqual(shot.hit_cap, ratio)
         self.assertEqual((weapon.dmin, weapon.dmax, weapon.cone), (1000, 2000, .1))
 
     def manager(self):
@@ -441,11 +441,13 @@ class StatPipeline(unittest.IsolatedAsyncioTestCase):
 
     async def test_real_fire_crit_separates_permanent_and_temporary_ratings_for_every_class_and_ammo(self):
         from types import SimpleNamespace as NS
-        guns = (25566, 25943, 25201, 25803, 24990, 26177, items.PROTOTYPE)
+        guns = (25566, 25938, 25201, 25803, 24990, 26177, items.PROTOTYPE)
         rc = combat.RoomCombat.__new__(combat.RoomCombat)
         for gun in guns:
             params = items.params_of(gun)
             for ammo_id in params['comp_array']:
+                if items.ammunition_use_error(ammo_id):
+                    continue  # Disabled SB rounds are tested by ammunition release contracts.
                 f, ch, _, _, _, row = attack_fixture(gun)
                 for spec in ch.spec:
                     spec[0] = 5
@@ -525,7 +527,8 @@ class StatPipeline(unittest.IsolatedAsyncioTestCase):
                 params = items.params_of(type_id)
                 slot = inventory.HEAD + params['slot_type'] if root == items.WEAR else inventory.PRIMARY
                 row = dict(type_id=type_id, root=root, slot=slot, brk=100)
-                expected = inventory.item_bonus(params)
+                expected = (sets.zero() if items.residence_gear_use_error(type_id, ch)
+                            else inventory.item_bonus(params))
                 if slot == inventory.BELT:
                     for spec, amount in enumerate(expected['specs']):
                         attrib = progression.SPEC_ATTRIB[spec]

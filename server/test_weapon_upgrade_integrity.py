@@ -155,10 +155,24 @@ class UpgradeCatalogue(unittest.TestCase):
             name = row["internal"]
             self.assertTrue(name.startswith(("lamantin_", "gift_"))
                             or (name.startswith("knife_lvl") and name.endswith("_A"))
-                            or row["type"] in (2943, 3552, 3941, *range(3728, 3734),
+                            or row["type"] in (items.PROTOTYPE, 25423, 2943, 3552, 3941, *range(3728, 3734),
                                                *items.GOLD_VALENTINES), row)
-            self.assertFalse(any(n.startswith(name + "_mod_")
-                                 for _root, n in items.catalogue().values()))
+            modifications = {t for t, (_root, n) in items.catalogue().items()
+                             if n.startswith(name + "_mod_")}
+            self.assertEqual(modifications, {38646} if row["type"] == 25423 else set())
+            self.assertTrue(all(items.out_of_game(t) for t in modifications))
+
+    def test_restored_quest_weapons_do_not_open_blueprints_or_specializations(self):
+        uncovered = {r['type'] for r in self.audit['uncovered_base_weapons']}
+        self.assertTrue({items.PROTOTYPE, 25423} <= uncovered)
+        for type_id in (items.PROTOTYPE, 25423):
+            self.assertFalse(any(r['craft']['gun'] == type_id for r in RECIPES))
+        params = items.params_of(items.PROTOTYPE)
+        self.assertEqual((params['need_skills_m'], params['need_skills']), (2, [13]))
+        self.assertEqual((params['need_specs_m'], params['need_specs']), (0, []))
+        self.assertTrue(items.premium(25423))
+        self.assertFalse(items.out_of_game(25423))
+        self.assertTrue(items.out_of_game(38646))  # Native P Uzi modification stays closed.
 
     def test_restored_valentines_are_attribute_items_not_missing_weapon_recipes(self):
         self.assertEqual(items.GOLD_VALENTINES, (1069, 1070, 1071, 1072))

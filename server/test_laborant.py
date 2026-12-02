@@ -116,6 +116,24 @@ class Laborant(unittest.TestCase):
                   inventory.UPD_BUY_GOLD if gold else inventory.UPD_BUY)
         self.assertEqual([p["res"] for n, p in s.frames if n == "cmdAck"], [0])
 
+    def buy_research_kit(self):
+        s = self.s
+        before = self.store.money(self.cid)
+        s.room.players.pop(s, None)
+        s.inv.close()
+        s.room = rooms.Room(server.world.location(60), rooms.IdAllocator(), server.MOB_TYPES)
+        s.loc = s.room.loc
+        s.room.players[s] = None
+        mob, npc = next((e, n) for e, n in s.room.npcs.items() if n.type_id == 6522)
+        self.assertEqual(npc.root, server.world.COMMONER)
+        s.pos = npc.cell
+        s.frames.clear()
+        s.handle('q_st', dict(mob=mob, q_idx=quests.given_by(6522).index(18445)))
+        self.assertEqual([p['res'] for n, p in s.frames if n == 'cmdAck'], [0])
+        qid = next(r['q_id'] for r in self.store.quests(self.cid) if r['type'] == 18445)
+        self.assertEqual(self.finish(qid, mob=mob), [0])
+        self.assertEqual(self.store.money(self.cid), (before[0] - 250000, before[1]))
+
     def finish(self, qid, sess=None, mob=None):
         s = sess or self.s
         s.frames.clear()
@@ -517,8 +535,7 @@ class Laborant(unittest.TestCase):
             self.assertEqual((q.rew_obj, q.num_rew_obj, q.level, q.service), ([output], [1], 16, True))
             self.assertEqual(q.start_obj, [])
             self.assertEqual(q.holders, "wh_ah_center")
-            self.assertIn('100% заводской прочности и 100% заводского максимума', q.texts[quests.START])
-            self.assertNotIn('Износ обоих поясов сохраняется', q.texts[quests.START])
+            # Actual fresh output is covered by test_all_final_pouches_are_factory_new_from_broken_or_repaired_inputs.
         si = items.params_of(3726)
         self.assertEqual((si["g_cost"], si["cost"], si["armor_class"], si["max_break_abs"],
                           si["weight"], si["bonus_ce"], si["bonus_skills"], si["bonus_specs"]),
@@ -585,24 +602,35 @@ class Laborant(unittest.TestCase):
         self.assertIsNotNone(self.store.item(row['uniq']))
         self.assertEqual(self.store.money(self.cid), (1000, 599))
 
-    def test_research_kit_buy_at_both_markets_and_carry_to_saved_laboratory(self):
+    def test_research_kit_from_maurizio_reaches_saved_laboratory(self):
         self.assertEqual(items.params_of(1573)['max_count'], 1)
         for loc in (35, 104):
-            with self.subTest(location=loc):
-                self.store.set_money(self.cid, 500000, 0)
-                self.s.char.afro, self.s.char.gold = self.store.money(self.cid)
-                before = self.s.inv.total_weight()
-                self.visit(loc, 81)
-                self.buy(1573, False)
-                self.assertEqual(self.store.money(self.cid), (250000, 0))
-                self.assertEqual(self.s.inv.total_weight() - before, 2500)
-                self.assertLessEqual(self.s.inv.total_weight(), self.s.inv.carry_limit())
-                rows = self.s.inv.rows()
-                self.store.save_position(self.cid, 128, self.room.loc.entry_cell(), 0, 0, False)
-                reloaded = self.native(self.cid)
-                self.assertEqual(reloaded.inv.rows(), rows)
-                self.assertEqual(reloaded.inv.total_weight(), self.s.inv.total_weight())
-                self.assertEqual(self.store.character(self.cid)['loc'], 128)
+            self.assertNotIn(1573, items.stock_for(81, loc))
+        self.store.set_money(self.cid, 500000, 0)
+        self.s.char.afro, self.s.char.gold = self.store.money(self.cid)
+        before = self.s.inv.total_weight()
+        self.s.room.players.pop(self.s, None)
+        self.s.inv.close()
+        self.s.room = rooms.Room(server.world.location(60), rooms.IdAllocator(), server.MOB_TYPES)
+        self.s.loc = self.s.room.loc
+        self.s.room.players[self.s] = None
+        mob, npc = next((e, n) for e, n in self.s.room.npcs.items() if n.type_id == 6522)
+        self.assertEqual(npc.root, server.world.COMMONER)
+        self.s.pos = npc.cell
+        self.s.frames.clear()
+        self.s.handle('q_st', dict(mob=mob, q_idx=quests.given_by(6522).index(18445)))
+        self.assertEqual([p['res'] for n, p in self.s.frames if n == 'cmdAck'], [0])
+        qid = next(r['q_id'] for r in self.store.quests(self.cid) if r['type'] == 18445)
+        self.assertEqual(self.finish(qid, mob=mob), [0])
+        self.assertEqual(self.store.money(self.cid), (250000, 0))
+        self.assertEqual(self.s.inv.total_weight() - before, 2500)
+        self.assertLessEqual(self.s.inv.total_weight(), self.s.inv.carry_limit())
+        rows = self.s.inv.rows()
+        self.store.save_position(self.cid, 128, self.room.loc.entry_cell(), 0, 0, False)
+        reloaded = self.native(self.cid)
+        self.assertEqual(reloaded.inv.rows(), rows)
+        self.assertEqual(reloaded.inv.total_weight(), self.s.inv.total_weight())
+        self.assertEqual(self.store.character(self.cid)['loc'], 128)
 
     def test_large_ammunition_stall_can_purchase_last_calibre_row_after_index_sixty_four(self):
         self.store.set_money(self.cid, 1000000, 100000)
@@ -1081,8 +1109,7 @@ class Laborant(unittest.TestCase):
                     self.visit(102 if pouch in (3603, 3604) else 126,
                                1204 if pouch in (3603, 3604) else 1219)
                     self.buy(pouch, True)
-                    self.visit(35, 81)
-                    self.buy(1573, False)
+                    self.buy_research_kit()
                     sources = [r for r in self.s.inv.rows() if r["type_id"] in (3726, pouch)]
                     if condition < 1:
                         for row in sources:

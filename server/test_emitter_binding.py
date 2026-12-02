@@ -8,7 +8,6 @@ import gold_trade
 import inventory
 import items
 import mail
-import names
 from test_release_battle import BattleFixes
 from testkit import run_cases
 
@@ -34,7 +33,6 @@ class EmitterBinding(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(gold_trade.auctionable(knife))
         self.assertFalse(combat.drops_on_death(knife))
         self.assertFalse(items.params_of(knife)['quest'])
-        self.assertIn('Можно передавать', names.text(items.DESC_ID_OFFSET + knife))
 
     async def test_all_converted_forms_refuse_npc_sale_and_preserve_instance(self):
         self.s.inv.trade = inventory.TradeSession(500, 81, self.s.loc.id)
@@ -56,7 +54,6 @@ class EmitterBinding(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(gold_trade.afro_sale_unit(kind, params), 0)
             # Binding must not erase the existing factory/repair price.
             self.assertGreater(params['cost'], 0)
-            self.assertIn('Можно удалить', names.text(params['desc']))
 
     async def test_personal_item_cannot_be_put_into_ground_bag_but_can_be_deleted(self):
         fighter = self.s.combat

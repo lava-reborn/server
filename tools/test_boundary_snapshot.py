@@ -32,7 +32,13 @@ class ShippedBoundarySnapshot(unittest.TestCase):
             # populated cells. The exact roster is checked by the audit below;
             # this floor only detects an absent/incomplete native fixture.
             self.assertGreater(report['original_inhabited_identities'],1100)
-            self.assertEqual(set(map(int,report['new_combat_actors'])),{98,130,2418,2419,2420})
+            self.assertEqual(set(map(int,report['new_combat_actors'])),{98,130,800,801,802,2418,2419,2420})
+            for kind, count in (('800', 1), ('801', 1), ('802', 12)):
+                self.assertEqual(report['new_combat_actors'][kind], count)
+            scenes = report['authorised_quest_scenes']
+            self.assertEqual(set(scenes), {'5873,2010', '5912,1993'})
+            self.assertEqual((scenes['5873,2010']['id'], scenes['5873,2010']['source_location']), (48113626, 136))
+            self.assertEqual((scenes['5912,1993']['id'], scenes['5912,1993']['source_location']), (48433097, 134))
             self.assertEqual(report['errors'],[])
 
 

@@ -19,6 +19,7 @@ import secrets
 import time
 
 import progression
+import residence_gear
 import storage
 
 log = logging.getLogger("lava")
@@ -1397,8 +1398,8 @@ def relocate_abuhamed_cut(db):
     return _move_out(db, ABUHAMED_CUT_FIX, ABUHAMED_CUT_PLACES, ABUHAMED_CUT_TO)
 
 
-# The same cut for the things: a premium thing (items.premium, 6 860 types)
-# is out of the game -- no stall, loot, quest or admin hands one out, no
+# The same cut for the things: closed premium models (6 860 original types,
+# minus explicit residence_gear rewards) are out of the game -- no stall, loot, quest or admin hands one out, no
 # letter, lot or barter passes one on -- and any that got into the game
 # before goes, once per database: from the bags, the banks, the bodies and
 # the ground (items rows, and the ground's rows of nobody's), from the
@@ -1417,8 +1418,8 @@ _SYSTEM_SENDER, _LETTER = 0, 0
 
 
 def premium_test():
-    """items.premium, when the client's tables are there to tell a premium
-    thing by; None when they are not. Late: items imports half the server
+    """Closed P models, when the client's tables can classify premium items;
+    restored reward models are preserved. None without catalogue tables. Late: items imports half the server
     and reads res/database/objects.xml, which a tool run outside the
     container may not have."""
     try:
@@ -1428,19 +1429,24 @@ def premium_test():
     except (ImportError, OSError) as exc:
         log.warning("  ..    no item tables for %s: %s", PREMIUM_THINGS_FIX, exc)
         return None
-    return items.premium
+    return items.premium_out_of_game
 
 
 def retire_premium_things(db, premium=None):
-    """Every premium thing out of the database (the comment above); returns
-    the counts it logs."""
+    """Remove closed P models; preserve explicitly restored rewards everywhere.
+    Returns the counts it logs."""
     premium = premium or premium_test()
     if premium is None:
         raise RuntimeError("%s: no item tables to tell a premium thing by" % PREMIUM_THINGS_FIX)
+    # Also protect approved rewards when a migration caller supplies its own
+    # historical premium predicate. No catalogue read is needed for this list.
+    def removed(type_id):
+        return not residence_gear.restored(type_id) and premium(type_id)
+
     counts = dict(items=0, types=0, ground=0, lots=0, bids=0, letters=0, parcels=0)
 
     types = sorted(t for t in (int(r["type_id"]) for r in db.execute(
-        "SELECT DISTINCT type_id FROM items").fetchall()) if premium(t))
+        "SELECT DISTINCT type_id FROM items").fetchall()) if removed(t))
     if types:
         marks = ", ".join("?" * len(types))
         uniqs = [r["uniq"] for r in db.execute(
@@ -1458,7 +1464,7 @@ def retire_premium_things(db, premium=None):
     now = int(time.time())
     for lot in db.execute("SELECT id, type_id, bidder, bid, currency FROM auction_lots"
                           " ORDER BY id").fetchall():
-        if not premium(int(lot["type_id"])):
+        if not removed(int(lot["type_id"])):
             continue
         if lot["bidder"] and lot["bid"]:
             gold = int(lot["currency"]) == 1          # auction.GOLD, as money_text
@@ -1482,7 +1488,7 @@ def retire_premium_things(db, premium=None):
         if not isinstance(snaps, list):
             continue
         kept = [s for s in snaps
-                if not (isinstance(s, dict) and premium(int(s.get("type_id") or 0)))]
+                if not (isinstance(s, dict) and removed(int(s.get("type_id") or 0)))]
         if len(kept) == len(snaps):
             continue
         if not kept and int(row["type"]) in _TRADE_LETTERS:

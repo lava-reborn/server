@@ -1,4 +1,5 @@
 """Analytic MG gain limits, original damage bounds and single ammo scaling."""
+import copy
 from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import patch
@@ -6,6 +7,7 @@ from unittest.mock import patch
 import action_animation
 import battle_balance as balance
 import combat
+import craft
 import items
 import progression as p
 from testkit import run_cases
@@ -68,31 +70,38 @@ class MachinegunBalance(unittest.TestCase):
     def test_reviewed_dps_ladder_uses_native_animation_recovery_and_reload(self):
         # A quarter of native firing frames, selected mode and amortized reload.
         # Each mode uses its optimal band; fixed distances are checked below.
-        for variants, targets in (((25006, 24989, 25022), (153.0, 210.2, 320.7)),
+        for variants, targets in (((25006, 24989, 25022), (126.9, 173.8, 320.7)),
                                   ((25007, 24990, 7051, 25023, 7052),
-                                   (183.6, 251.0, 312.6, 387.2, 409.5))):
+                                   (153.0, 208.8, 312.6, 387.2, 426.9))):
             scores = [self.scores(type_id)[0] for type_id in variants]
             self.assertEqual(scores, sorted(scores))
             for type_id, score, target in zip(variants, scores, targets):
                 with self.subTest(type_id=type_id):
                     self.assertAlmostEqual(score, target, delta=.5)
-        self.assertAlmostEqual(self.scores(7052, distance=7)[0], 409.5, delta=.5)
+        self.assertAlmostEqual(self.scores(7052, distance=7)[0], 426.9, delta=.5)
 
     def test_bizon_comparison_preserves_distance_roles_instead_of_forcing_a_class_winner(self):
         for bizon, rpd, aug in ((25540, 24989, 25006), (26177, 24990, 25007)):
             with self.subTest(bizon=bizon):
                 self.assertGreater(self.scores(bizon, distance=4)[0], self.scores(aug, distance=4)[0])
-                self.assertGreater(self.scores(rpd, distance=12)[0], self.scores(bizon, distance=12)[0])
-                self.assertGreater(self.scores(aug, distance=18)[0], self.scores(rpd, distance=18)[0])
-                self.assertEqual(self.scores(bizon, distance=18)[0], 0)
+                # RPD wins a sustained medium-range exchange through its AP
+                # and magazine efficiency; Bizon retains stronger short volleys.
+                self.assertGreater(self.scores(rpd, distance=12)[1], self.scores(bizon, distance=12)[1])
+                self.assertGreater(self.scores(aug, distance=30)[0], self.scores(rpd, distance=30)[0])
+                self.assertGreater(self.scores(aug, distance=30)[1], self.scores(rpd, distance=30)[1])
+                self.assertEqual(self.scores(bizon, distance=30)[0], 0)
 
-    def test_pkm16_reference_uses_native_animation_and_full_reload_cycle(self):
-        # Native damage/accuracy are unchanged. Volley animation changes mode
-        # efficiency; compare the complete new cycle including reload.
-        for pkm, reference in ((7051, 24990),):
-            with self.subTest(pkm=pkm):
-                ratio = self.scores(pkm)[0] / self.scores(reference)[0]
-                self.assertAlmostEqual(ratio, 1.246, delta=.002)
+    def test_pkm16_keeps_a_bounded_contraband_advantage_over_gold_rpd(self):
+        # Compare actual shared distances, not each weapon's unrelated optimal
+        # band. PKM's premium role must not create another doubled-DPS outlier.
+        for distance in (1, 4, 7, 12, 18, 24, 30):
+            pkm = self.scores(7051, distance)
+            rpd = self.scores(24990, distance)
+            for index in (0, 1):
+                with self.subTest(distance=distance, sustained=bool(index)):
+                    ratio = pkm[index] / rpd[index]
+                    self.assertGreater(ratio, 1)
+                    self.assertLessEqual(ratio, 1.5)
 
     def test_afro_and_gold_m249_beat_matching_rpd_on_medium_and_long_ranges(self):
         # Use the same fixed distance for all modes, with real non-optimal
@@ -111,13 +120,13 @@ class MachinegunBalance(unittest.TestCase):
                 with self.subTest(m249=m249, rpd=rpd, distance=distance):
                     self.assertGreater(self.scores(m249, distance)[0], self.scores(rpd, distance)[0])
 
-    def test_gold_m249_damage_blueprint_exceeds_pkm17_by_at_most_five_percent(self):
+    def test_gold_m249_damage_blueprint_matches_or_exceeds_pkm17_within_five_percent(self):
         # Keep both the agreed optimal-band reference and actual close fights.
         for stamina in (0, 10000):
             for distance in (None, *range(1, 34)):
                 with self.subTest(distance=distance, stamina=stamina):
                     ratio = self.scores(25026, distance, stamina)[0] / self.scores(7052, distance, stamina)[0]
-                    self.assertGreater(ratio, 1)
+                    self.assertGreaterEqual(ratio, 1)
                     self.assertLessEqual(ratio, 1.05)
         self.assertGreater(self.scores(25026, 4)[0], self.scores(40088, 4)[0])
 
@@ -130,8 +139,8 @@ class MachinegunBalance(unittest.TestCase):
             self.assertAlmostEqual(self.scores(25026, 4)[0], empty)
         self.assertGreater(unopposed, defended)
         self.assertGreater(empty, unopposed)
-        self.assertAlmostEqual(self.scores(25026, 4, stamina=10000)[0], 386.5, delta=.2)
-        self.assertAlmostEqual(self.scores(7052, 4, stamina=10000)[0], 372.7, delta=.2)
+        self.assertAlmostEqual(self.scores(25026, 4, stamina=10000)[0], 406.8, delta=.2)
+        self.assertAlmostEqual(self.scores(7052, 4, stamina=10000)[0], 406.8, delta=.2)
 
     def test_accuracy_ceilings_cover_all_rpd_blueprints(self):
         expected = {type_id for type_id, (_root, name) in items.catalogue().items()
@@ -142,35 +151,40 @@ class MachinegunBalance(unittest.TestCase):
         for type_id in expected:
             # These two catalogue variants are shotspeed copies not decoded
             # by craft.mod_of; their reviewed burst ceiling is independent.
-            self.assertEqual(caps[type_id], .83 if type_id in (39997, 39999) else .60)
-        for type_id, cap in ((24990, .60), (7052, .95), (25026, .95), (26177, .95)):
+            for mode in range(3):
+                self.assertEqual(balance.weapon_hit_cap(type_id, mode),
+                                 .83 if type_id in (39997, 39999) else .90)
+        for type_id, cap in ((24990, .90), (7052, 1), (25026, 1), (26177, .95)):
             with self.subTest(type_id=type_id):
                 self.assertEqual(self.weapon(type_id, 2, {}).hit_cap, cap)
         # An older weapon still receives the existing over-level penalty.
         self.ch.set_skill(p.SHOOTING, 15)
-        self.assertAlmostEqual(self.weapon(24990, 2, {}).hit_cap, .60 * .95)
+        self.assertAlmostEqual(self.weapon(24990, 2, {}).hit_cap, .90 * .95)
 
-    def test_all_m249_afro_and_gold_blueprints_receive_the_same_mode_corrections(self):
-        from training.balance import before_release
-        prior_ordinary = {25034: [.924, 1.123, 1.289], 25035: [.924, 1.123, 1.289]}
+    def test_all_m249_blueprints_inherit_geometry_without_losing_legacy_advantages(self):
         count = 0
         for type_id, (_root, name) in items.catalogue().items():
             if (not name.startswith('machine_gun_1_lvl_17') or items.premium(type_id)
                     or items.root_of(type_id) != items.FIRE_ARM):
                 continue
-            si = items.params_of(type_id)
-            if si['weapon_type'] != items.MACHINEGUN:
+            actual = items.params_of(type_id)
+            if actual['weapon_type'] != items.MACHINEGUN:
                 continue
-            # These range blueprints deliberately retain an older private
-            # profile; the ordinary game already had a newer spread table.
-            original = prior_ordinary.get(type_id, before_release(type_id, dict(si))['target_size'])
-            expected = [round(x*f, 5) for x, f in zip(original, (.7, .69, .935))]
-            if type_id in (25025, 25026, 40107, 40109):
-                expected = {25025: [.7573, .89112, 1.38959],
-                            25026: [.7573, .89112, 1.38959],
-                            40107: [0.7573, 0.89112, 1.38959],
-                            40109: [0.7573, 0.89112, 1.38959]}[type_id]
-            self.assertEqual(si['target_size'], expected)
+            mod = craft.mod_of(type_id)
+            expected = copy.deepcopy(items.params_of(mod[0] if mod else type_id))
+            if mod:
+                craft._apply(expected, mod[1])
+            # Native stronger range/precision variants can exceed the normal
+            # blueprint effect. They must never regress below that effect.
+            for mode, shots in enumerate(actual['fire_mods']):
+                if not shots:
+                    continue
+                with self.subTest(type_id=type_id, mode=mode):
+                    self.assertGreaterEqual(actual['max_range'][mode], expected['max_range'][mode])
+                    self.assertLessEqual(actual['target_size'][mode] / actual['max_range'][mode],
+                                         expected['target_size'][mode] / expected['max_range'][mode] + 1e-8)
+                    self.assertLessEqual(actual['opt_range'][mode], expected['opt_range'][mode])
+                    self.assertGreaterEqual(actual['end_opt_range'][mode], expected['end_opt_range'][mode])
             count += 1
         self.assertEqual(count, 24)
 
@@ -184,21 +198,29 @@ class MachinegunBalance(unittest.TestCase):
                 self.assertEqual(si['fire_times'], times)
                 self.assertEqual(si['fire_costs'], costs)
 
-    def test_reviewed_machinegun_variants_keep_their_original_table_damage(self):
-        count = 0
-        for type_id, record in balance.equipment_changes().items():
-            si = items.params_of(type_id)
-            if items.root_of(type_id) != items.FIRE_ARM or si['weapon_type'] != items.MACHINEGUN:
+    def test_rpd_and_m249_blueprints_apply_original_damage_bonus_once(self):
+        bases = {24989, 24990, 25022, 25023}
+        checked = 0
+        for source, (root, _name) in items.catalogue().items():
+            if root != items.FIRE_ARM:
                 continue
-            for field in ('h_damage_min', 'h_damage_max'):
-                if field in record:
-                    self.assertEqual(si[field], record[field], (type_id, field))
-                    count += 1
-        self.assertGreaterEqual(count, 100)
+            mod = craft.mod_of(source)
+            base, effect = mod if mod else (source, None)
+            if base not in bases or items.acquisition_blocked(source):
+                continue
+            archived = items.wiki()[base]
+            current = items.params_of(source)
+            factor = 1.1 if effect in ('damage', 'damage_clipsize') else 1
+            for field in ('h_damage_min', 'h_damage_max', 'st_damage_min', 'st_damage_max'):
+                expected = [int(value * factor + .5) if value else 0 for value in archived[field]]
+                with self.subTest(source=source, effect=effect, field=field):
+                    self.assertEqual(current[field], expected)
+            checked += 1
+        self.assertGreaterEqual(checked, 40)
 
-    def test_only_pkm17_receives_the_reviewed_small_damage_reduction(self):
+    def test_smuggled_machineguns_keep_their_original_damage_tables(self):
         fixtures = {7051: ([24, 24, 18], [72, 60, 90]),
-                    7052: ([28, 31, 36], [78, 81, 99]),
+                    7052: ([29, 32, 37], [81, 84, 103]),
                     7082: ([36, 30, 30], [132, 126, 138]),
                     7053: ([46, 42, 54], [118, 114, 102]),
                     7054: ([78, 66, 60], [138, 114, 108])}
@@ -208,13 +230,13 @@ class MachinegunBalance(unittest.TestCase):
                 self.assertEqual(si['h_damage_min'], minimum)
                 self.assertEqual(si['h_damage_max'], maximum)
 
-    def test_pkm17_damage_is_lower_in_every_mode_with_no_large_nominal_gap(self):
+    def test_m249_damage_upgrade_and_pkm17_keep_comparable_original_projectiles(self):
         fn = items.params_of(25026)
         pkm = items.params_of(7052)
         for field in ('h_damage_min', 'h_damage_max'):
             for higher, lower in zip(fn[field], pkm[field]):
-                self.assertGreater(higher, lower)
-                self.assertLessEqual(higher / lower, 1.05)
+                self.assertGreaterEqual(higher, lower)
+                self.assertLessEqual(higher - lower, 1)
         # Cone size is proportional to maximum range. Equal close-range
         # accuracy avoids multiplying a damage reduction by another hit penalty.
         for mode in range(3):
@@ -234,7 +256,7 @@ class MachinegunBalance(unittest.TestCase):
         private = before_release(7052, dict(ordinary))
         self.assertEqual(private['h_damage_min'], [29, 32, 37])
         self.assertEqual(private['h_damage_max'], [81, 84, 103])
-        self.assertEqual(ordinary['h_damage_min'], [28, 31, 36])
+        self.assertEqual(ordinary['h_damage_min'], [29, 32, 37])
 
     def test_gold_ammo_changes_final_damage_without_changing_bounds_or_crit(self):
         for type_id in (25566, 25943, 25201, 25803, 24990, 26177):

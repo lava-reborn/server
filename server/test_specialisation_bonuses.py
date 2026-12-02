@@ -24,8 +24,8 @@ from training.arena import TrainingFighter
 class SpecialisationBonuses(unittest.IsolatedAsyncioTestCase):
     async def test_galil_at_level_thirteen_uses_fourth_spec_and_actual_ammo_in_every_fire_mode(self):
         params = items.params_of(25201)
-        self.assertEqual(params['h_damage_min'], [62, 42, 26])
-        self.assertEqual(params['h_damage_max'], [137, 61, 44])
+        self.assertEqual(params['h_damage_min'], [53, 36, 22])
+        self.assertEqual(params['h_damage_max'], [117, 52, 38])
         for mode in range(3):
             cones = []
             for ammo_type in (6107, 6119, 6143):
@@ -43,7 +43,7 @@ class SpecialisationBonuses(unittest.IsolatedAsyncioTestCase):
                     if params['fire_mods'][mode] == 1:
                         expected *= .8
                     self.assertAlmostEqual(shot.cone, expected)
-                    self.assertEqual(shot.hit_cap, (.95, .785, .70)[mode])
+                    self.assertEqual(shot.hit_cap, (1, .85, .70)[mode])
                     cones.append(shot.cone)
                     rng = random.Random(25201 + mode)
                     for distance in (2, 5, params['end_opt_range'][mode], shot.max_range):

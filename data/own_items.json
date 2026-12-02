@@ -33,6 +33,16 @@
   "60025": {"name": "Ammo_68x43_SHK_G", "like": 41239, "_what": "6.8 mm Remington SPC (G) $ШК", "own_icon": true},
   "60026": {"name": "Ammo_16mm_SHK_G", "like": 6156, "_what": "16–й калибр (G) $ШК", "own_icon": true},
   "60027": {"name": "Magrib_festival_token", "like": 286, "_what": "Квестовый жетон лагерного Магриба для Весёлого праздника; исходная иконка жетона"},
-  "60010": {"name": "eden_banana_cleaver", "like": 6240, "_what": "Тесак плантации: local tool; independent of character skills"}
+  "60010": {"name": "eden_banana_cleaver", "like": 6240, "_what": "Тесак плантации: local tool; independent of character skills"},
+  "60040": {
+   "name": "Academy_sterile_dressing",
+   "like": 437,
+   "_what": "Квестовый перевязочный пакет Академии; родная иконка qBandages"
+  },
+  "60041": {
+   "name": "Academy_penicillin",
+   "like": 2271,
+   "_what": "Квестовый пенициллин Академии; родная иконка qAntibiotic"
+  }
  }
 }

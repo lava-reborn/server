@@ -68,8 +68,8 @@ class BarRecovery(unittest.IsolatedAsyncioTestCase):
     async def test_native_actors_and_two_passages_have_safe_arrivals(self):
         self.assertIn(804, {n.type_id for n in self.rooms.get(79).npcs.values()})
         inside = {n.type_id for n in self.rooms.get(1010).npcs.values()}
-        self.assertTrue({805, 806} <= inside)
-        self.assertFalse(set(range(807, 814)) & inside)
+        self.assertTrue({805, 806, 807, 808} <= inside)
+        self.assertFalse(set(range(809, 814)) & inside)
         self.assertEqual(names.text(805), 'Джонни Вышибала')
         self.assertEqual(names.text(806), 'Бармен Чакки')
         self.assertEqual(items.stock_for(806, 1010), [])

@@ -30,7 +30,9 @@ def without_equipment(drops):
 def random_drop_allowed(type_id):
     """Release/retail guard for ordinary equipment, never for personal quest rewards."""
     import items
-    return (not items.out_of_game(type_id) and not items.acquisition_blocked(type_id)
+    return (type_id not in items.REWARD_ONLY_EQUIPMENT
+            and not items.premium(type_id) and not items.out_of_game(type_id)
+            and not items.acquisition_blocked(type_id)
             and (kind_of(type_id) is None or equipment_release.available(type_id)))
 
 

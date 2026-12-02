@@ -55,6 +55,10 @@ except Exception:
 # The owner explicitly restored this type as the level-19 Magrib patrol.
 REAL_NAMES[98] = 'Патрульный Магриба'
 
+# Restored native Cobra names; mob_info supplies the unchanged 12/10 levels.
+REAL_NAMES[801] = 'Песчаная Кобра'
+REAL_NAMES[802] = 'Наемник Кобры'
+
 # Item names from the wiki over the internal ones, under the same ids, and
 # item descriptions under items.DESC_ID_OFFSET + type: the id ss_si_* puts in
 # desc. Deliberately no try/except, for the reason given at QUEST_STRINGS: a
@@ -137,7 +141,7 @@ ALL.update(SET_STRINGS)
 # in the same breath as the numbers that make it what it is.
 ALL[items.STRING_ID_OFFSET + items.ADMIN_GUN] = "Админский ствол"
 
-# Original Prototype identity, plus the owner-approved retention policy.
+# Original Prototype identity and description.
 ALL[items.STRING_ID_OFFSET + items.PROTOTYPE] = prototype.NAME
 ALL[items.DESC_ID_OFFSET + items.PROTOTYPE] = prototype.DESCRIPTION
 
@@ -221,22 +225,20 @@ for _type, (_root, _internal_name) in items.catalogue().items():
             ALL[_did] += '<br>' + items.AMMUNITION_UNAVAILABLE + '.'
 
 ALL[items.STRING_ID_OFFSET + items.EMITTER_KNIFE] = 'Излучатель (нож)'
+# Native texts.xml 1619, 1921 and 837; pistol/shotgun prose is already in the wiki.
 ALL[items.DESC_ID_OFFSET + items.EMITTER_KNIFE] = (
-    'Исходная форма излучателя. Можно передавать и продавать на аукционе. '
-    'Не выпадает при смерти.')
-for _type in items.PERSONAL_EMITTERS:
-    _did = items.DESC_ID_OFFSET + _type
-    ALL[_did] = (ALL.get(_did, '') + '<br>' if ALL.get(_did) else '') + (
-        'Персональный предмет. Нельзя передать, продать или выбросить. '
-        'Не выпадает при смерти. Можно удалить.')
+    'Излучает. Как-то, куда-то... Хммм... а это что за кнопочка? А рычажок?')
+ALL[items.DESC_ID_OFFSET + 1571] = (
+    'Автомат. Однако, судя по всему, к нему подойдут стандартные аккумуляторные элементы.')
+ALL[items.DESC_ID_OFFSET + 1572] = (
+    'Под воздействием греющего излучения раны быстро затягиваются')
 
 import caravan_cargo
 for _type, _title in caravan_cargo.TITLES.items():
     ALL[items.STRING_ID_OFFSET + _type] = _title
     ALL[items.DESC_ID_OFFSET + _type] = (
         'Эддай в жилом квартале Вади-Хальфы откроет тюк за '
-        f'{caravan_cargo.OPENING_FEES[_type]:,} афро и выдаст одну случайную главу самоучителя. '
-        'Можно передавать и продавать на аукционе. Не выпадает при смерти.').replace(',', ' ')
+        f'{caravan_cargo.OPENING_FEES[_type]:,} афро и выдаст одну случайную главу самоучителя.').replace(',', ' ')
 ALL[items.STRING_ID_OFFSET + 2186] = 'Вексель ЦСЦ'
 ALL[items.DESC_ID_OFFSET + 2186] = (
     'Бармен Чакки в баре «Пьяный Ослик» в Донголе выплатит 10 G '

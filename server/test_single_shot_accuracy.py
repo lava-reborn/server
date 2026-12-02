@@ -102,7 +102,7 @@ class SingleShotAccuracy(unittest.TestCase):
                         with patch.object(inventory, 'item_level', return_value=13 + missing):
                             result = battle_balance.weapon(original, ch, dict(type_id=25803, cur_mode=2), ammo)
                         self.assertAlmostEqual(result.cone, cone * .8 * .95 / ratio)
-                        self.assertAlmostEqual(result.hit_cap, .95 * ratio)
+                        self.assertAlmostEqual(result.hit_cap, ratio)
                         self.assertEqual((result.dmin, result.dmax, result.sdmin, result.sdmax),
                                          (110, 220, 39, 65))
                         self.assertEqual(result.max_range, math.floor(params['max_range'][2] * 1.2 + 1e-9))
@@ -112,9 +112,9 @@ class SingleShotAccuracy(unittest.TestCase):
                                      result.max_range * .99, result.max_range)
                         for distance in distances:
                             chance = combat.hit_probability(result.cone, distance, result.hit_cap)
-                            own = combat.hit_probability(cone * .8 * .95, distance, .95)
+                            own = combat.hit_probability(cone * .8 * .95, distance, 1)
                             self.assertGreater(chance, 0)
-                            self.assertLessEqual(chance, .95 * ratio)
+                            self.assertLessEqual(chance, ratio)
                             self.assertAlmostEqual(chance, own * ratio)
         self.assertEqual(items.params_of(25803), frozen)
 
@@ -141,7 +141,7 @@ class SingleShotAccuracy(unittest.TestCase):
         floor = prepared()
         self.assertGreater(floor.cone, 0)
         self.assertTrue(math.isfinite(floor.cone))
-        self.assertEqual(floor.hit_cap, .95)
+        self.assertEqual(floor.hit_cap, 1)
         self.assertEqual(ch.rows(), before)
         self.assertEqual(combat.spread_factor(1000, 1000),
                          combat.spread_factor(progression.SKILL_MAX, progression.SPEC_MAX))
@@ -158,7 +158,7 @@ class SingleShotAccuracy(unittest.TestCase):
             self.assertGreater(default.cone, 0)
             for distance in (0, 1, 5, 90, 95, 99, 100):
                 chance = combat.hit_probability(zero.cone, distance, zero.hit_cap)
-                self.assertAlmostEqual(chance, .95 * (1 - missing * .05))
+                self.assertAlmostEqual(chance, 1 - missing * .05)
 
     def resolve(self, weapon, distance, offset=0, covers=()):
         room = combat.RoomCombat.__new__(combat.RoomCombat)

@@ -189,6 +189,74 @@ class RestorePrice(unittest.TestCase):
         self.assertEqual(self.store.item(row['uniq'])['brk'], 1500)
 
 
+    def test_named_quest_rewards_refuse_max_restore_in_both_tariffs_without_consumption(self):
+        for type_id in (2185, 1314, 1547, 1569, 1570, 1571, 1572):
+            with self.subTest(type_id=type_id):
+                params = items.params_of(type_id)
+                priced = dict(params, cost=42000, g_cost=1000, quest=0, max_break_abs=1750)
+                self.assertEqual(restore_policy.base_price(type_id, priced), 0)
+                self.assertEqual(restore_policy.afro_base_price(type_id, priced), 0)
+                self.assertIsNone(restore_policy.quote(type_id, priced, 875))
+                fields = gold_trade.client_fields(type_id)
+                self.assertEqual((fields['a_restore_base'], fields['g_restore_base']), (0, 0))
+                row = self.give(type_id)
+                factory = params.get('max_break_abs') or 1750
+                self.store.update_item(row['uniq'], brk=0, max_break_cur=factory // 2)
+                row = self.store.item(row['uniq'])
+                purse = self.store.money(self.cid)
+                codes = self.restore(row)
+                self.assertEqual(len(codes), 1)
+                self.assertNotEqual(codes[0], 0)
+                self.assertEqual(self.store.item(row['uniq']), row)
+                self.assertEqual(self.store.money(self.cid), purse)
+
+    def test_migrated_variants_restore_with_server_quotes_and_atomic_currency_charges(self):
+        import accounts
+        import weapon_durability_migration as migration
+        changes = migration.factory_changes()
+        self.store.set_money(self.cid, 10000000, 10000)
+        rows = []
+        for type_id, (old, _new) in changes.items():
+            row = self.give(type_id)
+            self.store.update_item(row['uniq'], brk=0, max_break_cur=old // 2,
+                                   ammo_count=3, ammo_type=items.params_of(type_id)['comp_array'][0])
+            rows.append(self.store.item(row['uniq']))
+        self.store.db.commit()
+        self.assertTrue(accounts.run_once(self.store.db, migration.MIGRATION, migration.migrate))
+        for original in rows:
+            type_id = original['type_id']
+            with self.subTest(type_id=type_id):
+                row = self.store.item(original['uniq'])
+                params = items.params_of(type_id)
+                self.assertEqual((row['brk'], row['max_break_cur']),
+                                 (0, params['max_break_abs'] // 2))
+                currency, price = restore_policy.quote(type_id, params, row['max_break_cur'])
+                self.assertEqual(currency, 'afro' if type_id in (25274, 25296, 25430, 25812) else 'gold')
+                purse = self.store.money(self.cid)
+                if type_id in (25430, 25431):
+                    with patch.object(self.store, 'update_item', side_effect=RuntimeError('injected')):
+                        self.assertEqual(self.restore(row), [inventory.RES_REFUSED])
+                    self.assertEqual(self.store.money(self.cid), purse)
+                    self.assertEqual(self.store.item(row['uniq']), row)
+                self.assertEqual(self.restore(row), [0])
+                expected = (purse[0] - price, purse[1]) if currency == 'afro' else (
+                    purse[0], purse[1] - price)
+                self.assertEqual(self.store.money(self.cid), expected)
+                self.assertEqual((self.s.char.afro, self.s.char.gold), expected)
+                restored = dict(row, brk=params['max_break_abs'], max_break_cur=params['max_break_abs'])
+                self.assertEqual(self.store.item(row['uniq']), restored)
+                self.assertEqual(self.restore(row), [0])
+                self.assertEqual(self.store.money(self.cid), expected)
+                self.assertEqual(self.store.item(row['uniq']), restored)
+        ledger = self.store.db.execute("SELECT afro,gold FROM money_ledger WHERE char_id=? AND source='repair'",
+                                       (self.cid,)).fetchall()
+        self.assertEqual(len(ledger), 8)
+        inventory_after, purse_after = self.inv.rows(), self.store.money(self.cid)
+        self.assertFalse(accounts.run_once(self.store.db, migration.MIGRATION, migration.migrate))
+        self.assertEqual(self.inv.rows(), inventory_after)
+        self.assertEqual(self.store.money(self.cid), purse_after)
+
+
 class RestoreClient(unittest.TestCase):
     def setUp(self):
         self.env = dict(_global={}, String=str,

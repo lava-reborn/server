@@ -638,6 +638,9 @@ def gear_bonus(rows, character=None):
     character, return declared item/set bonuses for catalogue calculations.
     """
     on = _on_body(rows)
+    if character is not None:
+        on = {slot: row for slot, row in on.items()
+              if not items.residence_gear_use_error(row["type_id"], character)}
     total = sets.zero()
     for row in on.values():
         if row["root"] in GEAR_ROOTS:
@@ -652,7 +655,7 @@ def gear_bonus(rows, character=None):
     return total
 
 
-def card_repeat(rows):
+def card_repeat(rows, character=None):
     """(crit, anti-crit) the card counts a second time, for these rows.
 
     showKrit's belt step compares the belt's set with the head, shirt and
@@ -666,6 +669,9 @@ def card_repeat(rows):
     so a blade and a bare-handed target get each set once, as it is.
     """
     on = _on_body(rows)
+    if character is not None:
+        on = {slot: row for slot, row in on.items()
+              if not items.residence_gear_use_error(row["type_id"], character)}
 
     def set_in(slot):
         # None for an empty slot, as the card's undefined: two empty slots
@@ -714,6 +720,9 @@ def weapon_requirement_error(row, character):
     """
     if row["root"] not in GEAR_ROOTS:
         return None
+    residence_error = items.residence_gear_use_error(row["type_id"], character)
+    if residence_error:
+        return residence_error
     # Reuse this frame for the tier and masks; rebuilding it for item_level
     # on every shot repeats all catalogue/craft/set overlays.
     si = items.params_of(row["type_id"]) or {}
@@ -748,6 +757,8 @@ def wearable(row, level, character=None):
     """The same level allowance with or without a loaded character card."""
     if character is not None:
         return weapon_requirement_error(row, character) is None
+    if row["root"] in GEAR_ROOTS and items.residence_gear_use_error(row["type_id"], None):
+        return False
     if (row["root"] in GEAR_ROOTS and not item_templates.contains(row['type_id'])
             and item_level(row["type_id"]) > level + gear_level_allowance(row['type_id'])):
         return False
@@ -1573,6 +1584,30 @@ class Inventory:
                      len(moved), level, [r["uniq"] for r in moved])
         return [r["uniq"] for r in moved]
 
+    def residence_to_bag(self, notify=True):
+        """Preserve ineligible P gear on status expiry, changing its slot only.
+
+        The character lock serializes item movement with other inventory writes.
+        Notifications and action cancellation follow the confirmed commit.
+        """
+        ch = self.sess.character()
+        if ch.premium_level():
+            return []
+        with storage.atomic(self.store.db):
+            if not self.store.lock_quest_character(self.char_id):
+                raise ValueError("Residence equipment owner disappeared")
+            moved = [row for row in self.rows() if row["slot"] in BODY_SLOTS
+                     and row["root"] in GEAR_ROOTS
+                     and items.residence_gear_use_error(row["type_id"], ch)]
+            for row in moved:
+                self.store.update_item(row["uniq"], slot=BAG)
+        for row in moved:
+            self.forget_reload(row["uniq"])
+            if notify:
+                self.push_status(row, 0)
+                self.push_status(row, 1)
+        return [row["uniq"] for row in moved]
+
     def taken_off_lines(self):
         """The level_notes, once: what the caller is to say in chat."""
         out, self.level_notes = self.level_notes, []
@@ -1611,7 +1646,7 @@ class Inventory:
             return
         before = ch.vitals()
         rows = self.rows()
-        changed = ch.set_gear(gear_bonus(rows, ch), card_repeat(rows))
+        changed = ch.set_gear(gear_bonus(rows, ch), card_repeat(rows, ch))
         fighter = self.sess.combat
         if push and getattr(fighter, 'amax_sent', None) is not None:
             fighter.sync_ap_ceiling()
@@ -1981,6 +2016,11 @@ class Inventory:
             self.ack(RES_REFUSED)
             self.sess.answer(items.WEAPON_UNAVAILABLE)
             return
+        residence_error = items.residence_gear_use_error(gun["type_id"], self.sess.character())
+        if residence_error:
+            self.ack(RES_REFUSED)
+            self.sess.answer(residence_error)
+            return
         if not stack or stack["root"] != items.AMMO:
             self.ack(RES_NO_AMMO)
             return
@@ -2029,6 +2069,11 @@ class Inventory:
         if items.weapon_use_error(gun['type_id']):
             self.sess.send('actionCancel', release=1)
             self.sess.answer(items.WEAPON_UNAVAILABLE)
+            return
+        residence_error = items.residence_gear_use_error(gun["type_id"], self.sess.character())
+        if residence_error:
+            self.sess.send("actionCancel", release=1)
+            self.sess.answer(residence_error)
             return
         if stack is not None and items.ammunition_use_error(stack['type_id']):
             self.sess.send('actionCancel', release=1)

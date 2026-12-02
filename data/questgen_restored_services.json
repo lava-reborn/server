@@ -4,9 +4,9 @@
       "type": 18404,
       "kind": "del_obj",
       "name": "Получить вексель ЦСЦ",
-      "start": "Вексель ЦСЦ выдаётся один раз на персонажа с 12-го уровня по действующей прописке или ВНЖ. Его можно обналичить у Чакки за 10 G.",
-      "notfinish": "Нужна действующая прописка или ВНЖ.",
-      "finish": "Ваш вексель. Обналичить его можно здесь же.",
+      "start": "Посетителям с действующей пропиской или видом на жительство полагается вексель ЦСЦ. Второй раз такой вексель я не выдам. По нему можно получить здесь 10 G.",
+      "notfinish": "Покажи действующую прописку или вид на жительство.",
+      "finish": "Держи вексель. Захочешь обналичить — обращайся.",
       "give": [
         806
       ],
@@ -30,9 +30,9 @@
       "type": 18405,
       "kind": "bring_l_obj",
       "name": "Обналичить вексель ЦСЦ",
-      "start": "Принесите вексель ЦСЦ. Выплата — 10 G, один раз на персонажа с 12-го уровня при действующей прописке или ВНЖ.",
-      "notfinish": "Нужны вексель ЦСЦ и действующая прописка или ВНЖ.",
-      "finish": "Получите 10 G по вашему векселю.",
+      "start": "Принеси вексель ЦСЦ и покажи действующую прописку или вид на жительство. Выплачу тебе 10 G.",
+      "notfinish": "Без векселя и действующих документов денег не выдам.",
+      "finish": "С векселем всё в порядке. Держи свои 10 G.",
       "give": [
         806
       ],
@@ -59,7 +59,7 @@
       "type": 18406,
       "kind": "bring_l_obj",
       "name": "Открыть тюк Магриба",
-      "start": "Принесите тюк. За открытие будет списано 5 000 афро. Вы получите одну случайную главу самоучителя.",
+      "start": "Принеси тюк и 5 000 афро. Разберёмся, какая глава самоучителя тебе досталась.",
       "notfinish": "Давай тюк и деньги.",
       "finish": "Держи главу самоучителя.",
       "give": [
@@ -150,7 +150,7 @@
       "type": 18407,
       "kind": "bring_l_obj",
       "name": "Открыть тюк работорговцев",
-      "start": "Принесите тюк. За открытие будет списано 10 000 афро. Вы получите одну случайную главу самоучителя.",
+      "start": "Принеси тюк и 10 000 афро. Разберёмся, какая глава самоучителя тебе досталась.",
       "notfinish": "Давай тюк и деньги.",
       "finish": "Держи главу самоучителя.",
       "give": [
@@ -271,7 +271,7 @@
       "type": 18408,
       "kind": "bring_l_obj",
       "name": "Открыть тюк военного корована",
-      "start": "Принесите тюк. За открытие будет списано 15 000 афро. Вы получите одну случайную главу самоучителя.",
+      "start": "Принеси тюк и 15 000 афро. Разберёмся, какая глава самоучителя тебе досталась.",
       "notfinish": "Давай тюк и деньги.",
       "finish": "Держи главу самоучителя.",
       "give": [
@@ -392,7 +392,7 @@
       "type": 18409,
       "kind": "bring_l_obj",
       "name": "Открыть тюк корована особого назначения",
-      "start": "Принесите тюк. За открытие будет списано 20 000 афро. Вы получите одну случайную главу самоучителя.",
+      "start": "Принеси тюк и 20 000 афро. Разберёмся, какая глава самоучителя тебе досталась.",
       "notfinish": "Давай тюк и деньги.",
       "finish": "Держи главу самоучителя.",
       "give": [
@@ -508,6 +508,248 @@
       "level": 0,
       "q_type": 0,
       "why": "Original wiki: four «Открыть тюк …» quests, Eddai in Halfa residential quarter; native camel_case identities and the listed book chapter pools. Owner-approved fees 5000/10000/15000/20000 A, one uniformly selected chapter, no daily cap or residence gate. This restores opening services, not caravan encounter spawns."
+    },
+    {
+      "type": 18420,
+      "kind": "bring_l_obj",
+      "name": "Помощь хирургу",
+      "start": "Хочешь помочь мне и попрактиковаться в хирургии? Принеси 25 стерильных перевязочных пакетов. Их носят капралы и стрелки Северного Альянса на аванпосте у Абу-Хамеда и в патрулях.<Br><Br>За помощь ты получишь 50 000 опыта «Хирургии».",
+      "notfinish": "Мне всё ещё нужны 25 стерильных перевязочных пакетов.",
+      "finish": "Молодец, хорошо потрудился.",
+      "own_texts": [
+        "name",
+        "start",
+        "notfinish",
+        "finish"
+      ],
+      "give": [
+        1427
+      ],
+      "take": [
+        1427
+      ],
+      "objs": [
+        {
+          "obj": 60040,
+          "num": 25,
+          "mobs": [
+            1027,
+            1028
+          ],
+          "drop": 0.75
+        }
+      ],
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "rew_spec_xp": {
+        "surgery": 50000
+      },
+      "repeatable": 1,
+      "per_day": 1,
+      "level": 16,
+      "q_type": 0,
+      "requires_spec": "surgery",
+      "until_max": true,
+      "loc": 50874306,
+      "finish_loc": 50653111,
+      "why": "Owner-approved permanent Reborn adaptation, 2026-12-02, of original May-9 medical errands (native texts 46063-46069 and 64157-64166). Existing medical teacher 1427 in Academy 1295, reached by existing free 965/966 passages. 25 distinct Q materials, existing level-16 ordinary mob types, one at native quest-roll chance 0.75 while wanted. No scanner multiplication, shop, currency/consumable reward, new loot ownership system or stockpile limit. 50000 corresponding spec XP, level 16+, learned spec, once per ordinary daily quest cycle and until spec max; normal daily cap retained. May-9 maps and paid Academy lessons remain disabled."
+    },
+    {
+      "type": 18421,
+      "kind": "bring_l_obj",
+      "name": "Помощь в перевязке",
+      "start": "Хочешь помочь мне и попрактиковаться в первой помощи? Принеси 25 порций пенициллина. Их можно найти у канониров и кондукторов пиратов в лагере у Абу-Хамеда и в патрулях.<Br><Br>За помощь ты получишь 50 000 опыта «Первой помощи».",
+      "notfinish": "Мне всё ещё нужны 25 порций пенициллина.",
+      "finish": "Молодец, хорошо потрудился.",
+      "own_texts": [
+        "name",
+        "start",
+        "notfinish",
+        "finish"
+      ],
+      "give": [
+        1427
+      ],
+      "take": [
+        1427
+      ],
+      "objs": [
+        {
+          "obj": 60041,
+          "num": 25,
+          "mobs": [
+            766,
+            767
+          ],
+          "drop": 0.75
+        }
+      ],
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "rew_spec_xp": {
+        "first_aid": 50000
+      },
+      "repeatable": 1,
+      "per_day": 1,
+      "level": 16,
+      "q_type": 0,
+      "requires_spec": "first_aid",
+      "until_max": true,
+      "loc": 50464695,
+      "finish_loc": 50653111,
+      "why": "Owner-approved permanent Reborn adaptation, 2026-12-02, of original May-9 medical errands (native texts 46063-46069 and 64157-64166). Existing medical teacher 1427 in Academy 1295, reached by existing free 965/966 passages. 25 distinct Q materials, existing level-16 ordinary mob types, one at native quest-roll chance 0.75 while wanted. No scanner multiplication, shop, currency/consumable reward, new loot ownership system or stockpile limit. 50000 corresponding spec XP, level 16+, learned spec, once per ordinary daily quest cycle and until spec max; normal daily cap retained. May-9 maps and paid Academy lessons remain disabled."
+    },
+    {
+      "type": 18430,
+      "kind": "del_obj",
+      "name": "Восстановить письмо: Вади-Хальфа",
+      "start": "Принесённые тобой части писем я помню. Если письмо потерялось, перепишу его для тебя. А письмо к найденному архиву можешь принести — заменю.",
+      "notfinish": "Проверь, не осталось ли у тебя писем. А если архив уже найден, копия тебе не поможет.",
+      "finish": "Вот письмо. Удачных поисков!",
+      "own_texts": [
+        "name",
+        "start",
+        "notfinish",
+        "finish"
+      ],
+      "give": [
+        1757
+      ],
+      "take": [
+        1757
+      ],
+      "obj": 0,
+      "rew_obj": [
+        4193
+      ],
+      "num_rew_obj": [
+        1
+      ],
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "repeatable": 1,
+      "service": true,
+      "level": 16,
+      "q_type": 0,
+      "need_quest": 887,
+      "loc": 50653111,
+      "finish_loc": 50653111,
+      "why": "Owner-approved legacy recovery, 2026-12-02. Tom restores exactly one selected missing letter using persisted producer rights 887/888, distinct closed archive routes 889-896, and full owned letters including bank/barter and old mail/auction escrow. No new credit, history reset, XP, currency or daily allowance. An obsolete closed-route bag letter can be exchanged atomically only against an unused personal right. Availability and hand-in both enforce the server plan; the latter holds the character lock. Old reward choices were not persisted, so this is expressly approved compensation, including prior transfer, not guessed original selection."
+    },
+    {
+      "type": 18431,
+      "kind": "del_obj",
+      "name": "Восстановить письмо: Абри",
+      "start": "Принесённые тобой части писем я помню. Если письмо потерялось, перепишу его для тебя. А письмо к найденному архиву можешь принести — заменю.",
+      "notfinish": "Проверь, не осталось ли у тебя писем. А если архив уже найден, копия тебе не поможет.",
+      "finish": "Вот письмо. Удачных поисков!",
+      "own_texts": [
+        "name",
+        "start",
+        "notfinish",
+        "finish"
+      ],
+      "give": [
+        1757
+      ],
+      "take": [
+        1757
+      ],
+      "obj": 0,
+      "rew_obj": [
+        4194
+      ],
+      "num_rew_obj": [
+        1
+      ],
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "repeatable": 1,
+      "service": true,
+      "level": 16,
+      "q_type": 0,
+      "need_quest": 887,
+      "loc": 50653111,
+      "finish_loc": 50653111,
+      "why": "Owner-approved legacy recovery, 2026-12-02. Tom restores exactly one selected missing letter using persisted producer rights 887/888, distinct closed archive routes 889-896, and full owned letters including bank/barter and old mail/auction escrow. No new credit, history reset, XP, currency or daily allowance. An obsolete closed-route bag letter can be exchanged atomically only against an unused personal right. Availability and hand-in both enforce the server plan; the latter holds the character lock. Old reward choices were not persisted, so this is expressly approved compensation, including prior transfer, not guessed original selection."
+    },
+    {
+      "type": 18432,
+      "kind": "del_obj",
+      "name": "Восстановить письмо: Донгола",
+      "start": "Принесённые тобой части писем я помню. Если письмо потерялось, перепишу его для тебя. А письмо к найденному архиву можешь принести — заменю.",
+      "notfinish": "Проверь, не осталось ли у тебя писем. А если архив уже найден, копия тебе не поможет.",
+      "finish": "Вот письмо. Удачных поисков!",
+      "own_texts": [
+        "name",
+        "start",
+        "notfinish",
+        "finish"
+      ],
+      "give": [
+        1757
+      ],
+      "take": [
+        1757
+      ],
+      "obj": 0,
+      "rew_obj": [
+        4195
+      ],
+      "num_rew_obj": [
+        1
+      ],
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "repeatable": 1,
+      "service": true,
+      "level": 16,
+      "q_type": 0,
+      "need_quest": 887,
+      "loc": 50653111,
+      "finish_loc": 50653111,
+      "why": "Owner-approved legacy recovery, 2026-12-02. Tom restores exactly one selected missing letter using persisted producer rights 887/888, distinct closed archive routes 889-896, and full owned letters including bank/barter and old mail/auction escrow. No new credit, history reset, XP, currency or daily allowance. An obsolete closed-route bag letter can be exchanged atomically only against an unused personal right. Availability and hand-in both enforce the server plan; the latter holds the character lock. Old reward choices were not persisted, so this is expressly approved compensation, including prior transfer, not guessed original selection."
+    },
+    {
+      "type": 18433,
+      "kind": "del_obj",
+      "name": "Восстановить письмо: Абу-Хамед",
+      "start": "Принесённые тобой части писем я помню. Если письмо потерялось, перепишу его для тебя. А письмо к найденному архиву можешь принести — заменю.",
+      "notfinish": "Проверь, не осталось ли у тебя писем. А если архив уже найден, копия тебе не поможет.",
+      "finish": "Вот письмо. Удачных поисков!",
+      "own_texts": [
+        "name",
+        "start",
+        "notfinish",
+        "finish"
+      ],
+      "give": [
+        1757
+      ],
+      "take": [
+        1757
+      ],
+      "obj": 0,
+      "rew_obj": [
+        4196
+      ],
+      "num_rew_obj": [
+        1
+      ],
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "repeatable": 1,
+      "service": true,
+      "level": 16,
+      "q_type": 0,
+      "need_quest": 887,
+      "loc": 50653111,
+      "finish_loc": 50653111,
+      "why": "Owner-approved legacy recovery, 2026-12-02. Tom restores exactly one selected missing letter using persisted producer rights 887/888, distinct closed archive routes 889-896, and full owned letters including bank/barter and old mail/auction escrow. No new credit, history reset, XP, currency or daily allowance. An obsolete closed-route bag letter can be exchanged atomically only against an unused personal right. Availability and hand-in both enforce the server plan; the latter holds the character lock. Old reward choices were not persisted, so this is expressly approved compensation, including prior transfer, not guessed original selection."
     }
   ]
 }

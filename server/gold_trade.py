@@ -223,6 +223,10 @@ def afro_sale_cap(type_id, params):
 def auction_base(type_id):
     params = items.params_of(type_id) or {}
     if not gold_priced(type_id, params):
+        # A quest reward can be auctionable while having no NPC buyback price.
+        # Reuse its explicit nominal repair valuation for the auction fee only.
+        if type_id in items.REWARD_ONLY_EQUIPMENT:
+            return params.get('repair_cost', 0) or 0
         return params.get('cost', 0)
     matched = params.get('repair_cost')
     # Repair changes must not reprice auctions. Other collectibles keep the

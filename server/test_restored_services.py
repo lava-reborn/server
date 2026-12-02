@@ -11,7 +11,6 @@ import gold_trade
 import inventory
 import items
 import mobs
-import names
 import progression
 import quests
 import rooms
@@ -184,7 +183,6 @@ class RestoredServices(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(combat.drops_on_death(pack))
             gray = mobs.loot_for(stats, random.Random(12), killer_level=stats.level + 6)
             self.assertFalse(set(t for t, _n in gray) & caravan_cargo.PACKS)
-            self.assertIn('Не выпадает', names.text(items.DESC_ID_OFFSET+pack))
         self.assertEqual(caravan_cargo.with_cargo([(4881,3),(4882,1),(2258,2)],1949),
                          [(2258,2),(4881,1)])
 

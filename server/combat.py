@@ -1148,7 +1148,8 @@ class Fighter:
         """The card's armour: base plus armor_class over the six clothing
         slots (CharInterface.showArmorLevel)."""
         worn = sum((items.params_of(r["type_id"]) or {}).get("armor_class", 0)
-                   for r in self.sess.inv.rows() if r["slot"] in inventory.WEAR_SLOTS and r['brk'] > 0)
+                   for r in self.sess.inv.rows() if r["slot"] in inventory.WEAR_SLOTS and r['brk'] > 0
+                   and not items.residence_gear_use_error(r["type_id"], self.character()))
         active = getattr(self.sess, 'effects', None)
         return progression.armor_class(self.character(), worn, active.bonus['armor'] if active else 0)
 
@@ -4084,8 +4085,9 @@ class RoomCombat:
                     and not (mob.stats.role == 'boss' and type_id in items.GOLD_INGOTS)
                     and (type_id not in mob.quest_wants or not mobs.quest_drop_survives_cutoff(type_id))):
                 continue
-            if items.out_of_game(type_id) or items.acquisition_blocked(type_id):
-                continue            # (P) or retired by name; see items.out_of_game
+            if (items.premium(type_id) or items.out_of_game(type_id)
+                    or items.acquisition_blocked(type_id)):
+                continue            # Restored P rewards are never ordinary corpse loot.
             if (not (type_id in mob.quest_wants and mobs.personal_quest_item(type_id))
                     and not mob_equipment_loot.random_drop_allowed(type_id)):
                 continue            # Final guard for new ordinary loot/event tables too.

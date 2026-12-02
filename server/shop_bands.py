@@ -571,7 +571,7 @@ def wares():
         # Nothing out of the game (items.out_of_game): no (P), and nothing
         # the owner took out by name (data/retired.json items) -- whatever
         # band, so a city added later sells none of them either.
-        if not priced or items.out_of_game(t) or p.get("quest") or quests.lent(t) \
+        if not priced or items.premium(t) or items.out_of_game(t) or p.get("quest") or quests.lent(t) \
                 or not _named(t) or _NOT_SHOP_NAME.search(shown):
             continue
         if level is None:

@@ -415,7 +415,7 @@ def weapon_hit_caps():
             for key, value in raw.get('weapon_hit_caps', {}).items()}
     def valid(value):
         return (not isinstance(value, bool) and isinstance(value, (int, float))
-                and math.isfinite(value) and 0 < value <= PLAYER_HIT_CAP)
+                and math.isfinite(value) and 0 < value <= 1)
     if (raw['source_commit'] != data()['source_commit']
             or any((len(value) != 3 or not all(map(valid, value))) if isinstance(value, tuple)
                    else not valid(value) for value in caps.values())):

@@ -325,7 +325,6 @@ class PrototypeRules(unittest.TestCase):
             self.assertIn(round_id, si['comp_array'])
         self.assertNotIn(6092, si['comp_array'])
         self.assertEqual(names.text(items.STRING_ID_OFFSET + prototype.WEAPON), 'Прототип')
-        self.assertIn('Не выпадает', names.text(items.DESC_ID_OFFSET + prototype.WEAPON))
 
     def test_retention_exchange_and_strict_shooting(self):
         si = items.params_of(prototype.WEAPON)
@@ -351,7 +350,7 @@ class PrototypeRules(unittest.TestCase):
         self.assertGreater(sp, 0)
         self.assertLess(hp, 750)
 
-    def test_random_part_weights_and_lifetime_description(self):
+    def test_random_part_weights_and_distinct_assembly_repeat_policies(self):
         box = quests.get(700)
         self.assertEqual(box.rew_obj, [])
         self.assertEqual(box.rew_random, [(t, 1, 1) for t in prototype.PARTS])
@@ -360,8 +359,6 @@ class PrototypeRules(unittest.TestCase):
         self.assertFalse(final.repeatable)
         self.assertEqual(final.level, 13)
         self.assertEqual(final.per_day, 0)
-        self.assertNotIn('в сутки', final.texts[quests.START])
-        self.assertIn('один раз на персонажа', final.texts[quests.START])
         self.assertEqual(quests.get(695).level, 13)
         self.assertIn(prototype.LEGACY_ASSEMBLY, quests.given_by(646))
         old = quests.get(prototype.LEGACY_ASSEMBLY)
@@ -369,7 +366,6 @@ class PrototypeRules(unittest.TestCase):
         self.assertEqual((old.repeatable, old.per_day), (1, 1))
         self.assertEqual(old.name, 'Сборка оружия на выбор')
         self.assertEqual(final.name, 'Сборка «Прототипа»')
-        self.assertIn('один раз в сутки', old.texts[quests.START])
 
     def test_receipt_and_item_state_survive_database_reopen(self):
         with tempfile.TemporaryDirectory() as path:

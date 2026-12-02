@@ -77,6 +77,7 @@ import travel
 import trophies
 import upgrader
 import world
+import weapon_durability_migration
 import location_entry
 from training import api as training_ground
 from protocol import BigUInt, FrameReader, RawList, decode, frame, Str
@@ -99,9 +100,9 @@ COMBAT_LINGER = min(COMBAT_LINGER, disconnected.NORMAL_DURATION)
 # they would be a purse and an armoury for anyone who can type.
 CHEATS = os.environ.get("LAVA_CHEATS", "").strip().lower() not in (
     "", "0", "no", "off", "false")
-# What an admin's gift of a premium thing comes back as, in the chat and in
-# the panel's log (Session.admin_give, apply_admin_action): (P) is out of the
-# game, for an admin too (the owner's cut of (P), 2026-09-30).
+# What an admin's gift of an unreleased premium model comes back as in
+# chat and in the panel log. Explicitly restored residence rewards follow
+# the same model allowlist as ordinary quest issuance.
 PREMIUM_REFUSED = "предмет %d — (P), выведен из игры, не выдаётся"
 # And of a thing the owner took out by name (items.retired, data/retired.json
 # items: Steyr TMP and Chang Feng, «убери их из игры», 2026-10-14), its name
@@ -1036,6 +1037,7 @@ class Session:
         magazine_migration.normalize(STORE, char_id, legacy_guns)
         quests.recover_cinema(STORE, char_id)
         quests.recover_water_stone(STORE, char_id)
+        quests.recover_lost_intermediates(STORE, char_id)
         # Anything worn in a slot it does not fit (a row from before the
         # slot_type fix) goes back to the bag before the gear is counted,
         # and so does anything above the character's level (the level rule).
@@ -1091,9 +1093,12 @@ class Session:
         if ch.premium_level() and not retries:
             self.schedule_residence()
             return
-        if not ch.premium and not retries:
-            return
         try:
+            # Entitlement is already expired by the server clock even when the
+            # conditional status write must be retried. Remove cached P bonuses
+            # first; attacks and armour also check the same live entitlement.
+            if not ch.premium_level():
+                self.inv.refresh_gear()
             changed = None
             if ch.premium:
                 with storage.atomic(STORE.db):
@@ -1115,6 +1120,9 @@ class Session:
                 ch.premium, ch.premium_until = current["premium"],current["premium_until"]
                 if ch.premium_level():
                     self.schedule_residence()
+            if not ch.premium_level():
+                self.inv.residence_to_bag()
+            self.inv.refresh_gear()
             self._quest_status_snapshot = None
             self.push_money()
             self.push_stats(attribs=set(), skills=set(), specs=set())
@@ -3706,9 +3714,9 @@ class Session:
         if allowed and quest.type == quests.BAR_VOUCHER_ISSUE:
             # Old voucher holders redeem theirs; status renewal never creates
             # another entitlement, even after the paid voucher was removed.
-            return (not STORE.quest_done(self.char_id, quests.BAR_VOUCHER_PAYOUT)
-                    and not any(r['type_id'] == quests.BAR_VOUCHER
-                                for r in STORE.items_of(self.char_id)))
+            owned = quests.recovery_owned_counts(STORE, self.char_id, (quests.BAR_VOUCHER,))
+            return (owned is not None and not owned[quests.BAR_VOUCHER]
+                    and not STORE.quest_done(self.char_id, quests.BAR_VOUCHER_PAYOUT))
         return allowed
 
     def quest_available(self, quest, state=None):
@@ -3747,6 +3755,10 @@ class Session:
         does keep_lent taking all of it back away from its stay_in): a
         lesson dropped by mistake is the player's to take again at once.
         """
+        if quest.type in quests.BOER_RECOVERY_SERVICES and (not self.char_id
+                or quests.boer_recovery_plan(
+                    STORE, self.char_id, quest.type, self.inv.bag_pieces()) is None):
+            return False
         if quest.type == 224:
             legacy = maghrib_tokens.LEGACY_QUEST
             # This is a compatibility version of the same one-off, not a
@@ -4197,6 +4209,15 @@ class Session:
                     self.inv.push_di(row)
             self.count_bag()
 
+    def recover_lost_intermediates(self, consumer):
+        restored = quests.recover_lost_intermediates(STORE, self.char_id, consumer)
+        if restored:
+            for row in self.inv.rows():
+                if row['type_id'] in restored:
+                    self.inv.push_status(row, 1)
+                    self.inv.push_di(row)
+            self.count_bag()
+
     def cmd_q_st(self, p):
         self.quest_write(self.take_quest, p)
 
@@ -4220,6 +4241,8 @@ class Session:
             self.send("cmdAck", res=RES_NO_SUCH)
             return
         quest = quests.get(offered[idx])
+        if quest.type in quests.RECOVERABLE_CONSUMERS:
+            self.recover_lost_intermediates(quest.type)
         if quest.type == 574:
             self.recover_water_stone()
         if quest.type == 216:
@@ -4522,6 +4545,8 @@ class Session:
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             self.answer("Повязки можно сдать медикам только в своей тюрьме до конца текущего события.")
             return
+        if quest.type in quests.RECOVERABLE_CONSUMERS:
+            self.recover_lost_intermediates(quest.type)
         if quest.type == 574:
             self.recover_water_stone()
         progress = json.loads(row["progress_json"])
@@ -4576,12 +4601,35 @@ class Session:
         if quest.rew_obj and chosen is None:
             self.send("cmdAck", res=RES_NO_SUCH)
             return
+        # Re-read route history and every store under quest_write's lock.
+        # A stale reward window must not consume another set of fragments.
+        if quest.type in (887, 888) and not quests.boer_route_open(STORE, self.char_id, chosen[0]):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Этот архив уже найден. Выберите письмо к другому оазису. Части сохранены.")
+            return
+        boer_plan = None
+        if quest.type in quests.BOER_RECOVERY_SERVICES:
+            npc = self.room.npc(int(p.get("mob", 0))) if self.room else None
+            if self.loc.id != 127 or not npc or not progression.within_reach(
+                    self.live_cell(), npc[0], self.loc.width, self.loc.height):
+                self.send("cmdAck", res=progression.ERR_TOO_FAR)
+                return
+            boer_plan = quests.boer_recovery_plan(
+                STORE, self.char_id, quest.type, self.inv.bag_pieces())
+            if boer_plan is None:
+                self.send("cmdAck", res=RES_NOT_AVAILABLE)
+                self.answer("Восстановление этого письма недоступно. Проверьте незавершённые архивы, банк, почту и аукцион; старое ненужное письмо для замены положите в рюкзак.")
+                return
+            if chosen != (boer_plan[0], 1):
+                raise ValueError("unexpected Boer recovery reward")
         drawn = quest.draw()
         reward = ([chosen] if chosen else []) + quest.rew_also + ([drawn] if drawn else [])
         taken = craft.quest_inputs(quest, self.inv.bag_pieces())
         if taken is None:
             self.send("cmdAck", res=RES_NOT_READY)
             return
+        if boer_plan is not None and boer_plan[1]:
+            taken = taken + [(boer_plan[1], 1)]
         gold_site = holdings.gold_site(quest.type)
         if (gold_site is not None or not QUEST_ITEMS_PAST_WEIGHT) and self.over_weight(reward, taken):
             self.send("cmdAck", res=RES_OVERLOAD)
@@ -5552,6 +5600,11 @@ async def main():
     holdings.check()
     holdings.reset_warehouses(STORE)
     names.document()
+    # Preserve old instances before ground rows are cached or clients connect.
+    if accounts.run_once(STORE.db, weapon_durability_migration.MIGRATION,
+                         weapon_durability_migration.migrate):
+        log.info("preserved durability proportions (%s)",
+                 weapon_durability_migration.MIGRATION)
     # Bags left lying when the last process ended go back where they lay,
     # for the rest of their time; what ran out meanwhile, or has no place
     # written down, is cleared (combat.restore_ground).
@@ -5663,11 +5716,11 @@ def admin_progress_text(kind, args, state):
 
 
 def refused_gift(type_id):
-    """What an admin's gift of this type is refused with, or None: a premium
-    thing (PREMIUM_REFUSED) and one the owner took out by name
+    """What an admin's gift of this type is refused with, or None: closed P
+    models (PREMIUM_REFUSED) and models retired by name
     (RETIRED_REFUSED, items.retired) are out of the game for an admin too,
     in the game (Session.admin_give) and out of it (apply_admin_action)."""
-    if items.premium(type_id):
+    if items.premium_out_of_game(type_id):
         return PREMIUM_REFUSED % type_id
     if items.retired(type_id):
         return RETIRED_REFUSED % (

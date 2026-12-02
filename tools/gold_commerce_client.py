@@ -305,7 +305,11 @@ def __gcAuctionCheck():
 
 def __gcCommission():
     item = this.lotSlot.item
-    if not item or not item.getProp("g_sale_unit") or not (this.rateA_txt.text or this.buyoutA_txt.text):
+    if not item:
+        return this.__gcCommissionOrig()
+    if not item.getProp("g_sale_unit") and (item.getProp("cost") or not item.getProp("g_auction_base")):
+        return this.__gcCommissionOrig()
+    if not (this.rateA_txt.text or this.buyoutA_txt.text):
         return this.__gcCommissionOrig()
     n = item.getProp("size")
     if not n:

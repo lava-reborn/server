@@ -44,10 +44,11 @@ ch.skill[progression.SHOOTING][0] = 20
 
 def row(t, slot=inventory.PRIMARY):
     return dict(uniq=1, char_id=7, type_id=t, root=items.root_of(t), slot=slot,
-                brk=100, ammo_count=10)
+                brk=100, ammo_count=10,
+                ammo_type=next(iter(items.params_of(t).get('comp_array', ())), 0))
 
 # --- machine-gun specialisation, ordinary/gold and their modifications ------
-machineguns = []
+machineguns, premium_machineguns = [], []
 for t, (root, _name) in items.catalogue().items():
     if root != items.FIRE_ARM:
         continue
@@ -55,7 +56,40 @@ for t, (root, _name) in items.catalogue().items():
     level = inventory.item_level(t)
     if si.get('weapon_type') != items.MACHINEGUN or not 16 <= level <= 20:
         continue
-    machineguns.append((t, level))
+    if items.premium(t):
+        premium_machineguns.append((t, level))
+    else:
+        machineguns.append((t, level))
+# Closed P machine guns have a model gate independent of learned specs/status.
+wrong_premium = []
+with patch.object(progression.time, 'time', return_value=1000):
+    for t, level in premium_machineguns:
+        for status in (0, 1, 2):
+            character = progression.Character()
+            character.skill[progression.SHOOTING][0] = 20
+            for spec in character.spec:
+                spec[0] = 5
+            character.premium = status
+            character.premium_until = 1001 if status else None
+            if inventory.wearable(row(t), character.level, character):
+                wrong_premium.append((t, level, status))
+check('closed P machine-gun coverage is retained', bool(premium_machineguns), True)
+check('P machine guns stay unavailable even with full specs and valid residence', wrong_premium, [])
+
+# Only the explicitly restored Uzi(P) accepts either paid status, until expiry.
+residence_errors = []
+with patch.object(progression.time, 'time', return_value=1000):
+    for status, deadline, allowed in ((0, None, False), (1, 1001, True), (2, 1001, True),
+                                      (1, 999, False), (2, 999, False)):
+        character = progression.Character()
+        character.skill[progression.SHOOTING][0] = 20
+        for spec in character.spec:
+            spec[0] = 5
+        character.premium, character.premium_until = status, deadline
+        if inventory.wearable(row(25423), character.level, character) != allowed:
+            residence_errors.append((status, deadline, allowed))
+check('restored Uzi P requires active registration or permit and refuses expiry', residence_errors, [])
+
 wrong = []
 for t, level in machineguns:
     character = progression.Character()
@@ -147,6 +181,8 @@ check("subsequent equip is rejected by requirements rather than a stale slot",
 # fail this small stand-in, which deliberately exposes neither operation.
 guarded_firearm = next(t for t, (root, _) in items.catalogue().items()
                        if root == items.FIRE_ARM and inventory.item_level(t) <= 17
+                       and not items.out_of_game(t) and not items.premium(t)
+                       and not items.weapon_use_error(t)
                        and items.params_of(t).get("need_specs_m"))
 for t, callback in ((6241, "strike"), (guarded_firearm, "fire")):
     bad = row(t)

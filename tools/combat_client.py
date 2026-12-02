@@ -32,6 +32,8 @@ def __bfAnnotationRow(title, value):
     if title == "Необходимые\\rнавыки" or title == "Необходимые навыки":
         item = this.item
         level = None
+        if item and item.typeID == 25423:
+            this.__bfAnnotationRowOrig("Статус:", "Требуется действующая прописка или ВНЖ")
         if item and (item.rootID == 0 or item.rootID == 1 or item.rootID == 5):
             level = item.getProp("equip_level")
         elif item and item.rootID == 2:

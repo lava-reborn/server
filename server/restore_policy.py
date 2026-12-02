@@ -4,6 +4,9 @@ import math
 AFRO_MULTIPLIER = 2.5
 MODIFIED_AFRO_MULTIPLIER = 5
 
+# Ordinary repair only: Jay's glasses, Prototype and all classic emitter forms.
+EXCLUDED = frozenset((2185, 1314, 1547, 1569, 1570, 1571, 1572))
+
 
 def afro_multiplier(type_id):
     """The native firearm blueprint mapping, never a client-selected tariff."""
@@ -15,7 +18,8 @@ def base_price(type_id, params):
     """Gold hundredths; an A item's alternate G shop price is not eligibility."""
     import combat
     import items
-    if items.root_of(type_id) not in items.BREAKABLE_ROOTS or not combat.gold_item(type_id):
+    if (type_id in EXCLUDED or items.root_of(type_id) not in items.BREAKABLE_ROOTS
+            or not combat.gold_item(type_id)):
         return 0
     return params.get("g_cost", 0) or 0
 
@@ -24,7 +28,7 @@ def afro_base_price(type_id, params):
     """Afro equipment, for every player; quest/premium props are not A gear."""
     import combat
     import items
-    if (items.root_of(type_id) not in items.BREAKABLE_ROOTS
+    if (type_id in EXCLUDED or items.root_of(type_id) not in items.BREAKABLE_ROOTS
             or items.out_of_game(type_id) or params.get("quest")
             or combat.gold_item(type_id)):
         return 0

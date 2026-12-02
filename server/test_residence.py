@@ -32,6 +32,9 @@ class Residence(unittest.TestCase):
         account,_ = self.store.register("resident","test-only")
         self.cid,_ = self.store.create_character(account,"Resident",0,"1")
         self.s = session(self.store,char_id=self.cid)
+        # The quest-only fixture has no published combat AP, but a gear
+        # refresh still compares the current pool with its ceiling.
+        self.s.combat.ap = self.s.combat.ap_max = 0
         self.ch = self.s.char = progression.Character.load(self.store,self.cid)
         self.ch.afro,self.ch.gold = 1000000,10000
         self.ch.save(self.store)

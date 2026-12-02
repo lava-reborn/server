@@ -445,6 +445,159 @@ def recover_water_stone(store, char_id):
         return [5736]
 
 
+
+# One-off intermediate rights; a completed consumer closes recovery forever.
+# The six certificate exchanges stay repeatable for existing legacy copies.
+BERT_CERTIFICATE = 3742
+BERT_EXCHANGES = frozenset((4, 366, 1829, 1895, 1971, 2128))
+RECOVERABLE_STEPS = (
+    (889, (893,), 4197), (890, (894,), 4198),
+    (891, (895,), 4199), (892, (896,), 4200),
+    (897, (898,), 4210), (898, (899,), 4211),
+    (18404, (18405,), 2186), (357, BERT_EXCHANGES, BERT_CERTIFICATE),
+)
+RECOVERABLE_CONSUMERS = frozenset(c for _p, cs, _t in RECOVERABLE_STEPS for c in cs)
+RECOVERABLE_TYPES = frozenset(t for _p, _cs, t in RECOVERABLE_STEPS)
+BOER_ROUTES = {4193 + i: (889 + i, 893 + i) for i in range(4)}
+BOER_RECOVERY_SERVICES = {18430 + i: 4193 + i for i in range(4)}
+
+
+def recovery_owned_counts(store, char_id, types):
+    """Count pieces in every owned slot and legacy mail/auction escrow.
+
+    One SQL snapshot sees an item on either side of an atomic escrow move,
+    never between the two representations. Barter offers stay in items.
+    Count both sides of old mail conservatively, including hidden outboxes;
+    an existing parcel is not lost property. Nothing is removed or returned.
+    Unknown/malformed escrow data blocks recovery rather than becoming zero.
+    """
+    import logging
+    types = tuple(sorted({int(t) for t in types}))
+    counts = dict.fromkeys(types, 0)
+    if not types:
+        return counts
+    marks = ','.join('?' for _t in types)
+    rows = store.db.execute(
+        "SELECT 'item' AS source, uniq AS source_id, type_id AS item_type,"
+        " count AS pieces, '' AS payload FROM items"
+        " WHERE char_id=? AND type_id IN (" + marks + ")"
+        " UNION ALL SELECT 'mail', id, 0, 0, items_json FROM mail"
+        " WHERE (to_char=? OR from_char=?) AND items_json <> '[]'"
+        " UNION ALL SELECT 'lot', id, type_id, 0, item_json FROM auction_lots"
+        " WHERE seller=? AND type_id IN (" + marks + ")",
+        (char_id, *types, char_id, char_id, char_id, *types)).fetchall()
+    for row in rows:
+        try:
+            if row['source'] == 'item':
+                snapshots = [dict(type_id=row['item_type'], count=row['pieces'])]
+            else:
+                payload = json.loads(row['payload'])
+                if row['source'] == 'mail':
+                    if not isinstance(payload, list):
+                        raise ValueError('mail attachments are not a list')
+                    snapshots = payload
+                else:
+                    if (not isinstance(payload, dict)
+                            or payload.get('type_id') != row['item_type']):
+                        raise ValueError('lot snapshot differs from its type')
+                    snapshots = [payload]
+            for snap in snapshots:
+                if not isinstance(snap, dict) or type(snap.get('type_id')) is not int:
+                    raise ValueError('invalid attachment identity')
+                item_type = snap['type_id']
+                if item_type not in counts:
+                    continue
+                count = snap.get('count', 1)
+                if type(count) is not int or count < 1:
+                    raise ValueError('invalid attachment count')
+                counts[item_type] += count
+        except (TypeError, ValueError):
+            logging.getLogger('lava').warning(
+                'quest recovery refused for character %s: malformed %s #%s',
+                char_id, row['source'], row['source_id'])
+            return None
+    return counts
+
+
+def recover_lost_intermediates(store, char_id, consumer=None):
+    """Restore only a proven unfinished intermediate, under the quest lock.
+
+    No history reset, final reward or new right is written. All existing
+    slots/parcels/lots count; a restart or another request sees the new item.
+    """
+    import inventory
+    import storage
+    steps = [s for s in RECOVERABLE_STEPS if consumer is None or consumer in s[1]]
+    if not steps:
+        return []
+    with storage.atomic(store.db):
+        if not store.lock_quest_character(char_id):
+            return []
+        relevant = sorted({q for p, cs, _t in steps for q in (p, *cs)})
+        done = {r['type'] for r in store.db.execute(
+            'SELECT type FROM char_quests_done WHERE char_id=? AND type IN ('
+            + ','.join('?' for _q in relevant) + ')', (char_id, *relevant)).fetchall()}
+        eligible = [(p, cs, t) for p, cs, t in steps
+                    if p in done and not done.intersection(cs)]
+        owned = recovery_owned_counts(store, char_id, [t for _p, _cs, t in eligible])
+        if owned is None:
+            return []
+        restored = []
+        for _producer, _consumers, item_type in eligible:
+            if owned[item_type]:
+                continue
+            fields = inventory.new_fields(item_type)
+            root = fields.pop('root')
+            store.create_item(char_id, item_type, root, **fields)
+            owned[item_type] += 1
+            restored.append(item_type)
+        return restored
+
+
+def boer_route_open(store, char_id, letter):
+    """Neither the rock nor Tom's final payout may have closed this route."""
+    route = BOER_ROUTES.get(letter)
+    return bool(route) and not any(store.quest_done(char_id, q) for q in route)
+
+
+def boer_recovery_plan(store, char_id, service, bag_pieces):
+    """(one new letter, obsolete bag letter to exchange or 0), or None.
+
+    P is the first hand-in (once) plus all repeat hand-ins; C is the number
+    of distinct closed archive routes, including old final receipts. Whole
+    letters in every owned store are O. A free replacement requires P-C-O>0.
+    An obsolete letter can instead be exchanged only while an unused right
+    remains beyond ALL existing letters to open routes; a foreign/extra copy
+    never creates that right. This is the approved legacy compensation rule,
+    not a claim that the old chosen reward survived in quest history.
+    The hand-in must call this again while holding the character lock.
+    """
+    letter = BOER_RECOVERY_SERVICES.get(service)
+    if letter is None:
+        return None
+    history = [r['type'] for r in store.db.execute(
+        'SELECT type FROM char_quests_done WHERE char_id=? AND type BETWEEN 887 AND 896',
+        (char_id,)).fetchall()]
+    done = set(history)
+    if 887 not in done:
+        return None
+    closed = {t for t, route in BOER_ROUTES.items() if done.intersection(route)}
+    if letter in closed:
+        return None
+    owned = recovery_owned_counts(store, char_id, BOER_ROUTES)
+    if owned is None or owned[letter]:
+        return None
+    produced = 1 + history.count(888)  # 887 is one-off, even in old duplicate history.
+    unused = produced - len(closed)
+    useful = sum(n for t, n in owned.items() if t not in closed)
+    if unused <= useful:
+        return None
+    if unused > sum(owned.values()):
+        return letter, 0
+    obsolete = next((t for t in sorted(closed) if bag_pieces.get(t, 0) > 0), None)
+    return (letter, obsolete) if obsolete is not None else None
+
+
 def companion_paths(path):
     """The tables that come with data/quests.json: every data/questgen_*.json
     beside it, in name order, each {"quests": [...]} like the main one (not
@@ -969,8 +1122,8 @@ def status_types_for(npc_types):
 
 def check_items(table=None):
     """Every thing a quest row names is one the game has (items.params_of)
-    and no premium one (items.premium, out of the game since the owner's
-    cut of (P)) or one the owner took out by name (items.retired,
+    and no closed premium one (items.premium_out_of_game) or one the
+    owner took out by name (items.retired,
     data/retired.json items), and what one hands over at the take is worth
     nothing away from it
     (START_OBJ_WORTHLESS_ONLY): of this module's table, or of the one given
@@ -1049,7 +1202,7 @@ def acquisition_blocked(quest):
 
 def item_problems(table=None):
     """check_items's findings, every one of them, in words: per quest the
-    things the game does not have, the premium ones, the ones retired by
+    things the game does not have, closed premium models, the ones retired by
     name, the lent ones a stall sells, the dear ones handed over (the order
     check_items raises them in)."""
     import items                       # late: see check_items
@@ -1067,12 +1220,11 @@ def item_problems(table=None):
         if unknown:
             found.append("quest %d names things the game does not have: %s"
                          % (q.type, ", ".join(unknown)))
-        # Nor a premium one, given or asked for, on a row switched on or
-        # off: (P) is out of the game (items.premium; the owner's cut of
-        # (P), 2026-09-30), and a row switched on later must not bring one
-        # back past the stalls' and the loot's filters.
+        # Only explicitly restored P rewards may be named by a quest.
+        # Their classification and residence requirements remain intact;
+        # this does not add them to ordinary shops or random loot.
         premium = ["%s %d" % (field, t) for field, t in q.things()
-                   if items.params_of(t) is not None and items.premium(t)]
+                   if items.params_of(t) is not None and items.premium_out_of_game(t)]
         if premium:
             found.append("quest %d names premium things, out of the game: %s"
                          % (q.type, ", ".join(premium)))
@@ -1316,6 +1468,13 @@ def kept_on_death(type_id):
     return STEP_REWARD_KEPT_ON_DEATH and t in _STEPS and _worthless(t)
 
 
+# Personal supplies for the two permanent Academy medical errands.
+ACADEMY_MEDICAL_MATERIALS = frozenset((60040, 60041))
+
+# Personal fragments and selected letters of the Kruger archive chain.
+BOER_PAPERS = frozenset(range(4189, 4197))
+
+
 def not_on_ground(type_id):
     """Whether a thing of this type may not be thrown on the ground because
     a quest hands it over at the take (start_obj, START_OBJ_NOT_ON_GROUND),
@@ -1324,7 +1483,9 @@ def not_on_ground(type_id):
     the lab's daily part be passed to another character through a bag."""
     t = int(type_id)
     from maghrib_tokens import FESTIVAL
-    return t in (LABORANT_PART, FESTIVAL) or t in _LENT or (START_OBJ_NOT_ON_GROUND and t in _HANDED)
+    return (t in (LABORANT_PART, FESTIVAL, 2189) or t in ACADEMY_MEDICAL_MATERIALS
+            or t in BOER_PAPERS or t in RECOVERABLE_TYPES or t in _LENT
+            or (START_OBJ_NOT_ON_GROUND and t in _HANDED))
 
 
 def lent(type_id):

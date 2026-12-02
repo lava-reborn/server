@@ -6,6 +6,10 @@ valuation; adding their types to these cached public price ladders is forbidden.
 from functools import lru_cache
 import re
 
+# Quest rewards retain their no-NPC-resale price. These native A types
+# supply a repair-only valuation; no item variants or restore tariff are added.
+REWARD_AFRO_REFERENCES = {2185: 11721}  # Ess glasses -> A level-12 headpiece.
+
 LEVEL_MULTIPLIERS = {
     10: 4.75, 11: 4.5, 12: 4.25, 13: 3.75, 14: 3.5, 15: 2.75,
     16: 2, 17: 1.8, 18: 1.6, 19: 1.4, 20: 1.2,
@@ -106,6 +110,9 @@ def valuation(type_id, params):
     """Repair valuation from the corresponding A type and the item's level."""
     import items
 
+    reference = REWARD_AFRO_REFERENCES.get(type_id)
+    if reference is not None and params.get('max_break_abs'):
+        return afro_cost(reference) or None
     if not params.get('g_cost') or not params.get('max_break_abs'):
         return None
     # Pouches have no item level. The owner's separate rule retains their

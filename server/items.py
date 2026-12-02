@@ -45,6 +45,7 @@ import orig_texts
 import own_items
 import production
 import prototype
+import residence_gear
 import progression
 import quests
 import sets
@@ -373,8 +374,9 @@ DISCOUNT_AMMO_COUPONS = frozenset((6294, 6295, 6296))
 def _shop_stock(trader_type, loc_id):
     """Unallocated stock; shared by the displayed list and the location owner map."""
     chosen = shop_bands.apply(trader_type, loc_id, with_gold_pouches(_own_list(trader_type)))
-    return [t for t in chosen if not out_of_game(t) and not acquisition_blocked(t)
-            and not upgrade_blueprint_blocked(t) and t not in DISCOUNT_AMMO_COUPONS]
+    return [t for t in chosen if not premium(t) and not out_of_game(t) and not acquisition_blocked(t)
+            and not upgrade_blueprint_blocked(t) and t not in DISCOUNT_AMMO_COUPONS
+            and t not in REWARD_ONLY_EQUIPMENT]
 
 
 def own_stock(trader_type):
@@ -386,7 +388,8 @@ def own_stock(trader_type):
     untouched Save leaves the file as it was and an empty GOLD_POUCHES still
     takes every (G) pouch the rule put on a stall off it. A gold copy the
     owner put on the list by hand is the owner's, and stays."""
-    return [t for t in _own_list(trader_type) if not out_of_game(t)]
+    return [t for t in _own_list(trader_type) if not premium(t) and not out_of_game(t)
+            and t not in REWARD_ONLY_EQUIPMENT]
 
 
 def _own_list(trader_type):
@@ -443,13 +446,10 @@ def with_gold_pouches(ids):
 def premium(type_id):
     """Whether the type is a premium item, the "(P)" of its name.
 
-    The client will not put one in a hand or on the body without a residence
-    permit (EquipInterface: "У вас должен быть вид на жительство"), and
-    nothing on this server grants one. So a premium item is money spent on
-    something that can only sit in the bag, and the owner took them out of
-    the game: no stall sells one and no mob drops one. Filtered here and in
-    combat.drop_loot rather than in each list, so a wiki fallback or a
-    hand-written list cannot bring one back by accident.
+    Native classification is retained for residence requirements. The
+    explicitly restored reward models are separate from the rest of the
+    closed catalogue (premium_out_of_game); no P model enters ordinary
+    NPC shops or random loot merely because it became a quest reward.
 
     The frame's premium flag alone is not enough: it is set only where the
     wiki or a data file said so, and most premium types have neither. The
@@ -521,17 +521,38 @@ def retired(type_id):
     return int(type_id) in retired_items()
 
 
+def premium_out_of_game(type_id):
+    """The closed P catalogue, excluding explicitly restored reward models."""
+    return premium(type_id) and not residence_gear.restored(type_id)
+
+
+def residence_gear_use_error(type_id, character):
+    """Shared ordinary P gear entitlement; private training templates stay private.
+
+    Classification and status are server-owned. premium_level checks the saved
+    deadline against the clock without querying the database on each attack.
+    """
+    if item_templates.contains(type_id) or not premium(type_id):
+        return None
+    return residence_gear.status_error(type_id, character)
+
+
 def out_of_game(type_id):
-    """Whether a thing is out of the game: a premium one (premium, the cut
-    of (P)) or one the owner took out by name (retired). What a stall, a
-    loot table, a quest row, a craft, a letter, a lot, a barter, a death and
-    the admin's gift all ask, so that no way in or across is left open."""
-    return retired(type_id) or premium(type_id)
+    """Retired models and the unreleased P catalogue, across issuance/transfers.
+
+    Explicit P rewards retain their native classification and owned state.
+    Ordinary NPC retail and random loot still exclude every P model.
+    """
+    return retired(type_id) or premium_out_of_game(type_id)
 
 
 # Temporary content ceiling, owner 2026-10-27. This is NOT retirement:
 # existing items, their names, stats and saved ownership must survive.
 PLAYER_GEAR_MAX_LEVEL = 17
+
+# Released quest equipment whose native models must not enter NPC retail or
+# random loot. This is not retirement or an ownership/equipping restriction.
+REWARD_ONLY_EQUIPMENT = frozenset((2185,))  # Jay's Ess ICE-2X NARO.
 
 # Owner-approved temporary pause, separate from retirement/confiscation.
 # Exact ordinary IDs only: native MP-40 level 9, its modifications, event
@@ -1348,8 +1369,12 @@ def static_info(type_id):
             info[1]["exchang"] = 0
         if type_id in PERSONAL_EMITTERS:
             info[1]['sell_mod'] = 0
-        if type_id == 5736:
-            # Recoverable, worthless intermediate of Maris's water chain.
+        if type_id in (5736, 2189):
+            # Personal intermediates: Maris's stone and Jay's Cobra amulet.
+            # Final quest equipment retains its independent trade/death rules.
+            info[1].update(quest=1, exchang=0, cost=0, g_cost=0)
+        if type_id in quests.BOER_PAPERS or type_id == quests.BERT_CERTIFICATE:
+            # Personal papers/certificates stay with their owner after death.
             info[1].update(quest=1, exchang=0, cost=0, g_cost=0)
         if type_id == quests.BAR_VOUCHER:
             info[1].update(quest=1, exchang=0, cost=0, g_cost=0,
