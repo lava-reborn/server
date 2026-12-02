@@ -2400,11 +2400,17 @@ class Store:
         """Things off the ground into char_id's slot, in one transaction: each
         items row changes owner under its own serial -- the oid the client
         already holds the thing under -- and its ground row goes with it."""
-        with self.db:
-            for u in uniqs:
-                self.db.execute("UPDATE items SET char_id = ?, slot = ? WHERE uniq = ?",
-                                (int(char_id), int(slot), int(u)))
-                self.db.execute("DELETE FROM ground WHERE uniq = ?", (int(u),))
+        serials = sorted(int(u) for u in uniqs)
+        if int(char_id) <= 0 or len(serials) != len(set(serials)):
+            raise ValueError("invalid ground pickup")
+        with storage.atomic(self.db):
+            for u in serials:
+                hit = self.db.execute(
+                    "UPDATE items SET char_id = ?, slot = ? WHERE uniq = ? AND char_id = 0",
+                    (int(char_id), int(slot), u)).rowcount
+                if hit != 1:
+                    raise ValueError("ground item %d is no longer available" % u)
+                self.db.execute("DELETE FROM ground WHERE uniq = ?", (u,))
 
     def sweep_ground(self, uniqs, loot_owner):
         """Things on the ground whose time has run out (combat.RoomCombat.
@@ -3079,7 +3085,7 @@ class Store:
         sql = ("UPDATE items SET char_id = ? WHERE uniq = ? AND char_id = ?"
                + "".join(" AND %s = ?" % c for c in self.BARTER_GUARD))
         try:
-            with self.db:
+            with storage.atomic(self.db):
                 for row, to_char in moves:
                     hit = self.db.execute(
                         sql, [int(to_char), int(row["uniq"]), int(row["char_id"])]
