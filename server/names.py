@@ -179,6 +179,11 @@ except Exception:
 # userInfo paints (combat.mob_info); the number itself nowhere.
 ORIG_PERSON_NAMES = orig_texts.person_names()
 ALL.update(ORIG_PERSON_NAMES)
+# This exact native UFO crate is the quest find, not a Northern Alliance till.
+ALL[6521] = 'Неопознанный ящик'
+# Native caravan captions, after the old table's misbound person names.
+import caravan_loot
+ALL.update(caravan_loot.NPC_NAMES)
 
 # A safe the original names keeps its own name: the Nubian market's bank is
 # "Хранилище<br>личных вещей" there, which says more than the generic one.

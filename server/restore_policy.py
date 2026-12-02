@@ -5,7 +5,7 @@ AFRO_MULTIPLIER = 2.5
 MODIFIED_AFRO_MULTIPLIER = 5
 
 # Ordinary repair only: Jay's glasses, Prototype and all classic emitter forms.
-EXCLUDED = frozenset((2185, 1314, 1547, 1569, 1570, 1571, 1572))
+EXCLUDED = frozenset((2185, 1314, 1547, 1569, 1570, 1571, 1572)) | frozenset(range(35836, 35841))
 
 
 def afro_multiplier(type_id):

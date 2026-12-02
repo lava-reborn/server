@@ -25,8 +25,8 @@ On a socket the chances are raised to 100 per cent (LAVA_WEAR_DROP,
 LAVA_BAG_DROP), so what falls is known to the piece: a character in a full
 Колонист (A), a gold belt, the starter pistol in hand and a backpack of
 every kind of thing dies to the dump's dog with a witness looking on; then
-one player kills another in the open desert and empties the bag -- a level
-above the other, so that no trophy joins it (test_trophies). Each time
+one player kills another in the open desert and empties the bag -- three
+levels above the other, so that no trophy joins it (test_trophies). Each time
 the bag on the cell holds exactly what the dead lost, the rest stays theirs,
 and a relog shows the same.
 
@@ -610,7 +610,7 @@ try:
     q_gun = give(Q, AFRO_GUN)
     q_gold = give(Q, GOLD_GUN)
     # The quarry at Колонист's level (2), so the boots stay on for the body's
-    # roll (inventory.over_level_to_bag), and the hunter a level above: then
+    # roll (inventory.over_level_to_bag), and the hunter three levels above: then
     # the kill leaves no trophy (trophies.falls, test_trophies), and the bag
     # holds what fell off the body and nothing else.
     leave(h)
@@ -618,8 +618,8 @@ try:
     st.save_character_state(Q, hp=1, sp=0)
     st.save_stats(Q, [("skill", progression.SHOOTING, 2, 0, progression.skill_xp_max(2))])
     st.save_character_state(Q, level=2)
-    st.save_stats(H, [("skill", progression.SHOOTING, 3, 0, progression.skill_xp_max(3))])
-    st.save_character_state(H, level=3)
+    st.save_stats(H, [("skill", progression.SHOOTING, 5, 0, progression.skill_xp_max(5))])
+    st.save_character_state(H, level=5)
     st.close()
     h = Client(connect())
     come_back(h, CRED["hunter"])
@@ -673,7 +673,7 @@ try:
     check("which are the quarry's things",
           sorted(r["uniq"] for r in lying if r["uniq"] != split[0]["uniq"]) if split else None,
           sorted((q_boots["uniq"], q_gun["uniq"])))
-    check("and no trophy: the hunter stands a level above the quarry",
+    check("and no trophy: the hunter stands three levels above the quarry",
           [r["uniq"] for r in lying if r["root"] == items.TROPHY], [])
     h.send("ss_upd;s_status=3;obj=x0;param=1;")
     got = h.frames()

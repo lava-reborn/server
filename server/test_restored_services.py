@@ -184,7 +184,7 @@ class RestoredServices(unittest.IsolatedAsyncioTestCase):
             gray = mobs.loot_for(stats, random.Random(12), killer_level=stats.level + 6)
             self.assertFalse(set(t for t, _n in gray) & caravan_cargo.PACKS)
         self.assertEqual(caravan_cargo.with_cargo([(4881,3),(4882,1),(2258,2)],1949),
-                         [(2258,2),(4881,1)])
+                         [(2258,2),(4881,1),(4964,1)])
 
 
 if __name__ == '__main__':

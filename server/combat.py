@@ -42,6 +42,7 @@ from collections import namedtuple
 
 import action_animation
 import battle_medicine
+import accounts
 import battle_balance
 import bosses
 import coasts
@@ -71,6 +72,7 @@ import sets
 import storage
 import travel
 import trophies
+import transmutation
 import world
 from protocol import BigUInt
 
@@ -2012,8 +2014,12 @@ class Fighter:
             # wear: Берт's training pistol holds 120 and a level-0 cadet can
             # spend more than that on one lesson's targets, and a gun broken
             # halfway would lock the lesson until the next day (quests.lent).
-            wear = 0 if quests.lent(row["type_id"]) else round_wear(
-                spent, WEAR_PER_ROUND * inventory.wear_multiplier(row, self.character()))
+            if quests.lent(row["type_id"]):
+                wear = 0
+            elif item_templates.source_type(row["type_id"]) == prototype.WEAPON:
+                wear = spent  # One of its 30 points per shot, with no random rounding.
+            else:
+                wear = round_wear(spent, WEAR_PER_ROUND * inventory.wear_multiplier(row, self.character()))
             self.store.update_item(uniq, ammo_count=row["ammo_count"] - spent,
                                    brk=max(0, row["brk"] - wear))
         if rc.room.ws:
@@ -2225,9 +2231,8 @@ class Fighter:
 
     # --- healing: ss_use 2 (self) and 4 (another) -----------------------------
     def use_heal(self, p, kind):
-        """A heal item on oneself or a neighbour. cmdAck at once (the client
-        charges heal_cost on it), the effect after heal_time as an absolute
-        heal;hp;sp, then the item's use_count or its removal."""
+        """Medicine waits for heal_time; supported buffs activate immediately.
+        Both keep the same checks, ACK, AP cost and dose accounting."""
         if Fighter.refuse_recovery(self):
             return
         sess = self.sess
@@ -2281,15 +2286,21 @@ class Fighter:
             return
         revision = Fighter.begin_action(self)
         self.ack(inventory.RES_OK)
-        # Recreate the accepted heal's bar after cancellation of the old one.
-        # The item id avoids relying on ItemActivator's mutable __usedItem.
-        delay = pace.paced(si.get("heal_time", 0) / 1000.0)
-        sess.send("actionStart", heal_obj=BigUInt(inventory.oid_of(row)),
-                  duration=int(delay * 1000))
         ap_cost = cost if rc is not None and rc.room.ws else 0
         peace_damage = (getattr(self, "damage_revision", 0) + getattr(self, "hit_revision", 0),
                         getattr(target, "damage_revision", 0) + getattr(target, "hit_revision", 0)) if peace else None
         self.healing_peace = peace
+        if effects.definition(row["type_id"]) is not None:
+            # Finish in this request, including AP correction on refusal.
+            # Do not publish a healing bar or queue a zero-delay callback.
+            Fighter.finish_action(self, revision, "healing", self.heal_now,
+                                  (row["uniq"], target, peace_damage, ap_cost))
+            return
+        # Recreate the accepted medicine's bar after old-action cancellation.
+        # The item id avoids relying on ItemActivator's mutable __usedItem.
+        delay = pace.paced(si.get("heal_time", 0) / 1000.0)
+        sess.send("actionStart", heal_obj=BigUInt(inventory.oid_of(row)),
+                  duration=int(delay * 1000))
         Fighter.schedule_action(self, revision, "healing",
             delay,
             self.heal_now, row["uniq"], target, peace_damage, ap_cost)
@@ -2534,7 +2545,8 @@ class Fighter:
         when userInfo_Player brings a larger one. The kill itself pays none
         of it any more. The owner's rule: «навык бойца качается, если убить
         кого-то, получить с него трофей и сдать». So a killer at the
-        victim's level or below gets a trophy, always, in the bag the death
+        victim's level or up to two above gets at most one trophy per
+        victim per hour, in the bag the death
         has just left on the victim's cell (die() put down what fell off
         the body first), and the skill is paid when that trophy is
         registered (trophies.Collection.register).
@@ -2825,7 +2837,7 @@ class Fighter:
                 return True
             if (items.acquisition_blocked(row["type_id"])
                     or row["type_id"] == quests.LABORANT_PART
-                    or row["type_id"] in items.PERSONAL_EMITTERS):
+                    or row["type_id"] in items.PERSONAL_EQUIPMENT):
                 self.ack(inventory.RES_REFUSED)
                 return True
             if inv.total_weight() + inventory.weight_of(row) > inv.carry_limit():
@@ -2860,7 +2872,7 @@ class Fighter:
                 self.ack(inventory.RES_REFUSED)
                 return True
             if (quests.not_on_ground(row["type_id"])
-                    or row["type_id"] in items.PERSONAL_EMITTERS):
+                    or row["type_id"] in items.PERSONAL_EQUIPMENT):
                 # A quest's parcel stays with whoever it was handed to
                 # (quests.START_OBJ_NOT_ON_GROUND). Before any bag is put
                 # down; on anything but 0 Loot.transferAck puts it back in
@@ -2905,7 +2917,7 @@ class Fighter:
                 return True
             if any(items.acquisition_blocked(r["type_id"])
                    or r["type_id"] == quests.LABORANT_PART
-                   or r["type_id"] in items.PERSONAL_EMITTERS for r in rows):
+                   or r["type_id"] in items.PERSONAL_EQUIPMENT for r in rows):
                 self.ack(inventory.RES_REFUSED)
                 return True
             if inv.total_weight() + sum(inventory.weight_of(r) for r in rows) \
@@ -2944,6 +2956,9 @@ class Fighter:
                     self.ack(inventory.RES_OVERLOAD)
                     return
                 self.store.pick_up([row["uniq"] for row in rows], self.sess.char_id, inventory.BAG)
+        except accounts.TrophyReserved:
+            self.ack(inventory.RES_REFUSED)
+            return
         except storage.CommitError:
             inv.close_after_uncertain_commit()
             return
@@ -3035,6 +3050,9 @@ class RoomCombat:
         eden_harvest.prepare_room(self)
         holdings.prepare_room(self)
         battle_balance.prepare_world_boss_defence(self)
+        caravan_manager = getattr(room, 'caravans', None)
+        if caravan_manager is not None:
+            caravan_manager.bind_combat(self)
         # The ones that keep hours instead of the respawn timer (bosses.py):
         # keep_hours brings them in and sends them away.
         self.bosses = [m for m in self.mobs.values()
@@ -3130,6 +3148,11 @@ class RoomCombat:
             for mob in self.mobs.values():
                 if (mob.alive and mob.target is None and mob.stats.can_attack
                         and (not patrol or mob.type_id == 98)):
+                    self.aggro(mob, fighter)
+        manager = getattr(self.room, 'caravans', None)
+        if manager is not None and not fighter.dead:
+            for mob in self.mobs.values():
+                if manager.is_guard(mob) and mob.alive and mob.target is None and mob.stats.can_attack:
                     self.aggro(mob, fighter)
 
     def _arm(self):
@@ -3951,12 +3974,23 @@ class RoomCombat:
         """One loot creation per life, committed before its visible marker."""
         if getattr(mob, '_loot_materialized', False):
             return
+        manager = getattr(self.room, 'caravans', None)
         with storage.atomic(self.store.db):
-            loot = self.drop_loot(mob)
+            eligible = (manager is None or manager.checkpoint(self, mob))
+            eligible = eligible and transmutation.checkpoint(self, mob)
+            loot = self.drop_loot(mob) if eligible else []
             until = {r['uniq']: time.time() + LOOT_LIFETIME for r in loot}
             if loot:
                 self.store.lay_down(until, self.place, mob.cell)
         mob._loot_materialized = True
+        if not eligible and transmutation.is_guard(self.room, mob):
+            # A stale duplicate actor has already paid this character's
+            # daily death, so it cannot settle a second experience ledger.
+            mob.xp_ledger = {}
+        if manager is not None:
+            manager.after_checkpoint(self)
+            if not eligible:
+                manager.recover_ground(self, mob.cell)
         self.add_to_bag(mob.cell, loot, until)
 
     def corpse_gone(self, mob, witnesses):
@@ -3980,7 +4014,10 @@ class RoomCombat:
                 mob.capture = None
                 log.exception("  !!    mob %d (%s) killed in %s: its holding not settled",
                               mob.eid, mob.stats.name, self.room.loc.title)
-        if bosses.keeps_hours(mob.type_id, self.room.loc.id):
+        if transmutation.is_guard(self.room, mob):
+            # This character's native pack has no timer-based respawn.
+            mob.away = True
+        elif bosses.keeps_hours(mob.type_id, self.room.loc.id):
             mob.away = True
             self.boss_killed(mob)
         elif mob in self.escorts and self.bosses:
@@ -3992,6 +4029,9 @@ class RoomCombat:
                 self.respawn(mob)
             else:
                 mob.away = True
+        elif (getattr(self.room, 'caravans', None) is not None
+              and self.room.caravans.is_actor(mob)):
+            mob.away = True
         elif getattr(self.room, "ambush", None) is not None:
             # A pack met on the map (encounters.py) is met once: nothing of
             # it comes back.
@@ -4120,6 +4160,9 @@ class RoomCombat:
                               scanner_multiplier=getattr(mob, "scanner_multiplier", 1),
                               box_player_kill=getattr(mob, 'box_player_kill', False),
                               box_weapon_type=getattr(mob, 'box_weapon_type', None))
+        # The persistent private tomb pack alone can roll its G khopesh.
+        if not restricted:
+            native += transmutation.guard_loot(self.room, mob, RNG)
         # The single scheduled armband is independent of every random loot multiplier.
         native = [(t, n) for t, n in native if t != prison_armbands.TYPE]
         band_time = prison_armbands.clock()
@@ -4152,6 +4195,9 @@ class RoomCombat:
                 fields = inventory.new_fields(type_id, amount)
                 if not thing and not (type_id in mob.quest_wants and mobs.personal_quest_item(type_id)):
                     fields.update(mob_equipment_loot.worn_fields(type_id, RNG))
+                    fields.update(transmutation.khopesh_fields(type_id, RNG))
+                    import caravan_loot
+                    fields.update(caravan_loot.broken_fields(mob.type_id, type_id))
                 root = fields.pop("root")
                 if type_id == prison_armbands.TYPE:
                     with storage.atomic(self.store.db):

@@ -45,8 +45,16 @@ def categories(stats, loc_id=None, ambush_camp=None):
     pouch = POUCHES.get(kind) if weapon else None
     if pouch is not None and not random_drop_allowed(pouch):
         pouch = None
+    weapon_types = (weapon,) if weapon else ()
+    weapon_chance = mob_weapon_loot.BASE_CHANCE
+    import caravan_loot
+    if getattr(stats, 'type_id', None) in caravan_loot.BROKEN_WEAPON_CARRIERS:
+        weapon_types = caravan_loot.weapon_types(stats, loc_id)
+        weapon_chance = caravan_loot.BROKEN_WEAPON_CHANCE
+    # Keep one shared draw and the original armour/pouch slots. The caller
+    # already supplies rare_multiplier (scanner probability contribution <= x2).
     return (('armour', parts, camp_loot.BASE_CHANCE),
-            ('weapon', (weapon,) if weapon else (), mob_weapon_loot.BASE_CHANCE),
+            ('weapon', weapon_types, weapon_chance),
             ('pouch', (pouch,) if pouch else (), .005))
 
 

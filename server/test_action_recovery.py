@@ -164,7 +164,7 @@ class ActionRecovery(unittest.IsolatedAsyncioTestCase):
         for spec in self.a.char.spec:
             spec[0] = 5
         # Pistol, shotgun, assault rifle, rifle, machine gun, SMG.
-        types = (25566, 25943, 25201, 25803, 24990, 25485)
+        types = (25566, 25938, 25201, 25803, 24990, 25485)
         self.assertEqual({items.params_of(t)['weapon_type'] for t in types}, set(range(6)))
         clock = 100.0
         for type_id in types:

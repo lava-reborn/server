@@ -26,17 +26,17 @@ class EmitterBinding(unittest.IsolatedAsyncioTestCase):
     def ack(self):
         return [p['res'] for c, p in self.frames if c == 'cmdAck']
 
-    async def test_initial_knife_remains_tradable_and_auctionable_but_is_kept_on_death(self):
+    async def test_initial_knife_is_personal_unsold_and_kept_on_death(self):
         knife = items.EMITTER_KNIFE
-        self.assertTrue(barter.tradable(knife))
-        self.assertTrue(mail.postable(knife))
-        self.assertTrue(gold_trade.auctionable(knife))
+        self.assertFalse(barter.tradable(knife))
+        self.assertFalse(mail.postable(knife))
+        self.assertFalse(gold_trade.auctionable(knife))
         self.assertFalse(combat.drops_on_death(knife))
         self.assertFalse(items.params_of(knife)['quest'])
 
     async def test_all_converted_forms_refuse_npc_sale_and_preserve_instance(self):
         self.s.inv.trade = inventory.TradeSession(500, 81, self.s.loc.id)
-        for kind in sorted(items.PERSONAL_EMITTERS):
+        for kind in sorted(items.PERSONAL_EQUIPMENT):
             row = self.s.inv.give_pieces(kind, 1)[0]
             before = self.store.item(row['uniq'])
             money = self.store.money(self.s.char_id)
@@ -52,13 +52,18 @@ class EmitterBinding(unittest.IsolatedAsyncioTestCase):
             params = items.params_of(kind)
             self.assertEqual(params['exchang'], 0)
             self.assertEqual(gold_trade.afro_sale_unit(kind, params), 0)
-            # Binding must not erase the existing factory/repair price.
-            self.assertGreater(params['cost'], 0)
+            # Zuberi rewards are deliberately worthless to NPCs; their
+            # repair-only valuation must survive personal binding too.
+            if kind in range(35836, 35841):
+                self.assertEqual(params['cost'], 0)
+                self.assertGreater(params['repair_cost'], 0)
+            else:
+                self.assertGreater(params['cost'], 0)
 
     async def test_personal_item_cannot_be_put_into_ground_bag_but_can_be_deleted(self):
         fighter = self.s.combat
         fighter.loot = fighter.cell
-        for kind in sorted(items.PERSONAL_EMITTERS):
+        for kind in sorted(items.PERSONAL_EQUIPMENT):
             row = self.s.inv.give_pieces(kind, 1)[0]
             before = self.store.item(row['uniq'])
             self.frames.clear()
@@ -73,24 +78,24 @@ class EmitterBinding(unittest.IsolatedAsyncioTestCase):
 
     async def test_legacy_ground_item_cannot_be_claimed_singly_or_with_take_all(self):
         fighter = self.s.combat
-        kind = min(items.PERSONAL_EMITTERS)
-        fields = inventory.new_fields(kind)
-        root = fields.pop('root')
-        row = self.store.create_item(combat.LOOT_OWNER, kind, root, **fields)
-        fighter.loot = fighter.cell
-        self.case.rc.add_to_bag(fighter.cell, [row])
-        try:
-            for code in (1, 3):
-                self.frames.clear()
-                fighter.ss_upd(dict(s_status=code, obj=inventory.oid_of(row)))
-                self.assertNotEqual(self.ack(), [0])
-                self.assertEqual(self.store.item(row['uniq'])['char_id'], combat.LOOT_OWNER)
-        finally:
-            self.case.rc.close_bag(fighter.cell)
+        for kind in sorted(items.PERSONAL_EQUIPMENT):
+            fields = inventory.new_fields(kind)
+            root = fields.pop('root')
+            row = self.store.create_item(combat.LOOT_OWNER, kind, root, **fields)
+            fighter.loot = fighter.cell
+            self.case.rc.add_to_bag(fighter.cell, [row])
+            try:
+                for code in (1, 3):
+                    self.frames.clear()
+                    fighter.ss_upd(dict(s_status=code, obj=inventory.oid_of(row)))
+                    self.assertNotEqual(self.ack(), [0])
+                    self.assertEqual(self.store.item(row['uniq'])['char_id'], combat.LOOT_OWNER)
+            finally:
+                self.case.rc.close_bag(fighter.cell)
 
     async def test_death_plan_preserves_forms_in_both_hands_and_bag_without_preserving_other_loot(self):
         rows = []
-        for kind in (items.EMITTER_KNIFE, *sorted(items.PERSONAL_EMITTERS)):
+        for kind in sorted(items.PERSONAL_EQUIPMENT):
             for slot in (inventory.PRIMARY, inventory.SECONDARY, inventory.BAG):
                 row = self.s.inv.give_pieces(kind, 1)[0]
                 self.store.update_item(row['uniq'], slot=slot)

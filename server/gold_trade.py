@@ -5,6 +5,7 @@ import math
 import re
 
 import items
+import cthulhu
 import mortimer
 import progression
 import quests
@@ -83,7 +84,7 @@ def auctionable(type_id):
     if transferable(type_id):
         return True
     params = items.params_of(type_id) or {}
-    return bool(type_id in AUCTION_ONLY_MANUALS and params
+    return bool((type_id in AUCTION_ONLY_MANUALS or type_id in cthulhu.AUCTION_ONLY) and params
                 and not protected(type_id, params)
                 and not items.acquisition_blocked(type_id))
 
@@ -153,7 +154,7 @@ def effective_sale_share(type_id, share):
 def afro_sale_unit(type_id, params, share=NPC_SALE_SHARE):
     """Healthy A-gear/consumable payout; purchase and repair fields stay separate."""
     if (items.root_of(type_id) not in (*items.BREAKABLE_ROOTS, items.HEAL, items.AMMO, items.TRASH)
-            or params.get("quest") or type_id in items.PERSONAL_EMITTERS
+            or params.get("quest") or type_id in items.PERSONAL_EQUIPMENT
             or type_id in mortimer.VALUABLES or gold_priced(type_id, params)
             or params.get("cost", 0) <= 0):
         return 0
@@ -222,6 +223,11 @@ def afro_sale_cap(type_id, params):
 @lru_cache(maxsize=None)
 def auction_base(type_id):
     params = items.params_of(type_id) or {}
+    if type_id in range(60042, 60048):
+        # Huxley's service coupons have no NPC buyback value. One nominal
+        # Afro is only the minimum auction-registration basis, also sent
+        # to the client; it is not a conversion of their gold fee.
+        return 1
     if not gold_priced(type_id, params):
         # A quest reward can be auctionable while having no NPC buyback price.
         # Reuse its explicit nominal repair valuation for the auction fee only.

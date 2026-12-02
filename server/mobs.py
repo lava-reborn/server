@@ -256,7 +256,8 @@ class MobStats:
         info = TYPES.get(str(type_id), {})
         self.type_id = type_id
         self.name = info.get("name", "")
-        self.level = int(info.get("level", 1))
+        import caravan_cargo
+        self.level = caravan_cargo.CHIEF_LEVELS.get(type_id, int(info.get("level", 1)))
         self.role = info.get("role", "mob")
         is_bum = self.role == "mob" and info.get("resource") in BUM_RESOURCES
         self.weapon_class = "knife" if is_bum else info.get("weapon_class", "fist")
@@ -674,11 +675,14 @@ def roll_table(type_id, rng, multiplier=1, *, gold_multiplier=1, guarantee_ingot
     out = []
     kept = 0
     independent = independent_loot(type_id)
+    import caravan_loot
+    caravan = type_id in caravan_loot.BROKEN_WEAPON_CARRIERS
     for t, chance, _valuable in loot_table(type_id):
         if chance >= SURE or (guarantee_ingots and t in items.GOLD_INGOTS):
             out.append((t, count_of(type_id, t)))
             continue
-        if t in items.GOLD_INGOTS or t in mortimer.VALUABLES or t == mortimer.SAND:
+        if (t in items.GOLD_INGOTS or t in mortimer.VALUABLES or t == mortimer.SAND
+                or (caravan and _valuable)):
             factor = gold_multiplier * items.scanner_rare_multiplier(scanner_multiplier)
         elif items.scanner_quantity_item(t):
             factor = multiplier / scanner_multiplier
@@ -904,6 +908,11 @@ def loot_for(st, rng, wanted=(), *, loc_id=None, ambush_camp=None,
     out += mob_equipment_loot.roll(st, rng, loc_id=loc_id, ambush_camp=ambush_camp,
                                   multiplier=rare_multiplier, protected=personal)
     import caravan_cargo
+    import cthulhu
+    # Fixed collection drops are outside scanner quantity/chance transforms.
+    out += cthulhu.loot(st.type_id, rng)
+    import transmutation
+    out += transmutation.loot(st.type_id, rng, scanner_multiplier=scanner)
     return caravan_cargo.with_cargo(
         maghrib_tokens.patrol_loot(out, loc_id, st.type_id, ambush_camp), st.type_id)
 

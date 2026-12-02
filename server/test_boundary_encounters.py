@@ -48,8 +48,8 @@ class BoundaryEncounters(unittest.IsolatedAsyncioTestCase):
     async def test_vehicle_bonus_changes_the_roll_and_a_cell_is_rolled_once(self):
         band=e.Band(self.record['id'],(5990,1750),19,19,(98,))
         manager=e.Encounters(NS()); foot=Walker(); rider=Walker(7)
-        with patch.object(e,'CHANCE',.03),patch.object(e,'GRACE',0),patch.object(e,'band_at',return_value=band), \
-             patch.object(e,'crossings',return_value=[(100,(5990,1750))]), \
+        with patch.object(e,'CHANCE',.03),patch.object(e,'GRACE',0),patch.object(e,'patrol_at',return_value=None),patch.object(e,'band_at',return_value=band), \
+             patch.object(e,'crossings',return_value=[(.5,(5990,1750))]), \
              patch.object(e.transport,'get',return_value={'aggro_mod':.5}), \
              patch.object(e.RNG,'random',return_value=.02) as roll:
             manager.arm(foot,5989.5,1750.5,5991.5,1750.5,1)
@@ -60,7 +60,7 @@ class BoundaryEncounters(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(roll.call_count,2)
             manager.disarm(foot)
     async def test_existing_patrol_is_reused_and_survives_leaving(self):
-        loc=NS(id=self.record['id']);npc=rooms.NPC(1300,98,world.MOB)
+        loc=NS(id=self.record['id'],obstacles=set());npc=rooms.NPC(1300,98,world.MOB)
         room=NS(loc=loc,npcs={100:npc},combat=None,players={})
         manager=e.Encounters(NS(get=lambda key:room,rooms={loc.id:room}))
         sess=Walker();band=e.Band(loc.id,(5990,1750),19,19,(98,))
@@ -73,7 +73,7 @@ class BoundaryEncounters(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(room.npcs,{100:npc});self.assertIn(loc.id,manager.rooms.rooms)
         self.assertEqual(room.patrol_interceptions,set());self.assertNotIn(sess,manager.stationary)
     async def test_defeated_patrol_cannot_intercept_or_respawn_by_interception(self):
-        loc=NS(id=self.record['id']);dead=NS(type_id=98,alive=False,cell=1300)
+        loc=NS(id=self.record['id'],obstacles=set());dead=NS(type_id=98,alive=False,cell=1300)
         room=NS(loc=loc,npcs={100:rooms.NPC(1300,98,0)},combat=NS(mobs={100:dead}))
         manager=e.Encounters(NS(get=lambda key:room,rooms={loc.id:room}));sess=Walker()
         with patch.object(world,'location',return_value=loc):

@@ -842,7 +842,10 @@ def configure_mob(stats, *, health_scale=1, damage_scale=1, site=False):
     references, fallbacks, damage_scales = ordinary_mob_reference()
     if stats.can_attack and stats.role in ('mob', 'animal', 'turret') and not site:
         damage_scale *= damage_scales.get(stats.type_id, 1)
-    index = data()['mobs'].get(str(stats.type_id))
+    import caravan_cargo
+    # Restored chiefs use the approved level's normal curve, not obsolete 22/30/32 profiles.
+    index = (None if stats.type_id in caravan_cargo.CHIEF_LEVELS
+             else data()['mobs'].get(str(stats.type_id)))
     if index is None and stats.role == 'mob' and stats.can_attack and not site:
         index = fallbacks.get((stats.level, stats.weapon_class))
     row = data()['mob_records'][index] if index is not None else None
@@ -872,7 +875,6 @@ def configure_mob(stats, *, health_scale=1, damage_scale=1, site=False):
         stats.hp_max = max(stats.hp_max, defence.get('hp_max', stats.hp_max))
         stats.world_boss_reference_armor = stats.armor
         stats.armor = round(stats.armor * defence.get('armor_mult', 1), 6)
-    import caravan_cargo
     pools = caravan_cargo.CAMEL_VITALS.get(stats.type_id)
     if pools is not None:
         # Apply the site scale once, after generic/simulator pool calibration.

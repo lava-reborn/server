@@ -132,12 +132,19 @@ def stood(loc_id):
 # --- in process: the table ----------------------------------------------------------------
 try:
     check("upgrades, decoding and sharpening accept the output level minus three through 20;"
-          " assembly and salvage retain city bands; all generated rows are loaded",
+          " assembly retains city bands; all non-salvage rows are loaded",
           sorted({(r["repeatable"], r["service"], r["level"], r["max_level"],
                    10000 <= r["type"] <= 10999, quests.get(r["type"]) is not None)
-                  for r in ROWS}),
+                  for r in ROWS if r["craft"]["family"] != "salvage"}),
           sorted([(1, True, level, 20, True, True) for level in range(18)]
                  + [(1, True, 0, 8, True, True), (1, True, 9, 16, True, True)]))
+    salvage = [r for r in ROWS if r["craft"]["family"] == "salvage"]
+    check("all 28 native salvage benches accept veterans, require learned Recycling,"
+          " and retain repeatable service and their real NPC",
+          (len(salvage), {(r["level"], r.get("max_level"), tuple(r.get("requires_spec", [])),
+                          r["repeatable"], r["service"], r["give"] == r["take"],
+                          quests.get(r["type"]) is not None) for r in salvage}),
+          (28, {(0, None, ("recycling",), 1, True, True, True)}))
     check("  ..Abri keeps its existing whetstone recipes",
           sorted({(r["craft"]["family"], tuple(r["give"])) for r in ROWS
                   if city_of(r) == "abri"}),
@@ -799,12 +806,39 @@ try:
           (acks(got)[-1:], have.get(MAUSER_Q), have.get(PRECISION_2), have.get(MAUSER_PRECISION)),
           ([inventory.RES_NOT_FOUND], 1, 1, 1))
 
-    # Mountain masters are temporarily closed; definitions and inventory stay.
+    # Caravan salvage reopened; assembly and other mountain craft stay closed.
+    # Fixture setup uses the same admin channel as the level and purse above.
+    c.send("userMsg;entry=@/spec 11 0@;group=0;")
+    check("salvage fixture has learned Recycling", acks(c.frames()), [0])
     here = goto(c, SMITHS)
-    paused = [(PISTOL_SMITH, row_of("salvage", weapon="pistol", **{"class": 2})),
-              (GUNSMITHS["rifle"], row_of("salvage", weapon="rifle", **{"class": 1})),
-              (GUNSMITHS["smg"], row_of("salvage", weapon="smg", **{"class": 1})),
-              (PISTOL_SMITH, row_of("assembly", gun=BERETTA))]
+    salvage_cases = [(PISTOL_SMITH, NAGAN, row_of("salvage", weapon="pistol", **{"class": 2})),
+                     (GUNSMITHS["rifle"], RIFLE_6, row_of("salvage", weapon="rifle", **{"class": 1})),
+                     (GUNSMITHS["smg"], SMG_8, row_of("salvage", weapon="smg", **{"class": 1}))]
+    for npc_type, gun_type, qtype in salvage_cases:
+        gun_uid = inventory.parse_oid(give(c, gun_type)[0])[0]
+        got, q_id = take(c, here, npc_type, qtype)
+        check("mountain salvage %d can be taken at its native bench" % qtype,
+              (acks(got), q_id > 0, quests.acquisition_blocked(quests.get(qtype))),
+              ([0], True, False))
+        before, money_before = owned(), purse()
+        check("  ..an intact gun cannot be dismantled, with no fee or item lost",
+              (0 not in acks(hand_in(c, here, npc_type, q_id)), owned(), purse()),
+              (True, before, money_before))
+        wear_to(gun_uid, brk=0)
+        got = hand_in(c, here, npc_type, q_id)
+        after = owned()
+        spec = quests.get(qtype)
+        parts = {t for t, _n, _w in spec.rew_random}
+        check("  ..one broken gun pays the native fee and yields exactly one native part",
+              (acks(got), gun_uid in worn(gun_type),
+               sum(after.get(t, 0) - before.get(t, 0) for t in parts),
+               purse()),
+              ([0], False, 1, (money_before[0] - 1433, money_before[1])))
+        money_after = purse()
+        check("  ..replaying the completed instance pays no second part or fee",
+              (0 not in acks(hand_in(c, here, npc_type, q_id)), owned(), purse()),
+              (True, after, money_after))
+    paused = [(PISTOL_SMITH, row_of("assembly", gun=BERETTA))]
     for npc_type, qtype in paused:
         before, money_before = owned(), purse()
         got, q_id = take(c, here, npc_type, qtype)

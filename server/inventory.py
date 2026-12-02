@@ -365,6 +365,11 @@ def di_params(row, store=None):
     else:
         p["break"] = row["brk"]
         p["max_break_cur"] = row["max_break_cur"]
+        if item_templates.source_type(row["type_id"]) == items.PROTOTYPE:
+            # Native updateProperties retains per-instance repair_cost. Keep
+            # its repair window in sync as the non-restorable ceiling wears.
+            p["repair_cost"] = repair_base_price(items.params_of(row["type_id"]) or {},
+                                                 row["max_break_cur"])
         if root == items.FIRE_ARM:
             p["ammo_count"] = row["ammo_count"]
             p["ammo_type"] = row["ammo_type"]
@@ -485,7 +490,9 @@ def unfilled(row):
                 and not (0 <= row["cur_mode"] < len(mods) and mods[row["cur_mode"]]):
             fix["cur_mode"] = fresh["cur_mode"]
         return fix
-    if row["root"] == items.HEAL and row["use_count"] <= 0 < fresh["use_count"]:
+    # No evidence that an exhausted classic emitter is an unfilled gift.
+    if (row["root"] == items.HEAL and row["type_id"] != items.EMITTER_HEALER
+            and row["use_count"] <= 0 < fresh["use_count"]):
         return dict(use_count=fresh["use_count"])
     return {}
 
@@ -898,14 +905,20 @@ def repair_gold(afro):
     return max(1, int(js_round(afro / float(GOLD_REPAIR_MOD) * 100)))
 
 
-def repair_base_price(si):
+def repair_base_price(si, ceiling=None):
     """Afro valuation for repairs only; gold prices are hundredths of G.
 
     The client patch supplies this value from Item.getProp("cost") while
     the repair window is open. Trade prices and sale eligibility stay intact.
     """
     if si.get("repair_cost") is not None:
-        return as_sent(si["repair_cost"])
+        cost = as_sent(si["repair_cost"])
+        factory = si.get("max_break_abs", 0)
+        if si.get("repair_factory_scale") and ceiling is not None and factory > 0:
+            # Integer valuation is sent exactly (floats use six significant
+            # digits). Round upward here, before the native price floor.
+            cost = math.ceil(cost * max(0, min(ceiling, factory)) / factory)
+        return cost
     cost = as_sent(si.get("cost", 0) or 0)
     if not cost:
         cost = (as_sent(si.get("g_cost", 0) or 0)
@@ -962,7 +975,7 @@ def repair_window(si, brk, max_break_cur, rmod=RMOD):
     their gold price converted at the repair rate, in the slot and sums.
     tools/widescreen.py supplies that valuation only in the repair UI.
     """
-    cost = repair_base_price(si)
+    cost = repair_base_price(si, max_break_cur)
     g_cost = as_sent(si.get("g_cost", 0) or 0)
     rmod = as_sent(rmod)
     repair_mod = as_sent(si.get("repair_mod", 1))
@@ -2744,7 +2757,7 @@ class Inventory:
                       or row['root'] != items.root_of(row['type_id'])):
             self.ack(RES_REFUSED)
             return
-        if row['type_id'] in items.PERSONAL_EMITTERS:
+        if row['type_id'] in items.PERSONAL_EQUIPMENT:
             self.ack(RES_REFUSED)
             return
         if buyer and eden_shop.nominal_item(row):

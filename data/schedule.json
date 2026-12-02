@@ -470,13 +470,6 @@
    "why": "The same for Абу-Хамед's station (decision 37): Npc_Trader000095 (art 1f_Arab_boroda), a trader with no row in the original and no role -- no stall of his own, no quest, no wiki page -- who would show his internal name (data/orig_names_manual.json 'none'), as Донгола's test trader 5113."
   },
   {
-   "loc": 123,
-   "types": [
-    6521
-   ],
-   "why": "The same for «Место крушения.» (Q_ufo_crash, on 6102,1848 since the owner's Абу-Хамед, decision 14 of its plan): Npc_Commoner000765, a money box whose row is 10357 «Ящик с деньгами<Br>Ангары Северного Альянса» -- the box of the hangars 288 across the river, which are cut --, with no quest and no service: the place is one to look at, as Донгола's «Упавший спутник» 77."
-  },
-  {
    "loc": 131,
    "types": [
     7339

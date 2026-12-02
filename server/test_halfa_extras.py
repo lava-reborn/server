@@ -52,8 +52,8 @@ On a socket (LAVA_ENCOUNTER_CHANCE=1, LAVA_KEEPSAKE_CHANCE=1):
     nests and is after him at once: lch;ws=1 and each creature his enemy
     (lch;enemy); the exit window takes him back to the map before any shot,
     the pack's room goes, and a second walk right after meets nobody;
-  * Бари sells the map of 5987,1729 and a shovel for 0,20 G, the hole of
-    Q_Tresure1 there takes both and gives a treasure; the dig, a task,
+  * Бари sells Дирижer's map of 5972,1735 and a shovel for 0.20 G; the
+    camel-stables skull takes both and gives a treasure; the dig, a task,
     leaves a collector a piece of the Ламантин collection, and the six
     pieces handed to Энди Уорхол give a thing to read.
 
@@ -145,6 +145,8 @@ LIVE |= {254, 257, 258, 260, 261, 271, 275, 281, 282}
 # road (276, 277, 283, 284).
 LIVE |= {272, 276, 277, 283, 284}
 OPEN_RIDES = {273, 274, 279, 280, 275, 281, 282, 276, 277, 283, 284}
+# The restored bar coin exchange is live; its five maps remain Conductor's.
+LIVE.add(259)
 # Камал sells the maps too, the original's seller, beside Бари who stood in for him.
 SELLERS = {250: [BARI, KAMAL]}
 # The towns open today, by their markets: each one's region is the sixty cells around.
@@ -222,10 +224,10 @@ try:
                         and names.known(items.DESC_ID_OFFSET + o) for _f, o in q.things())
         drops = [m for _o, _n, ms in q.objs for m in ms]
         if t in (256, 267, 268, 269):
-            # the Мясники, and Зубери's map in four parts: every slot's thing drops
-            # from somebody who stands here
-            ok = ok and all(ms for _o, _n, ms in q.objs) and all(
-                stands.get(m, set()) & reach for m in drops)
+            # Each required slot needs a reachable carrier. Legacy alternative
+            # carriers need not all stand in an open town simultaneously.
+            ok = ok and all(ms and any(stands.get(m, set()) & reach for m in ms)
+                            for _o, _n, ms in q.objs)
         ok = ok and all(on_by_rule(n) for n in q.need_all)
         if "target" in w:
             ok = ok and w["target"] in reach
@@ -261,13 +263,13 @@ try:
           ([m for _o, _n, ms in rows[267].objs for m in ms], sorted(stands.get(1175, set())),
            rows[268].need_all, rows[269].need_all),
           ([1175, 1176, 5631], [191], [267], [268]))
-    check("Зубери's map in four parts (256): each part falls only from bosses that keep the boss"
-          " hours -- Магриб's two, Папаша Абу, Элфрид and Бетти, Надзиратель Лаки -- and the"
+    check("Зубери's map in four parts (256): canonical named carriers with legacy boss compatibility"
+          "; the"
           " choice is the five maps of the open towns' digs, Донгола's in since 2026-10-13",
           ([(o, sorted(ms), all(bosses.keeps_hours(m) for m in ms))
             for o, _n, ms in rows[256].objs], rows[256].rew_obj),
-          ([(3888, [313, 314], True), (3889, [327], True), (3890, [360, 361], True),
-            (3891, [328], True)], [3892, 3893, 3894, 3895, 3906]))
+          ([(3888, [313, 314, 1562], False), (3889, [327, 1563], False), (3890, [360, 361, 1564], False),
+            (3891, [328, 1565], False)], [3892, 3893, 3894, 3895, 3906]))
 
     # the rides: built; between the open towns offered, to the closed ones not
     for t in RIDES:
@@ -356,13 +358,19 @@ try:
     check("  ..the living NPCs by their names (the hole of Q_Tresure1 is «Ямка»)",
           [names.ALL.get(t) for t in (BARI, HOLE, SKULL4, WARHOL)],
           ["Бари", "Ямка", "Череп", "Энди Уорхол<br>Старый коллекционер"])
-    check("no row pays gold (rew_gold); the map costs 0,20 G; the digs draw gold things only --"
-          " the helm, rounds and a kit, an ounce ingot at most",
+    check("no row pays gold; Conductor maps still cost 0.20 G and draw only the"
+          " native gold ingot, rounds or a kit",
           ([t for t in WILD if rows[t].rew_gold], rows[250].cost_gold,
-           sorted({o for t in list(ZUBERI) + list(SKULLS) for o, _n, _w in rows[t].rew_random}),
-           [o for t in list(ZUBERI) + list(SKULLS) for o, _n, _w in rows[t].rew_random
+           rows[250].rew_obj,
+           sorted({o for t in SKULLS for o, _n, _w in rows[t].rew_random}),
+           [o for t in SKULLS for o, _n, _w in rows[t].rew_random
             if not items.params_of(o).get("g_cost") and o not in items.GOLD_INGOTS]),
-          ([], 20, [6152, 6156, 6905, 7620, 10649], []))
+          ([], 20, [5507, 5509, 5510, 5504, 5505], [6152, 6905, 7620], []))
+    check("Zuberi's five digs each draw only their own personal Q part at 12.5%,"
+          " otherwise two EK rounds at 20% or a kit at 67.5%; no ingot lottery",
+          {t: rows[t].rew_random for t in ZUBERI},
+          {t: [(part, 1, 125), (6156, 2, 200), (6905, 1, 675)]
+           for t, part in zip(ZUBERI, (35836, 35837, 35840, 35838, 35839))})
 
     def gold_worth(obj, num):
         """What a thing drawn is worth in hundredths of an ounce: an ingot its
@@ -373,14 +381,15 @@ try:
             return items.GOLD_INGOTS[obj] * num
         return inventory.buy_price(items.params_of(obj), items.root_of(obj), num, True)
 
+    # Personal Q parts are not cash or NPC gold stock. Keep the existing
+    # gold-valued expectation only for the unchanged Conductor lottery.
     worth = {t: round(sum(gold_worth(o, n) * w for o, n, w in rows[t].rew_random)
                       / float(sum(w for _o, _n, w in rows[t].rew_random)), 1)
-             for t in list(ZUBERI) + list(SKULLS)}
-    check("  ..each dig, live or off, worth less in goods than the map it takes costs -- the"
-          " house wins: Зубери's 0,11 G, Дирижер's 0,10 G a dig for 0,20 G",
-          ({t: v < rows[250].cost_gold for t, v in worth.items()}, worth[251], worth[263],
-           gold_worth(6156, 20), gold_worth(10649, 1), gold_worth(6905, 1)),
-          ({t: True for t in worth}, 11.8, 10.2, 40, 625, 6))
+             for t in SKULLS}
+    check("Conductor's gold-valued prizes remain below its 0.20 G map fee",
+          ({t: v < rows[250].cost_gold for t, v in worth.items()}, worth[263],
+           gold_worth(6156, 20), gold_worth(6905, 1)),
+          ({t: True for t in worth}, 10.2, 40, 6))
     shares = {}
     for o, _n, w in rows[270].rew_random:
         kind = "teacher" if 4312 <= o <= 4322 else "journal" if 416 <= o <= 419 else o
@@ -505,10 +514,10 @@ try:
         finally:
             encounters.RNG, encounters.CHANCE = old_rng, old_chance
 
-    check("a leg into the colonists' wasteland rolls its third cell first (the grace of two),"
-          " and falls there, 3.3 cells on; laid again, it rolls nothing again; at the ninth"
-          " level, every colonist grey, nothing is rolled at all",
-          asyncio.run(legs()), [(1, 0, 9.4), (0, 0, None)])
+    check("a leg queues its four eligible colonist cells after the grace of two,"
+          " first meeting 3.3 cells on; re-arming uses cached rolls; at level nine"
+          " every colonist is grey and no ordinary encounter is rolled",
+          asyncio.run(legs()), [(4, 0, 9.4), (0, 0, None)])
 
     # The pack's room against a camp's, on combat.RoomCombat itself: who is
     # after a newcomer, and what comes back after a kill.
@@ -863,29 +872,29 @@ try:
     d.send("q_st;mob=%d;q_idx=%d;" % (here[BARI][0], quests.given_by(BARI).index(250)))
     took = d.frames(0.8)
     map_id = [p["q_id"] for n, p in took if n.startswith("q_di_")]
-    # Zuberi's map is first in rew_obj; the client sends its original index.
+    # Conductor's map of the camel stables is first in rew_obj.
     d.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (here[BARI][0], map_id[0] if map_id else 0))
     bought = d.frames(1.0)
     have = owned("Digger")
-    check("Бари sells Зубери's map of 5987,1729 with a sapper shovel, for 0,20 G",
-          (acks(took), acks(bought), have.get(MAP_Z), have.get(SHOVEL), gold("Digger")),
+    check("Бари sells Дирижer's map of 5972,1735 with a sapper shovel, for 0.20 G",
+          (acks(took), acks(bought), have.get(MAP_D), have.get(SHOVEL), gold("Digger")),
           ([0], [0], 1, 1, 100 - 20))
 
-    here = goto(d, 5987, 1729)
-    check("  ..and on 5987,1729 stands Q_Tresure1 with its hole", HOLE in here, True)
-    d.send("q_st;mob=%d;q_idx=%d;" % (here[HOLE][0], quests.given_by(HOLE).index(251)))
+    here = goto(d, 5972, 1735)
+    check("  ..the native skull stands at the camel stables, 5972,1735", SKULL4 in here, True)
+    d.send("q_st;mob=%d;q_idx=%d;" % (here[SKULL4][0], quests.given_by(SKULL4).index(263)))
     took = d.frames(0.8)
     dig_id = [p["q_id"] for n, p in took if n.startswith("q_di_")]
     dig_di = [p for n, p in took if n.startswith("q_di_")]
-    d.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (here[HOLE][0], dig_id[0] if dig_id else 0))
+    d.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (here[SKULL4][0], dig_id[0] if dig_id else 0))
     dug = d.frames(1.0)
     have = owned("Digger")
-    treasure = [t for t in (10649, 6156, 6905) if have.get(t)]
+    treasure = [t for t in (7620, 6152, 6905) if have.get(t)]
     pieces = [t for t in LAMANTIN if have.get(t)]
     check("  ..the dig: the map and the shovel in the bag make it complete, both stay in the"
-          " hole, and the chest holds one of Зубери's treasures",
+          " hole, and the chest holds one of Дирижer's treasures",
           (acks(took), dig_di[-1].get("complete") if dig_di else None, acks(dug),
-           have.get(MAP_Z, 0), have.get(SHOVEL, 0), len(treasure)),
+           have.get(MAP_D, 0), have.get(SHOVEL, 0), len(treasure)),
           ([0], 1, [0], 0, 0, 1))
     check("  ..and the dig, a task, leaves the collector one piece he wants",
           len(pieces), 1)

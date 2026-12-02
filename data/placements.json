@@ -12689,6 +12689,16 @@
     "patrol": 132,
     "why": "As the first row of 50456501 (6159,1973)."
    }
+  ],
+  "85": [
+   {
+    "type": 1562,
+    "cell": [
+     40,
+     36
+    ],
+    "why": "RECOVERED creature, level and camp: native1562mg_GansGruber/resourcea4; texts.xml8876 [8]ГансГрубер; wikiСокровищаЗубери names him with Magrib, camp article5993:1721. DESIGNED cell40,36 in nativeBandit_Camp4, accessible and at least4hexes from every existing inhabitant. No existing boss removed, no ambush pool change."
+   }
   ]
  }
 }

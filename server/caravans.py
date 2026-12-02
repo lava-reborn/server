@@ -1,0 +1,510 @@
+"""Shared, persistent caravan encounters on explicitly marked world cells.
+
+A mark is a chance to meet a caravan, never a permanent placement. A committed
+dead slot has consumed its loot right in the caller's loot transaction. Live
+vitals are checkpointed at other deaths and when the last player leaves.
+"""
+import asyncio
+import json
+import logging
+import math
+from pathlib import Path
+import random
+import time
+import uuid
+import weakref
+
+import caravan_placement as placement
+import encounters
+import mobs
+import rooms as room_api
+import storage
+import travel
+import world
+
+log = logging.getLogger('lava')
+CHANCE = .03
+COOLDOWN = 1800
+ASTROBLEMA = 2457
+DATA = Path(__file__).resolve().parents[1] / 'data' / 'caravan_locations.json'
+KINDS = {
+    'maghrib_8': (1949, (1930, 1931), 1929),
+    'slavers_12': (1950, (1935, 1936, 1938), 1934),
+    'military_16': (1951, (1940, 1941, 1943), 1939),
+    'special_18': (1952, (1945, 1946, 1947, 1948), 1944),
+}
+
+
+def _key(cell):
+    return '%d,%d' % cell
+
+
+def load_marks(path=DATA):
+    data = json.loads(Path(path).read_text(encoding='utf-8'))
+    if data.get('version') != 1 or not isinstance(data.get('caravans'), dict):
+        raise ValueError('Invalid caravan mark document')
+    return _marks(data['caravans'])
+
+
+def _marks(values):
+    out = {}
+    for key, kind in values.items():
+        try:
+            cell = tuple(int(part) for part in key.split(','))
+        except (ValueError, AttributeError):
+            raise ValueError('Invalid caravan coordinate') from None
+        if (len(cell) != 2 or _key(cell) != key or not world.in_map(*cell)
+                or kind not in KINDS):
+            raise ValueError('Invalid caravan mark')
+        out[cell] = kind
+    return out
+
+
+def _dump(state):
+    return json.dumps(state, sort_keys=True, separators=(',', ':'))
+
+
+def _state(row):
+    state = json.loads(row['state_json'])
+    slots = state.get('slots', ())
+    if (state.get('version') != 1 or not isinstance(slots, list)
+            or not slots or len(slots) > placement.MAX_ACTORS
+            or [s.get('slot') for s in slots] != list(range(len(slots)))):
+        raise ValueError('Invalid saved caravan slots')
+    return state
+
+
+class Caravans:
+    def __init__(self, rooms, store, *, marks=None, clock=time.time,
+                 rng=None, placement_rng=None, loop=None):
+        self.rooms, self.store = rooms, store
+        self.marks = load_marks() if marks is None else _marks(marks)
+        self.clock = clock
+        self.rng = rng if rng is not None else random.Random()
+        self.placement_rng = placement_rng if placement_rng is not None else random.Random()
+        self.loop = loop
+        self.armed = weakref.WeakKeyDictionary()
+        self.rolled = weakref.WeakKeyDictionary()
+        rooms.caravans = self
+
+    @staticmethod
+    def is_actor(mob):
+        return getattr(mob, 'caravan_slot', None) is not None
+
+    @classmethod
+    def is_guard(cls, mob):
+        return cls.is_actor(mob) and not mob.caravan_camel
+
+    def _loop(self):
+        return self.loop if self.loop is not None else asyncio.get_running_loop()
+
+    def begin_visit(self, sess):
+        self.disarm(sess)
+        self.rolled[sess] = {}
+
+    def disarm(self, sess):
+        armed = self.armed.pop(sess, None)
+        if armed is not None and armed['timer'] is not None:
+            armed['timer'].cancel()
+
+    @staticmethod
+    def _allowed(sess):
+        return (bool(sess.char_id) and not sess.closed and sess.on_map
+                and not getattr(sess, 'eden_sentence', None))
+
+    def arm(self, sess, sx=None, sy=None, tx=None, ty=None, speed=None):
+        """One cached roll per marked cell of this map visit, across reroutes."""
+        self.disarm(sess)
+        if not self._allowed(sess) or not sess.leg:
+            return
+        leg = sess.leg
+        if sx is None:
+            started, sx, sy, vx, vy = leg
+            total = max(0, sess.arrival.when() - started)
+            tx, ty, speed = sx + vx*total, sy + vy*total, math.hypot(vx, vy)
+        if speed <= 0:
+            return
+        crossed = encounters.crossings(sx, sy, tx, ty, speed)
+        total = math.hypot(tx-sx, ty-sy) / speed
+        rolled = self.rolled.setdefault(sess, {})
+        queue = []
+        for index, (entered, cell) in enumerate(crossed):
+            if cell not in self.marks:
+                continue
+            if cell not in rolled:
+                rolled[cell] = self.rng.random() < CHANCE
+            if not rolled[cell]:
+                continue
+            # Remain inside even a short diagonal cell, and recheck at callback.
+            left = crossed[index+1][0] if index+1 < len(crossed) else total
+            if left <= entered:
+                if cell != (math.floor(tx), math.floor(ty)):
+                    continue
+                when = leg[0] + total
+            else:
+                when = leg[0] + entered + min(.05/speed, (left-entered)/2)
+            queue.append((when, cell))
+        if queue:
+            armed = dict(leg=leg, queue=queue, timer=None,
+                         endpoint=(tx,ty), deadline=leg[0]+total)
+            self.armed[sess] = armed
+            self._schedule(sess, armed)
+
+    def _schedule(self, sess, armed):
+        if not armed['queue'] or self.armed.get(sess) is not armed:
+            if self.armed.get(sess) is armed:
+                self.armed.pop(sess, None)
+            return
+        when, cell = armed['queue'].pop(0)
+        armed['timer'] = self._loop().call_later(
+            max(0, when-self._loop().time()), self._spring, sess, armed, cell)
+
+    def _spring(self, sess, armed, cell):
+        if self.armed.get(sess) is not armed:
+            return
+        try:
+            if not self._allowed(sess) or not self._valid_leg(sess, armed['leg']):
+                self.disarm(sess)
+                return
+            if tuple(map(math.floor, sess.current_pos())) == cell:
+                if self.start(sess, cell, armed['leg']) is not None:
+                    self.disarm(sess)
+                    return
+        except storage.CommitError:
+            # Unknown commit is never retried with another generation here.
+            log.exception('Could not confirm caravan creation on %s', cell)
+            self.disarm(sess)
+            return
+        except Exception:
+            log.exception('Caravan interception on %s failed', cell)
+        self._schedule(sess, armed)
+
+    def _valid_leg(self, sess, leg):
+        if sess.leg is leg:
+            return True
+        armed = self.armed.get(sess)
+        # Session.arrive is queued first. An exact boundary endpoint therefore
+        # completes the leg before our same-time callback; accept only this
+        # still-armed, stationary endpoint, never a delayed previous cell.
+        return (sess.leg is None and armed is not None and armed['leg'] is leg
+                and getattr(sess, 'arrival', None) is None
+                and self._loop().time() >= armed['deadline']
+                and all(abs(a-b) < 1e-8 for a,b in zip(sess.current_pos(),armed['endpoint'])))
+
+    def _read(self, key, *, lock=False):
+        sql = 'SELECT * FROM caravan_encounters WHERE cell=?'
+        if lock and storage.using_postgres(self.store.db):
+            sql += ' FOR UPDATE'
+        return self.store.db.execute(sql, (key,)).fetchone()
+
+    @staticmethod
+    def _active(row):
+        return row is not None and any(not s['dead'] for s in _state(row)['slots'])
+
+    @staticmethod
+    def _occupied(room, *, previous=False):
+        out = {sess.live_cell() for sess in room.players}
+        old = set(getattr(room, 'caravan_slots', {})) if previous else set()
+        if previous:
+            old.add(getattr(room, 'caravan_astroblema', None))
+        out.update(n.cell for eid, n in room.npcs.items() if eid not in old)
+        return out
+
+    def _new_state(self, room, kind, side):
+        camel, guards, chief = KINDS[kind]
+        count = self.placement_rng.choice((1, 2))
+        groups = [(camel, (*guards, chief))] + [(camel, guards)]*(count-1)
+        ranges = {t:mobs.stats(t).range for c, g in groups for t in (c, *g)}
+        occupied = self._occupied(room, previous=True)
+        result = placement.plan(room.loc, groups, side, occupied=occupied,
+                                ranges=ranges, rng=self.placement_rng)
+        if result is None and count == 2:
+            result = placement.plan(room.loc, groups[:1], side, occupied=occupied,
+                                    ranges=ranges, rng=self.placement_rng)
+        if result is None:
+            return None
+        slots = []
+        for group_id, group in enumerate(result.groups):
+            for index, (cell, type_id) in enumerate(group.spawns):
+                st = mobs.stats(type_id)
+                slots.append(dict(slot=len(slots), type_id=type_id, group=group_id,
+                                  camel=index == 0, home=cell, cell=cell,
+                                  hp=st.hp_max, sp=st.sp_max, ap=st.ap_max, dead=False))
+        landmark = placement.landmark_cell(room.loc, result.spawns,
+                                           occupied=occupied, rng=self.placement_rng)
+        if landmark is None:
+            return None
+        return dict(version=1, slots=slots, astroblema=dict(cell=landmark, claimed=False))
+
+    def start(self, sess, cell, leg=None):
+        """After a successful roll: create or join this cell's normal room."""
+        if not self._allowed(sess) or cell not in self.marks:
+            return None
+        if leg is not None and (not self._valid_leg(sess, leg)
+                or tuple(map(math.floor, sess.current_pos())) != cell):
+            return None
+        kind, key = self.marks[cell], _key(cell)
+        loc_id = world.pack(*cell)
+        if not world.passable(*cell) or world.location_at(*cell) != loc_id:
+            return None
+        room = self.rooms.get(loc_id)
+        self.restore_room(room)
+        row = self._read(key)
+        if not self._active(row):
+            if room.players:
+                return None  # Never create a new pack under existing occupants.
+            if row is not None and row['ready_at'] > self.clock():
+                return None
+            side = encounters.entered_cell_over(leg, cell) if leg else travel.W
+            state = self._new_state(room, kind, side)
+            if state is None:
+                return None
+            raw, generation = _dump(state), uuid.uuid4().hex
+            with storage.atomic(self.store.db):
+                current = self._read(key, lock=True)
+                if current is None:
+                    self.store.db.execute(
+                        'INSERT INTO caravan_encounters(cell,generation,kind,state_json,ready_at) '
+                        'VALUES(?,?,?,?,0) ON CONFLICT(cell) DO NOTHING',
+                        (key, generation, kind, raw))
+                elif not self._active(current) and current['ready_at'] <= self.clock():
+                    self.store.db.execute(
+                        'UPDATE caravan_encounters SET generation=?,kind=?,state_json=?,ready_at=0 '
+                        'WHERE cell=? AND generation=? AND state_json=?',
+                        (generation, kind, raw, key, current['generation'], current['state_json']))
+            # Never publish actors before commit was confirmed.
+            self.restore_room(room)
+            row = self._read(key)
+        if not self._active(row):
+            return None
+        self.restore_room(room)
+        side = encounters.entered_cell_over(leg, cell) if leg else travel.W
+        if room.combat is not None:
+            spawns = [(m.cell, m.type_id) for m in room.combat.mobs.values()
+                      if self.is_actor(m) and m.alive]
+        else:
+            spawns = [(n.cell, n.type_id) for eid,n in room.npcs.items()
+                      if eid in room.caravan_slots]
+        ranges = {t:mobs.stats(t).range for c,t in spawns}
+        pos = placement.free_entry(room.loc, side, spawns,
+                                    occupied=self._occupied(room), ranges=ranges)
+        if pos is None:
+            return None
+        sess.meet(loc_id, pos, *cell)
+        return room
+
+    def restore_room(self, room):
+        """Attach saved actors only to a shared normal-world room, once."""
+        if type(room.key) is not int:
+            return
+        cell = world.unpack(room.key)
+        if cell not in self.marks or world.pack(*cell) != room.key:
+            return
+        row = self._read(_key(cell))
+        if row is None:
+            return
+        state = _state(row)
+        room.caravans = self
+        room.caravan_cell = _key(cell)
+        if getattr(room, 'caravan_generation', None) == row['generation']:
+            room.caravan_snapshot = row['state_json']
+            room.caravan_state = state
+            self._discard_claimed(room, state)
+            self._restore_astroblema(room, state)
+            return
+        # A new generation replaces only old caravan actors, never ground/players.
+        for eid in getattr(room, 'caravan_slots', {}):
+            room.npcs.pop(eid, None)
+            if room.combat is not None:
+                old = room.combat.mobs.pop(eid, None)
+                if old is not None:
+                    self._stop(room, old)
+            room.broadcast(('lch', dict(lostUser=eid)))
+        room.caravan_generation = row['generation']
+        room.caravan_snapshot = row['state_json']
+        room.caravan_state = state
+        room.caravan_slots = {}
+        for slot in state['slots']:
+            if not slot['dead']:
+                eid = self.rooms.ids.npc()
+                room.caravan_slots[eid] = slot['slot']
+                room.npcs[eid] = room_api.NPC(slot['cell'], slot['type_id'], world.MOB)
+        if room.combat is not None:
+            self.bind_combat(room.combat)
+        for eid in room.caravan_slots:
+            npc = room.npcs[eid]
+            room.broadcast(('lch', dict(newUser=eid, pos=npc.cell, rtype=npc.root)))
+            for sess in list(room.players):
+                room_api.send_npc_info_to(sess, eid)
+        self._restore_astroblema(room, state)
+
+    def _restore_astroblema(self, room, state):
+        site = state.get('astroblema')
+        visible = bool(site and not site['claimed'])
+        eid = getattr(room, 'caravan_astroblema', None)
+        if eid is not None and (not visible or getattr(room, 'astroblema_generation', None)
+                                != room.caravan_generation):
+            room.npcs.pop(eid, None)
+            room.broadcast(('lch', dict(lostUser=eid)))
+            room.caravan_astroblema = eid = None
+        if visible and eid is None:
+            eid = self.rooms.ids.npc()
+            room.caravan_astroblema = eid
+            room.astroblema_generation = room.caravan_generation
+            room.npcs[eid] = room_api.NPC(site['cell'], ASTROBLEMA, world.COMMONER)
+            room.broadcast(('lch', dict(newUser=eid, pos=site['cell'], rtype=world.COMMONER)))
+            for sess in list(room.players):
+                room_api.send_npc_info_to(sess, eid)
+
+    def astroblema_available(self, room, eid=None):
+        if (getattr(room, 'caravans', None) is not self
+                or getattr(room, 'caravan_astroblema', None) is None
+                or (eid is not None and eid != room.caravan_astroblema)):
+            return False
+        row = self._read(room.caravan_cell)
+        if row is None or row['generation'] != room.caravan_generation:
+            return False
+        site = _state(row).get('astroblema')
+        return bool(site and not site['claimed'])
+
+    def claim_astroblema(self, room, eid):
+        """Consume one shared site inside the quest's existing transaction."""
+        if not getattr(self.store.db, '_atomic_depth', 0):
+            raise RuntimeError('Astroblema claim requires the quest transaction')
+        if not self.astroblema_available(room, eid):
+            return False
+        row = self._read(room.caravan_cell, lock=True)
+        if row is None or row['generation'] != room.caravan_generation:
+            return False
+        state = _state(row)
+        site = state.get('astroblema')
+        if not site or site['claimed']:
+            return False
+        site['claimed'] = True
+        changed = self.store.db.execute(
+            'UPDATE caravan_encounters SET state_json=? '
+            'WHERE cell=? AND generation=? AND state_json=?',
+            (_dump(state), room.caravan_cell, room.caravan_generation, row['state_json']))
+        return changed.rowcount == 1
+
+    @staticmethod
+    def _stop(room, mob):
+        mob.target = None
+        mob.walk = None
+        mob.away = True
+        if mob.aim is not None:
+            mob.aim.cancel()
+            mob.aim = None
+        if getattr(room, 'motion', None) is not None:
+            room.motion.forget(mob)
+
+    def _discard_claimed(self, room, state):
+        for eid, index in room.caravan_slots.items():
+            if not state['slots'][index]['dead']:
+                continue
+            room.npcs.pop(eid, None)
+            if room.combat is not None:
+                mob = room.combat.mobs.get(eid)
+                if mob is not None and mob.alive:
+                    self._stop(room, mob)
+                    mob.alive, mob.hp = False, 0
+
+    def bind_combat(self, combat):
+        room = combat.room
+        for eid, index in getattr(room, 'caravan_slots', {}).items():
+            slot = room.caravan_state['slots'][index]
+            if slot['dead']:
+                continue
+            mob = combat.mobs.get(eid)
+            if mob is None:
+                mob = combat.mobs[eid] = mobs.Mob(eid, slot['type_id'], slot['cell'])
+            if self.is_actor(mob):
+                continue
+            mob.caravan_slot = index
+            mob.caravan_generation = room.caravan_generation
+            mob.caravan_cell = room.caravan_cell
+            mob.caravan_camel = slot['camel']
+            mob.home, mob.cell = slot['home'], slot['cell']
+            mob.hp, mob.sp, mob.ap = slot['hp'], slot['sp'], slot['ap']
+
+    def _live_state(self, row, combat, *, strict=False):
+        state = _state(row)
+        actors = {m.caravan_slot:m for m in combat.mobs.values() if self.is_actor(m)
+                  and m.caravan_generation == row['generation']}
+        for slot in state['slots']:
+            mob = actors.get(slot['slot'])
+            if slot['dead'] or mob is None:
+                continue
+            if not mob.alive or mob.hp <= 0:
+                if strict:
+                    return None  # The loot transaction must settle this death first.
+                continue
+            slot.update(cell=mob.cell, hp=mob.hp, sp=mob.sp, ap=mob.ap)
+        return state
+
+    def checkpoint(self, combat, mob):
+        """FIRST inside loot atomic; False means this slot may not drop again."""
+        if not self.is_actor(mob):
+            return True
+        if not getattr(self.store.db, '_atomic_depth', 0):
+            raise RuntimeError('Caravan loot claim requires the caller transaction')
+        row = self._read(mob.caravan_cell, lock=True)
+        if row is None or row['generation'] != mob.caravan_generation:
+            return False
+        state = _state(row)
+        index = mob.caravan_slot
+        if not 0 <= index < len(state['slots']):
+            return False
+        slot = state['slots'][index]
+        if slot['dead'] or slot['type_id'] != mob.type_id or mob.alive or mob.hp > 0:
+            return False
+        if row['state_json'] == combat.room.caravan_snapshot:
+            state = self._live_state(row, combat)
+            slot = state['slots'][index]
+        slot.update(dead=True, hp=0, cell=mob.cell, sp=mob.sp, ap=mob.ap)
+        ready = self.clock() + COOLDOWN if all(s['dead'] for s in state['slots']) else 0
+        changed = self.store.db.execute(
+            'UPDATE caravan_encounters SET state_json=?,ready_at=? '
+            'WHERE cell=? AND generation=? AND state_json=?',
+            (_dump(state), ready, mob.caravan_cell, mob.caravan_generation, row['state_json']))
+        return changed.rowcount == 1
+
+    def after_checkpoint(self, combat):
+        # No precommit cache mutation: rollback/unknown commit can safely retry.
+        if getattr(combat.room, 'caravans', None) is self:
+            self.restore_room(combat.room)
+
+    def recover_ground(self, combat, cell):
+        """Re-publish durable loot after a lost COMMIT acknowledgement.
+
+        Only this shared room/hex is read. add_to_bag deduplicates serials;
+        there is no second item creation and the original expiry is retained.
+        """
+        rows = list(self.store.db.execute(
+            'SELECT i.*,g.expires_at FROM ground g JOIN items i ON i.uniq=g.uniq '
+            'WHERE i.char_id=0 AND g.loc=? AND g.gx IS NULL AND g.gy IS NULL '
+            'AND g.cell=? AND g.expires_at>?',
+            (combat.room.loc.id, cell, time.time())))
+        if rows:
+            combat.add_to_bag(cell, rows, {r['uniq']:r['expires_at'] for r in rows})
+
+    def save_room(self, combat):
+        room = combat.room
+        if getattr(room, 'caravans', None) is not self:
+            return True
+        with storage.atomic(self.store.db):
+            row = self._read(room.caravan_cell, lock=True)
+            if (row is None or row['generation'] != room.caravan_generation
+                    or row['state_json'] != room.caravan_snapshot):
+                return False
+            state = self._live_state(row, combat, strict=True)
+            if state is None:
+                return False
+            changed = self.store.db.execute(
+                'UPDATE caravan_encounters SET state_json=? '
+                'WHERE cell=? AND generation=? AND state_json=?',
+                (_dump(state), room.caravan_cell, room.caravan_generation, row['state_json']))
+            if changed.rowcount != 1:
+                return False
+        self.after_checkpoint(combat)
+        return True

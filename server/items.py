@@ -552,7 +552,9 @@ PLAYER_GEAR_MAX_LEVEL = 17
 
 # Released quest equipment whose native models must not enter NPC retail or
 # random loot. This is not retirement or an ownership/equipping restriction.
-REWARD_ONLY_EQUIPMENT = frozenset((2185,))  # Jay's Ess ICE-2X NARO.
+ZUBERI_EQUIPMENT = frozenset(range(35836, 35841))
+# Jay's Ess ICE-2X NARO and the native Zuberi quest set.
+REWARD_ONLY_EQUIPMENT = frozenset((2185,)) | ZUBERI_EQUIPMENT
 
 # Owner-approved temporary pause, separate from retirement/confiscation.
 # Exact ordinary IDs only: native MP-40 level 9, its modifications, event
@@ -594,6 +596,9 @@ def acquisition_blocked(type_id):
         return True
     if root_of(type_id) == AMMO:
         return type_id not in player_ammunition()
+    if type_id == 5269:
+        # Restored tomb weapon only; the ordinary >17 release ceiling stays.
+        return False
     if root_of(type_id) not in (FIRE_ARM, COLD_ARM, WEAR):
         return False
     si = params_of(type_id) or {}
@@ -1162,11 +1167,13 @@ OWN_ARTICLE_PRICE.update((t, 100) for t in CRAT_TOOLS)
 # Bagira's usable Bone Knife, not the separate ritual quest object 3944.
 # The lab's daily equipment part cannot be pooled from other characters.
 # Classic UFO forms only; later Impulsoverter/event aliases are separate items.
-# Owner, 2026-12-01: the initial knife is tradable, all transformed forms
-# are personal, unsellable and retained on death. Keep repair prices intact.
+# Owner, 2026-12-02: the initial knife and every transformed form are
+# personal, unsellable and retained on death. Keep repair prices intact.
 EMITTER_KNIFE = 1547
-PERSONAL_EMITTERS = frozenset((1569, 1570, 1571, 1572))
-PERSONAL_QUEST_REWARDS = frozenset({3941, 5736, quests.LABORANT_PART}) | PERSONAL_EMITTERS
+EMITTER_HEALER = 1572
+PERSONAL_EMITTERS = frozenset((EMITTER_KNIFE, 1569, 1570, 1571, EMITTER_HEALER))
+PERSONAL_EQUIPMENT = PERSONAL_EMITTERS | frozenset((prototype.WEAPON,)) | ZUBERI_EQUIPMENT
+PERSONAL_QUEST_REWARDS = frozenset({3941, 5736, quests.LABORANT_PART}) | PERSONAL_EQUIPMENT
 QUEST_GIFTS_UNSOLD = frozenset({3914, quests.LABORANT_PART})
 
 # Things a quest asks for that fall only for it (mobs.QUEST_TIER) and that the
@@ -1271,7 +1278,12 @@ def static_info(type_id):
     ladder of a set, which a wiki table of the old system has no say in.
     """
     if item_templates.contains(type_id):
-        return item_templates.static_info(type_id)
+        info = item_templates.static_info(type_id)
+        if root_of(type_id) == HEAL:
+            import effects
+            if effects.definition(type_id) is not None:
+                info[1]['heal_time'] = 0
+        return info
     info = designed_info(type_id)
     if info:
         rec = wiki().get(type_id)
@@ -1367,7 +1379,7 @@ def static_info(type_id):
             info[1]["cost"] = OWN_ARTICLE_PRICE[type_id]
         if type_id in PERSONAL_QUEST_REWARDS:
             info[1]["exchang"] = 0
-        if type_id in PERSONAL_EMITTERS:
+        if type_id in PERSONAL_EQUIPMENT:
             info[1]['sell_mod'] = 0
         if type_id in (5736, 2189):
             # Personal intermediates: Maris's stone and Jay's Cobra amulet.
@@ -1481,7 +1493,7 @@ def static_info(type_id):
             import effects
             effect = effects.definition(type_id)
             if effect is not None:
-                info[1].update(bonus_act_time=effect['duration'],
+                info[1].update(heal_time=0, bonus_act_time=effect['duration'],
                                effects=[effects.FIRST + type_id], effects_prob=[100])
                 for field, amount in zip(("str_bonus", "dex_bonus", "sta_bonus", "per_bonus", "int_bonus"),
                                          effect['bonuses']['attribs']):

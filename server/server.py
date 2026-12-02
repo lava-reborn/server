@@ -43,6 +43,9 @@ import combat
 import craft
 import disconnected
 import encounters
+import caravans
+import transmutation
+import ufo_quests
 import device_guard
 import eden
 import eden_map
@@ -372,6 +375,7 @@ ROOMS = rooms.Rooms(MOB_TYPES)
 GMAP = rooms.GlobalMapRoom(VIEW_RADIUS)
 # The wasteland's packs, met while walking the map (encounters.py).
 ENCOUNTERS = encounters.Encounters(ROOMS)
+CARAVANS = caravans.Caravans(ROOMS, STORE)
 ONLINE = rooms.Directory()
 # Parties outlive the sockets of their members (party.py), so they are
 # kept here and not on the sessions.
@@ -1017,9 +1021,19 @@ class Session:
         self.cancel_way()
         if self.room is not None:
             self.combat.left()
+            manager = getattr(self.room, 'caravans', None)
+            if manager is not None and len(self.room.players) == 1 and self.room.combat is not None:
+                # Retry an uncommitted death before saving surviving actors.
+                rc = self.room.combat
+                for mob in list(rc.mobs.values()):
+                    if manager.is_actor(mob) and not mob.alive:
+                        combat.RoomCombat.materialize_loot(rc, mob)
+                manager.save_room(rc)
             self.room.leave(self)
             self.room = None
         ENCOUNTERS.left(self)
+        if self.on_map:
+            CARAVANS.begin_visit(self)
 
     def load_character(self, char_id):
         """Bring the selected character's numbers into memory.
@@ -1086,7 +1100,7 @@ class Session:
 
     def expire_residence(self):
         self.residence_timer = None
-        if self.closed or not self.char_id:
+        if not self.char_id or (self.closed and getattr(self, "linger", None) is None):
             return
         ch = self.character()
         retries = getattr(self, "residence_retries", 0)
@@ -1389,6 +1403,9 @@ class Session:
                         old.effective_ip = self.effective_ip
                         old.device_id = self.device_id
                         old.closed = False
+                        # Reattach the absolute status deadline as well as the
+                        # transport; a retained body never gains extra P time.
+                        old.schedule_residence()
                         old.resume_loading = True
                         old.online_counter = self.online_counter
                         old.online_names = self.online_names
@@ -1677,6 +1694,12 @@ class Session:
             # case where lenter is acknowledged (see above).
             self.send("cmdAck", res=1)
             return
+        if (not self.resume_loading and self.room is not None
+                and self in self.room.players):
+            # A repeated load acknowledgement does not enter a second time.
+            # No lenter frame: the client's already accepted LocGen is gone.
+            self.combat.resend_room(resumed=True)
+            return
         # aspd is the action-point gain per 600ms tick, amax the ceiling:
         # APManager.setAP takes both from here and nowhere else. The ceiling
         # is the card's ОД, gear included (Character.ap_ceiling), where
@@ -1685,6 +1708,9 @@ class Session:
         # entered() below fills the initial pool to it.
         if not self.resume_loading:
             destination = ROOMS.get(self.room_key())
+            # Quest-controlled inhabitants must exist before a safe entry
+            # cell is chosen and its authoritative lenter position is sent.
+            transmutation.prepare_visit(self, STORE, destination)
             combat.room_combat(destination, STORE).keep_hours()
             pending = getattr(self, '_global_entry', None)
             if pending and pending[:3] == (self.loc.id, self.gx, self.gy):
@@ -1740,7 +1766,8 @@ class Session:
         room of the pack that waylaid the player here (encounters.py)."""
         if eden.inside(self.loc):
             return travel.room_key(self.loc, self.gx, self.gy)
-        return ENCOUNTERS.room_key(self) or travel.room_key(self.loc, self.gx, self.gy)
+        return (transmutation.room_key(self) or ENCOUNTERS.room_key(self)
+                or travel.room_key(self.loc, self.gx, self.gy))
 
     def enter_room(self):
         """Join the location as a room: its inhabitants and other players
@@ -1748,6 +1775,7 @@ class Session:
         type ids come straight out of the location file; only behaviour was
         stripped. See rooms.Room.snapshot_for for the frame order."""
         self.room = ROOMS.get(self.room_key())
+        transmutation.prepare_visit(self, STORE)
         # Bosses keep the clock, not the room's company: one whose hour came
         # or went while nobody stood here arrives or leaves now, before the
         # snapshot shows the newcomer who is in (combat.RoomCombat.keep_hours).
@@ -2857,6 +2885,7 @@ class Session:
             self.gx, self.gy = self.current_pos()
         self.stop_chase()
         ENCOUNTERS.disarm(self)
+        CARAVANS.disarm(self)
         if self.arrival:
             self.arrival.cancel()
             self.arrival = None
@@ -2945,6 +2974,7 @@ class Session:
         self.arrival = loop.call_later(dist / speed, self.arrive, tx, ty)
         # A pack of the wasteland may be waiting on a cell of it.
         ENCOUNTERS.arm(self, self.gx, self.gy, tx, ty, speed)
+        CARAVANS.arm(self, self.gx, self.gy, tx, ty, speed)
         # Whoever sees us on the map gets the new vector at once, not on the
         # next heartbeat.
         GMAP.moved(self)
@@ -3755,6 +3785,10 @@ class Session:
         does keep_lent taking all of it back away from its stay_in): a
         lesson dropped by mistake is the player's to take again at once.
         """
+        if quest.type in ufo_quests.QUESTS and not ufo_quests.available(self, quest, STORE):
+            return False
+        if quest.type == transmutation.EXCAVATION and not transmutation.available(self):
+            return False
         if quest.type in quests.BOER_RECOVERY_SERVICES and (not self.char_id
                 or quests.boer_recovery_plan(
                     STORE, self.char_id, quest.type, self.inv.bag_pieces()) is None):
@@ -4219,7 +4253,14 @@ class Session:
             self.count_bag()
 
     def cmd_q_st(self, p):
-        self.quest_write(self.take_quest, p)
+        had_transmutation = bool(self.char_id and STORE.has_quest(
+            self.char_id, transmutation.TRANSMUTATION))
+        try:
+            self.quest_write(self.take_quest, p)
+        finally:
+            # Accepted quest state survives a lost ACK. The new scene must
+            # still leave its old membership and activate on the next lenter.
+            transmutation.refresh_after_take(self, STORE, had_transmutation)
 
     def take_quest(self, p):
         """Take a quest: q_idx is a position in the NPC's give_quests, not a type.
@@ -4349,8 +4390,17 @@ class Session:
                    and row["type"] in quests.LABORANT_RECIPES)
         lab_access = bool(row and row["char_id"] == self.char_id
                           and row["type"] in quests.LABORANT_QUESTS)
-        committed = self.quest_write(self.hand_in_quest, p,
-                                    clan_first=base is not None or gold_site is not None or lab_access)
+        astro_room = (self.room if row and row["char_id"] == self.char_id
+                      and row["type"] == transmutation.EXCAVATION else None)
+        try:
+            committed = self.quest_write(self.hand_in_quest, p,
+                                        clan_first=base is not None or gold_site is not None or lab_access)
+        finally:
+            # Reconcile durable shared state even when post-COMMIT ACK delivery
+            # fails or the sender disconnects. Rollback keeps the site visible.
+            manager = getattr(astro_room, 'caravans', None)
+            if manager is not None:
+                manager.restore_room(astro_room)
         if committed and base is not None and STORE.quest(q_id) is None:
             # Other sessions' frames must follow COMMIT, just like the
             # payer's buffered quest ACK. No stale treasury on rollback.
@@ -4424,6 +4474,14 @@ class Session:
         if not quest or npc_type not in quest.take:
             self.send("cmdAck", res=RES_WRONG_NPC)
             return
+        # Recheck the whole UFO entitlement under quest_write's character
+        # lock: an old journal is not another knife or another conversion.
+        if quest.type in ufo_quests.QUESTS:
+            why = ufo_quests.refusal(self, quest, STORE, int(p.get("mob", 0)))
+            if why:
+                self.send("cmdAck", res=RES_NOT_AVAILABLE)
+                self.answer(why)
+                return
         if not self.base_entry_allowed(quest):
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             self.answer("В бункер могут входить только участники клана, оплатившего аренду этой базы.")
@@ -4495,6 +4553,17 @@ class Session:
         if not quest.repeatable and STORE.quest_done(self.char_id, quest.type):
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             self.answer("Это задание уже выполнено этим персонажем. Повторная награда недоступна.")
+            return
+        if (quest.type == transmutation.TRANSMUTATION
+                and (self.skill_level() < transmutation.QUEST_LEVEL
+                     or not STORE.quest_done(self.char_id, transmutation.ENTRANCE))):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Трансмутация доступна с 15-го уровня после активации устройства.")
+            return
+        if (quest.type == transmutation.TRANSMUTATION and quest.done_for_today(
+                STORE.quests_done_since(self.char_id, self.day_start(), [quest.type]))):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Трансмутация доступна один раз в сутки.")
             return
         # A warehouse box's row: the hand-in asks the holders' gate again
         # (holdings.box_refusal) -- a member who took it at half past seven
@@ -4665,6 +4734,13 @@ class Session:
                 self.send("cmdAck", res=RES_NOT_AVAILABLE)
                 self.answer("Награда недоступна: проверьте владение складом, права и срок членства в клане.")
                 return
+        # Last refusal before the shared CAS: rewards/history below are in
+        # this same quest_write transaction; a failed reward rolls it all back.
+        if quest.type == transmutation.EXCAVATION and not transmutation.claim(
+                self, STORE, int(p.get("mob", 0))):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Эта астроблема уже исследована или недоступна.")
+            return
         # A craftsman's step changes the mod, not the wear (setcraft.py), and
         # so does a gun's upgrade or a knife's sharpening, the gun's rounds
         # given back first (craft.py).

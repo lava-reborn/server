@@ -622,6 +622,10 @@ class Mail:
                 # A returned offer is the seller's own goods coming back: a parcel,
                 # not a sale (rmvml has zeroed the asking price by then).
                 offer = row["type"] in (TRADE, TRADE_EXPRESS) and not row["returned"]
+                if offer and any(s['type_id'] in items.PERSONAL_EQUIPMENT for s in snaps):
+                    self.ack(RES_REFUSED)
+                    self.sess.answer("Персональный предмет нельзя выкупить. Откажитесь от предложения, чтобы вернуть его владельцу.")
+                    return
                 afro, gold = row["afro"], row["gold"]
                 if offer and (owner["afro"] < afro or owner["gold"] < gold):
                     self.ack(RES_OK)

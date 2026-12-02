@@ -285,6 +285,33 @@ class PrototypeRoute(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(self.finish(qid), [0])
         self.assertFalse(self.store.quest_done(cid, prototype.ASSEMBLY))
 
+    async def test_thirty_actual_shots_break_prototype_independently_of_random_wear(self):
+        f = self.s.combat
+        self.s.char.set_skill(progression.SHOOTING, 13)
+        fields = inventory.new_fields(prototype.WEAPON)
+        root = fields.pop('root')
+        fields.update(slot=inventory.PRIMARY, ammo_type=6098, ammo_count=30)
+        row = self.store.create_item(self.s.char_id, prototype.WEAPON, root, **fields)
+        with patch.object(combat.Fighter, 'schedule_action') as schedule:
+            f.use_fire(dict(obj=inventory.oid_of(row), target='00000008'))
+        self.assertTrue(schedule.called)
+        pending = schedule.call_args.args[5:]
+        with patch.object(self.case.rc, 'burst', return_value=(0, 0, 0, False)) as burst, \
+                patch.object(combat, 'round_wear', side_effect=AssertionError('No random Prototype wear')):
+            for remaining in range(29, -1, -1):
+                f.ap = 30
+                f.fire_now(*pending)
+                current = self.store.item(row['uniq'])
+                self.assertEqual((current['brk'], current['ammo_count'], f.ap),
+                                 (remaining, remaining, 0))
+            # Even fresh ammunition cannot make the broken weapon fire again.
+            self.store.update_item(row['uniq'], ammo_count=1)
+            f.ap = 30
+            f.fire_now(*pending)
+        self.assertEqual(burst.call_count, 30)
+        current = self.store.item(row['uniq'])
+        self.assertEqual((current['brk'], current['ammo_count'], f.ap), (0, 1, 30))
+
 
 class PrototypeRules(unittest.TestCase):
     def test_critical_uses_rifle_basis_gear_and_buffs_but_never_specialization(self):
@@ -328,10 +355,10 @@ class PrototypeRules(unittest.TestCase):
 
     def test_retention_exchange_and_strict_shooting(self):
         si = items.params_of(prototype.WEAPON)
-        self.assertEqual(si['exchang'], 1)
+        self.assertEqual(si['exchang'], 0)
         self.assertFalse(si.get('quest'))
-        self.assertTrue(barter.tradable(prototype.WEAPON))
-        self.assertTrue(gold_trade.auctionable(prototype.WEAPON))
+        self.assertFalse(barter.tradable(prototype.WEAPON))
+        self.assertFalse(gold_trade.auctionable(prototype.WEAPON))
         self.assertEqual(auction.meta(prototype.WEAPON), (items.FIRE_ARM, 6, 13, 'Прототип'))
         for t in (prototype.WEAPON, *prototype.PARTS):
             self.assertFalse(combat.drops_on_death(t))

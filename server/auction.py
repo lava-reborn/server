@@ -287,7 +287,11 @@ def sweep(store, directory, now=None):
     now = time.time() if now is None else now
     for lot in store.auction_due(now):
         name = meta(lot["type_id"])[3]
-        if items.acquisition_blocked(lot["type_id"]):
+        if lot["type_id"] in items.PERSONAL_EQUIPMENT:
+            letters = refund(lot, "Предмет стал персональным.") + give_back(
+                lot, "Аукцион: «%s» снят с продажи" % name,
+                "Предмет стал персональным и возвращается владельцу.")
+        elif items.acquisition_blocked(lot["type_id"]):
             reason = (items.WEAPON_UNAVAILABLE if items.weapon_use_error(lot['type_id'])
                       else "Оружие и броня выше 17 уровня временно недоступны.")
             letters = refund(lot, "Предмет временно недоступен.") + give_back(
@@ -546,7 +550,8 @@ class Auction:
         if lot is None:
             return RES_NO_LOT, None
         kind = _int(p.get("type"), -1)
-        if kind != TAKEOFF and items.acquisition_blocked(lot["type_id"]):
+        if kind != TAKEOFF and (items.acquisition_blocked(lot["type_id"])
+                                or lot["type_id"] in items.PERSONAL_EQUIPMENT):
             return RES_REFUSED, None
         if kind == BID:
             return self.bid(lot, _int(p.get("amount"), 0))

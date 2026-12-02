@@ -441,6 +441,13 @@ CREATE TABLE IF NOT EXISTS eden_palm_state (
     respawn_at REAL NOT NULL,
     PRIMARY KEY (loc, home_cell, mob_type)
 );
+CREATE TABLE IF NOT EXISTS caravan_encounters (
+    cell TEXT PRIMARY KEY,
+    generation TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    state_json TEXT NOT NULL,
+    ready_at REAL NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS boss_kills (
     -- A boss that keeps the hours (server/bosses.py), killed in its window,
     -- is gone until the next one (combat.RoomCombat.keep_hours). Kept in
@@ -761,6 +768,9 @@ CHARACTER_COLUMNS = [
     # does not write it; the purchase writes it with the purse
     # (Store.buy_trophy_place).
     ("trophy_places", "INTEGER NOT NULL DEFAULT 0"),
+    # Last PvP trophy dropped by this victim, independent of its later fate.
+    # Character.save does not overwrite this server-owned cooldown.
+    ("trophy_drop_at", "REAL NOT NULL DEFAULT 0"),
     # The Settings box «Запретить другим игрокам приглашать меня в клан»
     # (clans.py): 1 is fellow;reg=16777215 on the wire, 0 accepts. Only a
     # character in no clan has it on; founding or joining one clears it.
@@ -790,6 +800,9 @@ ACCOUNT_COLUMNS = [
 # and NULL for an entry the collection only keeps.
 TROPHY_COLUMNS = [
     ("shown", "INTEGER"),
+    # Only new PvP trophies reserve their first pickup. Legacy/circulated
+    # trophies stay unrestricted; pickup clears this in the same transaction.
+    ("pickup_until", "REAL NOT NULL DEFAULT 0"),
 ]
 
 # char_id is updatable too: an item picked out of a loot bag keeps its
@@ -805,6 +818,10 @@ class _Stale(Exception):
     def __init__(self, uniq):
         super().__init__(uniq)
         self.uniq = uniq
+
+
+class TrophyReserved(ValueError):
+    """The finisher still has exclusive first pickup of a ground trophy."""
 
 
 class _Answered(Exception):
@@ -843,6 +860,7 @@ def migrate(db):
     for row in orphans:
         seed_stats(db, row["id"])
     db.commit()
+    run_once(db, "trophy-drop-cooldown-2026-12-02", preserve_trophy_drop_times)
     run_once(db, "maghrib-festival-personal-token-2026-11-30", preserve_maghrib_festival)
     run_once(db, "laborant-warehouse-cycle-2026-12-02", preserve_laborant_cycle)
     run_once(db, "heal-relink-2026-09-23", relink_heals)
@@ -944,6 +962,16 @@ def restore_spec_access(db):
     db.executemany('INSERT INTO char_spec_access (char_id, unlocked_mask, opened_count)'
                    ' VALUES (?, 0, ?) ON CONFLICT (char_id) DO NOTHING',
                    list(access.items()))
+
+
+def preserve_trophy_drop_times(db):
+    """Recent known kills count at upgrade; old trophies are never relocked."""
+    recent = db.execute(
+        "SELECT victim_id, MAX(killed_at) AS last_drop FROM trophies"
+        " WHERE killed_at > ? GROUP BY victim_id", (int(time.time()) - 3600,)).fetchall()
+    db.executemany("UPDATE characters SET trophy_drop_at = ? WHERE id = ?"
+                   " AND trophy_drop_at < ?",
+                   [(r["last_drop"], r["victim_id"], r["last_drop"]) for r in recent])
 
 
 def ran(db, name):
@@ -2404,12 +2432,21 @@ class Store:
         if int(char_id) <= 0 or len(serials) != len(set(serials)):
             raise ValueError("invalid ground pickup")
         with storage.atomic(self.db):
+            now = time.time()
             for u in serials:
                 hit = self.db.execute(
-                    "UPDATE items SET char_id = ?, slot = ? WHERE uniq = ? AND char_id = 0",
-                    (int(char_id), int(slot), u)).rowcount
+                    "UPDATE items SET char_id = ?, slot = ? WHERE uniq = ? AND char_id = 0"
+                    " AND NOT EXISTS (SELECT 1 FROM trophies WHERE uniq = ?"
+                    " AND killer_id <> ? AND pickup_until > ?)",
+                    (int(char_id), int(slot), u, u, int(char_id), now)).rowcount
                 if hit != 1:
+                    rec = self.trophy(u)
+                    if rec and rec["killer_id"] != int(char_id) and rec["pickup_until"] > now:
+                        raise TrophyReserved(u)
                     raise ValueError("ground item %d is no longer available" % u)
+                # This is permanent: subsequent death/drop never reserves it again.
+                self.db.execute("UPDATE trophies SET pickup_until = 0 WHERE uniq = ?"
+                                " AND pickup_until <> 0", (u,))
                 self.db.execute("DELETE FROM ground WHERE uniq = ?", (u,))
 
     def sweep_ground(self, uniqs, loot_owner):
@@ -3181,6 +3218,26 @@ class Store:
                             % (", ".join(cols), ", ".join("?" * len(cols))),
                             [int(uniq)] + [rec[c] for c in TROPHY_FIELDS])
         return self.item(uniq)
+
+    def create_pvp_trophy(self, char_id, slot, type_id, root, rec, repeat, protection, *, now=None):
+        """Claim the victim's hour and create its reserved trophy atomically.
+
+        The conditional victim update serializes competing killers on both
+        databases. Deleting/registering/transferring the trophy cannot undo it.
+        """
+        # killed_at is an integer for the native annotation, not a deadline.
+        now = float(rec["killed_at"] if now is None else now)
+        with storage.atomic(self.db):
+            hit = self.db.execute(
+                "UPDATE characters SET trophy_drop_at = ? WHERE id = ?"
+                " AND (trophy_drop_at = 0 OR trophy_drop_at <= ?)",
+                (now, int(rec["victim_id"]), now - int(repeat))).rowcount
+            if hit != 1:
+                return None
+            row = self.create_trophy(char_id, slot, type_id, root, rec)
+            self.db.execute("UPDATE trophies SET pickup_until = ? WHERE uniq = ?",
+                            (now + int(protection), row["uniq"]))
+        return row
 
     def trophies_of(self, owner):
         """The collection: every registered trophy of a character, oldest

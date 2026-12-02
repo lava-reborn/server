@@ -219,6 +219,20 @@ class Residence(unittest.TestCase):
             self.assertTrue(timer.cancelled())
         asyncio.run(flow())
 
+    def test_expiry_while_retained_offline_body_does_not_discard_deadline(self):
+        async def flow():
+            self.status(1, .02)
+            self.s.schedule_residence()
+            self.s.closed = True
+            self.s.linger = NS()  # server-owned retained-body marker
+            await asyncio.sleep(.07)
+            self.assertTrue(self.s.closed)
+            self.assertEqual(self.ch.premium, 0)
+            self.assertEqual(self.store.character(self.cid)["premium"], 0)
+            self.assertEqual(self.ch.max_weight(), 40000)
+            self.assertIsNone(self.s.residence_timer)
+        asyncio.run(flow())
+
     def test_expiry_database_failure_retries_with_backoff_and_recovers(self):
         async def flow():
             self.status(1,-1)

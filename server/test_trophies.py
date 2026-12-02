@@ -1,9 +1,8 @@
 """Trophies and «Навык бойца»: the owner's rules of 2026-09-25.
 
-  * «обязательно падает трофей, если убивший ниже лвл-ом или одинакового»
-    -- a player killed by a player at their level or below leaves a trophy,
-    always, in the bag the death leaves; a stronger killer gets none, and a
-    mob's kill none either;
+  * A PvP victim at most two levels below the killer leaves a trophy,
+    at most once per victim per hour. The finisher owns first pickup for
+    fifteen minutes; a mob's kill leaves none.
   * «навык бойца качается, если убить кого-то, получить с него трофей и
     сдать» -- the kill pays no fighter's skill any more; registering the
     trophy at a registrar (the butchers of Вади-Хальфа, «Мясники», location
@@ -79,9 +78,9 @@ T0 = 1_790_000_000          # a fixed moment: 2026-09-21 14:13:20 UTC
 if trophies is None:
     fails.append("no trophies module")
 else:
-    check("a trophy falls for a killer at the victim's level or below, never above",
-          [trophies.falls(k, v) for k, v in ((0, 0), (3, 5), (7, 7), (5, 4), (1, 0))],
-          [True, True, True, False, False])
+    check("a trophy's victim can be up to two levels below the killer",
+          [trophies.falls(k, v) for k, v in ((0, 0), (3, 5), (7, 7), (5, 4), (5, 3), (5, 2))],
+          [True, True, True, True, True, False])
     check("the original's names", [trophies.name_of(t) for t in (EAR, FINGER, SCALP, SKULL, HAND)],
           ["Ухо", "Палец", "Скальп", "Череп", "Кисть"])
     check("the fee is the trophy's price, as the registration window draws it",
@@ -403,21 +402,27 @@ except Exception:
 # Exhaust every integer draw, including all boundaries, without sampling noise.
 # Level 5 reproduces the report of fingers only; newcomers and veterans must
 # have the same distribution. Only the source of randomness is replaced.
+draw_time = time.time() + trophies.DROP_REPEAT
 for level in (0, 5, 20):
     killer = SimpleNamespace(level=level, store=st,
                              sess=SimpleNamespace(char_id=K, nick="Killer", say=Mock()))
-    victim = SimpleNamespace(level=level, rc=Mock(),
+    victim = SimpleNamespace(level=level, rc=Mock(place=(100, None, None), heir=None),
                              sess=SimpleNamespace(char_id=V, nick="Victim", pos=42))
     parts, records_ok, bags_ok = [], [], []
-    with patch.object(trophies, "random") as draw:
+    with patch.object(trophies, "random") as draw, patch.object(trophies.time, "time") as clock:
         draw.randrange.side_effect = range(100)
         for _ in range(100):
+            # Each independent eligible kill is an hour after the last.
+            clock.return_value = draw_time
+            draw_time += trophies.DROP_REPEAT
             row = trophies.drop(killer, victim, combat.LOOT_OWNER, BAG)
             parts.append(row["type_id"])
             rec = st.trophy(row["uniq"])
             records_ok.append((rec["type_id"], rec["killer_lvl"], rec["victim_lvl"],
                                rec["kills"]) == (row["type_id"], level, level, 1))
-            bags_ok.append(victim.rc.add_to_bag.call_args.args == (42, [row]))
+            args = victim.rc.add_to_bag.call_args.args
+            bags_ok.append(args[:2] == (42, [row]) and
+                           args[2] == {row["uniq"]: clock.return_value + combat.LOOT_LIFETIME})
         check("level %d: all five parts, ear 40%%, finger 30%%, scalp 18%%,"
               " hand 10%%, skull 2%%" % level, Counter(parts),
               {EAR: 40, FINGER: 30, SCALP: 18, HAND: 10, SKULL: 2})
@@ -426,7 +431,7 @@ for level in (0, 5, 20):
     check("  ..each part is recorded with the actual levels and put in the death bag",
           (all(records_ok), all(bags_ok), victim.rc.add_to_bag.call_count),
           (True, True, 100))
-    killer.level = level + 1
+    killer.level = level + 3
     with patch.object(trophies, "random") as draw:
         victim.rc.reset_mock()
         check("  ..a stronger killer gets no trophy and makes no rarity draw",
@@ -957,7 +962,10 @@ try:
     check("  ..his own show (target 0) is his, empty; a creature has none",
           (show(q)[1], show(q, rooms.FIRST_NPC_ID)), ([NOBODY] * S, (["ss_ack"], [])))
 
-    # === kill 2: the same pair within the hour ====================================
+    # Advance the victim's drop cooldown only: registration timestamps below
+    # deliberately stay inside their own hour to exercise the separate rep gate.
+    with_store(lambda s: s.save_character_state(Q, trophy_drop_at=int(time.time()) - trophies.DROP_REPEAT))
+    # === kill 2: the same pair, registered within the hour ========================
     seen_h, seen_q, cell = kill(h, q, QP)
     rows = db_rows("SELECT * FROM trophies WHERE registered_at IS NULL")
     check("the same victim again: a second ear", [(r["type_id"], r["killer_id"], r["victim_id"])
@@ -1017,6 +1025,7 @@ try:
     PACK = "Шакалы"
     pack = with_store(lambda s: s.clan_create(Q, PACK, "шакалы-трофей", "",
                                               (Q,) + tuple(s.money(Q))))
+    with_store(lambda s: s.save_character_state(Q, trophy_drop_at=int(time.time()) - trophies.DROP_REPEAT))
     seen_h, seen_q, cell = kill(h, q, QP)
     rows = db_rows("SELECT * FROM trophies WHERE registered_at IS NULL")
     T3 = rows[0]["uniq"] if rows else 0
@@ -1137,18 +1146,19 @@ try:
     leave(h)
     leave(q)
 
-    def level_one(s):
-        s.save_stats(H, [("skill", 0, 1, 0, progression.skill_xp_max(1))])
-        s.save_character_state(H, level=1)
+    def level_three(s):
+        s.save_stats(H, [("skill", 0, 3, 0, progression.skill_xp_max(3))])
+        s.save_character_state(H, level=3)
         s.save_character_state(Q, hp=1, sp=0)
-    with_store(level_one)
+        s.save_character_state(Q, trophy_drop_at=int(time.time()) - trophies.DROP_REPEAT)
+    with_store(level_three)
     h = Client(connect())
     come_back(h, CRED["hunter"])
     q = Client(connect())
     come_back(q, CRED["quarry"])
     n_before = trophy_count()
     seen_h, seen_q, cell = kill(h, q, QP)
-    check("the hunter, a level above, kills the quarry", [p for n, p in seen_q
+    check("the hunter, three levels above, kills the quarry", [p for n, p in seen_q
                                                           if n == "lch" and "dead" in p],
           [{"dead": 0}])
     check("  ..and no trophy falls: none written, none on the ground, nothing said",

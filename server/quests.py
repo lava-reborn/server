@@ -1154,9 +1154,10 @@ def check_items(table=None):
 # intact. Both taking and handing in call acquisition_blocked before writes.
 # 943-947 award Paladin components; 960-964 assemble the five armour pieces.
 TEMPORARILY_DISABLED_QUESTS = frozenset(range(943, 948)) | frozenset(range(960, 965))
-# Owner's temporary closure of all masters' quests on the mountain trails
-# (locations 599, 624, 625). Keep NPCs, definitions and journal ids intact;
-# gating the native types also covers generated disassembly/crafting rows.
+# Owner's temporary closure of masters' crafting on the mountain trails
+# (locations 599, 624, 625). The 28 native salvage services alone reopened
+# with caravan broken-weapon loot (owner, 2026-12-02); keep other rows closed.
+MOUNTAIN_SALVAGE_QUESTS = frozenset(range(10500, 10528))
 DISABLED_MOUNTAIN_TRAIL_NPCS = frozenset((238, 239, 242, 243, 244, 246,
                                          247, 249, 730, 732, 733))
 # Preserve lesson definitions and journal ids, but close all paid academy XP.
@@ -1183,14 +1184,15 @@ def acquisition_blocked(quest):
     Keep rows and journal instances intact so cancelling stays possible.
     Block the whole mixed reward rather than silently deleting a prize.
     """
-    if (quest.type in TEMPORARILY_DISABLED_QUESTS or quest.type in DISABLED_ACADEMY_LESSONS
-            or quest.type in REPLACED_WAREHOUSE_REWARDS
-            or DISABLED_MOUNTAIN_TRAIL_NPCS.intersection(quest.give)
-            or DISABLED_MOUNTAIN_TRAIL_NPCS.intersection(quest.take)):
-        return True
-    import items
     import craft
     recipe = craft.rows().get(quest.type, {})
+    mountain = (DISABLED_MOUNTAIN_TRAIL_NPCS.intersection(quest.give)
+                or DISABLED_MOUNTAIN_TRAIL_NPCS.intersection(quest.take))
+    salvage = quest.type in MOUNTAIN_SALVAGE_QUESTS and recipe.get('family') == 'salvage'
+    if (quest.type in TEMPORARILY_DISABLED_QUESTS or quest.type in DISABLED_ACADEMY_LESSONS
+            or quest.type in REPLACED_WAREHOUSE_REWARDS or (mountain and not salvage)):
+        return True
+    import items
     if recipe.get("family") in ("upgrade", "knife") and any(
             items.upgrade_blueprint_blocked(t) for t, _n, _mobs in quest.objs):
         return True

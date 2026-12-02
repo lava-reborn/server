@@ -1,0 +1,448 @@
+"""Bounded headless caravan lifecycle tests: native scenes and real SQLite."""
+import json
+import random
+from types import SimpleNamespace as NS
+import unittest
+from unittest.mock import patch
+
+import accounts
+import caravans
+import combat
+import mobs
+import rooms
+import storage
+import world
+
+MARKS = {'6001,1707':'maghrib_8', '5903,1830':'slavers_12',
+         '5887,1975':'military_16', '6146,1953':'special_18'}
+CELL = (6001,1707)
+
+
+class Session:
+    def __init__(self, manager, cell=CELL, char_id=1):
+        self.manager, self.char_id = manager, char_id
+        self.closed, self.on_map = False, True
+        self.leg = None
+        self.position = (cell[0]+.2,cell[1]+.5)
+        self.met = []
+
+    def current_pos(self):
+        return self.position
+
+    def live_cell(self):
+        return self.pos
+
+    def meet(self, loc_id, pos, gx, gy):
+        self.manager.disarm(self)
+        self.on_map = False
+        self.pos = pos
+        self.met.append((loc_id,pos,gx,gy))
+
+
+class Handle:
+    def __init__(self, when, callback, args):
+        self.when_value, self.callback, self.args = when, callback, args
+        self.cancelled = False
+
+    def cancel(self):
+        self.cancelled = True
+
+
+class ClockLoop:
+    def __init__(self):
+        self.now, self.handles = 0., []
+
+    def time(self):
+        return self.now
+
+    def call_later(self, delay, callback, *args):
+        handle = Handle(self.now+delay, callback, args)
+        self.handles.append(handle)
+        return handle
+
+    def fire(self, handle):
+        self.now = max(self.now,handle.when_value)
+        if not handle.cancelled:
+            handle.callback(*handle.args)
+
+
+class Rolls:
+    def __init__(self, values):
+        self.values, self.calls = iter(values), 0
+
+    def random(self):
+        self.calls += 1
+        return next(self.values)
+
+
+class CountRandom(random.Random):
+    def __init__(self, count):
+        super().__init__(97)
+        self.count = count
+
+    def choice(self, values):
+        return self.count
+
+
+class Caravans(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.store = accounts.Store.temporary()
+        self.now = 1234567.
+        self.rooms = rooms.Rooms(world.mob_types())
+        self.manager = caravans.Caravans(self.rooms,self.store,marks=MARKS,
+            clock=lambda:self.now,placement_rng=CountRandom(2))
+
+    async def asyncTearDown(self):
+        for sess in list(self.manager.armed):
+            self.manager.disarm(sess)
+        self.store.db.close()
+
+    def start(self, cell=CELL, char_id=1):
+        sess = Session(self.manager,cell,char_id)
+        room = self.manager.start(sess,cell)
+        self.assertIsNotNone(room)
+        rc = combat.room_combat(room,self.store)
+        rc.published = []
+        rc.add_to_bag = lambda *args:rc.published.append(args)
+        return sess,room,rc
+
+    def row(self, cell=CELL):
+        return self.manager._read('%d,%d'%cell)
+
+    def kill(self, rc, mob):
+        mob.alive, mob.hp = False, 0
+        return combat.RoomCombat.materialize_loot(rc,mob)
+
+    def fixed_loot(self, rc):
+        def drop(mob):
+            return [self.store.create_item(0,4881,3,count=1)]
+        rc.drop_loot = drop
+
+    async def test_one_shared_research_site_claim_is_atomic_and_survives_reopen(self):
+        sess, room, rc = self.start()
+        eid = room.caravan_astroblema
+        self.assertEqual(sum(n.type_id == caravans.ASTROBLEMA for n in room.npcs.values()), 1)
+        self.assertNotIn(eid, rc.mobs)
+        site = room.npcs[eid]
+        self.assertNotIn(site.cell, room.loc.obstacles)
+        self.assertNotIn(site.cell, {m.cell for m in rc.mobs.values()})
+        self.assertFalse(self.manager.astroblema_available(room, eid+1))
+        with self.assertRaises(RuntimeError):
+            self.manager.claim_astroblema(room, eid)
+        with self.assertRaisesRegex(ValueError, 'quest rollback'):
+            with storage.atomic(self.store.db):
+                self.assertTrue(self.manager.claim_astroblema(room, eid))
+                raise ValueError('quest rollback')
+        self.assertTrue(self.manager.astroblema_available(room, eid))
+        with storage.atomic(self.store.db):
+            self.assertTrue(self.manager.claim_astroblema(room, eid))
+            self.assertFalse(self.manager.claim_astroblema(room, eid))
+        self.assertEqual(self.row()['ready_at'], 0)
+        self.manager.restore_room(room)
+        self.assertNotIn(eid, room.npcs)
+        reopened = rooms.Rooms(world.mob_types())
+        manager = caravans.Caravans(reopened, self.store, marks=MARKS)
+        restored = reopened.get(room.key)
+        self.assertFalse(manager.astroblema_available(restored))
+        self.assertFalse(any(n.type_id == caravans.ASTROBLEMA for n in restored.npcs.values()))
+
+    async def test_no_permanent_spawn_on_mark_or_private_room(self):
+        room = self.rooms.get(world.pack(*CELL))
+        self.assertFalse(any(n.type_id in caravans.placement.CAMEL_TYPES for n in room.npcs.values()))
+        self.assertIsNone(self.row())
+        self.start()
+        private = self.rooms.get((world.pack(*CELL),'encounter',1))
+        self.assertFalse(hasattr(private,'caravans'))
+        self.assertFalse(any(n.type_id in caravans.placement.CAMEL_TYPES for n in private.npcs.values()))
+
+    async def test_each_kind_one_or_two_camels_and_one_chief_total(self):
+        for cell_text, kind in MARKS.items():
+            cell = tuple(map(int,cell_text.split(',')))
+            for count in (1,2):
+                with self.subTest(kind=kind,camels=count):
+                    self.manager.placement_rng = CountRandom(count)
+                    sess, room, rc = self.start(cell)
+                    actors = [m for m in rc.mobs.values() if self.manager.is_actor(m)]
+                    camel, guards, chief = caravans.KINDS[kind]
+                    self.assertEqual(sum(m.type_id == camel for m in actors),count)
+                    self.assertEqual(sum(m.type_id == chief for m in actors),1)
+                    self.assertEqual(sum(self.manager.is_guard(m) for m in actors),len(guards)*count+1)
+                    self.assertEqual(len(actors),(1+len(guards))*count+1)
+                    level = {'maghrib_8':8,'slavers_12':12,'military_16':16,'special_18':18}[kind]
+                    for mob in actors:
+                        self.assertEqual(mob.level,level+2 if mob.type_id == chief else level)
+                        self.assertEqual((mob.hp,mob.sp,mob.ap),
+                            (mobs.stats(mob.type_id).hp_max,mobs.stats(mob.type_id).sp_max,mobs.stats(mob.type_id).ap_max))
+                    # Delete only this isolated test row to exercise the other size.
+                    self.store.db.execute('DELETE FROM caravan_encounters WHERE cell=?',(cell_text,))
+                    self.store.db.commit()
+
+    async def test_two_players_share_normal_room_and_existing_actor_ids(self):
+        first, room, rc = self.start()
+        room.players[first] = True
+        ids = set(room.npcs)
+        raw = self.row()['state_json']
+        second = Session(self.manager,char_id=2)
+        shared = self.manager.start(second,CELL)
+        self.assertIs(shared,room)
+        self.assertEqual(set(room.npcs),ids)
+        self.assertEqual(self.row()['state_json'],raw)
+        self.assertNotEqual(first.pos,second.pos)
+        self.assertIs(room.caravans,self.manager)
+        self.assertIs(self.rooms.caravans,self.manager)
+        self.assertFalse(getattr(room,'ambush',None))
+
+    async def test_live_vitals_and_confirmed_death_survive_reopen(self):
+        sess, room, rc = self.start()
+        first, other = list(rc.mobs.values())[:2]
+        other.hp -= 17
+        other.sp -= 11
+        other.ap = 4
+        self.fixed_loot(rc)
+        self.kill(rc,first)
+        self.assertTrue(self.manager.save_room(rc))
+        reopened = rooms.Rooms(world.mob_types())
+        manager = caravans.Caravans(reopened,self.store,marks=MARKS,clock=lambda:self.now)
+        restored = reopened.get(room.key)
+        manager.restore_room(restored)
+        new_rc = combat.room_combat(restored,self.store)
+        manager.bind_combat(new_rc)
+        self.assertFalse(any(m.caravan_slot == first.caravan_slot for m in new_rc.mobs.values()))
+        survivor = next(m for m in new_rc.mobs.values() if m.caravan_slot == other.caravan_slot)
+        self.assertEqual((survivor.hp,survivor.sp,survivor.ap),(other.hp,other.sp,4))
+        self.assertEqual(len(self.store.on_ground(0)),1)
+        manager.restore_room(restored)
+        self.assertEqual((survivor.hp,survivor.sp,survivor.ap),(other.hp,other.sp,4))
+
+    async def test_claim_item_and_ground_rollback_together_then_exactly_one_retry(self):
+        sess, room, rc = self.start()
+        mob = next(iter(rc.mobs.values()))
+        before = self.row()['state_json']
+        self.fixed_loot(rc)
+        original = self.store.lay_down
+        def failed(*args):
+            original(*args)
+            raise RuntimeError('ground write fault')
+        with patch.object(self.store,'lay_down',failed):
+            with self.assertRaisesRegex(RuntimeError,'ground write fault'):
+                self.kill(rc,mob)
+        self.assertEqual(self.row()['state_json'],before)
+        self.assertEqual(self.store.on_ground(0),[])
+        self.assertEqual(self.store.items_of(0),[])
+        self.assertFalse(getattr(mob,'_loot_materialized',False))
+        self.kill(rc,mob)
+        self.kill(rc,mob)
+        self.assertEqual(len(self.store.on_ground(0)),1)
+        self.assertTrue(json.loads(self.row()['state_json'])['slots'][mob.caravan_slot]['dead'])
+
+    async def test_unknown_durable_commit_retry_does_not_duplicate_loot(self):
+        sess, room, rc = self.start()
+        mob = next(iter(rc.mobs.values()))
+        self.fixed_loot(rc)
+        db, raw = self.store.db, self.store.db._db
+        class CommitLost:
+            def __getattr__(self, name):
+                return getattr(raw,name)
+            def commit(proxy):
+                raw.commit()
+                if getattr(db,'_atomic_depth',0):
+                    raise OSError('commit ACK lost')
+        with patch.object(db,'_db',CommitLost()):
+            with self.assertRaises(storage.CommitError):
+                self.kill(rc,mob)
+        self.assertEqual(len(self.store.on_ground(0)),1)
+        self.assertFalse(getattr(mob,'_loot_materialized',False))
+        self.kill(rc,mob)
+        self.assertEqual(len(self.store.on_ground(0)),1)
+        self.assertTrue(getattr(mob,'_loot_materialized',False))
+        visible = [r for cell, rows, until in rc.published for r in rows]
+        self.assertEqual(len(visible), 1)
+        self.assertEqual(visible[0]['uniq'], self.store.on_ground(0)[0]['uniq'])
+
+    async def test_duplicate_slot_and_stale_generation_cannot_claim(self):
+        sess, room, rc = self.start()
+        mob = next(iter(rc.mobs.values()))
+        self.fixed_loot(rc)
+        self.kill(rc,mob)
+        with storage.atomic(self.store.db):
+            self.assertFalse(self.manager.checkpoint(rc,mob))
+        mob.caravan_generation = 'stale'
+        with storage.atomic(self.store.db):
+            self.assertFalse(self.manager.checkpoint(rc,mob))
+        self.assertEqual(len(self.store.on_ground(0)),1)
+        with self.assertRaisesRegex(RuntimeError,'caller transaction'):
+            self.manager.checkpoint(rc,mob)
+        self.assertTrue(self.manager.checkpoint(NS(),NS()))
+
+    async def test_cooldown_only_after_last_death_other_cells_independent_exact_boundary(self):
+        sess, room, rc = self.start()
+        self.fixed_loot(rc)
+        actors = list(rc.mobs.values())
+        self.kill(rc,actors[0])
+        self.assertEqual(self.row()['ready_at'],0)
+        for mob in actors[1:]:
+            self.kill(rc,mob)
+        first_generation = self.row()['generation']
+        deadline = self.now+1800
+        self.assertEqual(self.row()['ready_at'],deadline)
+        self.kill(rc,actors[-1])
+        self.manager.disarm(sess)
+        self.assertEqual(self.row()['ready_at'],deadline)
+        self.now = deadline-.001
+        self.assertIsNone(self.manager.start(Session(self.manager),CELL))
+        self.start((5903,1830))
+        # Preserve unrelated players and ground cache in the existing room.
+        marker = object()
+        rc.loot['sentinel'] = marker
+        room.players[sess] = True
+        self.now = deadline
+        self.assertIsNone(self.manager.start(Session(self.manager),CELL))
+        self.assertEqual(self.row()['generation'],first_generation)
+        room.players.clear()
+        next_room = self.manager.start(Session(self.manager),CELL)
+        self.assertIs(next_room,room)
+        self.assertIs(rc.loot['sentinel'],marker)
+        self.assertEqual(room.players,{})
+        self.assertNotEqual(self.row()['generation'],first_generation)
+        self.assertTrue(all(m.alive for m in rc.mobs.values()))
+        self.assertEqual(len(self.store.on_ground(0)),len(actors))
+
+    async def test_unoccupied_mark_does_not_spawn_under_player_already_in_scene(self):
+        room = self.rooms.get(world.pack(*CELL))
+        occupant = Session(self.manager)
+        occupant.pos = room.loc.entry_cell()
+        room.players[occupant] = True
+        self.assertIsNone(self.manager.start(Session(self.manager),CELL))
+        self.assertIsNone(self.row())
+        self.assertFalse(hasattr(room,'caravans'))
+
+    async def test_restart_does_not_reset_finished_cell_cooldown(self):
+        sess, room, rc = self.start()
+        rc.drop_loot = lambda mob:[]
+        for mob in list(rc.mobs.values()):
+            self.kill(rc,mob)
+        generation, deadline = self.row()['generation'],self.row()['ready_at']
+        reopened = rooms.Rooms(world.mob_types())
+        manager = caravans.Caravans(reopened,self.store,marks=MARKS,
+                                    clock=lambda:self.now,placement_rng=CountRandom(1))
+        empty = reopened.get(room.key)
+        manager.restore_room(empty)
+        self.assertEqual([n for n in empty.npcs.values() if n.root == world.MOB], [])
+        self.assertIsNone(manager.start(Session(manager),CELL))
+        self.assertEqual(self.row()['generation'],generation)
+        self.assertEqual(self.row()['ready_at'],deadline)
+        self.now = deadline
+        self.assertIsNotNone(manager.start(Session(manager),CELL))
+        self.assertNotEqual(self.row()['generation'],generation)
+        self.assertEqual(self.row()['ready_at'],0)
+
+    async def test_creation_unknown_commit_publishes_no_actors_before_recovery(self):
+        db, raw = self.store.db,self.store.db._db
+        class CommitLost:
+            def __getattr__(self, name):
+                return getattr(raw,name)
+            def commit(proxy):
+                raw.commit()
+                if getattr(db,'_atomic_depth',0):
+                    raise OSError('creation ACK lost')
+        with patch.object(db,'_db',CommitLost()):
+            with self.assertRaises(storage.CommitError):
+                self.manager.start(Session(self.manager),CELL)
+        room = self.rooms.rooms[world.pack(*CELL)]
+        self.assertFalse(hasattr(room,'caravans'))
+        self.assertEqual(room.npcs,{})
+        generation = self.row()['generation']
+        self.manager.restore_room(room)
+        self.assertTrue(room.npcs)
+        self.assertIsNotNone(self.manager.start(Session(self.manager),CELL))
+        self.assertEqual(self.row()['generation'],generation)
+
+    async def test_save_refuses_unsettled_death_or_stale_snapshot(self):
+        sess, room, rc = self.start()
+        mob = next(iter(rc.mobs.values()))
+        raw = self.row()['state_json']
+        mob.alive,mob.hp = False,0
+        self.assertFalse(self.manager.save_room(rc))
+        self.assertEqual(self.row()['state_json'],raw)
+        mob.alive,mob.hp = True,1
+        room.caravan_snapshot = 'stale snapshot'
+        self.assertFalse(self.manager.save_room(rc))
+        self.assertEqual(self.row()['state_json'],raw)
+
+    async def test_three_percent_roll_cache_cancel_and_new_visit(self):
+        loop, rng = ClockLoop(),Rolls([.029999,.03,.5,.5])
+        marks = {'6001,1707':'maghrib_8','6002,1707':'maghrib_8'}
+        manager = caravans.Caravans(self.rooms,self.store,marks=marks,loop=loop,rng=rng)
+        sess = Session(manager)
+        sess.leg = (0.,6000.5,1707.5,1.,0.)
+        manager.arm(sess,6000.5,1707.5,6003.5,1707.5,1.)
+        self.assertEqual(rng.calls,2)
+        first = loop.handles[-1]
+        manager.disarm(sess)
+        manager.arm(sess,6000.5,1707.5,6003.5,1707.5,1.)
+        self.assertEqual(rng.calls,2)
+        self.assertTrue(first.cancelled)
+        self.assertEqual(manager.rolled[sess],{(6001,1707):True,(6002,1707):False})
+        manager.begin_visit(sess)
+        manager.arm(sess,6000.5,1707.5,6003.5,1707.5,1.)
+        self.assertEqual(rng.calls,4)
+        self.assertNotIn(sess,manager.armed)
+
+    async def test_delayed_callback_never_drags_back_and_later_candidate_can_fire(self):
+        loop = ClockLoop()
+        manager = caravans.Caravans(self.rooms,self.store,
+            marks={'6001,1707':'maghrib_8','6002,1707':'maghrib_8'},
+            loop=loop,rng=Rolls([0.,0.]))
+        sess = Session(manager)
+        sess.leg = (0.,6000.5,1707.5,1.,0.)
+        manager.arm(sess,6000.5,1707.5,6003.5,1707.5,1.)
+        calls = []
+        def started(s,cell,leg):
+            calls.append(cell)
+            s.meet(world.pack(*cell),1,*cell)
+            return object()
+        manager.start = started
+        sess.position = (6002.2,1707.5)
+        loop.fire(loop.handles[0])
+        self.assertEqual(calls,[])
+        loop.fire(loop.handles[1])
+        self.assertEqual(calls,[(6002,1707)])
+        self.assertNotIn(sess,manager.armed)
+
+    async def test_first_other_interception_or_changed_leg_cancels_stale_timer(self):
+        loop = ClockLoop()
+        manager = caravans.Caravans(self.rooms,self.store,marks=MARKS,loop=loop,rng=Rolls([0.]))
+        sess = Session(manager)
+        sess.leg = (0.,6000.5,1707.5,1.,0.)
+        manager.arm(sess,6000.5,1707.5,6001.5,1707.5,1.)
+        calls = []
+        manager.start = lambda *args:calls.append(args)
+        sess.on_map = False
+        loop.fire(loop.handles[-1])
+        self.assertEqual(calls,[])
+        self.assertNotIn(sess,manager.armed)
+
+    async def test_exact_marked_boundary_endpoint_roll_survives_arrival_callback_order(self):
+        loop = ClockLoop()
+        manager = caravans.Caravans(self.rooms,self.store,marks=MARKS,loop=loop,rng=Rolls([0.]))
+        sess = Session(manager)
+        sess.leg = (0.,6000.5,1707.5,1.,0.)
+        manager.arm(sess,6000.5,1707.5,6001.,1707.5,1.)
+        self.assertIn(sess,manager.armed)
+        # The real Session queued arrival before the interception timer.
+        sess.leg, sess.arrival = None,None
+        sess.position = (6001.,1707.5)
+        calls = []
+        def started(s,cell,leg):
+            self.assertTrue(manager._valid_leg(s,leg))
+            calls.append(cell)
+            s.meet(world.pack(*cell),1,*cell)
+            return object()
+        manager.start = started
+        loop.fire(loop.handles[-1])
+        self.assertEqual(calls,[CELL])
+
+
+if __name__ == '__main__':
+    from testkit import run_cases
+    run_cases(Caravans)

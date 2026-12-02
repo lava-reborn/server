@@ -731,6 +731,14 @@
     "target_loc_id": 1036,
     "why": "RECOVERED. AH_Plumbum_Mine_lvl2, the bottom of the mine (the client has no third tier for Абу-Хамед): its one door, a, 13 cells in two galleries (9-52, 20-112), has W_Pointer_Up beside each gallery (11,108) and (50,19): up, to the first tier 1036. exits.json guessed the same by file name, at low. The owner's Абу-Хамед, 2026-10-14 («сделай потом абу хамед в таком же формате»): the mines' tiers open, as Донгола's (decision 28 of its plan)."
    }
+  },
+  "716": {
+   "a": {
+    "confidence": "high",
+    "source": "native tomb outzone and restored reciprocal entrance",
+    "target_loc_id": 277,
+    "why": "Native tomb716 door a returns to its Necropolis277. The recovered entrance quest places the tomb at6037:2068; free public entrance uses the same scene."
+   }
   }
  },
  "sides": {
@@ -2399,6 +2407,9 @@
   },
   "1010": {
    "why": "Native interior: leave through Johnny to the Dongola street; no direct global-map exit."
+  },
+  "716": {
+   "why": "Native tomb interior: leave through its restored door to the Necropolis; no direct map escape."
   }
  },
  "walk_in": {},
@@ -5818,6 +5829,27 @@
     ],
     "target_loc_id": 79,
     "why": "Restored native bar 1010 and Dongola street 79; quest passage beside Johnny's native cell (6,59). DESIGNED adjacent open cells, no new scene or artwork. Server checks live status on entrance only."
+   }
+  ],
+  "277": [
+   {
+    "quest": 18462,
+    "cells": [
+     [
+      34,
+      68
+     ],
+     [
+      35,
+      67
+     ],
+     [
+      36,
+      68
+     ]
+    ],
+    "target_loc_id": 716,
+    "why": "Native Necropolis277 priest2041 at35,68 and tomb716. Owner approved free physical entrance at any level. Adjacent unblocked passage cells are designed, not an archived quest condition."
    }
   ]
  }

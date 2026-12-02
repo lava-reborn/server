@@ -10,6 +10,12 @@ import re
 # supply a repair-only valuation; no item variants or restore tariff are added.
 REWARD_AFRO_REFERENCES = {2185: 11721}  # Ess glasses -> A level-12 headpiece.
 
+# Personal Zuberi Q pieces share their agreed G-Pustynnik repair tariff.
+# The reference supplies only repair_cost, never sale/restoration prices.
+REWARD_GOLD_REFERENCES = dict(zip(range(35836, 35841), range(10649, 10654)))
+# Restored native khopesh uses the ordinary G level-18 knife repair basis.
+REWARD_GOLD_REFERENCES[5269] = 6271
+
 LEVEL_MULTIPLIERS = {
     10: 4.75, 11: 4.5, 12: 4.25, 13: 3.75, 14: 3.5, 15: 2.75,
     16: 2, 17: 1.8, 18: 1.6, 19: 1.4, 20: 1.2,
@@ -110,6 +116,9 @@ def valuation(type_id, params):
     """Repair valuation from the corresponding A type and the item's level."""
     import items
 
+    gold_reference = REWARD_GOLD_REFERENCES.get(type_id)
+    if gold_reference is not None and params.get('max_break_abs'):
+        return valuation(gold_reference, items.static_info(gold_reference)[1])
     reference = REWARD_AFRO_REFERENCES.get(type_id)
     if reference is not None and params.get('max_break_abs'):
         return afro_cost(reference) or None

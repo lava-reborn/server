@@ -357,6 +357,11 @@ class Rooms:
             loc_id = key[0] if isinstance(key, tuple) else key
             room = self.rooms[key] = Room(world.location(loc_id), self.ids,
                                           self.mob_types, key)
+            import transmutation
+            transmutation.prepare_room(room, self.ids)
+        manager = getattr(self, 'caravans', None)
+        if manager is not None:
+            manager.restore_room(room)
         return room
 
 

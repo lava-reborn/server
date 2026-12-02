@@ -2,9 +2,9 @@
  "_meta": {
   "by_root": {
    "ammo": 123,
-   "coldarm": 116,
+   "coldarm": 117,
    "firearm": 966,
-   "heal": 133,
+   "heal": 134,
    "simple": 640,
    "trophy": 8,
    "wear": 76
@@ -12,7 +12,7 @@
   "conflicts": 394,
   "fields": "ss_si_* names as in server/items.py; sellable/auction/drop_on_death/ammo_calibre/*_pct/name_ru/desc_ru are wiki extras the server may ignore",
   "generated": "2026-11-30",
-  "items": 2067,
+  "items": 2069,
   "source": "data/wiki (CC BY-SA, lava-online.fandom.com/ru) via data/wiki_links.json"
  },
  "items": {
@@ -1616,9 +1616,9 @@
    "cost": 12000,
    "desc_ru": "Дробовик, в разном режиме генерирует разное кол-во поражающих элементов.",
    "end_opt_range": [
-    10,
-    10,
-    10
+    9,
+    9,
+    9
    ],
    "exchang": 0,
    "fire_costs": [
@@ -1632,8 +1632,8 @@
     9
    ],
    "fire_times": [
-    400,
-    800,
+    700,
+    900,
     1200
    ],
    "h_damage_max": [
@@ -1648,9 +1648,9 @@
    ],
    "max_break_abs": 10000,
    "max_range": [
-    10,
-    10,
-    10
+    9,
+    9,
+    9
    ],
    "name_ru": "Излучатель (Дробовик)",
    "need_skills": [
@@ -1680,12 +1680,13 @@
     0
    ],
    "target_size": [
-    0.7,
-    1.0,
-    1.1
+    0.63,
+    0.9,
+    0.99
    ],
    "weapon_type": 1,
-   "weight": 1531
+   "weight": 1531,
+   "_owner": "2026-12-02: range 9, aim 700/900/1200ms; native 7/10/11m spread per100m retained."
   },
   "1573": {
    "_wiki": {
@@ -82669,8 +82670,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     4,
-     8
+    4,
+    8
    ]
   },
   "3117": {
@@ -82717,8 +82718,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     6,
-     12
+    6,
+    12
    ]
   },
   "3119": {
@@ -83108,8 +83109,8 @@
    "need_pvp_rep": 0,
    "need_skills_m": 3,
    "need_skills": [
-     1,
-     2
+    1,
+    2
    ]
   },
   "3202": {
@@ -83137,8 +83138,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     5,
-     10
+    5,
+    10
    ]
   },
   "3203": {
@@ -83166,8 +83167,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     9,
-     17
+    9,
+    17
    ]
   },
   "3205": {
@@ -83262,8 +83263,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     1,
-     2
+    1,
+    2
    ]
   },
   "3209": {
@@ -83310,8 +83311,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     4,
-     8
+    4,
+    8
    ]
   },
   "3211": {
@@ -83358,8 +83359,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     6,
-     12
+    6,
+    12
    ]
   },
   "3213": {
@@ -83971,8 +83972,8 @@
    "need_pvp_rep": 0,
    "need_skills_m": 3,
    "need_skills": [
-     1,
-     2
+    1,
+    2
    ]
   },
   "3469": {
@@ -84003,8 +84004,8 @@
    "need_pvp_rep": 0,
    "need_skills_m": 3,
    "need_skills": [
-     9,
-     17
+    9,
+    17
    ]
   },
   "3470": {
@@ -84061,8 +84062,8 @@
    "need_pvp_rep": 0,
    "need_skills_m": 3,
    "need_skills": [
-     1,
-     2
+    1,
+    2
    ]
   },
   "3472": {
@@ -84093,8 +84094,8 @@
    "need_pvp_rep": 0,
    "need_skills_m": 3,
    "need_skills": [
-     9,
-     17
+    9,
+    17
    ]
   },
   "3473": {
@@ -84150,8 +84151,8 @@
    "need_pvp_rep": 0,
    "need_skills_m": 3,
    "need_skills": [
-     1,
-     2
+    1,
+    2
    ]
   },
   "3475": {
@@ -84181,8 +84182,8 @@
    "need_pvp_rep": 0,
    "need_skills_m": 3,
    "need_skills": [
-     9,
-     17
+    9,
+    17
    ]
   },
   "3476": {
@@ -90641,8 +90642,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     1,
-     2
+    1,
+    2
    ]
   },
   "4182": {
@@ -90668,8 +90669,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     9,
-     17
+    9,
+    17
    ]
   },
   "4183": {
@@ -90716,8 +90717,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     9,
-     17
+    9,
+    17
    ]
   },
   "4185": {
@@ -93328,8 +93329,8 @@
    "need_pvp_rep": 0,
    "need_skills_m": 3,
    "need_skills": [
-     1,
-     2
+    1,
+    2
    ]
   },
   "4918": {
@@ -93355,8 +93356,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     1,
-     2
+    1,
+    2
    ]
   },
   "4919": {
@@ -93403,8 +93404,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     2,
-     4
+    2,
+    4
    ]
   },
   "4921": {
@@ -93451,8 +93452,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     3,
-     6
+    3,
+    6
    ]
   },
   "4923": {
@@ -93499,8 +93500,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     4,
-     8
+    4,
+    8
    ]
   },
   "4925": {
@@ -93547,8 +93548,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     5,
-     10
+    5,
+    10
    ]
   },
   "4927": {
@@ -93595,8 +93596,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     6,
-     12
+    6,
+    12
    ]
   },
   "4929": {
@@ -93643,8 +93644,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     7,
-     14
+    7,
+    14
    ]
   },
   "4931": {
@@ -93691,8 +93692,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     8,
-     16
+    8,
+    16
    ]
   },
   "4933": {
@@ -93739,8 +93740,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     9,
-     17
+    9,
+    17
    ]
   },
   "4935": {
@@ -93810,8 +93811,8 @@
    "need_pvp_rep": 0,
    "need_skills_m": 3,
    "need_skills": [
-     1,
-     2
+    1,
+    2
    ]
   },
   "4938": {
@@ -93838,8 +93839,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     1,
-     2
+    1,
+    2
    ]
   },
   "4939": {
@@ -93888,8 +93889,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     2,
-     4
+    2,
+    4
    ]
   },
   "4941": {
@@ -93938,8 +93939,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     3,
-     6
+    3,
+    6
    ]
   },
   "4943": {
@@ -93988,8 +93989,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     4,
-     8
+    4,
+    8
    ]
   },
   "4945": {
@@ -94038,8 +94039,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     5,
-     10
+    5,
+    10
    ]
   },
   "4947": {
@@ -94088,8 +94089,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     6,
-     12
+    6,
+    12
    ]
   },
   "4949": {
@@ -94138,8 +94139,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     7,
-     14
+    7,
+    14
    ]
   },
   "4951": {
@@ -94188,8 +94189,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     8,
-     16
+    8,
+    16
    ]
   },
   "4953": {
@@ -94238,8 +94239,8 @@
    "weight": 10,
    "need_skills_m": 3,
    "need_skills": [
-     9,
-     17
+    9,
+    17
    ]
   },
   "4955": {
@@ -108068,6 +108069,61 @@
    "name_ru": "Украденный снег",
    "quest": 1,
    "weight": 500
+  },
+  "1547": {
+   "_owner": "2026-12-02: personal; ordinary stamina redirection; existing 600ms swing retained.",
+   "_wiki": {
+    "confidence": 1,
+    "method": "native_identity_manual",
+    "page": "Излучатель (нож)",
+    "revision": 15910,
+    "variant": "A"
+   },
+   "cost": 12000,
+   "desc_ru": "Излучатель. Как-то, куда-то.... ммм.... а это что за кнопочка? а рычажок?",
+   "exchang": 0,
+   "g_cost": 0,
+   "h_damage_max": 200,
+   "h_damage_min": 0,
+   "max_break_abs": 10000,
+   "max_range": 1.7,
+   "name_ru": "Излучатель (нож)",
+   "need_skills": [],
+   "need_skills_m": 0,
+   "need_specs": [],
+   "need_specs_m": 0,
+   "premium": 0,
+   "st_damage_max": 0,
+   "st_damage_min": 0,
+   "strike_cost": 0,
+   "weight": 1531
+  },
+  "1572": {
+   "_owner": "2026-12-02: 7000 portions, native 500HP/0ST; use time 600ms; existing 6AP retained.",
+   "_wiki": {
+    "confidence": 1,
+    "method": "native_identity_manual",
+    "page": "Излучатель (Лекалка)",
+    "variant": "A"
+   },
+   "cost": 12000,
+   "desc_ru": "Под воздействием греющего излучения раны быстро затягиваются.",
+   "exchang": 0,
+   "g_cost": 0,
+   "heal_cost": 6,
+   "heal_time": 600,
+   "max_h_rest": 500,
+   "max_st_rest": 0,
+   "min_h_rest": 500,
+   "min_st_rest": 0,
+   "name_ru": "Излучатель (Лекалка)",
+   "need_skills": [],
+   "need_skills_m": 0,
+   "need_specs": [],
+   "need_specs_m": 0,
+   "premium": 0,
+   "use_count": 7000,
+   "weight": 1531
   }
  }
 }

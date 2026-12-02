@@ -3,8 +3,11 @@
 Source: objects.xml camel_case_8/12/16/18, mobs.xml kv_Camel_lvl8/12/16/18,
 and the four saved wiki articles «Открыть тюк …». Health pools are the
 owner-approved caravan profiles (2026-12-01), doubled from the proposed table.
-No new encounter, fixed spawn or map route is enabled by these profiles.
+Encounter placement and persistence are handled separately by caravans.py.
 """
+
+# One native caravan chief per encounter; current-world levels, owner 2026-12-02.
+CHIEF_LEVELS = {1929: 10, 1934: 14, 1939: 18, 1944: 20}
 
 PACKS = frozenset((4881, 4882, 4883, 4884))
 CAMEL_CARGO = {1949: 4881, 1950: 4882, 1951: 4883, 1952: 4884}
@@ -23,7 +26,5 @@ def with_cargo(loot, mob_type):
     Native gray-loot and coastal gates are applied by the caller first.
     An old table entry cannot duplicate or substitute the camel's pack.
     """
-    cargo = CAMEL_CARGO.get(mob_type)
-    if cargo is None:
-        return loot
-    return [(t, n) for t, n in loot if t not in PACKS] + [(cargo, 1)]
+    import caravan_loot
+    return caravan_loot.with_cargo(loot, mob_type)

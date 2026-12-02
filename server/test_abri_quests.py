@@ -34,9 +34,9 @@ In process:
     anybody's spawn; from every place a way of these rows leads to, doors,
     sides and ways lead back to a place with a cell on the map (no trap);
   * the mines' gates: three ways down at level 8-12, three up at any level;
-  * Зубери's map in four parts (256): every part only from bosses that keep
-    the boss hours, the map of Донгола in the choice since Донгола opened
-    (2026-10-13);
+  * Zuberi256: four canonical named carriers at the unchanged50% quest
+    chance, with the old scheduled bosses retained for compatibility;
+    all five existing maps stay in the choice;
   * the rides: Хассир gives «Поездка в Абри» and «Проездной в Абри», Луиджи
     the two back; the four ways lead between 37 and 187.
 
@@ -113,8 +113,8 @@ SMELTER = range(532, 539)
 DUMP = range(522, 530)
 GATES_DOWN = {558: (205, 662), 559: (204, 661), 560: (203, 660)}
 GATES_UP = {561: (662, 205), 562: (661, 204), 563: (660, 203)}
-# Zuberi's four parts and the bosses each falls from (the plan's decision 37).
-PARTS = {3888: [313, 314], 3889: [327], 3890: [360, 361], 3891: [328]}
+# Canonical four carriers plus compatible legacy bosses; existing fragment IDs.
+PARTS = {3888: [313, 314, 1562], 3889: [327, 1563], 3890: [360, 361, 1564], 3891: [328, 1565]}
 # «не X, а Y»: the construction the owner wants in no Russian line.
 NOT_BUT = re.compile(r"(?:^|[\s(«])не\s[^.!?<]*?,\s*а\s", re.I)
 
@@ -342,10 +342,10 @@ try:
            {t: (0, None, v) for t, v in GATES_UP.items()}))
 
     # Зубери's map in four parts.
-    check("Зубери's map in four parts (256): each part only from bosses that keep the boss"
-          " hours; the choice five maps, the one of Донгола in since 2026-10-13",
+    check("Зубери's map in four parts (256): canonical named carriers plus the legacy boss"
+          " carriers; the choice five maps, the one of Донгола in since 2026-10-13",
           ({o: sorted(ms) for o, _n, ms in real[256].objs},
-           all(bosses.keeps_hours(m) for ms in PARTS.values() for m in ms),
+           all(bosses.keeps_hours(m) for m in (313,314,327,360,361,328)) and all(not bosses.keeps_hours(m) for m in (1562,1563,1564,1565)),
            sorted({o for _m, o, _c in real[256].drops}), real[256].rew_obj),
           (PARTS, True, sorted(PARTS), [3892, 3893, 3894, 3895, 3906]))
 except Exception:

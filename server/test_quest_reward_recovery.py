@@ -94,6 +94,31 @@ class QuestRewardRecovery(unittest.IsolatedAsyncioTestCase):
                     self.assertFalse(self.s.quest_available(quests.get(kind)))
                 self.s._quest_status_snapshot = None
 
+    async def test_academy_knives_drop_75_percent_only_when_needed_without_scanner_bonus(self):
+        self.level(16)
+        self.s.char.set_spec(0, 3)
+        self.s.char.save(self.store)
+        self.at(1295, 1425)
+        def drops(wanted, chance, scanner):
+            return [(t, n) for t, n in mobs.loot_for(mobs.stats(1027), Roll(chance),
+                wanted, loc_id=168, killer_level=16, multiplier=scanner,
+                scanner_multiplier=scanner) if t == 4203]
+        self.assertEqual(drops((), 0, 3), [])
+        self.take(967)
+        wanted = quests.wanted_things(self.store, self.s.char_id, self.s.inv.bag_pieces())
+        self.assertIn(4203, wanted)
+        for scanner in (1, 3):
+            self.assertEqual(drops(wanted, .749999, scanner), [(4203, 1)])
+            self.assertEqual(drops(wanted, .75, scanner), [])
+            self.assertEqual(sum(sum(n for _, n in drops(wanted, roll/100, scanner))
+                                 for roll in range(100)), 75)
+        self.assertEqual(mobs.quest_roll(1032, wanted, Roll(0)), [])
+        self.s.inv.give_pieces(4203, 50)
+        self.s.count_bag()
+        wanted = quests.wanted_things(self.store, self.s.char_id, self.s.inv.bag_pieces())
+        self.assertNotIn(4203, wanted)
+        self.assertEqual(drops(wanted, 0, 3), [])
+
     async def test_boer_recovery_spends_only_one_proven_unused_letter_right(self):
         self.level(16)
         self.at(127, 1757)

@@ -23,6 +23,7 @@ import os
 import subprocess
 import sys
 import time
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -594,6 +595,25 @@ for col, kind in (("expires_at", "double precision"), ("gx", "bigint"), ("uniq",
                         " 'ground' AND column_name = ?", (col,)).fetchone()["data_type"] == kind,
        "ground.%s — %s" % (col, kind))
 ok(store.characters(aid) is not None, "и соединение после земли живое")
+
+# PvP drop cooldown belongs to the victim, first pickup to the finisher.
+at = int(time.time())
+reserved = store.create_pvp_trophy(0, 2048, 1495, 6, words(killed_at=at), 3600, 900)
+ok(reserved is not None and store.trophy(reserved['uniq'])['pickup_until'] == at+900,
+   "PvP-трофей и защита первого подбора записаны")
+ok(store.create_pvp_trophy(0, 2048, 1495, 6,
+   words(killed_at=at+3599, killer_id=buyer), 3600, 900) is None,
+   "другой убийца не обходит часовой лимит той же жертвы")
+store.lay_down({reserved['uniq']: at+900}, (100, None, None), 4363)
+with patch.object(accounts.time, 'time', return_value=at+1):
+    ok(raises(lambda: store.pick_up([reserved['uniq']], buyer, 2048), accounts.TrophyReserved),
+       "чужой не забирает защищённый трофей через Store")
+    store.pick_up([reserved['uniq']], char_id, 2048)
+ok(store.item(reserved['uniq'])['char_id'] == char_id
+   and store.trophy(reserved['uniq'])['pickup_until'] == 0,
+   "добивший подобрал: защита снята вместе со сменой владельца")
+ok(store.create_pvp_trophy(0, 2048, 1495, 6, words(killed_at=at+3600), 3600, 900) is not None,
+   "ровно через час снова разрешён один трофей")
 
 # --- боссы, убитые в своё окно часов (таблица boss_kills) ---------------------
 # Убитый босс ждёт следующего часа, и перезапуск посреди окна не должен
