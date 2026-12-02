@@ -464,7 +464,7 @@ def _entries(room):
     got = _ROOMS.get(room)
     if got is None:
         import names                    # late: see the imports
-        import quests                   # the lab keeps the native reset, not boss hours
+        import quests                   # the lab uses the warehouse ownership cycle
         got = []
         sched = table()
         mt = _mob_types()
@@ -513,7 +513,7 @@ def keep(rc):
     for e in _entries(rc.room):
         if e.window is None:
             import quests
-            reset = day_start(time.time())
+            reset = quests.laborant_cycle()
             _keep_npc(rc.room, e, reset if quests.laborant_available(rc.store, reset) else None)
             continue
         if e.window.name not in slots:
@@ -631,7 +631,7 @@ def _remark(room, t):
         if (not windows and not daily_lab) or npc.root == world.MOB:
             continue
         now = (tuple(w.slot(t) for w in windows)
-               + ((day_start(time.time()),) if daily_lab else ())
+               + ((quests.laborant_cycle(),) if daily_lab else ())
                + (_TAKEN.get(npc.type_id, 0), _TOUCHED.get(npc.type_id, 0)))
         if shown.setdefault(eid, now) == now:
             continue

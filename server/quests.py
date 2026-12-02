@@ -202,7 +202,7 @@ KINDS = (KILL_MOBS, BRING_L_OBJ, DEL_OBJ)
 
 # The lab's original experiment texts (49833..49850) name seven G pouches,
 # MOD A1, five equipment parts and a researcher kit. The personal daily part
-# and one server-wide completion per reset day are the owner's rules.
+# and one server-wide completion per warehouse cycle are the owner's rules.
 LABORANT_NPC, LABORANT_LOC = 1407, 128
 LABORANT_DETAIL = 18300
 LABORANT_SPOT = "quest:1407:experiment"
@@ -215,6 +215,12 @@ LABORANT_RECIPES = {
 }
 LABORANT_MOD_UPGRADES = {18308: 3722, 18309: 3723, 18310: 3724, 18311: 3725}
 LABORANT_QUESTS = frozenset((LABORANT_DETAIL, *LABORANT_RECIPES, *LABORANT_MOD_UPGRADES))
+
+
+def laborant_cycle(now=None):
+    """The lab and its personal part share the warehouse's 20:00 Moscow cycle."""
+    import holdings
+    return int(holdings.warehouse_reset_at(now))
 
 
 def laborant_available(store, day):

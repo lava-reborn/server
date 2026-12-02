@@ -843,6 +843,7 @@ def migrate(db):
         seed_stats(db, row["id"])
     db.commit()
     run_once(db, "maghrib-festival-personal-token-2026-11-30", preserve_maghrib_festival)
+    run_once(db, "laborant-warehouse-cycle-2026-12-02", preserve_laborant_cycle)
     run_once(db, "heal-relink-2026-09-23", relink_heals)
     run_once(db, "retire-black-market-placeholders-2026-09-28", retire_placeholders)
     run_once(db, "money-ledger-opening-2026-09-28", open_ledger)
@@ -880,6 +881,31 @@ def migrate(db):
                         " a retired thing by", RETIRED_ITEMS_FIX)
         else:
             run_once(db, RETIRED_ITEMS_FIX, lambda d: retire_items(d, *test))
+
+
+def preserve_laborant_cycle(db):
+    """Keep the last paid experiment when replacing UTC-day claim stamps.
+
+    History has the actual successful hand-in time, whereas the old claim
+    only stored UTC midnight. A completion after 20:00 must not reopen on
+    upgrade. An incomplete legacy record conservatively covers the latest
+    possible time in its old day, bounded by the upgrade time. No items,
+    quest history or unrelated boss records are rewritten.
+    """
+    spot = "quest:1407:experiment"
+    previous = db.execute("SELECT slot FROM boss_kills WHERE spot = ?", (spot,)).fetchone()
+    history = db.execute("SELECT MAX(done_at) AS latest FROM char_quests_done"
+                         " WHERE type IN (18301,18302,18303,18304,18305,18306,18307)").fetchone()
+    latest = history["latest"]
+    if previous is not None:
+        old = float(previous["slot"])
+        if latest is None or latest < old:
+            latest = min(time.time(), old + 86399) if old % 86400 == 0 else old
+        latest = max(old, latest)
+    if latest is not None:
+        db.execute("INSERT INTO boss_kills (spot, slot) VALUES (?, ?)"
+                   " ON CONFLICT (spot) DO UPDATE SET slot = EXCLUDED.slot"
+                   " WHERE boss_kills.slot < EXCLUDED.slot", (spot, float(latest)))
 
 
 def preserve_maghrib_festival(db):

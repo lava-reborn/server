@@ -122,13 +122,13 @@ class Laborant(unittest.TestCase):
         s.handle("q_co", dict(q_id=qid, mob=self.lab() if mob is None else mob, obj_idx=0))
         return [p["res"] for n, p in s.frames if n == "cmdAck"]
 
-    def advance_day(self, *, recapture=False):
-        self.now = server.Session.day_start(self.now) + 86400
+    def advance_day(self, *, recapture=True):
+        self.now = quests.laborant_cycle(self.now) + 86400
+        holdings.reset_warehouses(self.store)
         if recapture:
             # Independent recipe scenarios need ownership in each new cycle.
             # Do not alter the lab's daily claim or the warehouse reward ledger.
             site = holdings.site('wh_ah_center')
-            holdings.reset_warehouses(self.store)
             if holdings.holder(self.store, site) is None:
                 slot = holdings.warehouse_reset_at(self.now)
                 self.assertEqual(self.store.holding_capture(
@@ -225,9 +225,94 @@ class Laborant(unittest.TestCase):
                 restored_rc = combat.room_combat(restored, self.store)
                 self.assertFalse(next(m for m in restored_rc.mobs.values() if m.type_id == 7454).alive)
 
+    def test_personal_part_and_cached_offer_do_not_reset_at_UTC_midnight(self):
+        qid = self.ready(quests.LABORANT_DETAIL)
+        self.assertEqual(self.finish(qid), [0])
+        cycle = quests.laborant_cycle()
+        self.now = self.s.day_start() + 86400
+        self.assertEqual(quests.laborant_cycle(), cycle)
+        events.keep(self.rc)
+        detail = quests.get(quests.LABORANT_DETAIL)
+        self.assertFalse(self.s.quest_available(detail))
+        self.assertFalse(self.s.quest_available(detail, self.s.quest_status_state(detail.type)))
+        self.assertEqual(self.s.inv.bag_pieces(), {quests.LABORANT_PART: 1})
+        self.advance_day()
+        self.assertTrue(self.s.quest_available(detail, self.s.quest_status_state(detail.type)))
+        self.assertEqual(self.finish(self.ready(detail.type)), [0])
+        self.assertEqual(self.s.inv.bag_pieces(), {quests.LABORANT_PART: 2})
+
+    def test_evening_reset_opens_next_experiment_on_the_same_UTC_day(self):
+        self.now = quests.laborant_cycle() + 86400 - 10
+        utc_day = self.s.day_start()
+        self.assertEqual(self.finish(self.ready()), [0])
+        self.assertFalse(any(n.type_id == quests.LABORANT_NPC for n in self.room.npcs.values()))
+        self.now += 9
+        events.keep(self.rc)
+        self.assertFalse(any(n.type_id == quests.LABORANT_NPC for n in self.room.npcs.values()))
+        self.advance_day()
+        self.assertEqual(self.s.day_start(), utc_day)
+        self.assertEqual(self.finish(self.ready(18307)), [0])
+        self.assertFalse(quests.laborant_available(self.store, quests.laborant_cycle()))
+
+    def test_handin_crossing_warehouse_boundary_keeps_inputs_and_claim(self):
+        self.now = quests.laborant_cycle() + 86400 - 1
+        qid = self.ready()
+        before = self.s.inv.rows()
+        original = quests.laborant_wear
+        def cross_boundary(quest, inv):
+            wear = original(quest, inv)
+            self.now += 1
+            return wear
+        with patch.object(quests, 'laborant_wear', cross_boundary):
+            self.assertEqual(self.finish(qid), [server.RES_NOT_AVAILABLE])
+        self.assertEqual(self.s.inv.rows(), before)
+        self.assertIsNotNone(self.store.quest(qid))
+        self.assertEqual(self.store.boss_kills([quests.LABORANT_SPOT]), {})
+
+    def test_legacy_shared_claim_migration_keeps_paid_cycle_items_and_history(self):
+        migration = 'laborant-warehouse-cycle-2026-12-02'
+        with tempfile.TemporaryDirectory() as tmp:
+            for label, completed, legacy, expected in (
+                    ('known_after_twenty', self.now, self.s.day_start(), float(self.now)),
+                    ('unknown_recent', None, self.s.day_start(), float(self.now)),
+                    ('unknown_old', None, self.s.day_start() - 3 * 86400,
+                     float(self.s.day_start() - 2 * 86400 - 1))):
+                with self.subTest(case=label):
+                    path = os.path.join(tmp, label + '.sqlite')
+                    old = accounts.Store(path)
+                    aid, _ = old.register('legacy-lab', 'test-only')
+                    cid, _ = old.create_character(aid, 'LegacyLab', 0, '1')
+                    if completed is not None:
+                        old.db.execute('INSERT INTO char_quests_done (char_id,type,done_at) VALUES (?,?,?)',
+                                       (cid, 18306, completed))
+                    old.boss_killed(quests.LABORANT_SPOT, legacy)
+                    old.boss_killed('unrelated:warehouse', legacy)
+                    old.create_item(cid, quests.LABORANT_PART, items.root_of(quests.LABORANT_PART), count=3)
+                    before_items = old.items_of(cid)
+                    before_history = [tuple(r) for r in old.db.execute('SELECT * FROM char_quests_done')]
+                    old.db.execute('DELETE FROM migrations WHERE name=?', (migration,))
+                    old.db.commit()
+                    old.close()
+                    for restart in range(2):
+                        restored = accounts.Store(path)
+                        try:
+                            self.assertEqual(restored.boss_kills([quests.LABORANT_SPOT]),
+                                             {quests.LABORANT_SPOT: expected})
+                            self.assertEqual(restored.boss_kills(['unrelated:warehouse']),
+                                             {'unrelated:warehouse': float(legacy)})
+                            self.assertEqual(restored.items_of(cid), before_items)
+                            self.assertEqual([tuple(r) for r in restored.db.execute(
+                                'SELECT * FROM char_quests_done')], before_history)
+                            self.assertTrue(accounts.ran(restored.db, migration))
+                            self.assertEqual(quests.laborant_available(restored, quests.laborant_cycle()),
+                                             label == 'unknown_old')
+                            self.assertTrue(quests.laborant_available(restored, quests.laborant_cycle() + 86400))
+                        finally:
+                            restored.close()
+
     def test_local_lab_retry_resets_only_own_current_detail_and_shared_craft(self):
         self.enterContext(patch.object(server, 'CHEATS', True))
-        day = self.s.day_start()
+        day = quests.laborant_cycle()
         records = [(self.cid, quests.LABORANT_DETAIL, day - 1),
                    (self.cid, quests.LABORANT_DETAIL, day),
                    (self.cid, quests.LABORANT_DETAIL, day + 86400),
@@ -254,7 +339,7 @@ class Laborant(unittest.TestCase):
         self.assertEqual(self.finish(self.ready(18307)), [0])
         self.assertFalse(any(n.type_id == 1407 for n in self.room.npcs.values()))
         # The ordinary reset must also restore a lab in a newly entered room.
-        self.now = self.s.day_start() + 86400
+        self.advance_day()
         fresh = rooms.Room(self.room.loc, rooms.IdAllocator(), server.world.mob_types())
         events.keep(combat.room_combat(fresh, self.store))
         self.assertTrue(any(n.type_id == 1407 for n in fresh.npcs.values()))
@@ -617,7 +702,7 @@ class Laborant(unittest.TestCase):
                 self.assertIn(("lch", {"lostUser": old_lab}), self.s.frames)
                 self.assertEqual(self.finish(qid, mob=old_lab), [server.RES_NO_SUCH])
                 self.assertEqual(self.store.boss_kills([quests.LABORANT_SPOT]),
-                                 {quests.LABORANT_SPOT: float(self.s.day_start())})
+                                 {quests.LABORANT_SPOT: float(quests.laborant_cycle())})
                 self.advance_day(recapture=True)
                 self.assertNotEqual(self.lab(), old_lab)
 
@@ -667,9 +752,7 @@ class Laborant(unittest.TestCase):
     def test_laboratory_daily_return_does_not_extend_expired_warehouse_ownership(self):
         self.assertEqual(self.finish(self.ready()), [0])
         claims = self.store.boss_kills([quests.LABORANT_SPOT])
-        self.advance_day()
-        self.assertTrue(self.s.quest_available(quests.get(18307)))
-        self.advance_day()  # A further 20:00 warehouse reset has now passed.
+        self.advance_day(recapture=False)
         site = holdings.site('wh_ah_center')
         self.assertTrue(any(n.type_id == quests.LABORANT_NPC for n in self.room.npcs.values()))
         self.assertIsNone(holdings.holder(self.store, site))
@@ -696,7 +779,10 @@ class Laborant(unittest.TestCase):
         self.assertFalse(any(n.type_id == quests.LABORANT_NPC for n in self.room.npcs.values()))
         self.assertFalse(other.quest_available(quests.get(18307)))
         self.assertEqual(self.store.boss_kills([quests.LABORANT_SPOT]), claimed)
-        self.advance_day()
+        self.advance_day(recapture=False)
+        cycle = quests.laborant_cycle()
+        self.assertEqual(self.store.holding_capture('wh_ah_center', clan, cycle, cid, cycle + 1),
+                         (None, 'ok'))
         self.assertTrue(other.quest_available(quests.get(18307)))
         self.assertFalse(self.s.quest_available(quests.get(18307)))
         self.assertEqual(self.finish(self.ready(18307, other), other), [0])
@@ -935,7 +1021,7 @@ class Laborant(unittest.TestCase):
                     completed = self.s.inv.rows()
                     self.assertEqual(self.finish(qid, mob=old_lab), [server.RES_NO_SUCH])
                     self.assertEqual(self.s.inv.rows(), completed)
-                    self.assertFalse(quests.laborant_available(self.store, self.s.day_start()))
+                    self.assertFalse(quests.laborant_available(self.store, quests.laborant_cycle()))
                     self.visit(609, 714)
                     request = dict(obj=inventory.oid_of(row), param=1)
                     self.s.frames.clear()
@@ -988,9 +1074,9 @@ class Laborant(unittest.TestCase):
         self.assertFalse(any(n.type_id == 1407 for n in self.room.npcs.values()))
 
     def test_new_day_boundaries_do_not_reset_warehouse_boss_or_unrelated_rows(self):
-        old = server.Session.day_start(self.now)
-        self.assertEqual(events.day_start(old - 1), old - 86400)
-        self.assertEqual(events.day_start(old), old)
+        old = quests.laborant_cycle(self.now)
+        self.assertEqual(quests.laborant_cycle(old - 1), old - 86400)
+        self.assertEqual(quests.laborant_cycle(old), old)
         self.store.boss_killed("128:100:7454", old + 20 * 3600)
         self.store.boss_claim(quests.LABORANT_SPOT, old)
         events.keep(self.rc)
@@ -1032,7 +1118,7 @@ class Laborant(unittest.TestCase):
                     connection = accounts.Store(path)
                     barrier.wait(timeout=10)
                     with storage.atomic(connection.db):
-                        won = connection.boss_claim(quests.LABORANT_SPOT, self.s.day_start())
+                        won = connection.boss_claim(quests.LABORANT_SPOT, quests.laborant_cycle())
                         if won:
                             target = quests.LABORANT_RECIPES[kind][1]
                             fields = inventory.new_fields(target)
@@ -1058,7 +1144,7 @@ class Laborant(unittest.TestCase):
             restored = accounts.Store(path)
             try:
                 self.assertEqual(sum(len(restored.items_of(cid)) for cid in cids), 1)
-                self.assertFalse(restored.boss_claim(quests.LABORANT_SPOT, self.s.day_start()))
+                self.assertFalse(restored.boss_claim(quests.LABORANT_SPOT, quests.laborant_cycle()))
             finally:
                 restored.close()
 

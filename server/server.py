@@ -2429,7 +2429,7 @@ class Session:
             return 'Команда доступна только в локальном тестовом комплекте.'
         if self.on_map or self.room is None or self.loc.id != quests.LABORANT_LOC:
             return 'Войдите в центр Абу-Хамеда: /goto 128.'
-        day = self.day_start()
+        day = quests.laborant_cycle()
         with storage.atomic(STORE.db):
             if not STORE.lock_quest_character(self.char_id, clan_first=True):
                 return 'Персонаж недоступен; повторите после входа.'
@@ -3780,8 +3780,9 @@ class Session:
             return False
         if quest.type in quests.LABORANT_QUESTS:
             loc = getattr(self, "loc", None)
+            lab_cycle = quests.laborant_cycle()
             if (loc is None or loc.id != quests.LABORANT_LOC
-                    or not quests.laborant_available(STORE, self.day_start())):
+                    or not quests.laborant_available(STORE, lab_cycle)):
                 return False
         carried = bool(self.char_id) and (quest.type in state.active if state is not None
                                         else STORE.has_quest(self.char_id, quest.type))
@@ -3825,9 +3826,16 @@ class Session:
                        else STORE.lent_at(self.char_id, quest.type))
             if lent_at is not None and lent_at >= self.day_start():
                 return False
-        if quest.per_day and quest.done_for_today(state.today(quest.type) if state is not None
-                else STORE.quests_done_since(self.char_id, self.day_start(), [quest.type])):
-            return False
+        if quest.per_day:
+            if quest.type == quests.LABORANT_DETAIL:
+                last = state.last(quest.type) if state is not None else None
+                count = (int(last is not None and last >= lab_cycle) if state is not None
+                         else STORE.quests_done_since(self.char_id, lab_cycle, [quest.type]))
+            else:
+                count = (state.today(quest.type) if state is not None
+                         else STORE.quests_done_since(self.char_id, self.day_start(), [quest.type]))
+            if quest.done_for_today(count):
+                return False
         # A plant's line resting after its cycle (quests: cooldown).
         if quest.cooldown:
             since = int(time.time()) - quest.cooldown
@@ -4439,16 +4447,18 @@ class Session:
                             " Старое задание можно отменить в журнале.")
             return
         if quest.type in quests.LABORANT_QUESTS:
+            lab_now = bosses.clock()
+            lab_cycle = quests.laborant_cycle(lab_now)
             npc = self.room.npc(int(p.get("mob", 0))) if self.room else None
             if (self.loc.id != quests.LABORANT_LOC
-                    or not quests.laborant_available(STORE, self.day_start())):
+                    or not quests.laborant_available(STORE, lab_cycle)):
                 self.send("cmdAck", res=RES_NOT_AVAILABLE)
-                self.answer("Лаборант уже закончил сегодняшний эксперимент. Приходите после суточного сброса.")
+                self.answer("Эксперимент этого цикла уже завершён. Сброс — ежедневно в 20:00 МСК.")
                 return
             if (quest.type == quests.LABORANT_DETAIL and STORE.quests_done_since(
-                    self.char_id, self.day_start(), [quest.type])):
+                    self.char_id, lab_cycle, [quest.type])):
                 self.send("cmdAck", res=RES_NOT_AVAILABLE)
-                self.answer("Сегодняшнюю деталь оборудования вы уже получили. Приходите завтра.")
+                self.answer("Деталь этого цикла вы уже получили. Сброс — ежедневно в 20:00 МСК.")
                 return
             if not npc or not progression.within_reach(
                     self.live_cell(), npc[0], self.loc.width, self.loc.height):
@@ -4575,10 +4585,15 @@ class Session:
             self.send("cmdAck", res=RES_OVERLOAD)
             return
         lab_wear = quests.laborant_wear(quest, self.inv)
-        if quest.type in quests.LABORANT_RECIPES and not STORE.boss_claim(
-                quests.LABORANT_SPOT, self.day_start()):
+        if quest.type in quests.LABORANT_QUESTS and (
+                quests.laborant_cycle() != lab_cycle or self.box_refusal(quest) is not None):
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
-            self.answer("Сегодняшний эксперимент уже завершил другой персонаж. Компоненты сохранены.")
+            self.answer("Цикл склада или его владелец изменился. Компоненты сохранены.")
+            return
+        if quest.type in quests.LABORANT_RECIPES and not STORE.boss_claim(
+                quests.LABORANT_SPOT, lab_cycle):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Эксперимент этого цикла уже завершил другой персонаж. Компоненты сохранены.")
             return
         if gold_site is not None:
             npc = self.room.npc(int(p.get("mob", 0))) if self.room else None
@@ -4611,7 +4626,10 @@ class Session:
         for obj, num in quest.returns():
             self.inv.reclaim_pieces(obj, num)
         craft.hand_in(self, quest)
-        STORE.finish_quest(q_id, self.char_id, quest.type, require_active=True)
+        if quest.type in quests.LABORANT_QUESTS:
+            STORE.finish_quest(q_id, self.char_id, quest.type, when=lab_now, require_active=True)
+        else:
+            STORE.finish_quest(q_id, self.char_id, quest.type, require_active=True)
         self.fee_shown.pop(q_id, None)
         self.skill_shown.pop(q_id, None)
         for obj, num in reward:
