@@ -263,6 +263,32 @@ class OriginalWeaponBalance(unittest.TestCase):
         self.assertEqual(battle_balance.weapon_hit_cap(1), .95)
         self.assertEqual(battle_balance.MOB_HIT_CAP, .95)
 
+    def test_pure_range_blueprints_preserve_normalized_accuracy_in_every_active_mode(self):
+        # Range stretches target_size to keep the same cone. Rounding that
+        # product upward must not make an otherwise unchanged mode less accurate.
+        checked = 0
+        for source, base, effect in firearm_modifications():
+            if effect != 'shotrange':
+                continue
+            original, modified = items.params_of(base), items.params_of(source)
+            for mode, count in enumerate(original['fire_mods']):
+                if not count:
+                    continue
+                plain = combat.cone_of(1, original['target_size'][mode], 1,
+                                       original['max_range'][mode])
+                upgraded = combat.cone_of(1, modified['target_size'][mode], 1,
+                                          modified['max_range'][mode])
+                with self.subTest(source=source, base=base, mode=mode):
+                    self.assertLessEqual(upgraded, plain + 1e-12)
+                    cap = min(battle_balance.weapon_hit_cap(base, mode),
+                              battle_balance.weapon_hit_cap(source, mode))
+                    for distance in (1, 3, original['max_range'][mode]):
+                        self.assertGreaterEqual(
+                            combat.hit_probability(upgraded, distance, cap) + 1e-12,
+                            combat.hit_probability(plain, distance, cap))
+                checked += 1
+        self.assertGreater(checked, 200)
+
     def test_every_precision_blueprint_keeps_at_least_its_own_bases_accuracy(self):
         checked = 0
         for source, base, effect in firearm_modifications():
