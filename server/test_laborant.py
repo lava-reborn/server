@@ -135,6 +135,80 @@ class Laborant(unittest.TestCase):
                     site.key, self.clan, slot, self.cid, slot + 1), (None, 'ok'))
         events.keep(self.rc)
 
+    def test_laborant_appears_only_after_capture_and_leaves_if_ownership_is_cleared(self):
+        old_lab = self.lab()
+        self.store.holding_clear('wh_ah_center', 'admin')
+        self.s.frames.clear()
+        events.keep(self.rc)
+        self.assertFalse(any(n.type_id == quests.LABORANT_NPC for n in self.room.npcs.values()))
+        self.assertIn(('lch', dict(lostUser=old_lab)), self.s.frames)
+        self.assertFalse(self.s.quest_available(quests.get(quests.LABORANT_DETAIL)))
+        rebuilt = rooms.Room(self.room.loc, rooms.IdAllocator(), server.world.mob_types())
+        rebuilt_rc = combat.room_combat(rebuilt, self.store)
+        events.keep(rebuilt_rc)
+        self.assertFalse(any(n.type_id == quests.LABORANT_NPC for n in rebuilt.npcs.values()))
+        self.store.holding_capture('wh_ah_center', self.clan, self.now + 1, self.cid, self.now + 1)
+        self.s.frames.clear()
+        events.keep(self.rc)
+        current = self.lab()
+        self.assertNotEqual(current, old_lab)
+        self.assertTrue(self.s.quest_available(quests.get(quests.LABORANT_DETAIL)))
+        self.assertTrue(any(n == 'lch' and p.get('newUser') == current for n, p in self.s.frames))
+        self.assertTrue(any(n.startswith('userInfo') and p.get('id') == current for n, p in self.s.frames))
+
+    def test_clearing_warehouse_without_qualified_capture_does_not_spawn_laborant(self):
+        self.store.holding_clear('wh_ah_center', 'admin')
+        fresh = rooms.Room(self.room.loc, rooms.IdAllocator(), server.world.mob_types())
+        rc = combat.room_combat(fresh, self.store)
+        self.s.room, self.s.loc = fresh, fresh.loc
+        fresh.players[self.s] = None
+        rc.keep_hours()
+        self.assertFalse(any(n.type_id == quests.LABORANT_NPC for n in fresh.npcs.values()))
+        boss = next(m for m in rc.mobs.values() if m.type_id == 7454)
+        boss.capture_harm = {self.cid: 1}  # one fighter cannot capture this warehouse
+        async def kill_and_fade():
+            rc.kill(boss, self.s.combat)
+            rc.corpse_gone(boss, [self.s])
+            events.keep(rc)
+        asyncio.run(kill_and_fade())
+        self.assertIsNone(holdings.holder(self.store, holdings.site('wh_ah_center')))
+        self.assertFalse(any(n.type_id == quests.LABORANT_NPC for n in fresh.npcs.values()))
+        self.assertFalse(self.s.quest_available(quests.get(18306)))
+
+    def test_restart_preserves_capture_claim_and_need_to_recapture_after_reset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'lab-capture.sqlite')
+            store = accounts.Store(path)
+            account, _ = store.register('persist-lab', 'test-only')
+            cid, _ = store.create_character(account, 'PersistLab', 0, '1')
+            clan = store.clan_create(cid, 'Persist lab', 'persist-lab', '', None)
+            store.holding_capture('wh_ah_center', clan, self.now, cid, self.now)
+            store.close()
+            def reopen_visible():
+                current = accounts.Store(path)
+                self.addCleanup(current.close)
+                room = rooms.Room(self.room.loc, rooms.IdAllocator(), server.world.mob_types())
+                events.keep(combat.room_combat(room, current))
+                visible = any(n.type_id == quests.LABORANT_NPC for n in room.npcs.values())
+                return current, visible
+            current, visible = reopen_visible()
+            self.assertTrue(visible)
+            self.assertTrue(current.boss_claim(quests.LABORANT_SPOT, quests.laborant_cycle()))
+            current.close()
+            current, visible = reopen_visible()
+            self.assertFalse(visible)
+            current.close()
+            self.now = quests.laborant_cycle() + 86400
+            current, visible = reopen_visible()
+            self.assertFalse(visible)
+            self.assertIsNotNone(current.holding('wh_ah_center'))
+            self.assertIsNone(holdings.holder(current, holdings.site('wh_ah_center')))
+            current.holding_capture('wh_ah_center', clan, self.now, cid, self.now + 1)
+            current.close()
+            current, visible = reopen_visible()
+            self.assertTrue(visible)
+            current.close()
+
     def test_laborant_arrival_reaches_other_players_after_a_spectator_disconnects(self):
         for failed_phase in ('placement', 'details'):
             with self.subTest(phase=failed_phase):
@@ -282,6 +356,8 @@ class Laborant(unittest.TestCase):
                     old = accounts.Store(path)
                     aid, _ = old.register('legacy-lab', 'test-only')
                     cid, _ = old.create_character(aid, 'LegacyLab', 0, '1')
+                    clan = old.clan_create(cid, 'Legacy lab', 'legacy-lab', '', None)
+                    old.holding_capture('wh_ah_center', clan, self.now, cid, self.now)
                     if completed is not None:
                         old.db.execute('INSERT INTO char_quests_done (char_id,type,done_at) VALUES (?,?,?)',
                                        (cid, 18306, completed))
@@ -306,7 +382,8 @@ class Laborant(unittest.TestCase):
                             self.assertTrue(accounts.ran(restored.db, migration))
                             self.assertEqual(quests.laborant_available(restored, quests.laborant_cycle()),
                                              label == 'unknown_old')
-                            self.assertTrue(quests.laborant_available(restored, quests.laborant_cycle() + 86400))
+                            next_cycle = quests.laborant_cycle() + 86400
+                            self.assertFalse(quests.laborant_available(restored, next_cycle, now=next_cycle))
                         finally:
                             restored.close()
 
@@ -754,7 +831,7 @@ class Laborant(unittest.TestCase):
         claims = self.store.boss_kills([quests.LABORANT_SPOT])
         self.advance_day(recapture=False)
         site = holdings.site('wh_ah_center')
-        self.assertTrue(any(n.type_id == quests.LABORANT_NPC for n in self.room.npcs.values()))
+        self.assertFalse(any(n.type_id == quests.LABORANT_NPC for n in self.room.npcs.values()))
         self.assertIsNone(holdings.holder(self.store, site))
         self.assertFalse(self.s.quest_available(quests.get(18307)))
         holdings.reset_warehouses(self.store)
@@ -763,6 +840,8 @@ class Laborant(unittest.TestCase):
         slot = holdings.warehouse_reset_at(self.now)
         self.assertEqual(self.store.holding_capture(
             site.key, self.clan, slot, self.cid, slot + 1), (None, 'ok'))
+        events.keep(self.rc)
+        self.assertTrue(any(n.type_id == quests.LABORANT_NPC for n in self.room.npcs.values()))
         self.assertTrue(self.s.quest_available(quests.get(18307)))
         self.assertEqual(self.finish(self.ready(18307)), [0])
 
@@ -783,6 +862,7 @@ class Laborant(unittest.TestCase):
         cycle = quests.laborant_cycle()
         self.assertEqual(self.store.holding_capture('wh_ah_center', clan, cycle, cid, cycle + 1),
                          (None, 'ok'))
+        events.keep(self.rc)
         self.assertTrue(other.quest_available(quests.get(18307)))
         self.assertFalse(self.s.quest_available(quests.get(18307)))
         self.assertEqual(self.finish(self.ready(18307, other), other), [0])
@@ -1086,7 +1166,9 @@ class Laborant(unittest.TestCase):
         self.assertFalse(any(n.type_id == 1407 for n in self.room.npcs.values()))
         self.now += 1
         events.keep(self.rc)
-        self.assertTrue(any(n.type_id == 1407 for n in self.room.npcs.values()))
+        self.assertFalse(any(n.type_id == 1407 for n in self.room.npcs.values()))
+        self.assertIsNotNone(self.store.holding('wh_ah_center'))  # cleanup has not run
+        self.assertIsNone(holdings.holder(self.store, holdings.site('wh_ah_center')))
         self.assertEqual(self.store.boss_kills(["128:100:7454"]), {"128:100:7454": old + 20 * 3600})
 
     def test_live_laborant_refreshes_daily_quest_offer_without_a_relogin(self):

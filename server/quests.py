@@ -223,7 +223,16 @@ def laborant_cycle(now=None):
     return int(holdings.warehouse_reset_at(now))
 
 
-def laborant_available(store, day):
+def laborant_available(store, day, now=None):
+    """The lab needs a live warehouse capture and an unused cycle's experiment.
+
+    Reuse the ownership gate's expiry check, including an offline reset or
+    a newly built room before the warehouse cleanup timer has run.
+    """
+    import holdings
+    site = holdings.site_at(LABORANT_LOC)
+    if site is None or holdings.holder(store, site, now) is None:
+        return False
     claimed = store.boss_kills([LABORANT_SPOT]).get(LABORANT_SPOT)
     return claimed is None or claimed < day
 

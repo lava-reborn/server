@@ -513,8 +513,9 @@ def keep(rc):
     for e in _entries(rc.room):
         if e.window is None:
             import quests
-            reset = quests.laborant_cycle()
-            _keep_npc(rc.room, e, reset if quests.laborant_available(rc.store, reset) else None)
+            reset = quests.laborant_cycle(t)
+            due = reset if quests.laborant_available(rc.store, reset, now=t) else None
+            _keep_npc(rc.room, e, due)
             continue
         if e.window.name not in slots:
             slots[e.window.name] = e.window.slot(t)

@@ -3780,9 +3780,10 @@ class Session:
             return False
         if quest.type in quests.LABORANT_QUESTS:
             loc = getattr(self, "loc", None)
-            lab_cycle = quests.laborant_cycle()
+            lab_now = bosses.clock()
+            lab_cycle = quests.laborant_cycle(lab_now)
             if (loc is None or loc.id != quests.LABORANT_LOC
-                    or not quests.laborant_available(STORE, lab_cycle)):
+                    or not quests.laborant_available(STORE, lab_cycle, now=lab_now)):
                 return False
         carried = bool(self.char_id) and (quest.type in state.active if state is not None
                                         else STORE.has_quest(self.char_id, quest.type))
@@ -4451,9 +4452,10 @@ class Session:
             lab_cycle = quests.laborant_cycle(lab_now)
             npc = self.room.npc(int(p.get("mob", 0))) if self.room else None
             if (self.loc.id != quests.LABORANT_LOC
-                    or not quests.laborant_available(STORE, lab_cycle)):
+                    or not quests.laborant_available(STORE, lab_cycle, now=lab_now)):
                 self.send("cmdAck", res=RES_NOT_AVAILABLE)
-                self.answer("Эксперимент этого цикла уже завершён. Сброс — ежедневно в 20:00 МСК.")
+                self.answer("Лаборант доступен после захвата склада и до первой сборки пояса в текущем цикле."
+                            " Сброс — ежедневно в 20:00 МСК.")
                 return
             if (quest.type == quests.LABORANT_DETAIL and STORE.quests_done_since(
                     self.char_id, lab_cycle, [quest.type])):

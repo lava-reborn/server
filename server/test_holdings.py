@@ -943,7 +943,8 @@ async def main():
     # its native quest transaction in this PG-capable suite as well as the
     # isolated SQLite race/unit cases of test_laborant.
     lab_now = [time.time()]
-    with patch.object(time, "time", lambda: lab_now[0]):
+    with patch.object(time, "time", lambda: lab_now[0]), \
+            patch.object(bosses, "clock", lambda: lab_now[0]):
         STORE.holding_set("wh_ah_center", wolves, "admin")
         into(payer, quests.LABORANT_LOC)
         lab_room = payer.room
@@ -973,18 +974,25 @@ async def main():
         finally:
             STORE.finish_quest = finish
         check("native laboratory failed history rolls back its CAS, inputs and output together",
-              (acks(take(payer)), quests.laborant_available(STORE, payer.day_start()),
+              (acks(take(payer)), quests.laborant_available(STORE, quests.laborant_cycle()),
                payer.inv.bag_pieces(), STORE.quest(lab_qid) is not None, lab_id()),
               ([1], True, before_lab, True, first_lab))
         run(payer, "q_co;q_id=%d;mob=%d;" % (lab_qid, first_lab))
         paid = acks(take(payer))
         run(payer, "q_co;q_id=%d;mob=%d;" % (lab_qid, first_lab))
         check("native laboratory retry, replay and same-day CAS create only one output",
-              (paid, acks(take(payer)), STORE.boss_claim(quests.LABORANT_SPOT, payer.day_start()),
+              (paid, acks(take(payer)), STORE.boss_claim(quests.LABORANT_SPOT, quests.laborant_cycle()),
                payer.inv.bag_pieces().get(3735, 0) - before_lab.get(3735, 0),
                any(npc.type_id == quests.LABORANT_NPC for npc in lab_room.npcs.values())),
               ([0], [server.RES_NO_SUCH], False, 1, False))
-        lab_now[0] = payer.day_start() + 86400
+        lab_now[0] = quests.laborant_cycle() + 86400
+        events.keep(lab_rc)
+        check("native laboratory stays hidden at 20:00 until a new warehouse capture",
+              (any(npc.type_id == quests.LABORANT_NPC for npc in lab_room.npcs.values()),
+               payer.quest_available(quests.get(18307))), (False, False))
+        holdings.reset_warehouses(STORE)
+        STORE.holding_capture('wh_ah_center', wolves, quests.laborant_cycle(),
+                              payer.char_id, lab_now[0] + 1)
         second_qid = experiment(18307)
         second_lab = lab_id()
         before_next = payer.inv.bag_pieces().get(3738, 0)
@@ -996,7 +1004,7 @@ async def main():
                payer.inv.bag_pieces().get(3738, 0) - before_next,
                STORE.boss_kills([quests.LABORANT_SPOT])),
               ([0], [server.RES_NO_SUCH], True, 1,
-               {quests.LABORANT_SPOT: float(payer.day_start())}))
+               {quests.LABORANT_SPOT: float(quests.laborant_cycle())}))
 
     check("no clan command was answered twice", CLANS.double_acks, [])
     for s in list(server.SESSIONS):
