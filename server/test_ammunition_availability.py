@@ -15,6 +15,7 @@ import inventory
 import items
 import mobs
 import names
+import quests
 from test_reload_sync import ReloadSync
 from test_weapon_availability import WeaponAvailability
 from testkit import run_cases
@@ -43,6 +44,14 @@ class AmmunitionRules(unittest.TestCase):
                     and not items.out_of_game(t) and not items.acquisition_blocked(t)):
                 qualities.add(names.text(items.STRING_ID_OFFSET+t).partition('$')[2])
         self.assertEqual(qualities, {'ББ', 'ЭК', 'ШК', 'ОТ'})
+
+    def test_no_active_quest_advertises_sb_as_an_item_or_ammunition_reward(self):
+        for q in quests.QUESTS.values():
+            if not (q.give or q.take):
+                continue
+            rewards = q.rew_obj + [t for t, _n in q.rew_also + q.start_obj]
+            rewards += [t for t, _n, _weight in q.rew_random]
+            self.assertFalse(SB.intersection(rewards), q.type)
 
     def test_compatibility_and_shop_sources_exclude_sb_but_keep_other_qualities(self):
         for t, (root, _) in items.catalogue().items():
