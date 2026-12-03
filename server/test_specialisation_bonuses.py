@@ -43,7 +43,8 @@ class SpecialisationBonuses(unittest.IsolatedAsyncioTestCase):
                     if params['fire_mods'][mode] == 1:
                         expected *= .8
                     self.assertAlmostEqual(shot.cone, expected)
-                    self.assertEqual(shot.hit_cap, (1, .85, .70)[mode])
+                    self.assertEqual(shot.hit_cap, .995)
+                    self.assertIsNotNone(shot.accuracy_curve)
                     cones.append(shot.cone)
                     rng = random.Random(25201 + mode)
                     for distance in (2, 5, params['end_opt_range'][mode], shot.max_range):
@@ -298,7 +299,10 @@ class SpecialisationBonuses(unittest.IsolatedAsyncioTestCase):
                     with patch.object(combat.RNG, 'uniform', side_effect=lambda lo, hi: hi):
                         f.heal_now(1, f)
                     self.assertEqual(used, [1])
-                    self.assertGreater(ch.spec[selected][1], 0, (profile, hp))
+                    if boosted == selected:
+                        self.assertEqual(ch.spec[selected][1], 0, (profile, hp))
+                    else:
+                        self.assertGreater(ch.spec[selected][1], 0, (profile, hp))
                     self.assertEqual(ch.spec[17 - selected][1], 0, (profile, hp))
                     values.append(ch.hp - before)
                 self.assertEqual(values[1], 2 * values[0], (profile, hp, values))

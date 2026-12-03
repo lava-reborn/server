@@ -20,6 +20,8 @@ import inventory
 import items
 import progression
 import shop_bands
+import weapon_accuracy
+from training.balance import before_release
 from testkit import run_cases
 
 
@@ -27,6 +29,8 @@ DAMAGE_FIELDS = ('h_damage_min', 'h_damage_max', 'st_damage_min', 'st_damage_max
 # A confirmed pre-release M24 correction repairs its malformed A table; keeping
 # this prevents restoring the old A/G mismatch as part of a balance rollback.
 M24_DAMAGE = dict(h_damage_min=[95, 0, 102], h_damage_max=[255, 0, 348])
+# Owner-approved PKM17 midpoint between M249(G) and its damage blueprint.
+PKM17_DAMAGE = dict(h_damage_min=[28, 31, 36], h_damage_max=[78, 81, 99])
 SMUGGLED_RIFLE_REFERENCES = {7065: 25756, 7066: 25785, 7067: 25804}
 
 
@@ -122,16 +126,41 @@ class OriginalWeaponBalance(unittest.TestCase):
             current = items.params_of(source)
             for field in DAMAGE_FIELDS:
                 expected = M24_DAMAGE.get(field) if source == 25803 else None
+                if source == 7052:
+                    expected = PKM17_DAMAGE.get(field)
                 if expected is None:
                     expected = archived[field]
                 if source in SMUGGLED_RIFLE_REFERENCES:
-                    # Preserve the existing maximum +5% over matching G,
-                    # including when that G rifle returns to original damage.
+                    # Collectible rifles have exactly +5% raw damage over
+                    # the same-level unmodified G rifle, rounded half up.
                     gold = items.params_of(SMUGGLED_RIFLE_REFERENCES[source])[field]
-                    expected = [min(value, reference * 105 // 100)
-                                for value, reference in zip(expected, gold)]
+                    expected = [(reference * 105 + 50) // 100 for reference in gold]
                 with self.subTest(source=source, field=field):
                     self.assertEqual(current[field], expected)
+
+    def test_collectible_svd_damage_is_five_percent_with_unchanged_private_profiles(self):
+        expected = {
+            7065: ([74, 0, 108], [225, 0, 285]),
+            7066: ([113, 0, 134], [265, 0, 370]),
+            7067: ([120, 0, 128], [321, 0, 439]),
+        }
+        previous = {
+            7065: ([77, 0, 114], [235, 0, 298]),
+            7066: ([108, 0, 128], [252, 0, 352]),
+            7067: ([125, 0, 135], [337, 0, 459]),
+        }
+        for source, bounds in expected.items():
+            params = items.params_of(source)
+            self.assertEqual((params['h_damage_min'], params['h_damage_max']), bounds)
+            # Keep accuracy, timing and magazine capacity from the native card.
+            native = items.wiki()[source]
+            for field in ('fire_times', 'fire_costs', 'target_size'):
+                for mode, shots in enumerate(native['fire_mods']):
+                    if shots:
+                        self.assertEqual(params[field][mode], native[field][mode], (source, field, mode))
+            self.assertEqual(params.get('clip_size'), native.get('clip_size'))
+            frozen = before_release(source, copy.deepcopy(params))
+            self.assertEqual((frozen['h_damage_min'], frozen['h_damage_max']), previous[source])
 
     def test_all_supported_firearm_blueprints_use_the_restored_base_damage_once(self):
         checked = 0
@@ -280,12 +309,12 @@ class OriginalWeaponBalance(unittest.TestCase):
                                           modified['max_range'][mode])
                 with self.subTest(source=source, base=base, mode=mode):
                     self.assertLessEqual(upgraded, plain + 1e-12)
-                    cap = min(battle_balance.weapon_hit_cap(base, mode),
-                              battle_balance.weapon_hit_cap(source, mode))
+                    plain_weapon = prepared_weapon(base, mode, character(), {})
+                    upgraded_weapon = prepared_weapon(source, mode, character(), {})
                     for distance in (1, 3, original['max_range'][mode]):
                         self.assertGreaterEqual(
-                            combat.hit_probability(upgraded, distance, cap) + 1e-12,
-                            combat.hit_probability(plain, distance, cap))
+                            combat.weapon_hit_probability(upgraded_weapon, distance) + 1e-12,
+                            combat.weapon_hit_probability(plain_weapon, distance))
                 checked += 1
         self.assertGreater(checked, 200)
 
@@ -307,8 +336,8 @@ class OriginalWeaponBalance(unittest.TestCase):
                     plain = prepared_weapon(base, mode, character(), ammo)
                     upgraded = prepared_weapon(source, mode, character(), ammo)
                     for distance in (1, 3, 5, min(plain.max_range, upgraded.max_range)):
-                        old = combat.hit_probability(plain.cone, distance, plain.hit_cap)
-                        new = combat.hit_probability(upgraded.cone, distance, upgraded.hit_cap)
+                        old = combat.weapon_hit_probability(plain, distance)
+                        new = combat.weapon_hit_probability(upgraded, distance)
                         with self.subTest(source=source, mode=mode, ammo=ammo_id, distance=distance):
                             self.assertGreaterEqual(new + 1e-10, old)
                     checked += 1
@@ -445,6 +474,8 @@ class OriginalWeaponBalance(unittest.TestCase):
                                     pairs, struck = room.resolve(shooter, target, target.cell, weapon, count)
                                 with self.subTest(source=source, mode=mode, critical=critical,
                                                   distance=distance, choose_max=choose_max):
+                                    factor = weapon_accuracy.damage_scale(weapon.opt_hi, weapon.max_range, distance)
+                                    expected = max(1, math.floor(expected * factor)) if weapon.accuracy_curve is not None else expected
                                     self.assertEqual(struck[target][:3], [expected * count, 0, count])
                                     self.assertEqual(len(pairs), count)
                                     self.assertEqual([fate[1] for _, fates in pairs for fate in fates],

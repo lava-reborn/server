@@ -4,6 +4,12 @@ import unittest
 from unittest.mock import patch
 
 import bosses
+import barter
+import combat
+import gold_trade
+import items
+import mail
+import quests
 import cthulhu
 import mob_equipment_loot
 import mobs
@@ -12,6 +18,25 @@ from testkit import run_cases
 
 
 class TransmutationLoot(unittest.TestCase):
+    def test_all_five_figures_are_personal_quest_items_from_chiefs(self):
+        expected = (4167, 4302, 4790, 4791, 4792)
+        self.assertEqual(tm.FIGURES, expected)
+        self.assertEqual(items.TRANSMUTATION_FIGURES, frozenset(expected))
+        self.assertEqual([(t, n) for t, n, _sources in quests.QUESTS[tm.TRANSMUTATION].objs],
+                         [(t, 1) for t in expected] + [(5268, 10)])
+        for type_id in expected:
+            with self.subTest(type_id=type_id):
+                params = items.params_of(type_id)
+                self.assertEqual(items.root_of(type_id), items.TRASH)
+                self.assertEqual((params['quest'], params['exchang'],
+                                  params['cost'], params['g_cost']), (1, 0, 500, 0))
+                self.assertFalse(barter.tradable(type_id))
+                self.assertFalse(mail.postable(type_id))
+                self.assertFalse(gold_trade.auctionable(type_id))
+                self.assertFalse(combat.drops_on_death(type_id))
+                self.assertEqual(gold_trade.afro_sale_unit(type_id, params), 0)
+                self.assertTrue(quests.not_on_ground(type_id))
+
     def test_scanner_cap_has_no_additional_gap_or_quantity_multiplier(self):
         st=mobs.stats(1929)
         with patch.object(mobs,'carried',return_value=[]), \

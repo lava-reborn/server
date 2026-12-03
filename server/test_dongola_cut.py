@@ -240,10 +240,15 @@ try:
                    | {int(r["type"]) for r in rows if isinstance(r.get("way"), dict)
                       and int(r["way"].get("target_loc_id") or 0) in CUT})
     check("no quest row rides anybody there, sends him there, marks one of the cells, waits or pays"
-          " there", named, [])
+          " there, except the recovered Cobra scene on the former airfield cell", named, [18444])
+    with io.open(os.path.join(DATA, "boundary_world.json"), encoding="utf-8") as fh:
+        cobra = json.load(fh)["cells"]["%d,%d" % world.unpack(quests.get(18444).loc)]
+    check("the release Cobra instance uses its native scene, not the removed airfield",
+          (cobra["id"], cobra["template"], cobra["source_location"]),
+          (quests.get(18444).loc, 134, 134))
     check("  ..nor does any quest as the server reads it",
           sorted(t for t, q in quests.QUESTS.items()
-                 if {q.loc, q.finish_loc, q.rew_loc} & GEO or set(q.stay_in) & set(CUT)), [])
+                 if {q.loc, q.finish_loc, q.rew_loc} & GEO or set(q.stay_in) & set(CUT)), [18444])
     ways = [(k, int(r.get("quest") or 0), int(r.get("target_loc_id") or 0))
             for k, recs in (PASSAGES.get("quest") or {}).items() if not k.startswith("_")
             for r in recs or ()]

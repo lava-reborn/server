@@ -196,15 +196,15 @@ class QuestFollowup(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(mobs.loot_for(mobs.stats(kind),random.Random(1),(),
                                           killer_level=20,multiplier=0),[])
 
-    async def test_live_lockpick_drop_and_player_facing_hint(self):
+    async def test_optional_lockpick_exit_uses_real_legacy_source(self):
         self.done(451)
-        self.at(188,1394)
+        self.at(671,1262)
         qid=self.take(452)
         self.collect(1411,3770,place=220)
-        self.at(188,1394)
+        self.at(671,1262)
         self.assertEqual(self.finish(qid),[0])
         self.assertNotEqual(self.finish(qid),[0])
-        self.assertIn('Мантикоры',quests.strings()[quests.get(452).string_id(quests.START)])
+        self.assertIn('выйти из особняка',quests.strings()[quests.get(452).string_id(quests.START)])
 
 
 class CamelPools(unittest.TestCase):

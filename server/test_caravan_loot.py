@@ -183,27 +183,35 @@ class CaravanLoot(unittest.TestCase):
 
 
 class CaravanValuableScanner(unittest.TestCase):
-    def test_native_lower_caravan_valuables_cap_probability_not_quantity(self):
-        for mob_type, valuable in ((1930, 6943), (1935, 6947)):
-            self.assertEqual(mobs.loot_table(mob_type), [(valuable, .06, True)])
-            for gap_factor in (.25, .90, 1, 1.10, 1.30):
-                for scanner in (1, 2, 3):
-                    threshold = .06 * (gap_factor * min(scanner, 2))
-                    for draw, wanted in ((threshold - 1e-8, [(valuable, 1)]),
-                                         (threshold, [])):
-                        with self.subTest(mob=mob_type, gap=gap_factor, scanner=scanner, draw=draw):
-                            self.assertEqual(mobs.roll_table(mob_type, FixedRandom(draw),
-                                multiplier=gap_factor * scanner, gold_multiplier=gap_factor,
-                                scanner_multiplier=scanner), wanted)
+    def test_lower_caravan_ordinary_valuables_cap_probability_not_quantity(self):
+        for mob_type in (1930, 1935):
+            rows = mobs.loot_table(mob_type)
+            self.assertGreater(len(rows), 1)
+            for valuable, chance, flag in rows:
+                self.assertTrue(flag)
+                for gap_factor in (.25, .90, 1, 1.10, 1.30):
+                    for scanner in (1, 2, 3):
+                        threshold = chance * gap_factor * min(scanner, 2)
+                        for draw, wanted in ((threshold - 1e-8, [(valuable, 1)]), (threshold, [])):
+                            # Isolate each real ordinary-pool entry to test its
+                            # exact boundary without another entry taking MAX_DROPS.
+                            with self.subTest(mob=mob_type, valuable=valuable, gap=gap_factor,
+                                              scanner=scanner, draw=draw), patch.object(
+                                    mobs, 'loot_table', return_value=[(valuable, chance, flag)]):
+                                self.assertEqual(mobs.roll_table(mob_type, FixedRandom(draw),
+                                    multiplier=gap_factor * scanner, gold_multiplier=gap_factor,
+                                    scanner_multiplier=scanner), wanted)
 
     def test_live_loot_path_keeps_gap_cutoff_and_doubles_only_trash_count(self):
-        for mob_type, valuable in ((1930, 6943), (1935, 6947)):
+        for mob_type in (1930, 1935):
             stats = mobs.stats(mob_type)
-            # Same-level native factor .9:6%*.9*2=10.8%, not16.2%.
-            for draw, expected in ((.108 - 1e-8, [(valuable, 1)]), (.108, []), (.12, [])):
-                loot = mobs.loot_for(stats, FixedRandom(draw), loc_id=100,
-                    killer_level=stats.level, multiplier=.9 * 3, gold_multiplier=.9,
-                    scanner_multiplier=3)
+            valuable, chance, flag = mobs.loot_table(mob_type)[0]
+            threshold = chance * .9 * 2
+            for draw, expected in ((threshold - 1e-8, [(valuable, 1)]), (threshold, [])):
+                with patch.object(mobs, 'loot_table', return_value=[(valuable, chance, flag)]):
+                    loot = mobs.loot_for(stats, FixedRandom(draw), loc_id=100,
+                        killer_level=stats.level, multiplier=.9 * 3, gold_multiplier=.9,
+                        scanner_multiplier=3)
                 self.assertEqual([(t, n) for t, n in loot if t == valuable], expected)
                 self.assertTrue(any(items.scanner_quantity_item(t) and n == 2
                                     for t, n in loot if items.root_of(t) == items.TRASH))

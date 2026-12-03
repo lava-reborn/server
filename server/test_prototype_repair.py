@@ -109,12 +109,15 @@ class PrototypeRepair(unittest.TestCase):
         self.assertEqual(self.repair(), [inventory.RES_BROKEN])
         self.assertEqual(self.store.item(self.row['uniq']), before)
 
-    def test_prototype_and_every_emitter_keep_both_restore_tariffs_disabled(self):
-        for t in (prototype.WEAPON, items.EMITTER_KNIFE, *items.PERSONAL_EMITTERS):
+    def test_rare_weapons_use_expensive_afro_restore_and_healer_is_not_breakable(self):
+        for t in (prototype.WEAPON, items.EMITTER_KNIFE, 1569, 1570, 1571):
             params = items.params_of(t)
-            self.assertIsNone(restore_policy.quote(t, params, params.get('max_break_abs', 0)//2))
+            factory = params['max_break_abs']
+            self.assertEqual(restore_policy.quote(t, params, 0), ('afro', 1500000))
             fields = gold_trade.client_fields(t)
-            self.assertEqual((fields['a_restore_base'], fields['g_restore_base']), (0, 0))
+            self.assertEqual((fields['a_restore_base'], fields['g_restore_base']), (1500000, 0))
+        self.assertIsNone(restore_policy.quote(items.EMITTER_HEALER,
+            items.params_of(items.EMITTER_HEALER), 0))
 
 
 if __name__ == '__main__':

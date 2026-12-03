@@ -18,6 +18,16 @@ GUARD_TYPES = frozenset((*range(1930, 1934), *range(1935, 1939),
                          *range(1940, 1944), *range(1945, 1949), *range(1979, 1987)))
 BROKEN_WEAPON_CARRIERS = CHIEF_TYPES | GUARD_TYPES
 
+# Only the sixteen guards/chiefs currently used by caravans.KINDS. Reuse an
+# ordinary same-level economic profile; its quest drops and equipment are
+# deliberately not inherited. Keep other historical caravan actors unchanged.
+ORDINARY_LOOT_SOURCES = {
+    1929: 323, 1930: 311, 1931: 311,
+    1934: 371, 1935: 363, 1936: 363, 1938: 363,
+    1939: 1034, 1940: 1026, 1941: 1026, 1943: 1026,
+    1944: 1734, 1945: 1034, 1946: 1034, 1947: 1034, 1948: 1034,
+}
+
 # Player-facing captions only. Keep levels in the combat profiles, not text.
 # Publish AFTER names.ALL.update(ORIG_PERSON_NAMES) to replace old misbindings.
 NPC_NAMES = {1929: 'Халил Дропье<Br>Караван-баши',

@@ -36,7 +36,9 @@ class AmmunitionDescriptions(unittest.TestCase):
         count = 0
         for tid, text in orig_texts.item_descs().items():
             if items.root_of(tid) == items.AMMO:
-                self.assertEqual(names.text(items.params_of(tid)['desc']), text, tid)
+                expected = text + ('<br>' + items.AMMUNITION_UNAVAILABLE + '.'
+                                   if items.ammunition_use_error(tid) else '')
+                self.assertEqual(names.text(items.params_of(tid)['desc']), expected, tid)
                 count += 1
         self.assertGreaterEqual(count, 158)
         self.assertIn('Стрела', names.text(items.params_of(4780)['desc']))

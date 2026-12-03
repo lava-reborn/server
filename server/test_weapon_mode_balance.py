@@ -1,5 +1,6 @@
 """Per-projectile burst bounds, level progression and blueprint inheritance."""
 import copy
+import math
 import unittest
 from functools import lru_cache
 from types import SimpleNamespace as NS
@@ -15,6 +16,7 @@ import mobs
 import progression
 import equipment_release
 import shop_bands
+import weapon_accuracy
 from testkit import run_cases
 from training.balance import before_release
 
@@ -69,14 +71,20 @@ def automatic_mode_metrics(source, distance, skill=17, spec_level=3, suffix='_KS
         weapon = battle_balance.weapon(weapon, character, dict(type_id=source, cur_mode=mode), ammo)
         if accuracy is not None:
             # Retain level penalties while restoring the reviewed old ceiling.
-            native_cap = battle_balance.weapon_hit_cap(source, mode)
-            weapon = weapon._replace(hit_cap=weapon.hit_cap * accuracy[1][mode] / native_cap)
+            native_cap = (.995 if weapon.accuracy_curve is not None
+                          else battle_balance.weapon_hit_cap(source, mode))
+            weapon = weapon._replace(hit_cap=weapon.hit_cap * accuracy[1][mode] / native_cap,
+                                     accuracy_curve=None)
         if distance > weapon.max_range:
             continue
         low = weapon.dmin
         if weapon.opt_lo <= distance <= weapon.opt_hi:
             low += (weapon.dmax - low) // 2
-        per_shot = (low + weapon.dmax) / 2 * combat.hit_probability(weapon.cone, distance, weapon.hit_cap)
+        scale = (weapon_accuracy.damage_scale(weapon.opt_hi, weapon.max_range, distance)
+                 if weapon.accuracy_curve is not None else 1)
+        mean = sum(max(1, math.floor(value * scale)) if value > 0 else 0
+                   for value in range(low, weapon.dmax + 1)) / (weapon.dmax - low + 1)
+        per_shot = mean * combat.weapon_hit_probability(weapon, distance)
         remaining = params['clip_size']
         seconds, ap = params['reload_time'] / 1000, params['reload_cost']
         while remaining:
@@ -183,7 +191,11 @@ class WeaponModeBalance(unittest.TestCase):
                                        1, .1, 0, progression.SHOOTING, 7)
                 prepared = battle_balance.weapon(weapon, ch, dict(type_id=source, cur_mode=mode), {})
                 with self.subTest(source=source, mode=mode):
-                    self.assertEqual(prepared.hit_cap, expected)
+                    # Preserve the archived per-mode data; the approved live
+                    # curve replaces those independent ordinary-player caps.
+                    self.assertEqual(battle_balance.weapon_hit_cap(source, mode), expected)
+                    self.assertIsNotNone(prepared.accuracy_curve)
+                    self.assertEqual(prepared.hit_cap, .995)
         self.assertEqual(battle_balance.weapon_hit_cap(7052, 2), 1)
         with self.assertRaises(ValueError):
             battle_balance.weapon_hit_cap(25201, -1)
@@ -234,8 +246,12 @@ class WeaponModeBalance(unittest.TestCase):
                             low = weapon.dmin
                             if weapon.opt_lo <= distance <= weapon.opt_hi:
                                 low += (weapon.dmax - low) // 2
-                            return ((low + weapon.dmax) / 2 * weapon.num_shots
-                                    * combat.hit_probability(weapon.cone, distance, weapon.hit_cap))
+                            scale = (weapon_accuracy.damage_scale(weapon.opt_hi, weapon.max_range, distance)
+                                     if weapon.accuracy_curve is not None else 1)
+                            mean = sum(max(1, math.floor(value * scale)) if value > 0 else 0
+                                       for value in range(low, weapon.dmax + 1)) / (weapon.dmax - low + 1)
+                            return (mean * weapon.num_shots
+                                    * combat.weapon_hit_probability(weapon, distance))
                         if expected(longer) > expected(shorter):
                             winning_distances.append(distance)
                         comparisons += 1
@@ -338,8 +354,16 @@ class WeaponModeBalance(unittest.TestCase):
                     selected = variant(source, effect)
                     if selected is None:
                         continue
+                    params = items.params_of(selected)
+                    ammo_id = next(t for t in params['comp_array']
+                                   if items.catalogue()[t][1].endswith(suffix))
+                    reach = math.floor(max(params['max_range'])
+                                       * items.params_of(ammo_id).get('range_mod', 1) + 1e-9)
                     winning_distances = []
-                    for distance in (1, 3, 7, 12, 15, 18, 25, 28, 35, 40):
+                    # Check actual contiguous roles. The old sparse list
+                    # skipped the entire 8..11 m winning band after approval
+                    # of the distance curve, despite a real useful interval.
+                    for distance in range(1, reach + 1):
                         upper = automatic_mode_metrics(selected, distance, skill, spec, suffix)
                         lower = [row for peer in peers if (other := variant(peer, effect))
                                  for row in automatic_mode_metrics(other, distance, skill, spec, suffix)]
@@ -348,7 +372,8 @@ class WeaponModeBalance(unittest.TestCase):
                         if not lower or max(r['dps'] for r in upper) >= max(r['dps'] for r in lower):
                             winning_distances.append(distance)
                     with self.subTest(source=source, effect=effect, skill=skill, spec=spec, ammo=suffix):
-                        self.assertGreaterEqual(len(winning_distances), 2,
+                        self.assertTrue(any(b == a + 1 for a, b in zip(
+                            winning_distances, winning_distances[1:])),
                             'F2000 has no meaningful shared-distance role')
 
     def test_f2000_cap_followup_is_bounded_without_scaling_damage_or_geometry(self):
@@ -364,7 +389,12 @@ class WeaponModeBalance(unittest.TestCase):
             accuracy = (tuple(params['target_size']), (.95, .8, .8))
             for distance in (1, 3, 7, 12, 15, 25, 28):
                 before = automatic_mode_metrics(source, distance, accuracy=accuracy)
-                after = automatic_mode_metrics(source, distance)
+                # This invariant isolates the former cap change. Compare
+                # identical legacy scatter on both sides; approved curve
+                # effects are exercised by the live role tests above.
+                after = automatic_mode_metrics(source, distance, accuracy=(
+                    tuple(params['target_size']), tuple(
+                        battle_balance.weapon_hit_cap(source, mode) for mode in range(3))))
                 with self.subTest(source=source, distance=distance):
                     self.assertEqual(len(after), len(before))
                     for old, new in zip(before, after):

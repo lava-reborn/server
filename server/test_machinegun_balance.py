@@ -1,5 +1,6 @@
 """Analytic MG gain limits, original damage bounds and single ammo scaling."""
 import copy
+import math
 from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import patch
@@ -10,6 +11,7 @@ import combat
 import craft
 import items
 import progression as p
+import weapon_accuracy
 from testkit import run_cases
 
 
@@ -36,7 +38,13 @@ class MachinegunBalance(unittest.TestCase):
             sdmin=si.get('st_damage_min', [0]*3)[mode], sdmax=si.get('st_damage_max', [0]*3)[mode])
         return balance.weapon(original, self.ch, dict(type_id=type_id, cur_mode=mode), ammo)
 
-    def scores(self, type_id, distance=None, stamina=0):
+    def cycle_scores(self, type_id, distance, stamina=0):
+        """One whole native magazine plus reload, including its partial pull.
+
+        Keep scores()'s old per-pull reference intact. This separate role
+        comparison includes every paid fire AP and the real reload AP/time.
+        The static target snapshot matches scores(); this is not a duel sim.
+        """
         si = items.params_of(type_id)
         ammo_id = next(t for t in si['comp_array'] if items.catalogue()[t][1].endswith('_EK_G'))
         ammo = items.params_of(ammo_id)
@@ -45,18 +53,66 @@ class MachinegunBalance(unittest.TestCase):
             if not shots:
                 continue
             weapon = self.weapon(type_id, mode, ammo)
-            sample = max(weapon.opt_lo, min(7, weapon.opt_hi)) if distance is None else distance
-            optimal = weapon.opt_lo <= sample <= weapon.opt_hi
-            hit = combat.hit_probability(weapon.cone, sample, weapon.hit_cap) if sample <= weapon.max_range else 0
-            crit = balance.ranged_critical_chance(self.shooter, self.target, weapon, optimal, ordinary=True) / 100
+            hit = combat.weapon_hit_probability(weapon, distance) if distance <= weapon.max_range else 0
+            optimal = weapon.opt_lo <= distance <= weapon.opt_hi
+            crit = math.floor(balance.ranged_critical_chance(
+                self.shooter, self.target, weapon, optimal, ordinary=True)) / 100
             low = (weapon.dmax - weapon.dmin) // 2 + weapon.dmin if optimal else weapon.dmin
             slow = (weapon.sdmax - weapon.sdmin) // 2 + weapon.sdmin if optimal else weapon.sdmin
+            scale = (weapon_accuracy.damage_scale(weapon.opt_hi, weapon.max_range, distance)
+                     if weapon.accuracy_curve is not None else 1)
+
             def mean(critical):
                 total = 0
                 for hp in range(low, weapon.dmax + 1):
                     for sp in range(slow, weapon.sdmax + 1):
-                        h, spent = balance.split(self.shooter, self.target, hp, weapon.piercing,
-                                                  critical, stamina, sp, ordinary=True)
+                        h, spent = balance.split(self.shooter, self.target,
+                            max(1, math.floor(hp * scale)) if hp > 0 else 0,
+                            weapon.piercing, critical, stamina, math.floor(sp * scale), ordinary=True)
+                        total += combat.ammunition_damage(weapon, h, spent, stamina)[0]
+                return total / ((weapon.dmax - low + 1) * (weapon.sdmax - slow + 1))
+
+            per_round = hit * ((1 - crit) * mean(False) + crit * mean(True))
+            remaining = si['clip_size']
+            damage, seconds, ap = 0, si['reload_time'] / 1000, si['reload_cost']
+            while remaining:
+                fired, consumed = combat.pull(si, mode, remaining)
+                remaining -= consumed
+                damage += per_round * fired
+                aim = si['fire_times'][mode] / 1000
+                seconds += aim + action_animation.duration_ms(
+                    self.seat, si, fired, aimed_for=aim, mode=mode) / 1000
+                # The last short pull still pays the complete native mode cost.
+                ap += si['fire_costs'][mode]
+            scores.append((damage / seconds,
+                           damage / max(seconds, ap / (p.AP_REGEN / .6))))
+        return tuple(max(score[index] for score in scores) for index in (0, 1))
+
+    def scores(self, type_id, distance=None, stamina=0, ammo_suffix='_EK_G'):
+        si = items.params_of(type_id)
+        ammo_id = next(t for t in si['comp_array'] if items.catalogue()[t][1].endswith(ammo_suffix))
+        ammo = items.params_of(ammo_id)
+        scores = []
+        for mode, shots in enumerate(si['fire_mods']):
+            if not shots:
+                continue
+            weapon = self.weapon(type_id, mode, ammo)
+            sample = max(weapon.opt_lo, min(7, weapon.opt_hi)) if distance is None else distance
+            optimal = weapon.opt_lo <= sample <= weapon.opt_hi
+            hit = combat.weapon_hit_probability(weapon, sample) if sample <= weapon.max_range else 0
+            crit = math.floor(balance.ranged_critical_chance(
+                self.shooter, self.target, weapon, optimal, ordinary=True)) / 100
+            low = (weapon.dmax - weapon.dmin) // 2 + weapon.dmin if optimal else weapon.dmin
+            slow = (weapon.sdmax - weapon.sdmin) // 2 + weapon.sdmin if optimal else weapon.sdmin
+            scale = (weapon_accuracy.damage_scale(weapon.opt_hi, weapon.max_range, sample)
+                     if weapon.accuracy_curve is not None else 1)
+            def mean(critical):
+                total = 0
+                for hp in range(low, weapon.dmax + 1):
+                    for sp in range(slow, weapon.sdmax + 1):
+                        h, spent = balance.split(self.shooter, self.target,
+                            max(1, math.floor(hp * scale)) if hp > 0 else 0, weapon.piercing,
+                            critical, stamina, math.floor(sp * scale), ordinary=True)
                         total += combat.ammunition_damage(weapon, h, spent, stamina)[0]
                 return total / ((weapon.dmax - low + 1) * (weapon.sdmax - slow + 1))
             damage = hit * ((1 - crit) * mean(False) + crit * mean(True)) * shots
@@ -70,15 +126,17 @@ class MachinegunBalance(unittest.TestCase):
     def test_reviewed_dps_ladder_uses_native_animation_recovery_and_reload(self):
         # A quarter of native firing frames, selected mode and amortized reload.
         # Each mode uses its optimal band; fixed distances are checked below.
-        for variants, targets in (((25006, 24989, 25022), (126.9, 173.8, 320.7)),
+        # These fixtures include the approved distance curve, not the older
+        # cone-only hit probabilities. Ordering/role tests remain independent.
+        for variants, targets in (((25006, 24989, 25022), (260.3, 382.8, 521.0)),
                                   ((25007, 24990, 7051, 25023, 7052),
-                                   (153.0, 208.8, 312.6, 387.2, 426.9))):
+                                   (313.9, 459.9, 501.9, 629.0, 661.1))):
             scores = [self.scores(type_id)[0] for type_id in variants]
             self.assertEqual(scores, sorted(scores))
             for type_id, score, target in zip(variants, scores, targets):
                 with self.subTest(type_id=type_id):
                     self.assertAlmostEqual(score, target, delta=.5)
-        self.assertAlmostEqual(self.scores(7052, distance=7)[0], 426.9, delta=.5)
+        self.assertAlmostEqual(self.scores(7052, distance=7)[0], 661.1, delta=.5)
 
     def test_bizon_comparison_preserves_distance_roles_instead_of_forcing_a_class_winner(self):
         for bizon, rpd, aug in ((25540, 24989, 25006), (26177, 24990, 25007)):
@@ -92,11 +150,20 @@ class MachinegunBalance(unittest.TestCase):
                 self.assertEqual(self.scores(bizon, distance=30)[0], 0)
 
     def test_pkm16_keeps_a_bounded_contraband_advantage_over_gold_rpd(self):
-        # Compare actual shared distances, not each weapon's unrelated optimal
-        # band. PKM's premium role must not create another doubled-DPS outlier.
+        # At 1 m their shot/AP profile is equal. The actual contraband
+        # advantage is reload 1.5 s / 4 AP versus RPD's 3 s / 20 AP;
+        # compare complete paid cycles instead of inventing extra shot damage.
+        pkm_params, rpd_params = items.params_of(7051), items.params_of(24990)
+        self.assertEqual((pkm_params['clip_size'], rpd_params['clip_size']), (100, 100))
+        self.assertEqual((pkm_params['reload_time'], pkm_params['reload_cost']), (1500, 4))
+        self.assertEqual((rpd_params['reload_time'], rpd_params['reload_cost']), (3000, 20))
+        # 100 rounds in mode III are 11 full nine-round pulls plus one
+        # short pull, each paying 40 AP: 480 + 4 versus 480 + 20.
+        self.assertAlmostEqual(self.cycle_scores(7051, 1)[1] /
+                               self.cycle_scores(24990, 1)[1], 500 / 484)
         for distance in (1, 4, 7, 12, 18, 24, 30):
-            pkm = self.scores(7051, distance)
-            rpd = self.scores(24990, distance)
+            pkm = self.cycle_scores(7051, distance)
+            rpd = self.cycle_scores(24990, distance)
             for index in (0, 1):
                 with self.subTest(distance=distance, sustained=bool(index)):
                     ratio = pkm[index] / rpd[index]
@@ -120,15 +187,51 @@ class MachinegunBalance(unittest.TestCase):
                 with self.subTest(m249=m249, rpd=rpd, distance=distance):
                     self.assertGreater(self.scores(m249, distance)[0], self.scores(rpd, distance)[0])
 
-    def test_gold_m249_damage_blueprint_matches_or_exceeds_pkm17_within_five_percent(self):
-        # Keep both the agreed optimal-band reference and actual close fights.
-        for stamina in (0, 10000):
-            for distance in (None, *range(1, 34)):
-                with self.subTest(distance=distance, stamina=stamina):
-                    ratio = self.scores(25026, distance, stamina)[0] / self.scores(7052, distance, stamina)[0]
-                    self.assertGreaterEqual(ratio, 1)
-                    self.assertLessEqual(ratio, 1.05)
-        self.assertGreater(self.scores(25026, 4)[0], self.scores(40088, 4)[0])
+    def test_pkm17_sits_between_gold_m249_and_its_damage_blueprint(self):
+        # Same preparation, ammo, distance, armour and real integer critical
+        # roll. Cover both SP phases, effective VI and every relevant boundary.
+        distances = (1, 2, 4, 5-1e-8, 5, 7, 10, 15, 16, 17-1e-8, 17,
+                     17+1e-8, 19, 19+1e-8, 22, 24, 25, 26, 30, 33)
+        spec_index = combat.SPEC_OF_WEAPON[items.MACHINEGUN]
+        for spec in (0, 3, 5, 6):
+            self.ch.set_spec(spec_index, min(spec, 5))
+            self.ch.bonus_specs[spec_index] = int(spec == 6)
+            for ammo in ('_KS', '_EK_G'):
+                for stamina in (0, 10000):
+                    for distance in distances:
+                        with self.subTest(spec=spec, ammo=ammo, stamina=stamina, distance=distance):
+                            base = self.scores(25023, distance, stamina, ammo)
+                            pkm = self.scores(7052, distance, stamina, ammo)
+                            upgraded = self.scores(25026, distance, stamina, ammo)
+                            for index in (0, 1):
+                                self.assertLessEqual(base[index], pkm[index] + 1e-8)
+                                self.assertLessEqual(pkm[index], upgraded[index] + 1e-8)
+                                self.assertLessEqual(upgraded[index], 1.05 * pkm[index] + 1e-8)
+
+    def test_pkm17_ladder_covers_native_rounds_armour_and_range_boundaries(self):
+        # Inputs are independent audit boundary cases, not precomputed DPS
+        # outputs. Test the live split, ammunition, critical and distance path.
+        cases = (
+            (0, 'KS', 5, 0, 0), (0, 'SHK_G', 26.5, 148, 10000),
+            (3, 'KS', 29.5, 0, 0), (3, 'EK_G', 16, 148, 0),
+            (5, 'EK_G', 26.75, 148, 10000), (6, 'KS', 30.25, 148, 0),
+            (0, 'ST', 26-1e-8, 1000, 10000), (3, 'OT', 27+1e-8, 1000, 0),
+            (5, 'BB_G', 24, 1000, 10000), (6, 'KS_P', 28-1e-8, 1000, 10000),
+            (6, 'OT_PS', 18.5, 1500, 10000), (5, 'SHK_G', 2, 100, 0),
+        )
+        spec_index = combat.SPEC_OF_WEAPON[items.MACHINEGUN]
+        for spec, ammo, distance, armour, stamina in cases:
+            with self.subTest(spec=spec, ammo=ammo, distance=distance, armour=armour, stamina=stamina):
+                self.ch.set_spec(spec_index, min(spec, 5))
+                self.ch.bonus_specs[spec_index] = int(spec == 6)
+                self.target.armor = lambda: armour
+                base = self.scores(25023, distance, stamina, '_' + ammo)
+                pkm = self.scores(7052, distance, stamina, '_' + ammo)
+                upgraded = self.scores(25026, distance, stamina, '_' + ammo)
+                for index in (0, 1):
+                    self.assertLessEqual(base[index], pkm[index] + 1e-8)
+                    self.assertLessEqual(pkm[index], upgraded[index] + 1e-8)
+                    self.assertLessEqual(upgraded[index], 1.05 * pkm[index] + 1e-8)
 
     def test_dps_respects_the_live_targets_anticrit_when_stamina_absorbs_damage(self):
         with patch.object(self.target, 'crit_evade_ranged', return_value=0):
@@ -139,8 +242,8 @@ class MachinegunBalance(unittest.TestCase):
             self.assertAlmostEqual(self.scores(25026, 4)[0], empty)
         self.assertGreater(unopposed, defended)
         self.assertGreater(empty, unopposed)
-        self.assertAlmostEqual(self.scores(25026, 4, stamina=10000)[0], 406.8, delta=.2)
-        self.assertAlmostEqual(self.scores(7052, 4, stamina=10000)[0], 406.8, delta=.2)
+        self.assertAlmostEqual(self.scores(25026, 4, stamina=10000)[0], 393.9, delta=.2)
+        self.assertAlmostEqual(self.scores(7052, 4, stamina=10000)[0], 379.7, delta=.2)
 
     def test_accuracy_ceilings_cover_all_rpd_blueprints(self):
         expected = {type_id for type_id, (_root, name) in items.catalogue().items()
@@ -154,12 +257,16 @@ class MachinegunBalance(unittest.TestCase):
             for mode in range(3):
                 self.assertEqual(balance.weapon_hit_cap(type_id, mode),
                                  .83 if type_id in (39997, 39999) else .90)
-        for type_id, cap in ((24990, .90), (7052, 1), (25026, 1), (26177, .95)):
+        # Legacy per-mode ceilings remain archived above. Prepared ordinary
+        # firearms use the approved curve's 99.5% ceiling instead.
+        for type_id in (24990, 7052, 25026, 26177):
             with self.subTest(type_id=type_id):
-                self.assertEqual(self.weapon(type_id, 2, {}).hit_cap, cap)
+                weapon = self.weapon(type_id, 2, {})
+                self.assertIsNotNone(weapon.accuracy_curve)
+                self.assertEqual(weapon.hit_cap, .995)
         # An older weapon still receives the existing over-level penalty.
         self.ch.set_skill(p.SHOOTING, 15)
-        self.assertAlmostEqual(self.weapon(24990, 2, {}).hit_cap, .90 * .95)
+        self.assertAlmostEqual(self.weapon(24990, 2, {}).hit_cap, .995 * .95)
 
     def test_all_m249_blueprints_inherit_geometry_without_losing_legacy_advantages(self):
         count = 0
@@ -218,9 +325,9 @@ class MachinegunBalance(unittest.TestCase):
             checked += 1
         self.assertGreaterEqual(checked, 40)
 
-    def test_smuggled_machineguns_keep_their_original_damage_tables(self):
+    def test_smuggled_machineguns_keep_original_tables_except_the_reviewed_pkm17(self):
         fixtures = {7051: ([24, 24, 18], [72, 60, 90]),
-                    7052: ([29, 32, 37], [81, 84, 103]),
+                    7052: ([28, 31, 36], [78, 81, 99]),
                     7082: ([36, 30, 30], [132, 126, 138]),
                     7053: ([46, 42, 54], [118, 114, 102]),
                     7054: ([78, 66, 60], [138, 114, 108])}
@@ -230,13 +337,16 @@ class MachinegunBalance(unittest.TestCase):
                 self.assertEqual(si['h_damage_min'], minimum)
                 self.assertEqual(si['h_damage_max'], maximum)
 
-    def test_m249_damage_upgrade_and_pkm17_keep_comparable_original_projectiles(self):
+    def test_pkm17_midpoint_damage_and_geometry_preserve_the_five_percent_ladder(self):
+        base = items.params_of(25023)
         fn = items.params_of(25026)
         pkm = items.params_of(7052)
         for field in ('h_damage_min', 'h_damage_max'):
-            for higher, lower in zip(fn[field], pkm[field]):
-                self.assertGreaterEqual(higher, lower)
-                self.assertLessEqual(higher - lower, 1)
+            for lower, middle, higher in zip(base[field], pkm[field], fn[field]):
+                self.assertEqual(middle, (lower + higher + 1) // 2)
+                self.assertLess(lower, middle)
+                self.assertLess(middle, higher)
+                self.assertLessEqual(higher, middle * 1.05)
         # Cone size is proportional to maximum range. Equal close-range
         # accuracy avoids multiplying a damage reduction by another hit penalty.
         for mode in range(3):
@@ -244,8 +354,9 @@ class MachinegunBalance(unittest.TestCase):
             pkm_weapon = self.weapon(7052, mode, {})
             self.assertAlmostEqual(fn_weapon.cone, pkm_weapon.cone, delta=.00001)
             self.assertEqual(fn_weapon.hit_cap, pkm_weapon.hit_cap)
-        self.assertEqual(pkm['max_range'], [33, 25, 22])
-        self.assertEqual(pkm['end_opt_range'], [24, 19, 15])
+        self.assertEqual(pkm['max_range'], [33, 25, 26])
+        self.assertEqual(pkm['end_opt_range'], [24, 19, 17])
+        self.assertAlmostEqual(pkm['target_size'][2] / 26, 1.17581 / 22)
         self.assertEqual(pkm['fire_mods'], fn['fire_mods'])
         self.assertEqual(pkm['fire_times'], fn['fire_times'])
         self.assertEqual(pkm['fire_costs'], fn['fire_costs'])
@@ -256,7 +367,9 @@ class MachinegunBalance(unittest.TestCase):
         private = before_release(7052, dict(ordinary))
         self.assertEqual(private['h_damage_min'], [29, 32, 37])
         self.assertEqual(private['h_damage_max'], [81, 84, 103])
-        self.assertEqual(ordinary['h_damage_min'], [29, 32, 37])
+        self.assertEqual(ordinary['h_damage_min'], [28, 31, 36])
+        self.assertEqual(private['max_range'], [33, 25, 22])
+        self.assertEqual(private['end_opt_range'], [24, 19, 15])
 
     def test_gold_ammo_changes_final_damage_without_changing_bounds_or_crit(self):
         for type_id in (25566, 25943, 25201, 25803, 24990, 26177):

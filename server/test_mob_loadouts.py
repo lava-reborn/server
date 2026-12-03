@@ -8,6 +8,7 @@ os.environ.setdefault('LAVA_DB', ':memory:')
 
 import battle_balance
 import camp_loot
+import camp_elites
 import combat
 import inventory
 import items
@@ -111,7 +112,7 @@ class MobLoadouts(unittest.TestCase):
                 room = rooms.Room(world.location(loc_id), rooms.IdAllocator(), catalogue)
                 present = {npc.type_id for npc in room.npcs.values()
                            if mobs.TYPES.get(str(npc.type_id), {}).get('role') in ('mob', 'boss')}
-                self.assertLessEqual(present, members, (camp, loc_id))
+                self.assertLessEqual(present, members | camp_elites.QUEST_TARGETS.get(loc_id, frozenset()), (camp, loc_id))
                 self.assertLessEqual({t for t in present if mobs.stats(t).weapon_class == 'rifle'}, actual)
             # The same type policy applies to the camp's generated encounters.
             self.assertLessEqual(set(world.camp_fill(camp)), members)

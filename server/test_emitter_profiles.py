@@ -14,6 +14,7 @@ import items
 import mail
 import progression
 import prototype
+import repair_policy
 import restore_policy
 from test_release_battle import BattleFixes
 from testkit import run_cases
@@ -155,7 +156,7 @@ class EmitterProfiles(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.db.execute('SELECT COUNT(*) FROM auction_lots').fetchone()[0],0)
         self.assertEqual(self.store.db.execute('SELECT COUNT(*) FROM mail').fetchone()[0],0)
 
-    async def test_personal_binding_preserves_repair_and_disables_both_max_restore_tariffs(self):
+    async def test_personal_binding_preserves_repair_and_approved_max_restore_tariffs(self):
         self.s.inv.trade = inventory.TradeSession(1,1200)
         for kind in sorted(items.PERSONAL_EQUIPMENT):
             si = items.params_of(kind)
@@ -163,9 +164,15 @@ class EmitterProfiles(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(si.get('quest'))
             self.assertFalse(combat.drops_on_death(kind))
             self.assertEqual(gold_trade.afro_sale_unit(kind,si),0)
-            self.assertIsNone(restore_policy.quote(kind,si,si.get('max_break_abs',0)//2))
             fields = gold_trade.client_fields(kind)
-            self.assertEqual((fields['a_restore_base'],fields['g_restore_base']),(0,0))
+            ceiling = si.get('max_break_abs', 0) // 2
+            if kind in repair_policy.SCARCE_EQUIPMENT:
+                self.assertEqual(restore_policy.quote(kind, si, ceiling), ('afro', 750000))
+                self.assertEqual((fields['a_restore_base'], fields['g_restore_base']),
+                                 (1500000, 0))
+            else:
+                self.assertIsNone(restore_policy.quote(kind, si, ceiling))
+                self.assertEqual((fields['a_restore_base'], fields['g_restore_base']), (0, 0))
             if items.root_of(kind) not in items.BREAKABLE_ROOTS:
                 continue
             row = self.s.inv.give_pieces(kind,1)[0]
@@ -176,7 +183,7 @@ class EmitterProfiles(unittest.IsolatedAsyncioTestCase):
             zuberi_full_repairs = {35836: 35625, 35837: 21375, 35838: 42750,
                                    35839: 28500, 35840: 14250}
             expected = (zuberi_full_repairs[kind] if kind in zuberi_full_repairs else
-                        750000 if kind == prototype.WEAPON else int(si['cost']*.3))
+                        750000 if kind in repair_policy.SCARCE_EQUIPMENT else int(si['cost']*.3))
             self.frames.clear()
             self.s.inv.repair(dict(obj=inventory.oid_of(row)),inventory.UPD_REPAIR)
             self.assertEqual(self.ack(),[0],kind)

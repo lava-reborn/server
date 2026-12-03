@@ -287,7 +287,8 @@ def sweep(store, directory, now=None):
     now = time.time() if now is None else now
     for lot in store.auction_due(now):
         name = meta(lot["type_id"])[3]
-        if lot["type_id"] in items.PERSONAL_EQUIPMENT:
+        if (lot["type_id"] in items.PERSONAL_EQUIPMENT
+                or lot["type_id"] in items.TRANSMUTATION_FIGURES):
             letters = refund(lot, "Предмет стал персональным.") + give_back(
                 lot, "Аукцион: «%s» снят с продажи" % name,
                 "Предмет стал персональным и возвращается владельцу.")
@@ -551,7 +552,8 @@ class Auction:
             return RES_NO_LOT, None
         kind = _int(p.get("type"), -1)
         if kind != TAKEOFF and (items.acquisition_blocked(lot["type_id"])
-                                or lot["type_id"] in items.PERSONAL_EQUIPMENT):
+                                or lot["type_id"] in items.PERSONAL_EQUIPMENT
+                                or lot["type_id"] in items.TRANSMUTATION_FIGURES):
             return RES_REFUSED, None
         if kind == BID:
             return self.bid(lot, _int(p.get("amount"), 0))
@@ -586,6 +588,8 @@ class Auction:
 
     def pay_lot(self, lot, amount, buyout=False):
         """Lock the payer and commit payment with the guarded lot write."""
+        if lot['type_id'] in items.TRANSMUTATION_FIGURES:
+            return RES_REFUSED, None
         me = self.sess.char_id
         try:
             with storage.atomic(self.store.db):
@@ -657,6 +661,8 @@ class Auction:
         return RES_OK, (lambda: notify(self.directory, sent))
 
     def sell(self, lot):
+        if lot['type_id'] in items.TRANSMUTATION_FIGURES:
+            return RES_REFUSED, None
         if lot["seller"] != self.sess.char_id:
             return RES_NO_LOT, None
         if not lot["bidder"]:

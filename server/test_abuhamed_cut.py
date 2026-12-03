@@ -384,19 +384,22 @@ try:
           ([126, 127, 128, 129, 131, 177, 196, 446, 467, 609], [467]))
     check("shop_bands reads the same: the airfield, the quarters and the clan bases are no town's",
           [shop_bands.city(i) for i in (527, 451, 449, 194)], [None] * 4)
-    HELD = {127: [5107, 7341, 7344], 126: [7247], 123: [6521], 131: [7339, 7342]}
+    HELD = {127: [5107, 7341, 7344], 126: [7247], 131: [7339, 7342]}
     held = {}
     for r in SCHEDULE["held_out"]:
         if r["loc"] in HELD:
             held.setdefault(r["loc"], []).extend(r["types"])
-    check("held out for good: Ундольф 5107 in the quarter, the station's trader with no row 7247, the money"
-          " box 6521 of «Место крушения.», the masters' twins 7339 and 7342 (the camp) and 7344 and"
+    check("held out for good: Ундольф 5107 in the quarter, the station's trader with no row 7247 and"
+          " the masters' twins 7339 and 7342 (the camp) and 7344 and"
           " 7341 (the quarter)",
           {k: sorted(v) for k, v in held.items()}, HELD)
     check("  ..so the rooms stand them nowhere there, while their files have them",
           ({lid: [t for t in types if t in stood_in(lid)] for lid, types in HELD.items()},
            {lid: [t for t in types if t not in standing(lid)] for lid, types in HELD.items()}),
           ({lid: [] for lid in HELD}, {lid: [] for lid in HELD}))
+    check("the native UFO crate is restored at the crash scene",
+          (6521 in stood_in(123), any(r["loc"] == 123 and 6521 in r.get("types", [])
+                                    for r in SCHEDULE["held_out"])), (True, False))
     check("«Макисе Курису» (2176) stands at the entrances of the prison's two gated blocks, held out of"
           " Вади-Хальфа's and Донгола's: his level 20 is Абу-Хамед's band's top",
           ([2176 in stood_in(i) for i in (649, 650)], [r["loc"] for r in SCHEDULE["held_out"]

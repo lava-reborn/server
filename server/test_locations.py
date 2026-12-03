@@ -14,6 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import names
 import world
+import transmutation
 
 from testkit import check, fails  # noqa: E402
 
@@ -207,8 +208,11 @@ calm_titles = {world.location(i).title for i in set(cells.values())
                if not world.location(i).war}
 war_twins = [i for i in set(cells.values())
              if world.location(i).war and world.location(i).title in calm_titles
-             and i not in _verified]
-check("no war twin of a peaceful place is on the map", war_twins, [])
+             and i not in _verified and i != transmutation.NECROPOLIS]
+check("no unintended war twin of a peaceful place is on the map", war_twins, [])
+check("the restored necropolis retains its separate approved quest entrance",
+      (world.cell_of(transmutation.NECROPOLIS), bool(world.location(transmutation.NECROPOLIS).war)),
+      (transmutation.NECROPOLIS_CELL, True))
 
 # cell_of is location_at read backwards, and it is what puts a player sent
 # straight to a settlement onto its cell: without it, leaving for the map

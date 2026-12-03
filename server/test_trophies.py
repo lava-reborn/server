@@ -1,7 +1,7 @@
 """Trophies and «Навык бойца»: the owner's rules of 2026-09-25.
 
   * A PvP victim at most two levels below the killer leaves a trophy,
-    at most once per victim per hour. The finisher owns first pickup for
+    at most once per killer/victim pair per hour. The finisher owns first pickup for
     fifteen minutes; a mob's kill leaves none.
   * «навык бойца качается, если убить кого-то, получить с него трофей и
     сдать» -- the kill pays no fighter's skill any more; registering the
@@ -611,6 +611,14 @@ def with_store(fn):
         s.close()
 
 
+def expire_drop_pair(s, killer, victim):
+    """Advance only this pair's drop clock; registration clocks stay intact."""
+    s.db.execute(
+        "UPDATE trophy_drop_pairs SET dropped_at = ? WHERE killer_id = ? AND victim_id = ?",
+        (time.time() - trophies.DROP_REPEAT, killer, victim))
+    s.db.commit()
+
+
 def trophy_count():
     return db_rows("SELECT COUNT(*) AS n FROM trophies")[0]["n"]
 
@@ -962,9 +970,9 @@ try:
     check("  ..his own show (target 0) is his, empty; a creature has none",
           (show(q)[1], show(q, rooms.FIRST_NPC_ID)), ([NOBODY] * S, (["ss_ack"], [])))
 
-    # Advance the victim's drop cooldown only: registration timestamps below
+    # Advance this pair's drop cooldown only: registration timestamps below
     # deliberately stay inside their own hour to exercise the separate rep gate.
-    with_store(lambda s: s.save_character_state(Q, trophy_drop_at=int(time.time()) - trophies.DROP_REPEAT))
+    with_store(lambda s: expire_drop_pair(s, H, Q))
     # === kill 2: the same pair, registered within the hour ========================
     seen_h, seen_q, cell = kill(h, q, QP)
     rows = db_rows("SELECT * FROM trophies WHERE registered_at IS NULL")
@@ -1025,7 +1033,7 @@ try:
     PACK = "Шакалы"
     pack = with_store(lambda s: s.clan_create(Q, PACK, "шакалы-трофей", "",
                                               (Q,) + tuple(s.money(Q))))
-    with_store(lambda s: s.save_character_state(Q, trophy_drop_at=int(time.time()) - trophies.DROP_REPEAT))
+    with_store(lambda s: expire_drop_pair(s, H, Q))
     seen_h, seen_q, cell = kill(h, q, QP)
     rows = db_rows("SELECT * FROM trophies WHERE registered_at IS NULL")
     T3 = rows[0]["uniq"] if rows else 0
@@ -1150,7 +1158,7 @@ try:
         s.save_stats(H, [("skill", 0, 3, 0, progression.skill_xp_max(3))])
         s.save_character_state(H, level=3)
         s.save_character_state(Q, hp=1, sp=0)
-        s.save_character_state(Q, trophy_drop_at=int(time.time()) - trophies.DROP_REPEAT)
+        expire_drop_pair(s, H, Q)
     with_store(level_three)
     h = Client(connect())
     come_back(h, CRED["hunter"])

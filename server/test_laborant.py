@@ -1010,8 +1010,9 @@ class Laborant(unittest.TestCase):
                                   (1, forged), (3, forged)):
                     self.s.frames.clear()
                     fighter.ss_upd(dict(s_status=code, obj=oid))
+                    expected = inventory.RES_NOT_FOUND if code == 1 and oid == forged else inventory.RES_REFUSED
                     self.assertEqual([p["res"] for n, p in self.s.frames if n == "cmdAck"],
-                                     [inventory.RES_REFUSED])
+                                     [expected])
                     self.assertEqual(self.store.item(old["uniq"])["char_id"], combat.LOOT_OWNER)
                     self.assertEqual(self.store.item(ordinary["uniq"])["char_id"], combat.LOOT_OWNER)
                     self.assertEqual(self.s.inv.bag_pieces(), {quests.LABORANT_PART: 5})

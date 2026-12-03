@@ -120,6 +120,9 @@ class Caravans(unittest.IsolatedAsyncioTestCase):
 
     async def test_one_shared_research_site_claim_is_atomic_and_survives_reopen(self):
         sess, room, rc = self.start()
+        self.fixed_loot(rc)
+        chief = next(m for m in rc.mobs.values() if m.type_id in caravans.placement.BASHI_TYPES)
+        self.kill(rc, chief)
         eid = room.caravan_astroblema
         self.assertEqual(sum(n.type_id == caravans.ASTROBLEMA for n in room.npcs.values()), 1)
         self.assertNotIn(eid, rc.mobs)
@@ -145,6 +148,45 @@ class Caravans(unittest.IsolatedAsyncioTestCase):
         restored = reopened.get(room.key)
         self.assertFalse(manager.astroblema_available(restored))
         self.assertFalse(any(n.type_id == caravans.ASTROBLEMA for n in restored.npcs.values()))
+
+    async def test_astroblema_needs_committed_chief_death_not_guard_or_cached_hp(self):
+        sess, room, rc = self.start()
+        self.fixed_loot(rc)
+        chief = next(m for m in rc.mobs.values() if m.type_id in caravans.placement.BASHI_TYPES)
+        guard = next(m for m in rc.mobs.values()
+                     if self.manager.is_guard(m) and m is not chief)
+        self.assertIsNone(room.caravan_astroblema)
+        self.assertFalse(self.manager.astroblema_available(room))
+        with storage.atomic(self.store.db):
+            self.assertFalse(self.manager.claim_astroblema(room, 999999))
+        self.kill(rc, guard)
+        self.assertIsNone(room.caravan_astroblema)
+        chief.alive, chief.hp = False, 0
+        self.assertFalse(self.manager.astroblema_available(room))
+        # A guessed/stale actor may not bypass the persisted death check.
+        stale = 999999
+        room.caravan_astroblema = stale
+        room.npcs[stale] = rooms.NPC(chief.home, caravans.ASTROBLEMA, world.COMMONER)
+        self.assertFalse(self.manager.astroblema_available(room, stale))
+        with storage.atomic(self.store.db):
+            self.assertFalse(self.manager.claim_astroblema(room, stale))
+        self.manager.restore_room(room)
+        self.assertNotIn(stale, room.npcs)
+        self.assertIsNone(room.caravan_astroblema)
+        raw = self.row()['state_json']
+        with patch.object(self.store, 'lay_down', side_effect=RuntimeError('ground rollback')):
+            with self.assertRaisesRegex(RuntimeError, 'ground rollback'):
+                self.kill(rc, chief)
+        self.assertEqual(self.row()['state_json'], raw)
+        self.assertIsNone(room.caravan_astroblema)
+        self.kill(rc, chief)
+        self.assertTrue(self.manager.astroblema_available(room))
+        self.assertTrue(any(m.alive for m in rc.mobs.values() if m is not chief))
+        reopened = rooms.Rooms(world.mob_types())
+        manager = caravans.Caravans(reopened, self.store, marks=MARKS)
+        restored = reopened.get(room.key)
+        self.assertTrue(manager.astroblema_available(restored))
+        self.assertEqual(sum(n.type_id == caravans.ASTROBLEMA for n in restored.npcs.values()), 1)
 
     async def test_no_permanent_spawn_on_mark_or_private_room(self):
         room = self.rooms.get(world.pack(*CELL))
@@ -173,6 +215,10 @@ class Caravans(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(mob.level,level+2 if mob.type_id == chief else level)
                         self.assertEqual((mob.hp,mob.sp,mob.ap),
                             (mobs.stats(mob.type_id).hp_max,mobs.stats(mob.type_id).sp_max,mobs.stats(mob.type_id).ap_max))
+                    self.assertIsNone(room.caravan_astroblema)
+                    self.fixed_loot(rc)
+                    self.kill(rc, next(m for m in actors if m.type_id == chief))
+                    self.assertTrue(self.manager.astroblema_available(room))
                     # Delete only this isolated test row to exercise the other size.
                     self.store.db.execute('DELETE FROM caravan_encounters WHERE cell=?',(cell_text,))
                     self.store.db.commit()

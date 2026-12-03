@@ -5,7 +5,7 @@ from unittest.mock import patch
 import combat,inventory,items,mobs,names,progression,quests,rooms,server,world
 from test_bar_recovery import BarRecovery
 from test_caravans import ClockLoop
-from test_zuberi_excavations import POINTS,PARTS
+from test_zuberi_excavations import POINTS,GOLD
 from testkit import run_cases
 CANON=((1562,85,3888),(1563,88,3889),(1564,92,3890),(1565,93,3891))
 LEGACY={3888:(313,314),3889:(327,),3890:(360,361),3891:(328,)}
@@ -48,7 +48,7 @@ class ZuberiCarriers(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn((expected,1),mobs.quest_roll(kind,wanted,Dice(0)))
         self.s.count_bag()
 
-    async def test_four_native_drops_to_all_five_maps_and_full_personal_set(self):
+    async def test_four_native_drops_to_all_five_maps_and_full_ordinary_gold_set(self):
         ch=self.s.character();ch.set_skill(progression.SHOOTING,20);ch.save(self.store)
         original=self.store.money(self.s.char_id)
         for index,(dig,place,npc,map_id,piece) in enumerate(POINTS):
@@ -67,7 +67,7 @@ class ZuberiCarriers(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(map_id,self.s.inv.bag_pieces())
             self.assertNotIn(3191,self.s.inv.bag_pieces())
             self.assertNotEqual(self.finish(work,npc),[0])
-        self.assertTrue(set(PARTS)<=self.s.inv.bag_pieces().keys())
+        self.assertTrue(set(GOLD)<=self.s.inv.bag_pieces().keys())
         self.assertEqual(self.store.money(self.s.char_id),original)
 
     async def test_existing_progress_and_fragments_remain_usable(self):

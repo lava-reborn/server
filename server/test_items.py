@@ -2,21 +2,18 @@
 invariants the client's arithmetic rests on.
 
 In process, no sockets: items.static_info is what cmd_ss_get_si sends, so
-what it returns is what the client gets. Twenty linked types picked at
-random must answer with the wiki's numbers, every unlinked one with the
+what it returns is what the client gets. Every linked type must answer
+with the wiki's numbers, every unlinked one with the
 designed frame unchanged but for the overlays the server lays on purpose
 (each on its own keys), and every linked type must keep every key of its
 frame with no zero where the client divides (items.py, top).
 
-    wsl.exe -e python3 server/test_items.py            # random sample
-    LAVA_TEST_SEED=7 wsl.exe -e python3 server/test_items.py
+    python server/test_items.py                     # complete catalogue
 """
 import json
 import os
-import random
 import re
 import sys
-import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -35,16 +32,48 @@ import setcraft
 from testkit import check, fails  # noqa: E402
 
 
-SEED = int(os.environ.get("LAVA_TEST_SEED") or time.time())
-print("sample seed %d (LAVA_TEST_SEED to repeat)" % SEED)
-rnd = random.Random(SEED)
-
 cat = items.catalogue()
+
+# Explicit owner-approved release contracts, not exceptions to all item checks.
+PERSONAL_PAPERS = frozenset((3742, 5736, *range(4189, 4197)))
+PERSONAL_EMITTER_TYPES = frozenset((1547, 1569, 1570, 1571, 1572))
+RARE_REPAIR_TYPES = frozenset((1314, 1547, 1569, 1570, 1571))
+REPAIR_ONLY_QUEST = {2185: 42000, 35836: 118750, 35837: 71250,
+                     35838: 142500, 35839: 95000, 35840: 47500}
+PROTOTYPE_EXPECTED = dict(
+    weapon_type=6, cost=48500, g_cost=0, weight=14200, exchang=0, sell_mod=0,
+    quest=0, max_break_abs=30, clip_size=30, repair_cost=2500000,
+    repair_mod=1, repair_factory_scale=1, need_skills_m=2, need_skills=[13],
+    need_specs_m=0, need_specs=[], h_damage_min=[750, 0, 0],
+    h_damage_max=[750, 0, 0], st_damage_min=[0, 0, 0], st_damage_max=[0, 0, 0],
+    fire_mods=[1, 0, 0], fire_costs=[30, 1, 1], fire_times=[1500, 0, 0],
+    reload_time=1500, reload_cost=4, max_range=[12, 1, 1], opt_range=[8, 1, 1],
+    end_opt_range=[12, 1, 1], target_size=[.396, 1, 1], piercing=[1, 1, 1],
+    desc=3001314)
+
+
+def approved_release_overlay(t):
+    if t in (333, 334):
+        return dict(weight={333: 5000, 334: 2000}[t])
+    if t == 2186:
+        return dict(cost=0, g_cost=0, quest=1, exchang=0, desc=3002186)
+    if t in (3914, 3741, 5545):
+        return dict(cost=0)
+    if t in (4167, 4302, 4790, 4791, 4792):
+        return dict(quest=1, exchang=0)
+    if t in PERSONAL_PAPERS:
+        return dict(quest=1, exchang=0, cost=0, g_cost=0)
+    if t in PERSONAL_EMITTER_TYPES:
+        return dict(exchang=0, sell_mod=0, desc=items.DESC_ID_OFFSET + t)
+    return {}
+
+
 
 
 def with_shock(rounds):
-    return list(dict.fromkeys(list(rounds) + [items.SHOCK_ROUNDS[t] for t in rounds
-                                            if t in items.SHOCK_ROUNDS]))
+    expanded = list(rounds) + [items.SHOCK_ROUNDS[t] for t in rounds if t in items.SHOCK_ROUNDS]
+    return list(dict.fromkeys(t for t in expanded
+                              if not items.catalogue()[t][1].endswith('_SB_G')))
 
 
 wiki = items.wiki()
@@ -79,28 +108,19 @@ def numbers_only(v):
     return isinstance(v, (int, float, str)) and not isinstance(v, bool)
 
 
-# --- twenty linked types answer with the wiki's numbers ---------------------
+# --- every linked type answers with the wiki's numbers ----------------------
 # Scalars the wiki and the frame share are compared as they are; a pack of
 # rounds is priced per pack on the wire and per round on the wiki.
 SCALARS = ("weight", "cost", "g_cost", "exchang", "premium", "quest", "clip_size",
            "reload_cost", "max_break_abs", "weapon_type", "armor_class", "slot_type",
            "min_h_rest", "max_h_rest", "use_count", "heal_cost", "strike_cost",
            "max_count", "range_mod", "acc_mod", "dam_mod", "st_mod")
-with open(os.path.join(HERE, "..", "data", "weaponcraft_corrections.json"), encoding="utf-8") as fh:
-    corrected = {int(t) for t in json.load(fh)["items"]}
 with open(os.path.join(HERE, '..', 'data', 'combat_balance.json'), encoding='utf-8') as fh:
     release_changes = json.load(fh)['equipment']
-# Always cover corrected weapons as well as the random wiki sample. The
-# effect itself is checked by test_weapon_upgrade_integrity; other wiki
-# fields must still survive the deliberate overlay unchanged.
-sample = sorted(set(rnd.sample(linked, 20)) | ((corrected | set(craft.DURABILITY_CORRECTIONS)) & set(linked)))
-# Always include both paired blueprint lines, not only whichever a random
-# sample happens to select. Their purchase prices have an explicit overlay.
-sample = sorted(set(sample) | {t for t in linked if cat[t][1].startswith('bpg_damage_25_')})
-# The PMM variants have ten-round magazines; the long scanner has a retail
-# override. Keep their other article fields checked even if the sample misses them.
-sample = sorted(set(sample) | {7055, 7056, 7057, 7058, 3826})
-for t in sample:
+# Static catalogue checking is cheap once cached. Check every linked item,
+# so a clock-dependent sample cannot hide a released overlay from CI.
+print("checking every linked type: %d" % len(linked))
+for t in linked:
     rec = wiki[t]
     cmd, p = items.static_info(t)
     root = cat[t][0]
@@ -126,8 +146,8 @@ for t in sample:
     # (items.heal_over_article; every one of them held below).
     ours = dict(ours, **{k: v for k, v in items.heal_over_article().get(t, {}).items()
                          if not k.startswith("_")})
-    if t == 3914:
-        ours['cost'] = 0  # quest-only bread, never an afro resale source
+    if t in (3914, 3741, 5545):
+        ours['cost'] = 0  # personal equipment part and quest gifts have no NPC resale
     if t == 6188:
         ours.update(cost=20, g_cost=0)  # gift rounds are afro-only
     # These exact overlays are checked independently for every affected
@@ -154,6 +174,7 @@ for t in sample:
     # independently checked by test_weapon_upgrade_integrity; all unrelated
     # wiki fields must still remain intact here.
     ours.update(release_changes.get(str(t), {}))
+    ours.update(approved_release_overlay(t))
     if root == items.FIRE_ARM and t not in items.ADMIN_OVERRIDES:
         ours['comp_array'] = with_shock(ours.get('comp_array', p['comp_array']))
     if t == 25803:
@@ -181,7 +202,7 @@ for t in sample:
               p["desc"], items.DESC_ID_OFFSET + t)
 
 # The prices laid over the article on purpose, every one of them (the sample
-# above leaves their cost alone): a thing sold for gold alone keeps its gold
+# above checks their explicit cost overlay): a thing sold for gold alone keeps its gold
 # price and has no afro one -- the gold lottery's ticket and the gold line's
 # blueprints (2026-09-28) --, and the Вади-Хальфа lottery's ticket costs its
 # own article's 500.
@@ -261,6 +282,17 @@ def deliberate(t):
     if root == items.FIRE_ARM:
         p['comp_array'] = with_shock(p['comp_array'])
     p.update(release_changes.get(str(t), {}))
+    p.update(approved_release_overlay(t))
+    if t == 1314:
+        p.update(PROTOTYPE_EXPECTED)
+        p['comp_array'] = with_shock([6098, 6110, 6122, 6134, 6146, 6158, 6170,
+                                     6095, 6107, 6119, 6131, 6143, 6155, 6167,
+                                     6097, 6109, 6121, 6133, 6145, 6157, 6169,
+                                     6099, 6111, 6123, 6135, 6147, 6159, 6171])
+    if t in RARE_REPAIR_TYPES:
+        p.update(repair_cost=2500000, repair_factory_scale=1)
+    if t in (4881, 4882, 4883, 4884):
+        p.update(quest=0, exchang=1, desc=items.DESC_ID_OFFSET + t)
     p.update(items.equipment_level_fields(t, p))
     return cmd, p
 
@@ -291,12 +323,20 @@ check("Eden's local item overlays keep their catalogue roots",
       {t: cat.get(t, (None,))[0] for t in eden_loot if t in loot},
       {t: items.WEAR if t == 4304 else items.COLD_ARM if t == 60010 else items.TRASH
        for t in eden_loot})
-check("the other hand-made loot numbers -- the mine's sand and emeralds, the gold ingots of "
-      "1, 5 and 10 ounces -- are for simple objects the client has and the wiki lacks",
-      (sorted(t for t in loot if t != 4203 and t not in eden_loot and t not in items.SHOCK_ROUNDS.values()),
-       [t for t in loot if t != 4203 and t not in eden_loot and t not in items.SHOCK_ROUNDS.values()
-        and (cat.get(t, (None,))[0] != items.TRASH or t in wiki)]),
-      ([2258, 3159, 4796, 4797, 7620], []))
+# Restored manual rows have explicit roots; they may intentionally override
+# linked wiki records. An unexpected new row or changed root still fails.
+restored_manual_roots = {
+    2185: items.WEAR, 5269: items.COLD_ARM,
+    **dict.fromkeys((2258, 3159, 4167, 4302, 4713, 4714, 4715, 4716, 4717,
+                    *range(4719, 4735), 4790, 4791, 4792, 4796, 4797, 4964,
+                    5267, 5268, 7620, 60027, 60040, 60041, *range(60042, 60048)), items.TRASH),
+}
+plain_manual = set(loot) - eden_loot - set(items.SHOCK_ROUNDS.values()) - {4203}
+check("restored manual loot has exactly the approved native roots",
+      {t: cat.get(t, (None,))[0] for t in plain_manual}, restored_manual_roots)
+check("only explicitly restored manual rows override linked wiki records",
+      sorted(t for t in plain_manual if t in wiki),
+      sorted((4964, 4167, 4790, 4791, 4792, 5267, 5268)))
 check("the academy quest knife has only a death-drop override; its wiki data stays intact",
       (cat[4203][0], 4203 in wiki,
        {k: v for k, v in loot[4203].items() if not k.startswith('_')}),
@@ -332,9 +372,21 @@ for t in linked + sorted(manual) + pieces + sorted(set(cold) - set(linked)) + so
                     and p.get('use_count') == 1 else 1)
         if p['max_count'] == expected:
             extra.remove('max_count')
-    if "repair_cost" in p and (root not in (items.FIRE_ARM, items.COLD_ARM, items.WEAR)
-                               or not p.get("g_cost") or p["repair_cost"] <= 0):
-        why.append("invalid repair-only valuation")
+    if t in RARE_REPAIR_TYPES and p.get('repair_factory_scale') == 1:
+        extra.discard('repair_factory_scale')
+    if "repair_cost" in p:
+        reward_valuation = REPAIR_ONLY_QUEST.get(t)
+        if reward_valuation is not None:
+            if (root != items.WEAR or p.get('cost') != 0 or p.get('g_cost') != 0
+                    or p.get('sell_mod') != 0 or p['repair_cost'] != reward_valuation):
+                why.append("invalid explicit quest repair-only valuation")
+        elif t in RARE_REPAIR_TYPES:
+            if (root not in (items.FIRE_ARM, items.COLD_ARM) or p.get('g_cost')
+                    or p['repair_cost'] != 2500000 or p.get('repair_factory_scale') != 1):
+                why.append("invalid scarce weapon repair valuation")
+        elif (root not in (items.FIRE_ARM, items.COLD_ARM, items.WEAR)
+              or not p.get("g_cost") or p["repair_cost"] <= 0):
+            why.append("invalid repair-only valuation")
     if extra:
         why.append("keys added %s" % sorted(extra))
     if not all(numbers_only(v) for v in p.values()):
@@ -380,6 +432,34 @@ for t in linked + sorted(manual) + pieces + sorted(set(cold) - set(linked)) + so
     if why:
         bad[t] = why
 check("every linked or designed type keeps its frame and the client's invariants", bad, {})
+
+# Repair-only valuations do not turn personal rewards into shop stock or
+# restore services. Ordinary repair remains explicitly valued in afro.
+import combat
+import restore_policy
+check("quest reward repair-only values are exact and do not grant restoration",
+      {t: (items.params_of(t)['cost'], items.params_of(t)['g_cost'],
+           items.params_of(t)['repair_cost'], items.params_of(t)['sell_mod'],
+           restore_policy.quote(t, items.params_of(t), 0))
+       for t in REPAIR_ONLY_QUEST},
+      {t: (0, 0, valuation, 0, None) for t, valuation in REPAIR_ONLY_QUEST.items()})
+check("personal Zuberi armour cannot be transferred or lost on death",
+      {t: (items.params_of(t)['exchang'], combat.drops_on_death(t))
+       for t in range(35836, 35841)},
+      {t: (0, False) for t in range(35836, 35841)})
+check("Jay glasses retain their agreed trade policy but never drop on death",
+      (items.params_of(2185)['exchang'], combat.drops_on_death(2185)), (1, False))
+check("recovered personal papers have zero prices and survive death",
+      {t: (items.params_of(t)['quest'], items.params_of(t)['exchang'],
+           items.params_of(t)['cost'], items.params_of(t)['g_cost'], combat.drops_on_death(t))
+       for t in PERSONAL_PAPERS},
+      {t: (1, 0, 0, 0, False) for t in PERSONAL_PAPERS})
+check("Prototype and emitter forms retain ownership rules; only the five weapons restore",
+      {t: (items.params_of(t)['exchang'], items.params_of(t)['sell_mod'],
+           combat.drops_on_death(t), restore_policy.quote(t, items.params_of(t), 0))
+       for t in (1314, *sorted(PERSONAL_EMITTER_TYPES))},
+      {t: (0, 0, False, ('afro', 1500000) if t in RARE_REPAIR_TYPES else None)
+       for t in (1314, *sorted(PERSONAL_EMITTER_TYPES))})
 
 # --- a few known articles, by hand ------------------------------------------
 cmd, p = items.static_info(6092)
@@ -485,13 +565,15 @@ import orig_texts                                     # noqa: E402
 _on = orig_texts.item_names()
 def expected_item_name(t, original):
     line = craft.blueprint_line(t)
+    if t == 2186:
+        return 'Вексель ЦСЦ'
     if line is None:
         return original
     label, separator, suffix = original.partition("$")
     return label + " (" + line + ")" + separator + suffix
 
 
-check("each item keeps its source name and only explicit blueprint pairs add A/G",
+check("each item keeps its source name or explicit release title; blueprint pairs add A/G",
       all(names.text(items.STRING_ID_OFFSET + t) == expected_item_name(t, _on.get(t, n))
           for t, n in wn.items()), True)
 check("and the original really is used where it has a name",
@@ -516,15 +598,22 @@ def expected_item_description(t, original):
         if first <= t < first + 3:
             amount = (1, 3, 5)[t - first]
             original = f'Временно даёт +{amount} к {attribute}.'
+    if t == 1547:
+        original = 'Излучает. Как-то, куда-то... Хммм... а это что за кнопочка? А рычажок?'
+    if t == 1572:
+        original = 'Под воздействием греющего излучения раны быстро затягиваются'
     if t in (3789, 3826):
         original = ('Удваивает количество выпавшего мусора и утраивает количество патронов с мобов. '
-                    'Для остального обычного лута, ценностей, оружия, частей сетов и подсумков '
-                    'повышает шанс выпадения на 200%, но не выше 100%. '
+                    'Для золотых ценностей, оружия, частей сетов и подсумков '
+                    'повышает шанс выпадения максимум в 2 раза, но не выше 100%. '
                     'Количество ценностей и снаряжения не меняется. '
+                    'Для другого обычного лута без прибавки количества шанс повышается на 200%, но не выше 100%. '
                     'На квестовые награды и гарантированные награды боссов не влияет.')
     if cat[t][0] == items.HEAL and cat[t][1].startswith('Med_Battle_'):
         original = re.sub(r'(Расход ОД:\s*</b>\s*)\d+(?:[.,]\d+)?',
                           lambda m: m.group(1) + format(items.params_of(t)['heal_cost'], 'g'), original)
+    if items.ammunition_use_error(t):
+        original += '<br>Патроны СБ временно недоступны для использования.'
     line = craft.blueprint_line(t)
     used = {line} if line else set()
     if not line:

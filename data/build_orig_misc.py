@@ -1291,6 +1291,23 @@ PRISON_REWARD_START_REPLACEMENTS = {
 }
 
 
+# Exact reviewed live narratives: quest recovery (219/224/452), the restored
+# Zuberi route (250/256), and the adapted weapon-selection quest (703).
+# These hashes authorize no later text edit. The generated archive still uses
+# only the original XML strings; it never stores the adapted live narratives.
+REVIEWED_LIVE_TEXTS = {
+    (250, 'start'): '494bf88dc468b699aa0db376104984b87a0356a0ed90243d00811f115fa5dd58',
+    (256, 'notfinish'): '9d7885f10e12f8d9b15a3f32a60b03826ba4fd780f07f2ecb02effee186becb8',
+    (256, 'start'): '5010f9455280e8c711075cc60175adb8c3e4de6cac35064e563b4c5db8376218',
+    (219, 'start'): '5458d19860c0387929311f9dac03c7bcf8d90a62dd3a0872cd7d6a769728e37c',
+    (224, 'start'): '139133aee590d9d8fdcd392eff91ab533b07d4e32bbfd48bc03ad113eaee404e',
+    (452, 'finish'): '1ef64bf8fd7c4a6ccd18c8686d303f81fd00538e956ae4e6ee8637a8b37d4181',
+    (452, 'start'): '6df79b047f3ba25f146111668d05de6922b92b6972816df08ab06e9cddbfabbc',
+    (703, 'name'): '4f9fdfdd304b0cd3a3a0e29f8fe3e00e1e8bb4886da945e54ab5ad33626ff909',
+    (703, 'start'): '14165aa5c87f8f4343acdd120fa9b5a6e60f0b89843bd5ca2b9bbac4626e4238',
+}
+
+
 def build_quests(texts, rows):
     index = QuestIndex(texts)
     out, unverified = {}, {}
@@ -1304,6 +1321,18 @@ def build_quests(texts, rows):
             continue
         own = frozenset(row.get("own_texts") or ())
         matched = row
+        reviewed = set()
+        for key in own:
+            approved = REVIEWED_LIVE_TEXTS.get((qtype, key))
+            if approved is None:
+                continue
+            if hashlib.sha256((row.get(key) or '').encode('utf-8')).hexdigest() != approved:
+                raise SystemExit('quest %d: unreviewed live %s' % (qtype, key))
+            ident = VERIFIED[qtype][QUEST_KEYS.index(key)]
+            if ident is None or ident not in texts:
+                raise SystemExit('quest %d: missing original %s' % (qtype, key))
+            matched = dict(matched, **{key: texts[ident]})
+            reviewed.add(key)
         cinema_finish = qtype in (215, 218) and 'finish' in own
         if cinema_finish:
             # Match the unchanged archive, while the live row owns only the
@@ -1343,6 +1372,8 @@ def build_quests(texts, rows):
                              % (qtype, VERIFIED[qtype], ids))
         for key, i in zip(QUEST_KEYS, ids):
             original = texts[i] if i is not None else ""
+            if key in reviewed:
+                continue
             if cinema_finish and key == 'finish':
                 if row[key] != original.replace(*CINEMA_FINISH_REPLACEMENT):
                     raise SystemExit('quest %d: unreviewed syringe finish' % qtype)

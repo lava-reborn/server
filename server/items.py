@@ -1172,6 +1172,9 @@ OWN_ARTICLE_PRICE.update((t, 100) for t in CRAT_TOOLS)
 EMITTER_KNIFE = 1547
 EMITTER_HEALER = 1572
 PERSONAL_EMITTERS = frozenset((EMITTER_KNIFE, 1569, 1570, 1571, EMITTER_HEALER))
+# All five Transmutation figures are personal quest loot after pickup.
+# The explicit overlay takes precedence over inconsistent historical wiki flags.
+TRANSMUTATION_FIGURES = frozenset((4167, 4302, 4790, 4791, 4792))
 PERSONAL_EQUIPMENT = PERSONAL_EMITTERS | frozenset((prototype.WEAPON,)) | ZUBERI_EQUIPMENT
 PERSONAL_QUEST_REWARDS = frozenset({3941, 5736, quests.LABORANT_PART}) | PERSONAL_EQUIPMENT
 QUEST_GIFTS_UNSOLD = frozenset({3914, quests.LABORANT_PART})
@@ -1377,6 +1380,9 @@ def static_info(type_id):
             info[1]["cost"] = 0
         if type_id in OWN_ARTICLE_PRICE:
             info[1]["cost"] = OWN_ARTICLE_PRICE[type_id]
+        if type_id in TRANSMUTATION_FIGURES:
+            # Personal collection after the first ordinary ground pickup.
+            info[1].update(quest=1, exchang=0)
         if type_id in PERSONAL_QUEST_REWARDS:
             info[1]["exchang"] = 0
         if type_id in PERSONAL_EQUIPMENT:
@@ -1532,6 +1538,8 @@ def static_info(type_id):
         repair_cost = repair_policy.valuation(type_id, info[1])
         if repair_cost is not None:
             info[1]['repair_cost'] = repair_cost
+        if type_id in repair_policy.SCARCE_EQUIPMENT:
+            info[1]['repair_factory_scale'] = 1
         if type_id == POISON_SYRINGE:
             info[1].update(max_break_abs=20, desc=DESC_ID_OFFSET + type_id)
     if info and info[1].get('max_count') == 50:

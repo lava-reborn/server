@@ -713,34 +713,13 @@
       "start": "Выбирай карту сокровищ и отправляйся на поиски. Лопатку возьми с собой.<Br><b>Стоимость одной карты — 0,20 G.</b>",
       "notfinish": "",
       "finish": "Желаю удачи...",
-      "give": [
-        6520,
-        6511
-      ],
-      "take": [
-        6520,
-        6511
-      ],
+      "give": [6520, 6511],
+      "take": [6520, 6511],
       "obj": 0,
-      "rew_obj": [
-        5507,
-        5509,
-        5510,
-        5504,
-        5505
-      ],
-      "num_rew_obj": [
-        1,
-        1,
-        1,
-        1,
-        1
-      ],
+      "rew_obj": [5507, 5509, 5510, 5504, 5505],
+      "num_rew_obj": [1, 1, 1, 1, 1],
       "rew_also": [
-        {
-          "obj": 3191,
-          "num": 1
-        }
+        {"obj": 3191, "num": 1}
       ],
       "rew_afro": 0,
       "rew_gold": 0,
@@ -752,9 +731,7 @@
       "loc": 48899775,
       "finish_loc": 48899775,
       "why": "Existing Conductor maps, price0.20 G and shovel unchanged. Zuberi maps are a separate service18480 at the owner-approved0.50 G; no price change to these other excavations.",
-      "own_texts": [
-        "start"
-      ]
+      "own_texts": ["start"]
     },
     {
       "type": 251,
@@ -763,49 +740,33 @@
       "start": "<hint><B>№0000573</B></hint><Br>Вы начинаете копать...</Br>",
       "notfinish": "<hint><B>№0000573</B></hint><Br>Ямка как ямка, ничего интересного. Может быть суслики выкопали?</Br>",
       "finish": "Выкопав достаточно глубокую яму вы натыкаетесь на старый сундук. Сломав замок вы находите в нем сокровище.",
-      "give": [
-        6512
-      ],
-      "take": [
-        6512
-      ],
+      "give": [6512],
+      "take": [6512],
       "objs": [
-        {
-          "obj": 3892,
-          "num": 1
-        },
-        {
-          "obj": 3191,
-          "num": 1
-        }
+        {"obj": 3892, "num": 1},
+        {"obj": 3191, "num": 1}
       ],
       "rew_obj": [],
       "num_rew_obj": [],
       "rew_afro": 0,
       "rew_gold": 0,
       "rew_random": [
-        {
-          "obj": 35836,
-          "num": 1,
-          "w": 125
-        },
-        {
-          "obj": 6156,
-          "num": 2,
-          "w": 200
-        },
-        {
-          "obj": 6905,
-          "num": 1,
-          "w": 675
-        }
+        {"obj": 10649, "num": 1, "w": 5},
+        {"obj": 60042, "num": 1, "w": 10},
+        {"obj": 60045, "num": 1, "w": 10},
+        {"obj": 6906, "num": 1, "w": 10},
+        {"obj": 4921, "num": 1, "w": 1},
+        {"obj": 4941, "num": 1, "w": 1},
+        {"obj": 3897, "num": 1, "w": 1},
+        {"obj": 3117, "num": 1, "w": 1},
+        {"obj": 3211, "num": 1, "w": 1}
       ],
       "repeatable": 1,
       "level": 0,
       "q_type": 0,
       "loc": 49047233,
       "finish_loc": 49047233,
-      "why": "Primary «Сокровища Зубери» fixes the map/site/part: 5987,1729. Owner2026-12-02:12.5% personal nativeQ part of THIS point, currentG-Pustynnik10 numeric adaptation; otherwise existing small reward:20% two12-gaugeEK rounds,67.5% Samospas kit. One weighted prize, no gold payout. Map and shovel are consumed transactionally by the existing hand-in. The boss-fragment free map route256 is unchanged. Repeatable; duplicateQ is a personal spare, never an exchange/cashout."
+      "why": "Primary «Сокровища Зубери» fixes the map/site/part: 5987,1729. Owner2026-12-03: one weighted prize:12.5% ordinary G-Pustynnik10 part of THIS point;25% coupon60042 for20OT rounds;25% coupon60045 for20EK/BB rounds;25% Rezerv6906 with20uses;12.5% one golden buff,2.5% each SalusII4921,AnestheticII4941,Coriobelaodor3897,AlphaII3117,OmegaII3211. Direct ammunition prizes are excluded. All non-equipment prizes stay within the owner-approved0.50G retail budget, including coupon contents at their ordinary NPC price. No separate gold payout or scanner multiplier. Map and shovel are consumed transactionally. Free fragment route256, normal G item rights, ordinary daily quest limit and repeatability without a lifetime item cap stay unchanged."
     },
     {
       "type": 252,
@@ -814,49 +775,33 @@
       "start": "<hint><B>№0000574</B></hint><Br>Вы начинаете копать...</Br>",
       "notfinish": "<hint><B>№0000574</B></hint><Br>Ямка как ямка, ничего интересного. Может быть суслики выкопали?</Br>",
       "finish": "Выкопав достаточно глубокую яму вы натыкаетесь на старый сундук. Сломав замок вы находите в нем сокровище.",
-      "give": [
-        6516
-      ],
-      "take": [
-        6516
-      ],
+      "give": [6516],
+      "take": [6516],
       "objs": [
-        {
-          "obj": 3893,
-          "num": 1
-        },
-        {
-          "obj": 3191,
-          "num": 1
-        }
+        {"obj": 3893, "num": 1},
+        {"obj": 3191, "num": 1}
       ],
       "rew_obj": [],
       "num_rew_obj": [],
       "rew_afro": 0,
       "rew_gold": 0,
       "rew_random": [
-        {
-          "obj": 35837,
-          "num": 1,
-          "w": 125
-        },
-        {
-          "obj": 6156,
-          "num": 2,
-          "w": 200
-        },
-        {
-          "obj": 6905,
-          "num": 1,
-          "w": 675
-        }
+        {"obj": 10650, "num": 1, "w": 5},
+        {"obj": 60042, "num": 1, "w": 10},
+        {"obj": 60045, "num": 1, "w": 10},
+        {"obj": 6906, "num": 1, "w": 10},
+        {"obj": 4921, "num": 1, "w": 1},
+        {"obj": 4941, "num": 1, "w": 1},
+        {"obj": 3897, "num": 1, "w": 1},
+        {"obj": 3117, "num": 1, "w": 1},
+        {"obj": 3211, "num": 1, "w": 1}
       ],
       "repeatable": 1,
       "level": 0,
       "q_type": 0,
       "loc": 0,
       "finish_loc": 0,
-      "why": "Primary «Сокровища Зубери» fixes the map/site/part: 5870,1838. Owner2026-12-02:12.5% personal nativeQ part of THIS point, currentG-Pustynnik10 numeric adaptation; otherwise existing small reward:20% two12-gaugeEK rounds,67.5% Samospas kit. One weighted prize, no gold payout. Map and shovel are consumed transactionally by the existing hand-in. The boss-fragment free map route256 is unchanged. Repeatable; duplicateQ is a personal spare, never an exchange/cashout."
+      "why": "Primary «Сокровища Зубери» fixes the map/site/part: 5870,1838. Owner2026-12-03: one weighted prize:12.5% ordinary G-Pustynnik10 part of THIS point;25% coupon60042 for20OT rounds;25% coupon60045 for20EK/BB rounds;25% Rezerv6906 with20uses;12.5% one golden buff,2.5% each SalusII4921,AnestheticII4941,Coriobelaodor3897,AlphaII3117,OmegaII3211. Direct ammunition prizes are excluded. All non-equipment prizes stay within the owner-approved0.50G retail budget, including coupon contents at their ordinary NPC price. No separate gold payout or scanner multiplier. Map and shovel are consumed transactionally. Free fragment route256, normal G item rights, ordinary daily quest limit and repeatability without a lifetime item cap stay unchanged."
     },
     {
       "type": 253,
@@ -865,49 +810,33 @@
       "start": "<hint><B>№0000575</B></hint><Br>Вы начинаете копать...</Br>",
       "notfinish": "<hint><B>№0000575</B></hint><Br>Ямка как ямка, ничего интересного. Может быть суслики выкопали?</Br>",
       "finish": "Выкопав достаточно глубокую яму вы натыкаетесь на старый сундук. Сломав замок вы находите в нем сокровище.",
-      "give": [
-        6517
-      ],
-      "take": [
-        6517
-      ],
+      "give": [6517],
+      "take": [6517],
       "objs": [
-        {
-          "obj": 3894,
-          "num": 1
-        },
-        {
-          "obj": 3191,
-          "num": 1
-        }
+        {"obj": 3894, "num": 1},
+        {"obj": 3191, "num": 1}
       ],
       "rew_obj": [],
       "num_rew_obj": [],
       "rew_afro": 0,
       "rew_gold": 0,
       "rew_random": [
-        {
-          "obj": 35840,
-          "num": 1,
-          "w": 125
-        },
-        {
-          "obj": 6156,
-          "num": 2,
-          "w": 200
-        },
-        {
-          "obj": 6905,
-          "num": 1,
-          "w": 675
-        }
+        {"obj": 10653, "num": 1, "w": 5},
+        {"obj": 60042, "num": 1, "w": 10},
+        {"obj": 60045, "num": 1, "w": 10},
+        {"obj": 6906, "num": 1, "w": 10},
+        {"obj": 4921, "num": 1, "w": 1},
+        {"obj": 4941, "num": 1, "w": 1},
+        {"obj": 3897, "num": 1, "w": 1},
+        {"obj": 3117, "num": 1, "w": 1},
+        {"obj": 3211, "num": 1, "w": 1}
       ],
       "repeatable": 1,
       "level": 0,
       "q_type": 0,
       "loc": 0,
       "finish_loc": 0,
-      "why": "Primary «Сокровища Зубери» fixes the map/site/part: 5865,1859. Owner2026-12-02:12.5% personal nativeQ part of THIS point, currentG-Pustynnik10 numeric adaptation; otherwise existing small reward:20% two12-gaugeEK rounds,67.5% Samospas kit. One weighted prize, no gold payout. Map and shovel are consumed transactionally by the existing hand-in. The boss-fragment free map route256 is unchanged. Repeatable; duplicateQ is a personal spare, never an exchange/cashout."
+      "why": "Primary «Сокровища Зубери» fixes the map/site/part: 5865,1859. Owner2026-12-03: one weighted prize:12.5% ordinary G-Pustynnik10 part of THIS point;25% coupon60042 for20OT rounds;25% coupon60045 for20EK/BB rounds;25% Rezerv6906 with20uses;12.5% one golden buff,2.5% each SalusII4921,AnestheticII4941,Coriobelaodor3897,AlphaII3117,OmegaII3211. Direct ammunition prizes are excluded. All non-equipment prizes stay within the owner-approved0.50G retail budget, including coupon contents at their ordinary NPC price. No separate gold payout or scanner multiplier. Map and shovel are consumed transactionally. Free fragment route256, normal G item rights, ordinary daily quest limit and repeatability without a lifetime item cap stay unchanged."
     },
     {
       "type": 254,
@@ -916,49 +845,33 @@
       "start": "<hint><B>№0000576</B></hint><Br>Вы начинаете копать...</Br>",
       "notfinish": "<hint><B>№0000576</B></hint><Br>Ямка как ямка, ничего интересного. Может быть суслики выкопали?</Br>",
       "finish": "Выкопав достаточно глубокую яму вы натыкаетесь на старый сундук. Сломав замок вы находите в нем сокровище.",
-      "give": [
-        6518
-      ],
-      "take": [
-        6518
-      ],
+      "give": [6518],
+      "take": [6518],
       "objs": [
-        {
-          "obj": 3895,
-          "num": 1
-        },
-        {
-          "obj": 3191,
-          "num": 1
-        }
+        {"obj": 3895, "num": 1},
+        {"obj": 3191, "num": 1}
       ],
       "rew_obj": [],
       "num_rew_obj": [],
       "rew_afro": 0,
       "rew_gold": 0,
       "rew_random": [
-        {
-          "obj": 35838,
-          "num": 1,
-          "w": 125
-        },
-        {
-          "obj": 6156,
-          "num": 2,
-          "w": 200
-        },
-        {
-          "obj": 6905,
-          "num": 1,
-          "w": 675
-        }
+        {"obj": 10651, "num": 1, "w": 5},
+        {"obj": 60042, "num": 1, "w": 10},
+        {"obj": 60045, "num": 1, "w": 10},
+        {"obj": 6906, "num": 1, "w": 10},
+        {"obj": 4921, "num": 1, "w": 1},
+        {"obj": 4941, "num": 1, "w": 1},
+        {"obj": 3897, "num": 1, "w": 1},
+        {"obj": 3117, "num": 1, "w": 1},
+        {"obj": 3211, "num": 1, "w": 1}
       ],
       "repeatable": 1,
       "level": 0,
       "q_type": 0,
       "loc": 0,
       "finish_loc": 0,
-      "why": "Primary «Сокровища Зубери» fixes the map/site/part: 5899,2003. Owner2026-12-02:12.5% personal nativeQ part of THIS point, currentG-Pustynnik10 numeric adaptation; otherwise existing small reward:20% two12-gaugeEK rounds,67.5% Samospas kit. One weighted prize, no gold payout. Map and shovel are consumed transactionally by the existing hand-in. The boss-fragment free map route256 is unchanged. Repeatable; duplicateQ is a personal spare, never an exchange/cashout."
+      "why": "Primary «Сокровища Зубери» fixes the map/site/part: 5899,2003. Owner2026-12-03: one weighted prize:12.5% ordinary G-Pustynnik10 part of THIS point;25% coupon60042 for20OT rounds;25% coupon60045 for20EK/BB rounds;25% Rezerv6906 with20uses;12.5% one golden buff,2.5% each SalusII4921,AnestheticII4941,Coriobelaodor3897,AlphaII3117,OmegaII3211. Direct ammunition prizes are excluded. All non-equipment prizes stay within the owner-approved0.50G retail budget, including coupon contents at their ordinary NPC price. No separate gold payout or scanner multiplier. Map and shovel are consumed transactionally. Free fragment route256, normal G item rights, ordinary daily quest limit and repeatability without a lifetime item cap stay unchanged."
     },
     {
       "type": 255,
@@ -967,49 +880,33 @@
       "start": "<hint><B>№0000577</B></hint><Br>Вы начинаете копать...</Br>",
       "notfinish": "<hint><B>№0000577</B></hint><Br>Ямка как ямка, ничего интересного. Может быть суслики выкопали?</Br>",
       "finish": "Выкопав достаточно глубокую яму вы натыкаетесь на старый сундук. Сломав замок вы находите в нем сокровище.",
-      "give": [
-        6519
-      ],
-      "take": [
-        6519
-      ],
+      "give": [6519],
+      "take": [6519],
       "objs": [
-        {
-          "obj": 3906,
-          "num": 1
-        },
-        {
-          "obj": 3191,
-          "num": 1
-        }
+        {"obj": 3906, "num": 1},
+        {"obj": 3191, "num": 1}
       ],
       "rew_obj": [],
       "num_rew_obj": [],
       "rew_afro": 0,
       "rew_gold": 0,
       "rew_random": [
-        {
-          "obj": 35839,
-          "num": 1,
-          "w": 125
-        },
-        {
-          "obj": 6156,
-          "num": 2,
-          "w": 200
-        },
-        {
-          "obj": 6905,
-          "num": 1,
-          "w": 675
-        }
+        {"obj": 10652, "num": 1, "w": 5},
+        {"obj": 60042, "num": 1, "w": 10},
+        {"obj": 60045, "num": 1, "w": 10},
+        {"obj": 6906, "num": 1, "w": 10},
+        {"obj": 4921, "num": 1, "w": 1},
+        {"obj": 4941, "num": 1, "w": 1},
+        {"obj": 3897, "num": 1, "w": 1},
+        {"obj": 3117, "num": 1, "w": 1},
+        {"obj": 3211, "num": 1, "w": 1}
       ],
       "repeatable": 1,
       "level": 0,
       "q_type": 0,
       "loc": 0,
       "finish_loc": 0,
-      "why": "Primary «Сокровища Зубери» fixes the map/site/part: 5892,1866. Owner2026-12-02:12.5% personal nativeQ part of THIS point, currentG-Pustynnik10 numeric adaptation; otherwise existing small reward:20% two12-gaugeEK rounds,67.5% Samospas kit. One weighted prize, no gold payout. Map and shovel are consumed transactionally by the existing hand-in. The boss-fragment free map route256 is unchanged. Repeatable; duplicateQ is a personal spare, never an exchange/cashout."
+      "why": "Primary «Сокровища Зубери» fixes the map/site/part: 5892,1866. Owner2026-12-03: one weighted prize:12.5% ordinary G-Pustynnik10 part of THIS point;25% coupon60042 for20OT rounds;25% coupon60045 for20EK/BB rounds;25% Rezerv6906 with20uses;12.5% one golden buff,2.5% each SalusII4921,AnestheticII4941,Coriobelaodor3897,AlphaII3117,OmegaII3211. Direct ammunition prizes are excluded. All non-equipment prizes stay within the owner-approved0.50G retail budget, including coupon contents at their ordinary NPC price. No separate gold payout or scanner multiplier. Map and shovel are consumed transactionally. Free fragment route256, normal G item rights, ordinary daily quest limit and repeatability without a lifetime item cap stay unchanged."
     },
     {
       "type": 256,
@@ -1018,66 +915,16 @@
       "start": "Здравствуй, исследователь пустыни. Меня зовут Камал. Говорят, перед смертью Зубери разделил карту своих сокровищ на четыре части и отдал их бывшим сообщникам.<Br><Br>Первая часть — у Ганса Грубера в лагере Магриба возле Вади-Хальфы (5993:1721). Вторая — у Санденса Кида в лагере работорговцев возле Абри (5880:1844). Третья — у Бутча Кэссиди в лагере живодёров возле Абри (5868:1854). Четвёртая — у Вильяма Блейда в лагере ДСР возле Донголы (5883:2035).<Br><Br>Принеси мне все четыре части в трущобы Абри (5862:1835), и я помогу составить карту. Заодно дам тебе сапёрную лопату для раскопок.",
       "notfinish": "Нужны все четыре части карты: Ганс Грубер — Магриб у Вади-Хальфы; Санденс Кид — работорговцы Абри; Бутч Кэссиди — живодёры Абри; Вильям Блейд — ДСР у Донголы.",
       "finish": "Тебе удалось собрать все части карты? Давай их сюда скорее...<Br><i>Старик складывает кусочки вместе и склеивает. Потом долго смотрит на карту, что то записывает в блокноте, считает, что то вспоминает. Через несколько минут он что то пишет на обратной стороне карты и возвращает вам.</i><Br>Я написал координаты сокровищ на обратной стороне карты, так что если забудешь куда идти переверни её и посмотри!",
-      "give": [
-        6511
-      ],
-      "take": [
-        6511
-      ],
+      "give": [6511],
+      "take": [6511],
       "objs": [
-        {
-          "obj": 3888,
-          "num": 1,
-          "mobs": [
-            313,
-            314,
-            1562
-          ],
-          "drop": 0.5
-        },
-        {
-          "obj": 3889,
-          "num": 1,
-          "mobs": [
-            327,
-            1563
-          ],
-          "drop": 0.5
-        },
-        {
-          "obj": 3890,
-          "num": 1,
-          "mobs": [
-            360,
-            361,
-            1564
-          ],
-          "drop": 0.5
-        },
-        {
-          "obj": 3891,
-          "num": 1,
-          "mobs": [
-            328,
-            1565
-          ],
-          "drop": 0.5
-        }
+        {"obj": 3888, "num": 1, "mobs": [313, 314, 1562], "drop": 0.5},
+        {"obj": 3889, "num": 1, "mobs": [327, 1563], "drop": 0.5},
+        {"obj": 3890, "num": 1, "mobs": [360, 361, 1564], "drop": 0.5},
+        {"obj": 3891, "num": 1, "mobs": [328, 1565], "drop": 0.5}
       ],
-      "rew_obj": [
-        3892,
-        3893,
-        3894,
-        3895,
-        3906
-      ],
-      "num_rew_obj": [
-        1,
-        1,
-        1,
-        1,
-        1
-      ],
+      "rew_obj": [3892, 3893, 3894, 3895, 3906],
+      "num_rew_obj": [1, 1, 1, 1, 1],
       "rew_afro": 0,
       "rew_gold": 0,
       "repeatable": 1,
@@ -1087,15 +934,9 @@
       "finish_loc": 48023339,
       "why": "Restored2026-12-02 from primary wiki СокровищаЗубери(revid19479), native mg_GansGruber1562/text8876([8]), and existing native named carriers1563/1564/1565. Canonical four carriers are added to their existing fragment slots; all legacy boss carriers remain compatible. Same3888–3891, active-quest wanted count,50%chance and scanner/grey rules; no reset of saved items/progress. Gans stands in native camp85 at5993:1721; adjacent native-scene cell40,36 is designed, four hexes clear of inhabitants and accessible from entry. Five map choices, free shovel and dig rewards unchanged.",
       "rew_also": [
-        {
-          "obj": 3191,
-          "num": 1
-        }
+        {"obj": 3191, "num": 1}
       ],
-      "own_texts": [
-        "notfinish",
-        "start"
-      ]
+      "own_texts": ["notfinish", "start"]
     },
     {
       "type": 257,
@@ -2654,6 +2495,7 @@
       "requires_spec": "unarmed",
       "repeatable": 1,
       "service": true,
+      "until_max": true,
       "level": 0,
       "q_type": 0,
       "need_quest": 367,
@@ -2681,6 +2523,7 @@
       "requires_spec": "blades",
       "repeatable": 1,
       "service": true,
+      "until_max": true,
       "level": 0,
       "q_type": 0,
       "need_quest": 367,
@@ -2708,6 +2551,7 @@
       "requires_spec": "pistols",
       "repeatable": 1,
       "service": true,
+      "until_max": true,
       "level": 0,
       "q_type": 0,
       "need_quest": 367,
@@ -2735,6 +2579,7 @@
       "requires_spec": "assault",
       "repeatable": 1,
       "service": true,
+      "until_max": true,
       "level": 12,
       "q_type": 0,
       "need_quest": 367,
@@ -2762,6 +2607,7 @@
       "requires_spec": "rifles",
       "repeatable": 1,
       "service": true,
+      "until_max": true,
       "level": 6,
       "q_type": 0,
       "need_quest": 367,
@@ -2789,6 +2635,7 @@
       "requires_spec": "shotguns",
       "repeatable": 1,
       "service": true,
+      "until_max": true,
       "level": 4,
       "q_type": 0,
       "need_quest": 367,
@@ -2816,6 +2663,7 @@
       "requires_spec": "smg",
       "repeatable": 1,
       "service": true,
+      "until_max": true,
       "level": 8,
       "q_type": 0,
       "need_quest": 367,
@@ -2843,6 +2691,7 @@
       "requires_spec": "machineguns",
       "repeatable": 1,
       "service": true,
+      "until_max": true,
       "level": 16,
       "q_type": 0,
       "need_quest": 367,
@@ -2870,6 +2719,7 @@
       "requires_spec": "surgery",
       "repeatable": 1,
       "service": true,
+      "until_max": true,
       "level": 0,
       "q_type": 0,
       "need_quest": 367,
@@ -2897,6 +2747,7 @@
       "requires_spec": "first_aid",
       "repeatable": 1,
       "service": true,
+      "until_max": true,
       "level": 0,
       "q_type": 0,
       "need_quest": 367,
@@ -2924,6 +2775,7 @@
       "requires_spec": "mining",
       "repeatable": 1,
       "service": true,
+      "until_max": true,
       "level": 0,
       "q_type": 0,
       "need_quest": 367,
@@ -2950,6 +2802,7 @@
       "requires_spec": "unarmed",
       "repeatable": 1,
       "service": true,
+      "until_max": true,
       "level": 0,
       "q_type": 0,
       "need_quest": 367,
@@ -2976,6 +2829,7 @@
       "requires_spec": "blades",
       "repeatable": 1,
       "service": true,
+      "until_max": true,
       "level": 0,
       "q_type": 0,
       "need_quest": 367,
@@ -3002,6 +2856,7 @@
       "requires_spec": "pistols",
       "repeatable": 1,
       "service": true,
+      "until_max": true,
       "level": 0,
       "q_type": 0,
       "need_quest": 367,
@@ -3028,6 +2883,7 @@
       "requires_spec": "assault",
       "repeatable": 1,
       "service": true,
+      "until_max": true,
       "level": 12,
       "q_type": 0,
       "need_quest": 367,
@@ -3054,6 +2910,7 @@
       "requires_spec": "rifles",
       "repeatable": 1,
       "service": true,
+      "until_max": true,
       "level": 6,
       "q_type": 0,
       "need_quest": 367,
@@ -3080,6 +2937,7 @@
       "requires_spec": "shotguns",
       "repeatable": 1,
       "service": true,
+      "until_max": true,
       "level": 4,
       "q_type": 0,
       "need_quest": 367,
@@ -3106,6 +2964,7 @@
       "requires_spec": "smg",
       "repeatable": 1,
       "service": true,
+      "until_max": true,
       "level": 8,
       "q_type": 0,
       "need_quest": 367,
@@ -3132,6 +2991,7 @@
       "requires_spec": "machineguns",
       "repeatable": 1,
       "service": true,
+      "until_max": true,
       "level": 16,
       "q_type": 0,
       "need_quest": 367,
@@ -3158,6 +3018,7 @@
       "requires_spec": "surgery",
       "repeatable": 1,
       "service": true,
+      "until_max": true,
       "level": 0,
       "q_type": 0,
       "need_quest": 367,
@@ -3184,6 +3045,7 @@
       "requires_spec": "first_aid",
       "repeatable": 1,
       "service": true,
+      "until_max": true,
       "level": 0,
       "q_type": 0,
       "need_quest": 367,
@@ -3210,6 +3072,7 @@
       "requires_spec": "mining",
       "repeatable": 1,
       "service": true,
+      "until_max": true,
       "level": 0,
       "q_type": 0,
       "need_quest": 367,
@@ -7759,18 +7622,19 @@
       "need_quest": 450,
       "loc": 48015147,
       "finish_loc": 48015147,
-      "why": "RECOVERED texts (texts.xml 46875-46877), the chain of Вальдес and Родригес, whose car «Автомобиль Вальдеса» (1415, texts.xml 46933) stands in Абри's Жилой квартал (188, 5861,1835), on «Дорога в Абри» (219, 5876,1850) and in its quest copy 672; the house of Барон Дайсон is 671 «Особняк Барона» (the door 1262, the garden gate 1395, the fridge 1264, Родригес's body 1416, the safe 1419) and upstairs 1038 «Особняк Бароня» (Дайсон 1413, his bodyguards 1414, Эсмеральда 1418), whose doors 671 b and 1038 a are the wiki's (data/exits.json, high). «В чем дело»: Вальдес sends the player after Родригес, to the house's door in the quarter (1394 «Дверь», texts.xml 46937). A talk: +20 Медицина DESIGNED, as Вади-Хальфа's talks."
+      "why": "Primary original wiki «В чем дело», revision14763: after «Оружие возмездия», Valdes sends the player to the outside door and its hand-in moves them into the mansion. Restore188→671 via quest451, without lockpicks. Existing history and rewards remain. The optional legacy lockpick route452 is an exit, not a prerequisite.",
+      "rew_loc": 1
     },
     {
       "type": 452,
       "kind": "bring_l_obj",
       "name": "Вскрыть дверь",
-      "start": "Открыть дверь без ключа вряд ли удастся.<Br><Br><b>Задача:</b> Найти набор отмычек у наёмников Мантикоры на Базе Мантикоры и вернуться к двери.",
+      "start": "Открыть дверь без ключа вряд ли удастся.<Br><Br><b>Задача:</b> Вскрыть дверь набором отмычек и выйти из особняка. Если доступен обычный выход, воспользуйтесь им.",
       "notfinish": "Дверь заперта.",
-      "finish": "<i>Вставив отмычки в замочную скважину и немного повозившись, вы входите в дом.</i>",
-      "own_texts": ["start"],
-      "give": [1394],
-      "take": [1394],
+      "finish": "Вставив отмычки в замочную скважину и немного повозившись, вы выходите из дома.",
+      "own_texts": ["finish", "start"],
+      "give": [1262],
+      "take": [1262],
       "objs": [
         {"obj": 3770, "num": 1, "mobs": [1411], "drop": 0.5}
       ],
@@ -7779,13 +7643,12 @@
       "rew_afro": 0,
       "rew_gold": 0,
       "rew_loc": 1,
-      "repeatable": 0,
-      "level": 0,
+      "repeatable": 1,
+      "level": 8,
       "q_type": 0,
-      "need_quest": 451,
       "loc": 48015147,
       "finish_loc": 48015147,
-      "why": "RECOVERED texts (texts.xml 46878-46881), the chain of Вальдес and Родригес, whose car «Автомобиль Вальдеса» (1415, texts.xml 46933) stands in Абри's Жилой квартал (188, 5861,1835), on «Дорога в Абри» (219, 5876,1850) and in its quest copy 672; the house of Барон Дайсон is 671 «Особняк Барона» (the door 1262, the garden gate 1395, the fridge 1264, Родригес's body 1416, the safe 1419) and upstairs 1038 «Особняк Бароня» (Дайсон 1413, his bodyguards 1414, Эсмеральда 1418), whose doors 671 b and 1038 a are the wiki's (data/exits.json, high). «Вскрыть дверь»: «Открыть дверь без ключа вряд ли удастся ... Найти способ взломать дверь без ключа» -- a set of lockpicks (3770 «Набор отмычек»), DESIGNED to fall at even odds from Мантикора's mercenaries (1411, «База Мантикоры» 220, 5885,1836), the band of thieves the chain sends the player to next; the picks go into the lock. Handed in at the door, it is the way into the house, 671 (data/passages.json 'quest', server.py Session.hand_in_way)."
+      "why": "Primary original wiki «Вскрыть дверь», revision15498: optional repeatable emergency exit from the mansion, level8, no parent/child; the original supplied lockpicks by support. Restore671→188 at native inner door1262. Keep the existing Reborn mercenary1411 50% quest source of3770 as explicit legacy compatibility, not a historical drop claim. Main entry451 and ordinary exit465 need no lockpicks."
     },
     {
       "type": 453,
@@ -7795,7 +7658,7 @@
       "notfinish": "",
       "finish": "<i>Подойдя к двери, вы понимаете, что голоса притихли и это не к добру. Решив не искушать судьбу, вы покидаете дом.</i>",
       "give": [1416],
-      "take": [1416],
+      "take": [1262],
       "obj": 0,
       "rew_obj": [],
       "num_rew_obj": [],
@@ -7806,10 +7669,10 @@
       "repeatable": 0,
       "level": 0,
       "q_type": 0,
-      "need_quest": 452,
       "loc": 48015147,
       "finish_loc": 48015147,
-      "why": "RECOVERED texts (texts.xml 46882-46884), the chain of Вальдес and Родригес, whose car «Автомобиль Вальдеса» (1415, texts.xml 46933) stands in Абри's Жилой квартал (188, 5861,1835), on «Дорога в Абри» (219, 5876,1850) and in its quest copy 672; the house of Барон Дайсон is 671 «Особняк Барона» (the door 1262, the garden gate 1395, the fridge 1264, Родригес's body 1416, the safe 1419) and upstairs 1038 «Особняк Бароня» (Дайсон 1413, his bodyguards 1414, Эсмеральда 1418), whose doors 671 b and 1038 a are the wiki's (data/exits.json, high). «Плохие новости»: Родригес's body (1416, «Труп Родригеса», texts.xml 46934) in the hall; voices upstairs, and, handed back at the body, the way out of the house by its door (1262) to the quarter, 188 -- a way, given and taken by one inhabitant as every way is (server/test_mine)."
+      "why": "Primary original wiki «Плохие новости», revision15478: after451, inspect Rodrigues1416 and return to the inner door1262 for the exit671→188. Existing452 completion also qualifies for characters from the earlier Reborn route. No new reward or history reset.",
+      "need_any": [451, 452]
     },
     {
       "type": 454,
@@ -8073,10 +7936,10 @@
       "repeatable": 1,
       "level": 0,
       "q_type": 0,
-      "need_quest": 462,
       "loc": 48015147,
       "finish_loc": 48015147,
-      "why": "RECOVERED texts (texts.xml 46920-46922), the chain of Вальдес and Родригес, whose car «Автомобиль Вальдеса» (1415, texts.xml 46933) stands in Абри's Жилой квартал (188, 5861,1835), on «Дорога в Абри» (219, 5876,1850) and in its quest copy 672; the house of Барон Дайсон is 671 «Особняк Барона» (the door 1262, the garden gate 1395, the fridge 1264, Родригес's body 1416, the safe 1419) and upstairs 1038 «Особняк Бароня» (Дайсон 1413, his bodyguards 1414, Эсмеральда 1418), whose doors 671 b and 1038 a are the wiki's (data/exits.json, high). «Войти в дом»: the house's door (1394) in the quarter, the way into 671 once the bodyguards are dealt with (need «Добить выживших», 462); repeatable, a way, as long as there is a reason to go in."
+      "why": "Native repeatable entrance1394→671. Reborn recovery adaptation: allow returning after the first legitimate451 entry, legacy452 entry, or the existing462 assault stage. Death, leaving, cancellation or old completed451 must not strand the player before453. Other story prerequisites and all rewards remain unchanged.",
+      "need_any": [451, 452, 462]
     },
     {
       "type": 465,
@@ -11503,20 +11366,14 @@
       "start": "Мой агент сообщил, что в подземных катакомбах под нашим городом помимо всяких бездомных бродяг стали появляться какие-то странные вооруженные люди. Они ищут что-то ценное. Что именно? Я думаю тебе стоит это выяснить.<Br><Br><b>Задача:</b> поговорить с агентом Фарисом",
       "notfinish": "",
       "finish": "Приветствую!",
-      "give": [
-        646
-      ],
-      "take": [
-        6504
-      ],
+      "give": [646],
+      "take": [6504],
       "obj": 0,
       "rew_obj": [],
       "num_rew_obj": [],
       "rew_afro": 0,
       "rew_gold": 0,
-      "rew_xp": {
-        "medicine": 20
-      },
+      "rew_xp": {"medicine": 20},
       "repeatable": 0,
       "level": 13,
       "q_type": 0,
@@ -11630,12 +11487,8 @@
       "start": "Вы пробрались в подвал. Осмотрев его, вы обнаружили неприметный ящик со всяким скарбом. Судя по всему в нем и хранятся уникальные детали для отличного оружия<Br><Br><b>Задача:</b> осмотреть ящик",
       "notfinish": "Ящик стоит крепко запертый. Без конверта с деньгами никто не собирается помогать вам его открыть.",
       "finish": "Отдав деньги полицейскому и оставив его смотреть за выходом, вы вскрываете ящик. Однако как только вы начинаете осматривать его содержимое, как слышите приближающийся дружный топот многочисленной толпы охранников с верхних этажей. Не долго думая вы хватаете первую попавшуюся деталь и убегаете по тайному ходу обратно в канализации.",
-      "give": [
-        677
-      ],
-      "take": [
-        677
-      ],
+      "give": [677],
+      "take": [677],
       "obj": 0,
       "rew_obj": [],
       "num_rew_obj": [],
@@ -11650,30 +11503,12 @@
       "finish_loc": 48146395,
       "why": "RECOVERED texts (texts.xml 60026-60029), the catacombs under Донгола (60007-60043; the owner's «и потом сделай донголу тоже», 2026-10-13): the Техномастер (646, 48763, the Старый рынок 50), his agent Фарис (6504, «Агент Фарис» 10320, the Жилой квартал 79), the policemen Тариф (678 at the sewer's door in 79, 674 inside, «Тариф<Br>полицейский» 48764) and Наим (675, 48765, undercover among the Люшер's men in the collector 608), the tramp (676, «БОМЖ» 48766, 607) and the box of weapon parts (677, «Ящик с деталями оружия» 48767) in the cellar 1009. The sewer 607 and the collector 608 open into each other by their sides (the WORLD package); the cellar has neither sides nor doors, and ways lead in and out (DESIGNED). «Бери и беги!»: at the box, «хватаете первую попавшуюся деталь и убегаете по тайному ходу обратно в канализации» -- one of the four «Первая .. Четвертая часть оружия» (1310-1313) and a way (under '1009') back to the collector 608. Owner-approved reconstruction 2026-12-01: one random part with equal weights, 25% each, repeats allowed. The original weights are unknown. No chosen reward. Every new cellar entry still consumes one 30000-afro envelope through 699/704.",
       "rew_random": [
-        {
-          "obj": 1310,
-          "num": 1,
-          "w": 1
-        },
-        {
-          "obj": 1311,
-          "num": 1,
-          "w": 1
-        },
-        {
-          "obj": 1312,
-          "num": 1,
-          "w": 1
-        },
-        {
-          "obj": 1313,
-          "num": 1,
-          "w": 1
-        }
+        {"obj": 1310, "num": 1, "w": 1},
+        {"obj": 1311, "num": 1, "w": 1},
+        {"obj": 1312, "num": 1, "w": 1},
+        {"obj": 1313, "num": 1, "w": 1}
       ],
-      "own_texts": [
-        "start"
-      ]
+      "own_texts": ["start"]
     },
     {
       "type": 701,
@@ -11732,35 +11567,13 @@
       "give": [646],
       "take": [646],
       "objs": [
-        {
-          "obj": 1310,
-          "num": 1
-        },
-        {
-          "obj": 1311,
-          "num": 1
-        },
-        {
-          "obj": 1312,
-          "num": 1
-        },
-        {
-          "obj": 1313,
-          "num": 1
-        }
+        {"obj": 1310, "num": 1},
+        {"obj": 1311, "num": 1},
+        {"obj": 1312, "num": 1},
+        {"obj": 1313, "num": 1}
       ],
-      "rew_obj": [
-        25299,
-        25001,
-        25815,
-        26185
-      ],
-      "num_rew_obj": [
-        1,
-        1,
-        1,
-        1
-      ],
+      "rew_obj": [25299, 25001, 25815, 26185],
+      "num_rew_obj": [1, 1, 1, 1],
       "rew_afro": 0,
       "rew_gold": 0,
       "repeatable": 1,
@@ -11779,36 +11592,16 @@
       "start": "*Техномастер восхищенно смотрит на деталь.*<Br>Потрясающее качество. Конструктор - просто гений. Интересно, кто бы это мог быть, почему мы его до сих пор не знаем... Вот что. Принеси мне еще три детали и я помогу тебе собрать отличное оружие.<Br><Br><b>Задача:</b> принести техномастеру четыре разные детали оружия.",
       "notfinish": "Ну как, удалось достать другие детали?",
       "finish": "Представляешь, потенциал этих деталей такой, что из них при небольшой модификации можно собрать все что угодно. Я еще сам до конца не понимаю, как это у автора получилось. Впрочем, что я болтаю, вот твой Прототип! Мои поздравления!",
-      "give": [
-        646
-      ],
-      "take": [
-        646
-      ],
+      "give": [646],
+      "take": [646],
       "objs": [
-        {
-          "obj": 1310,
-          "num": 1
-        },
-        {
-          "obj": 1311,
-          "num": 1
-        },
-        {
-          "obj": 1312,
-          "num": 1
-        },
-        {
-          "obj": 1313,
-          "num": 1
-        }
+        {"obj": 1310, "num": 1},
+        {"obj": 1311, "num": 1},
+        {"obj": 1312, "num": 1},
+        {"obj": 1313, "num": 1}
       ],
-      "rew_obj": [
-        1314
-      ],
-      "num_rew_obj": [
-        1
-      ],
+      "rew_obj": [1314],
+      "num_rew_obj": [1],
       "rew_afro": 0,
       "rew_gold": 0,
       "repeatable": 0,
@@ -16238,18 +16031,9 @@
       "start": "Если хотите получить благосклонность и заручиться поддержкой местных завсегдатаев, то лучший способ для этого угостить их выпивкой. Алкоголь растопит лёд их недоверия к новеньким и сделает их более разговорчивыми.<Br><Br><b>Задача:</b> оплатить счёт за выпивку — 10 000 афро.",
       "notfinish": "Пока вы не угостите посетителей выпивкой, вряд ли они будут с вами разговаривать.<Br><Br>Для оплаты счёта нужно 10 000 афро.",
       "finish": "Ваша щедрость не останется незаметной. Думаю теперь вам будет проще общаться с посетителями.",
-      "own_texts": [
-        "name",
-        "start",
-        "notfinish",
-        "finish"
-      ],
-      "give": [
-        806
-      ],
-      "take": [
-        806
-      ],
+      "own_texts": ["name", "start", "notfinish", "finish"],
+      "give": [806],
+      "take": [806],
       "obj": 0,
       "rew_obj": [],
       "num_rew_obj": [],
@@ -16272,34 +16056,14 @@
       "start": "С твоей стороны было очень любезно угостить всех выпивкой. Скажи, а ты не мог%sex?:ла% бы уладить одно деликатное дело? Оно касается моего... кхм... работодателя Рамиреса.  Эта свинья подняла пошлину, а тех кто не платит отправляет к солдатам на отработки... Это просто ужасно. Если ты устранишь этого мерзавца наша жизнь станет значительно легче. Ну а мы с девочками подумаем, как тебя можно отблагодарить... Найти Рамиреса не так сложно. Обычно он охотится на крокодилов на побережье. Его излюбленное место для охоты... <i>*девушка делает пометку на вашей карте*</i>.<Br><Br><b>Задача:</b> принести перстень Рамиреса с побережья Донголы (5873:2010).",
       "notfinish": "Рамирес еще не вернулся, но когда он вернется нас ожидают большие неприятности.",
       "finish": "Да, это его перстень. Он с ним никогда не расставался. Значит он действительно мертв. В качестве награды прими это оружие, его забыл один из посетителей, но так за ним и не вернулся. Нам оно без надобности, а тебе может пригодиться.",
-      "own_texts": [
-        "name",
-        "start",
-        "notfinish",
-        "finish"
-      ],
-      "give": [
-        807
-      ],
-      "take": [
-        807
-      ],
+      "own_texts": ["name", "start", "notfinish", "finish"],
+      "give": [807],
+      "take": [807],
       "objs": [
-        {
-          "obj": 2187,
-          "num": 1,
-          "mobs": [
-            800
-          ],
-          "drop": 1.0
-        }
+        {"obj": 2187, "num": 1, "mobs": [800], "drop": 1.0}
       ],
-      "rew_obj": [
-        25423
-      ],
-      "num_rew_obj": [
-        1
-      ],
+      "rew_obj": [25423],
+      "num_rew_obj": [1],
       "rew_afro": 0,
       "rew_gold": 0,
       "repeatable": 0,
@@ -16318,24 +16082,15 @@
       "repeatable": 0,
       "level": 11,
       "q_type": 0,
-      "own_texts": [
-        "name",
-        "start",
-        "notfinish",
-        "finish"
-      ],
+      "own_texts": ["name", "start", "notfinish", "finish"],
       "type": 18442,
       "kind": "del_obj",
       "name": "Тени прошлого",
       "start": "Приветствую, %имя%. Спасибо за выпивку. Мне сейчас в самый раз напиться и забыться. Представляешь, эта дрянь, взяла все мои сбережения и сбежала. У меня не осталось ничего. Представляешь ничего!!! Раньше я был молод и богат, у меня было свое дело, я гонял караваны между городами, имел почёт и уважение. А теперь мне даже не хватает денег чтобы расплатится за поило которое я в себя заливаю... Хотя нет, постой. Есть у меня нечто, до чего эта гидра не дотянулась. В Вади-Хальфе был у меня старый приятель - Каспар. Так вот, оставлял я у него один очень ценный предмет. Пришла пора его вернуть.<Br><Br><b>Задача:</b> отправиться в Вади-Хальфу, найти Каспара и получить ценный предмет.",
       "notfinish": "Найди Каспара в Вади-Хальфе и привези то, что он тебе даст. И даже не думай меня обмануть.",
       "finish": "Значит тебя прислал Джей, видать у него совсем плохи дела если вспомнил про меня. Да славные были времена, жаль что Джей отошел от дел.<Br><Br><b>Задача: </b> получить сверток.",
-      "give": [
-        808
-      ],
-      "take": [
-        49
-      ],
+      "give": [808],
+      "take": [49],
       "obj": 0,
       "need_quest": 18440,
       "loc": 48899775,
@@ -16350,30 +16105,18 @@
       "repeatable": 0,
       "level": 11,
       "q_type": 0,
-      "own_texts": [
-        "name",
-        "start",
-        "notfinish",
-        "finish"
-      ],
+      "own_texts": ["name", "start", "notfinish", "finish"],
       "type": 18443,
       "kind": "del_obj",
       "name": "Получить сверток",
       "start": "Эх, славные были деньки, вот держи, только будь осторожен. Сверток не тряси, не разбирай и не давай детям.<Br><Br><b>Задача:</b> доставить свёрток Джею в бар «Пьяный Ослик» в Донголе.",
       "notfinish": "Найди Каспара в Вади-Хальфе и привези то, что он тебе даст. И даже не думай меня обмануть.",
       "finish": "Спасибо. Удружил. <i>*Джей разворачивает сверток и кладет на стол новенький ноутбук.*</i><Br>Не смотри на меня так. Караванщики порой обладают и большими богатствами. Этот аппарат я еще на взлёте своей карьеры приобрел у военных. С его помощью  я могу связаться с одним из спутников и узнать координаты любого навигатора, в том числе и моей бывшей.",
-      "give": [
-        49
-      ],
-      "take": [
-        808
-      ],
+      "give": [49],
+      "take": [808],
       "obj": 2188,
       "start_obj": [
-        {
-          "obj": 2188,
-          "num": 1
-        }
+        {"obj": 2188, "num": 1}
       ],
       "need_quest": 18442,
       "loc": 48146395,
@@ -16381,44 +16124,24 @@
       "why": "RECOVERED native old parcel2188 qSvertok and dialogue48134-48136, with Jay unfolding it as a notebook in48133. No separate notebook4212 is delivered. DESIGNED new type18443 uses the existing DEL_OBJ/start_obj delivery: Kaspar gives one personal worthless parcel on acceptance; Jay takes it on completion. Normal cancellation reclaims it from bag/body/bank and permits taking the unfinished delivery again from Kaspar, without a fee. START_OBJ_KEPT_ON_DEATH/NOT_ON_GROUND and existing quest1/exchang0 keep it personal; no new recovery system. Completion history closes this source once Jay received the parcel."
     },
     {
-      "rew_obj": [
-        2185
-      ],
-      "num_rew_obj": [
-        1
-      ],
+      "rew_obj": [2185],
+      "num_rew_obj": [1],
       "rew_afro": 0,
       "rew_gold": 0,
       "repeatable": 0,
       "level": 11,
       "q_type": 0,
-      "own_texts": [
-        "name",
-        "start",
-        "notfinish",
-        "finish"
-      ],
+      "own_texts": ["name", "start", "notfinish", "finish"],
       "type": 18444,
       "kind": "bring_l_obj",
       "name": "Тени прошлого",
       "start": "Давай попробуем отыскать мою мегеру... <Br><i>*Джей подключает ноутбук, нажимает несколько кнопок, монитор начинает мигать надписью \"SEARCHING\", через несколько секунд загружается карта.*</i><Br> Ага, вот она. В Абухамед решила уйти.  В общем теперь тебе нужно отправится по указанным координатам, и прикончить эту стерву. Скорее всего она будет не одна, а со своими прихвостнями. Ах да, забыл упомянуть, раньше она была командиром наемников охранявших мои караваны. Так что будь готов к горячей встрече!<Br><Br><b>Задача:</b> принести амулет Песчаной Кобры (5912:1993).<Br>Для экипировки очков требуется 12-й уровень.",
       "notfinish": "Пока ты не принесешь мне доказательства смерти Песчаной Кобры, я не смогу спать спокойно, зная что она наслаждается жизнью, в то время как я вынужден прозябать в нищете.",
       "finish": "Да, это её амулет, теперь я могу спокойно дожить остаток дней. Продав амулет я покрою текущие расходы. Даже немного останется... Тебе же за твои хлопоты я хочу отдать свои солнцезащитные очки, они ударопрочные, у них специальное антибликовое покрытие и полимерное напыление, специально разработаны для нужд армии. В общем в условиях пустыни они просто не заменимы.",
-      "give": [
-        808
-      ],
-      "take": [
-        808
-      ],
+      "give": [808],
+      "take": [808],
       "objs": [
-        {
-          "obj": 2189,
-          "num": 1,
-          "mobs": [
-            801
-          ],
-          "drop": 1.0
-        }
+        {"obj": 2189, "num": 1, "mobs": [801], "drop": 1.0}
       ],
       "need_quest": 18443,
       "loc": 48433097,
@@ -16432,49 +16155,26 @@
       "start": "Зубери спрятал немало сокровищ. Выбирай карту, бери лопатку и отправляйся на поиски.<Br><b>Стоимость одной карты — 0,50 G.</b>",
       "notfinish": "",
       "finish": "Желаю удачи...",
-      "give": [
-        6520,
-        6511
-      ],
-      "take": [
-        6520,
-        6511
-      ],
+      "give": [6520, 6511],
+      "take": [6520, 6511],
       "obj": 0,
-      "rew_obj": [
-        3892,
-        3893,
-        3894,
-        3895,
-        3906
-      ],
-      "num_rew_obj": [
-        1,
-        1,
-        1,
-        1,
-        1
-      ],
+      "rew_obj": [3892, 3893, 3894, 3895, 3906],
+      "num_rew_obj": [1, 1, 1, 1, 1],
       "rew_also": [
-        {
-          "obj": 3191,
-          "num": 1
-        }
+        {"obj": 3191, "num": 1}
       ],
       "rew_afro": 0,
       "rew_gold": 0,
       "cost_gold": 50,
       "repeatable": 1,
       "service": true,
+      "need_quest": 256,
       "level": 4,
       "q_type": 0,
       "loc": 48899775,
       "finish_loc": 48899775,
       "why": "Owner 2026-12-02: separate targeted Zuberi map purchase, 0.50 G. Same existing sellers and shovel; split from250 to leave unrelated Conductor maps at their previous0.20 G. The free four-boss-fragment route256 is unchanged.",
-      "own_texts": [
-        "name",
-        "start"
-      ]
+      "own_texts": ["name", "start"]
     }
   ]
 }

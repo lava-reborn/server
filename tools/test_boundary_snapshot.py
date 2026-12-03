@@ -18,6 +18,11 @@ class ShippedBoundarySnapshot(unittest.TestCase):
             self.assertGreater(report['instances'],10000)
             self.assertGreater(report['counts']['transitions'],40000)
             self.assertEqual(report['errors'],[])
+            self.assertTrue(report['authorised_ufo_patrol_overlays'])
+            for patrols in report['authorised_ufo_patrol_overlays'].values():
+                self.assertEqual(len(patrols), 4)
+                self.assertEqual(len({pos for pos, kind in patrols}), 4)
+                self.assertEqual({kind for pos, kind in patrols}, {98})
 
     def test_every_original_inhabitant_keeps_its_type_and_hex(self):
         with tempfile.TemporaryDirectory() as folder:

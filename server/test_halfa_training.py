@@ -389,6 +389,12 @@ try:
         for side, rec in sorted(doors.items()):
             if rec.get("source") == "designed":
                 continue            # no sign to follow: test_halfa_production holds those
+            if (key, side) == ("716", "a"):
+                check("the restored tomb uses its native outzone, without a drawn sign",
+                      (rec["source"], rec["target_loc_id"], bool(rec.get("why")),
+                       travel.plan_exit(loc, min(travel.exit_sides(loc)), 6037, 2068).loc_id),
+                      ("native tomb outzone and restored reciprocal entrance", 277, True, 277))
+                continue
             if rec.get("source") == "editor":
                 continue            # a place of ours, the owner's: tools/test_location_editor.py holds those
             cells = [c for c, s in travel.exit_sides(loc).items() if s == side]
@@ -1150,11 +1156,15 @@ try:
     blows = []
     for _ in range(15):
         c.send("ss_use;type=16;obj=x%s;target=%s;" % (pick, entity(stone)))
-        blows += c.until(lambda f: f[0] in ("caHit", "caMiss") or (f[0] == "cmdAck"
-                                                                   and f[1]["res"]), 3)
-        blows += c.sync()
+        attempt = c.until(lambda f: f[0] in ("caHit", "caMiss") or (f[0] == "cmdAck"
+                                                                    and f[1]["res"]), 3)
+        blows += attempt + c.sync()
         if any(n == "lch" and p.get("dead") == stone for n, p in blows):
             break
+        # A miss still has the native melee recovery. Do not spend the remaining
+        # attempts flooding res=17 before another swing can begin.
+        recovery = max((p.get("recovery_ms", 0) for _n, p in attempt), default=0) / 1000
+        blows += c.frames(max(.25, recovery) + .02)
     check("  ..a stone of the pit it breaks in one blow that lands, for 8 action points (the"
           " article's 0 was a free swing without end)",
           (len(named(blows, "caHit")), any(n == "lch" and p.get("dead") == stone

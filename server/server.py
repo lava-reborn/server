@@ -4482,6 +4482,13 @@ class Session:
                 self.send("cmdAck", res=RES_NOT_AVAILABLE)
                 self.answer(why)
                 return
+        # A purchase journal saved before the restored route gate is not
+        # another way around the first four-fragment map assembly.
+        if quest.type == 18480 and not quest.prerequisites_met(
+                lambda kind: STORE.quest_done(self.char_id, kind)):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Сначала соберите карту сокровищ Зубери у Камала.")
+            return
         if not self.base_entry_allowed(quest):
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             self.answer("В бункер могут входить только участники клана, оплатившего аренду этой базы.")

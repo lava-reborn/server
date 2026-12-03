@@ -147,8 +147,14 @@ class StatPipeline(unittest.IsolatedAsyncioTestCase):
                     before, after = prepared
                     self.assertAlmostEqual(after.cone, before.cone * .95)
                     for field in before._fields:
-                        if field != 'cone':
+                        if field not in ('cone', 'accuracy_curve', 'accuracy_floor'):
                             self.assertEqual(getattr(after, field), getattr(before, field), field)
+                    # The spread follow-up also improves its derived curve;
+                    # raw damage, range, action costs and ammo remain pinned.
+                    for step in range(101):
+                        distance = after.max_range * step / 100
+                        self.assertGreaterEqual(combat.weapon_hit_probability(after, distance) + 1e-12,
+                                                combat.weapon_hit_probability(before, distance))
             self.assertEqual(items.params_of(gun), frozen)
 
     async def test_every_retail_ammo_calibre_reaches_actual_aim_with_all_its_bonuses(self):
@@ -183,7 +189,7 @@ class StatPipeline(unittest.IsolatedAsyncioTestCase):
                     if si['weapon_type'] == items.RIFLE:
                         expected_cone *= .95
                     self.assertAlmostEqual(shot.cone, expected_cone)
-                    self.assertEqual(shot.hit_cap, battle_balance.weapon_hit_cap(gun, mode))
+                    self.assertEqual(shot.hit_cap, .995)
                     power = 1 + .03 * max(0, ch.attr(progression.INTELLECT) - 5)
                     self.assertEqual(shot.dmin, max(1, round(si['h_damage_min'][mode] * power * (1 if items.gold_round(ammo) else ammo['dam_mod']))))
                     self.assertEqual(shot.sdmin, round(si.get('st_damage_min', [0] * 3)[mode] * power * (1 if items.gold_round(ammo) else ammo['st_mod'])))
@@ -230,12 +236,11 @@ class StatPipeline(unittest.IsolatedAsyncioTestCase):
                 shot = self.s.combat.prepare_weapon(weapon, ammo, dict(type_id=25201))
                 self.assertEqual((shot.dmin, shot.dmax, shot.sdmin, shot.sdmax), (1100, 2200, 550, 1100))
                 self.assertEqual(self.s.combat.prepare_melee((100, 200), dict(type_id=6240)), (100, 200))
-                for distance in (1, 5, 10, 20):
-                    base = combat.hit_probability(weapon.cone * .8, distance, 1)
-                    actual = combat.hit_probability(shot.cone, distance, shot.hit_cap)
-                    self.assertAlmostEqual(actual, base * ratio)
+                probabilities = [combat.weapon_hit_probability(shot, distance) for distance in (1,5,10,20)]
+                self.assertTrue(all(0 < chance <= .995 * ratio for chance in probabilities))
+                self.assertEqual(probabilities, sorted(probabilities, reverse=True))
                 self.assertAlmostEqual(shot.cone, weapon.cone * .8 / ratio)
-                self.assertAlmostEqual(shot.hit_cap, ratio)
+                self.assertAlmostEqual(shot.hit_cap, .995 * ratio)
         self.assertEqual((weapon.dmin, weapon.dmax, weapon.cone), (1000, 2000, .1))
 
     def manager(self):

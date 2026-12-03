@@ -156,16 +156,24 @@ class UpgradeCatalogue(unittest.TestCase):
             self.assertTrue(name.startswith(("lamantin_", "gift_"))
                             or (name.startswith("knife_lvl") and name.endswith("_A"))
                             or row["type"] in (items.PROTOTYPE, 25423, 2943, 3552, 3941, *range(3728, 3734),
-                                               *items.GOLD_VALENTINES), row)
+                                               *items.GOLD_VALENTINES, *items.PERSONAL_EMITTERS), row)
             modifications = {t for t, (_root, n) in items.catalogue().items()
                              if n.startswith(name + "_mod_")}
-            self.assertEqual(modifications, {38646} if row["type"] == 25423 else set())
-            self.assertTrue(all(items.out_of_game(t) for t in modifications))
+            native_only = {25423: {38646}, 1569: {3485}}
+            self.assertEqual(modifications, native_only.get(row["type"], set()))
+            if row["type"] == 1569:
+                # The native emitter range-mod asset is an unused placeholder,
+                # not a released blueprint. Its presence grants no source.
+                for type_id in modifications:
+                    self.assertNotIn(str(type_id), self.audit["sources"])
+                    self.assertFalse(any(r['craft']['mod'] == type_id for r in RECIPES))
+            else:
+                self.assertTrue(all(items.out_of_game(t) for t in modifications))
 
     def test_restored_quest_weapons_do_not_open_blueprints_or_specializations(self):
         uncovered = {r['type'] for r in self.audit['uncovered_base_weapons']}
         self.assertTrue({items.PROTOTYPE, 25423} <= uncovered)
-        for type_id in (items.PROTOTYPE, 25423):
+        for type_id in (items.PROTOTYPE, 25423, *items.PERSONAL_EMITTERS):
             self.assertFalse(any(r['craft']['gun'] == type_id for r in RECIPES))
         params = items.params_of(items.PROTOTYPE)
         self.assertEqual((params['need_skills_m'], params['need_skills']), (2, [13]))

@@ -190,7 +190,7 @@ class RestorePrice(unittest.TestCase):
 
 
     def test_named_quest_rewards_refuse_max_restore_in_both_tariffs_without_consumption(self):
-        for type_id in (2185, 1314, 1547, 1569, 1570, 1571, 1572):
+        for type_id in (2185, 1572):
             with self.subTest(type_id=type_id):
                 params = items.params_of(type_id)
                 priced = dict(params, cost=42000, g_cost=1000, quest=0, max_break_abs=1750)

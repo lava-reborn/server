@@ -321,8 +321,8 @@ try:
                 bad_cells.append((t, lid, c % loc.width, c // loc.width))
     check("  ..its cells on the grid, walkable, off the exits, where no window opens, nobody"
           " arrives and nobody stands (test_halfa_training's rule)", bad_cells, [])
-    check("  ..given and taken by one inhabitant, as every way (server/test_mine)",
-          [t for t in ways if real[t].give != real[t].take], [])
+    check("  ..only native mansion story messages451/453 change their giver to the door taker",
+          [t for t in ways if real[t].give != real[t].take], [451, 453])
     traps = sorted({to for _t, (_lid, to) in ways.items()
                     if not any(on_map(p) for p in reached_from({to}))})
     check("  ..and from every place a way leads to, doors, sides and ways lead back to the map"

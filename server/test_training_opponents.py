@@ -170,6 +170,7 @@ class Opponents(unittest.IsolatedAsyncioTestCase):
             restored.exit(notify=False)
 
     async def test_spawned_target_name_uses_only_private_string_id(self):
+        native_name = names.text(1949)
         g = self.enter()
         g.mob_type = 1949
         g.start('mob')
@@ -178,7 +179,7 @@ class Opponents(unittest.IsolatedAsyncioTestCase):
         packet = next(params for command,params in reversed(frames) if command == 'userInfo')
         self.assertEqual(packet['name'], catalogue.NAME_BASE+1949)
         self.assertEqual(packet['res'], 1949)
-        self.assertEqual(names.text(1949), 'kv_Camel_lvl8')
+        self.assertEqual(names.text(1949), native_name)
         self.unchanged()
 
 

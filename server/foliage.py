@@ -148,3 +148,50 @@ def cells(txt, attrs, width, height):
     return frozenset(y * width + x for footprint in candidates
                      if not any(hard.get(y, 0) & (1 << x) for x, y in footprint)
                      for x, y in footprint)
+
+
+def ray_crossing(bushes, width, height, origin, direction, length, row_height, start_cell):
+    """First foliage cell entered by a continuous ray, or None.
+
+    Cell interiors match mobs.cell_at: a row-height strip, odd rows shifted
+    by half a cell. Only crossed rows and columns are inspected; the full
+    foliage catalogue/set is never scanned per bullet. Zero-length corner
+    touches do not count; travelling along a shared edge does. Starting cell is excluded
+    as in flight's native movement/body sampling.
+    """
+    if not bushes or length <= 0:
+        return None
+    ax, ay = origin
+    ux, uy = direction
+    eps = 1e-10
+
+    def clipped(p, v, lo, hi, begin=0.0, end=length):
+        if abs(v) < eps:
+            return (begin, end) if lo - eps <= p <= hi + eps else None
+        t1, t2 = (lo - p) / v, (hi - p) / v
+        first, last = max(begin, min(t1, t2)), min(end, max(t1, t2))
+        return (first, last) if last - first > eps else None
+
+    min_y, max_y = sorted((ay, ay + uy * length))
+    first_row = max(0, int(math.floor(min_y / row_height - .5)))
+    last_row = min(height - 1, int(math.ceil(max_y / row_height + .5)))
+    nearest = None
+    for row in range(first_row, last_row + 1):
+        span = clipped(ay, uy, (row - .5) * row_height, (row + .5) * row_height)
+        if span is None:
+            continue
+        begin, end = span
+        if nearest is not None and begin >= nearest:
+            continue
+        shift = .5 * (row % 2)
+        x1, x2 = sorted((ax + ux * begin - shift, ax + ux * end - shift))
+        left = max(0, int(math.floor(x1 - .5)))
+        right = min(width - 1, int(math.ceil(x2 + .5)))
+        for col in range(left, right + 1):
+            cell = row * width + col
+            if cell == start_cell or cell not in bushes:
+                continue
+            overlap = clipped(ax, ux, col + shift - .5, col + shift + .5, begin, end)
+            if overlap is not None and (nearest is None or overlap[0] < nearest):
+                nearest = overlap[0]
+    return nearest

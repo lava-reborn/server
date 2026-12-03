@@ -365,11 +365,11 @@ def di_params(row, store=None):
     else:
         p["break"] = row["brk"]
         p["max_break_cur"] = row["max_break_cur"]
-        if item_templates.source_type(row["type_id"]) == items.PROTOTYPE:
+        si = items.params_of(row["type_id"]) or {}
+        if si.get("repair_factory_scale"):
             # Native updateProperties retains per-instance repair_cost. Keep
-            # its repair window in sync as the non-restorable ceiling wears.
-            p["repair_cost"] = repair_base_price(items.params_of(row["type_id"]) or {},
-                                                 row["max_break_cur"])
+            # the repair quote proportional to the remaining factory ceiling.
+            p["repair_cost"] = repair_base_price(si, row["max_break_cur"])
         if root == items.FIRE_ARM:
             p["ammo_count"] = row["ammo_count"]
             p["ammo_type"] = row["ammo_type"]

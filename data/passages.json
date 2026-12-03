@@ -3362,7 +3362,7 @@
   ],
   "188": [
    {
-    "quest": 452,
+    "quest": 451,
     "cells": [
      [
       18,
@@ -3382,7 +3382,8 @@
      ]
     ],
     "target_loc_id": 671,
-    "why": "DESIGNED way, RECOVERED place. 188 «Абри: Жилой квартал»: the house's door «Дверь» (1394, ow_AbriDoor2) stands at (19,87) in the quarter's wall; «Вскрыть дверь» (texts.xml 46878-46881), handed in to it with the lockpicks, leads into the house, 671 «Особняк Барона», by its door 1262. The cells are the ground beside the door, where a player coming the other way arrives (travel.door_arrival)."
+    "why": "Original wiki revision14763: «В чем дело» is the main door entrance188→671, no lockpick gate. Native door1394; existing arrival cells retained, paired with the main exit465.",
+    "return_quest": 465
    },
    {
     "quest": 456,
@@ -3452,7 +3453,8 @@
      ]
     ],
     "target_loc_id": 671,
-    "why": "DESIGNED way, RECOVERED place. 188: «Войти в дом» (46920-46922) at the house's door (1394, 19,87), the way in for the storm of the house (463). The cells are the ground beside the door, where a player coming the other way arrives (travel.door_arrival)."
+    "why": "DESIGNED way, RECOVERED place. 188: «Войти в дом» (46920-46922) at the house's door (1394, 19,87), the way in for the storm of the house (463). The cells are the ground beside the door, where a player coming the other way arrives (travel.door_arrival).",
+    "return_quest": 465
    }
   ],
   "671": [
@@ -3525,6 +3527,29 @@
     ],
     "target_loc_id": 188,
     "why": "DESIGNED way, RECOVERED place. 671: «Покинуть дом» (46923-46925) at the door 1262 (19,89), out to the quarter at any time: the house has no side out, and its door b goes upstairs."
+   },
+   {
+    "quest": 452,
+    "cells": [
+     [
+      21,
+      89
+     ],
+     [
+      21,
+      90
+     ],
+     [
+      22,
+      88
+     ],
+     [
+      21,
+      91
+     ]
+    ],
+    "target_loc_id": 188,
+    "why": "Original wiki revision15498: optional repeatable lockpick exit671→188 at inner door1262. Main story uses451/453; free ordinary exit465 remains available. Existing main-door arrival cells retained."
    }
   ],
   "672": [

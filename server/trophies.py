@@ -84,10 +84,10 @@ WHAT THE ORIGINAL LEFT
 WHAT IS DESIGNED HERE
 
   * When it falls: a player killed by another player, the victim no more
-    than two levels below the killer, at most once per victim per hour, into
+    than two levels below the killer, at most once per killer/victim pair per hour, into
     the bag the death leaves (combat.Fighter.pvp_kill, after die() has put
     down what fell off the body). Not for a mob's kill. The victim's drop
-    cooldown persists independently of registrations and the trophy itself.
+    pair cooldown persists independently of registrations and the trophy itself.
   * First pickup: only the finisher for 15 minutes after the kill. Pickup
     permanently clears that reservation; later death/drop is ordinary loot.
   * Which part: a weighted draw, independent of either player's level.
@@ -153,7 +153,7 @@ MASK_PUBLIC = 32
 
 # Seconds: one killer, one victim, one paid registration.
 PAY_REPEAT = 3600
-# Separate from registration rewards: one victim's drop across all killers.
+# Separate from registration rewards: one drop per killer/victim pair.
 DROP_REPEAT = 3600
 FIRST_PICKUP = 15 * 60
 # «Навык бойца» a registered trophy pays: one point, whatever the levels
@@ -333,7 +333,7 @@ def drop(killer, victim, owner, slot):
         return None
     type_id = choose_kind()
     # Persist the cooldown, item, reservation and ground address together;
-    # a failed ground write must not consume the victim's next trophy.
+    # a failed ground write must not consume this pair's next trophy.
     from combat import LOOT_LIFETIME
     import storage
     now = time.time()

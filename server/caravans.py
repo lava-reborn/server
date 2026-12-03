@@ -338,10 +338,19 @@ class Caravans:
                 room_api.send_npc_info_to(sess, eid)
         self._restore_astroblema(room, state)
 
+    @staticmethod
+    def _astroblema_unlocked(state):
+        # A committed death of this encounter's sole chief unlocks the site.
+        # Live/cached actors do not decide the right; persisted slots do.
+        chiefs = [slot for slot in state['slots']
+                  if slot['type_id'] in placement.BASHI_TYPES]
+        return len(chiefs) == 1 and chiefs[0]['dead'] is True
+
     def _restore_astroblema(self, room, state):
         site = state.get('astroblema')
-        visible = bool(site and not site['claimed'])
+        visible = bool(site and not site['claimed'] and self._astroblema_unlocked(state))
         eid = getattr(room, 'caravan_astroblema', None)
+        room.caravan_astroblema = eid
         if eid is not None and (not visible or getattr(room, 'astroblema_generation', None)
                                 != room.caravan_generation):
             room.npcs.pop(eid, None)
@@ -364,8 +373,9 @@ class Caravans:
         row = self._read(room.caravan_cell)
         if row is None or row['generation'] != room.caravan_generation:
             return False
-        site = _state(row).get('astroblema')
-        return bool(site and not site['claimed'])
+        state = _state(row)
+        site = state.get('astroblema')
+        return bool(site and not site['claimed'] and self._astroblema_unlocked(state))
 
     def claim_astroblema(self, room, eid):
         """Consume one shared site inside the quest's existing transaction."""
@@ -378,7 +388,7 @@ class Caravans:
             return False
         state = _state(row)
         site = state.get('astroblema')
-        if not site or site['claimed']:
+        if not site or site['claimed'] or not self._astroblema_unlocked(state):
             return False
         site['claimed'] = True
         changed = self.store.db.execute(

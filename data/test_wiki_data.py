@@ -74,7 +74,17 @@ class Data(unittest.TestCase):
         """A _pm/_gold copy must have been read off the (P)/(G) column."""
         for k, si in self.si.items():
             name = self.objects[int(k)][1]
-            col = si["_wiki"]["column"]
+            provenance = si["_wiki"]
+            if int(k) in (1547, 1572):
+                # Native emitter identities were restored from single-item
+                # articles, not an A/P/G table column. No other omission is legal.
+                self.assertEqual(provenance["method"], "native_identity_manual")
+                self.assertEqual(provenance["variant"], "A")
+                self.assertEqual(provenance["page"], {
+                    1547: "Излучатель (нож)", 1572: "Излучатель (Лекалка)"}[int(k)])
+                self.assertNotIn("column", provenance)
+                continue
+            col = provenance["column"]
             if name.endswith(("_pm", "_P")) and "(P)" in col.replace("Р", "P"):
                 self.assertEqual(si.get("premium"), 1, name)
             if name.endswith(("_gold", "_G", "_Gold")) and "(A)" in col.replace("А", "A"):
@@ -159,8 +169,16 @@ class Data(unittest.TestCase):
         stored = copy.deepcopy(self.si["1570"])
         self.assertEqual((stored.pop("cost"), stored.pop("max_break_abs")), (12000, 10000))
         for field in ("h_damage_min", "h_damage_max", "fire_mods", "fire_costs",
-                      "target_size", "clip_size", "weight", "exchang"):
+                      "clip_size", "weight", "exchang"):
             self.assertEqual(stored[field], profile[field], field)
+        # The agreed live range is 9 m; retain the archive's spread per metre
+        # instead of requiring its larger range-dependent target_size values.
+        self.assertEqual(profile["target_size"], [0.7, 1.0, 1.1])
+        self.assertEqual(stored["max_range"], [9, 9, 9])
+        for original_size, original_range, size, distance in zip(
+                profile["target_size"], profile["max_range"],
+                stored["target_size"], stored["max_range"]):
+            self.assertAlmostEqual(size / distance, original_size / original_range)
 
     def test_original_emitter_pistol_has_its_own_profile(self):
         """The old wiki image must not resolve to an unrelated level-7 gun."""

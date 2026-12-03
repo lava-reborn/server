@@ -455,6 +455,7 @@ RECOVERABLE_STEPS = (
     (891, (895,), 4199), (892, (896,), 4200),
     (897, (898,), 4210), (898, (899,), 4211),
     (18404, (18405,), 2186), (357, BERT_EXCHANGES, BERT_CERTIFICATE),
+    (455, (457,), 3765), (460, (461,), 3766),
 )
 RECOVERABLE_CONSUMERS = frozenset(c for _p, cs, _t in RECOVERABLE_STEPS for c in cs)
 RECOVERABLE_TYPES = frozenset(t for _p, _cs, t in RECOVERABLE_STEPS)
@@ -1485,7 +1486,9 @@ def not_on_ground(type_id):
     the lab's daily part be passed to another character through a bag."""
     t = int(type_id)
     from maghrib_tokens import FESTIVAL
-    return (t in (LABORANT_PART, FESTIVAL, 2189) or t in ACADEMY_MEDICAL_MATERIALS
+    from items import TRANSMUTATION_FIGURES
+    return (t in (LABORANT_PART, FESTIVAL, 2189) or t in TRANSMUTATION_FIGURES
+            or t in ACADEMY_MEDICAL_MATERIALS
             or t in BOER_PAPERS or t in RECOVERABLE_TYPES or t in _LENT
             or (START_OBJ_NOT_ON_GROUND and t in _HANDED))
 

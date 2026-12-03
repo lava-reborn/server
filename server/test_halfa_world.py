@@ -132,8 +132,8 @@ for loc_id, (fac, lo, hi) in sorted(BANDS.items()):
     check("camp %d stands %d fighters of %s_, every one of levels %d-%d (the tooltip's band)"
           % (loc_id, len(fighters), fac, lo, hi),
           (len(fighters) >= 9, all(lo <= mobs.stats(t).level <= hi for t in fighters)), (True, True))
-    check("  ..and every slot of its file stands: the empty ones filled, the chief, the boxes",
-          len(r.npcs), len(loc.spawns))
+    check("  ..and every slot of its file stands: the empty ones filled, the chief, the boxes and the restored Magrib map carrier",
+          len(r.npcs), len(loc.spawns) + (1 if loc_id == 85 else 0))
     check("  ..its empty slots are the table's, one for one",
           sum(1 for _c, t in loc.spawns if t == 0), len(world.camp_fill(loc_id)))
 

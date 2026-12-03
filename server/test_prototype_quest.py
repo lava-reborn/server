@@ -362,7 +362,8 @@ class PrototypeRules(unittest.TestCase):
         self.assertEqual(auction.meta(prototype.WEAPON), (items.FIRE_ARM, 6, 13, 'Прототип'))
         for t in (prototype.WEAPON, *prototype.PARTS):
             self.assertFalse(combat.drops_on_death(t))
-        self.assertTrue(combat.drops_on_death(25299))
+        self.assertFalse(combat.drops_on_death(25299))  # Applied range/accuracy blueprint.
+        self.assertTrue(combat.drops_on_death(25287))   # Ordinary unmodified G36.
         ch = progression.Character()
         ch.set_skill(progression.MEDICINE, 17)
         row = dict(type_id=prototype.WEAPON, root=items.FIRE_ARM)

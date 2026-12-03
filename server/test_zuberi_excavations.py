@@ -1,5 +1,6 @@
-"""Targeted Zuberi purchases/digs, native Q equipment and ordinary maintenance."""
+"""Current G Zuberi rewards plus legacy Q equipment and maintenance compatibility."""
 import copy
+from fractions import Fraction
 import json
 import random
 from pathlib import Path
@@ -25,9 +26,11 @@ from testkit import run_cases
 
 PARTS = (35836, 35837, 35838, 35839, 35840)
 GOLD = (10649, 10650, 10651, 10652, 10653)
-POINTS = ((251,250,6512,3892,35836), (252,251,6516,3893,35837),
-          (253,252,6517,3894,35840), (254,253,6518,3895,35838),
-          (255,256,6519,3906,35839))
+BUFFS = (4921, 4941, 3897, 3117, 3211)
+MEDICINE = 6906
+POINTS = ((251,250,6512,3892,10649), (252,251,6516,3893,10650),
+          (253,252,6517,3894,10653), (254,253,6518,3895,10651),
+          (255,256,6519,3906,10652))
 
 
 class Roll(random.Random):
@@ -100,19 +103,82 @@ class ZuberiProfiles(unittest.TestCase):
                         self.assertEqual(wire['a_restore_base'],0)
                         self.assertEqual(wire['g_restore_base'],0)
 
+    def test_current_rewards_keep_native_gold_trade_auction_and_death_rules(self):
+        import barter
+        import mail
+        self.assertEqual(quests.get(18480).cost_gold,50)
+        self.assertTrue(quests.get(256).repeatable)
+        for part in GOLD:
+            with self.subTest(piece=part):
+                self.assertEqual(items.params_of(part).get('quest'),0)
+                self.assertTrue(barter.tradable(part))
+                self.assertTrue(gold_trade.transferable(part))
+                self.assertTrue(gold_trade.auctionable(part))
+                self.assertTrue(mail.postable(part))
+                # Purchased G armour is normally kept at death too.
+                self.assertFalse(combat.drops_on_death(part))
+                self.assertNotIn(part,items.PERSONAL_EQUIPMENT)
+
     def test_exact_random_boundaries_and_correct_part_of_each_site(self):
+        # Category edges express the approved probabilities, independently of
+        # the chosen integer denominator in the production data.
         for kind,loc,npc,map_id,part in POINTS:
             q=quests.get(kind)
             with self.subTest(quest=kind):
+                self.assertEqual(len(q.rew_random),9)
+                total=sum(w for _t,_n,w in q.rew_random)
+                expected={part:Fraction(1,8),60042:Fraction(1,4),
+                          60045:Fraction(1,4),MEDICINE:Fraction(1,4)}
+                expected.update({t:Fraction(1,40) for t in BUFFS})
+                self.assertEqual({t:Fraction(w,total) for t,_n,w in q.rew_random},expected)
+                self.assertTrue(all(n==1 for _t,n,_w in q.rew_random))
                 self.assertEqual(q.draw(Roll(0)),(part,1))
                 self.assertEqual(q.draw(Roll(.124999999)),(part,1))
-                self.assertEqual(q.draw(Roll(.125)),(6156,2))
-                self.assertEqual(q.draw(Roll(.324999999)),(6156,2))
-                self.assertEqual(q.draw(Roll(.325)),(6905,1))
-                self.assertEqual(q.draw(Roll(.999999999)),(6905,1))
+                for low,high,prize in ((.125,.375,60042),(.375,.625,60045),
+                                       (.625,.875,MEDICINE),(.875,.9,4921),
+                                       (.9,.925,4941),(.925,.95,3897),
+                                       (.95,.975,3117),(.975,1.,3211)):
+                    self.assertEqual(q.draw(Roll(low)),(prize,1))
+                    self.assertEqual(q.draw(Roll(high-1e-9)),(prize,1))
                 self.assertEqual(q.wants(),[(map_id,1),(3191,1)])
                 self.assertEqual(q.cost_gold,0)
                 self.assertEqual(q.rew_gold,0)
+                self.assertEqual(q.rew_obj,[])
+                self.assertEqual(q.rew_also,[])
+                self.assertFalse(any(items.root_of(t)==items.AMMO for t,_n,_w in q.rew_random))
+
+    def test_normal_rewards_live_retail_and_coupon_contents_fit_half_gold_budget(self):
+        # Compare actual NPC buy quotes, not g_cost alone: ammo uses sell_num.
+        def retail(t,n=1):
+            return inventory.buy_price(items.params_of(t),items.root_of(t),n,True)
+        for coupon,exchange_id in ((60042,18496),(60045,18499)):
+            exchange=quests.get(exchange_id)
+            self.assertEqual(exchange.wants(),[(coupon,1)])
+            self.assertTrue(exchange.rew_obj)
+            prices=[]
+            for ammo,count in zip(exchange.rew_obj,exchange.num_rew_obj):
+                self.assertEqual(count,20)
+                self.assertEqual(items.root_of(ammo),items.AMMO)
+                self.assertFalse(items.out_of_game(ammo))
+                self.assertFalse(items.acquisition_blocked(ammo))
+                self.assertNotIn(ammo,items.TEMPORARILY_DISABLED_AMMUNITION)
+                prices.append(retail(ammo,count))
+            self.assertGreater(min(prices),0)
+            self.assertLessEqual(max(prices),50)
+            self.assertLessEqual(retail(coupon),50)
+        self.assertEqual(max(retail(t,n) for t,n in zip(
+            quests.get(18496).rew_obj,quests.get(18496).num_rew_obj)),20)
+        self.assertEqual(max(retail(t,n) for t,n in zip(
+            quests.get(18499).rew_obj,quests.get(18499).num_rew_obj)),40)
+        self.assertEqual(items.params_of(MEDICINE)['use_count'],20)
+        self.assertEqual(inventory.new_fields(MEDICINE)['use_count'],20)
+        for t in (MEDICINE,*BUFFS):
+            self.assertGreater(retail(t),0)
+            self.assertLessEqual(retail(t),50)
+            self.assertFalse(items.out_of_game(t))
+            self.assertFalse(items.acquisition_blocked(t))
+        self.assertEqual(retail(MEDICINE),11)
+        self.assertEqual([retail(t) for t in BUFFS],[20,20,10,25,25])
 
 
 class ZuberiPlaythrough(unittest.IsolatedAsyncioTestCase):
@@ -132,8 +198,59 @@ class ZuberiPlaythrough(unittest.IsolatedAsyncioTestCase):
         self.s.cmd_q_co(dict(mob=500,q_id=qid,obj_idx=choice))
         return self.acks()
 
+    def complete_first_assembly_and_dig(self):
+        """Use actual quest hand-ins; only the four prerequisite drops are fixtures."""
+        self.at(255,6511)
+        qid=self.take(256)
+        for material in range(3888,3892):
+            self.s.inv.give_pieces(material,1)
+        self.s.count_bag()
+        self.assertEqual(self.hand_in(qid),[0])
+        self.assertTrue(self.store.quest_done(self.s.char_id,256))
+        self.at(250,6512)
+        dig=self.take(251)
+        # Avoid seeding a second helmet into later collection assertions.
+        with patch.object(quests,'RNG',Roll(.999999999)):
+            self.assertEqual(self.finish(dig),[0])
+        self.assertNotIn(3892,self.s.inv.bag_pieces())
+        self.assertNotIn(3191,self.s.inv.bag_pieces())
+
+    async def test_purchase_requires_first_assembly_even_for_saved_active_journal(self):
+        self.purse(100)
+        self.at(255,6511)
+        purchase=quests.get(18480)
+        self.assertEqual(purchase.need_all,[256])
+        self.assertFalse(self.store.quest_done(self.s.char_id,256))
+        before=copy.deepcopy(self.s.inv.rows())
+        for level in (4,20):
+            for skill in self.s.char.skill:
+                skill[0]=level
+            self.s.char.recalc()
+            self.s.char.save(self.store)
+            self.assertFalse(self.s.quest_available(purchase))
+            self.frames.clear()
+            self.s.cmd_q_st(dict(mob=500,q_idx=quests.given_by(6511).index(18480)))
+            self.assertNotEqual(self.acks(),[0])
+        self.assertFalse(self.store.has_quest(self.s.char_id,18480))
+        saved=self.store.take_quest(self.s.char_id,18480,purchase.fresh_progress(),True)
+        self.assertNotEqual(self.hand_in(saved),[0])
+        self.assertEqual(self.s.inv.rows(),before)
+        self.assertEqual(self.store.money(self.s.char_id)[1],100)
+        self.assertIsNotNone(self.store.quest(saved))
+        self.assertFalse(self.store.quest_done(self.s.char_id,18480))
+        self.complete_first_assembly_and_dig()
+        self.at(255,6511)
+        self.assertTrue(self.s.quest_available(purchase))
+        self.assertEqual(self.hand_in(saved),[0])
+        self.assertEqual(self.store.money(self.s.char_id)[1],50)
+        self.assertEqual(self.s.inv.bag_pieces().get(3892),1)
+        self.assertEqual(self.s.inv.bag_pieces().get(3191),1)
+        self.assertNotEqual(self.hand_in(saved),[0])
+        self.assertEqual(self.store.money(self.s.char_id)[1],50)
+
     async def test_purchase_each_map_then_dig_each_native_part_without_replay(self):
         self.purse(500)
+        self.complete_first_assembly_and_dig()
         for index,(kind,loc,npc,map_id,part) in enumerate(POINTS):
             self.at(255,6511)
             qid=self.take(18480)
@@ -153,7 +270,7 @@ class ZuberiPlaythrough(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(3191,bag)
             self.assertNotEqual(self.finish(dig),[0])
             self.assertEqual(self.s.inv.bag_pieces().get(part),1)
-        self.assertTrue(set(PARTS)<=self.s.inv.bag_pieces().keys())
+        self.assertTrue(set(GOLD)<=self.s.inv.bag_pieces().keys())
         self.assertEqual(self.store.money(self.s.char_id)[1],250)
 
     async def test_unrelated_maps_keep_the_original_price_and_free_fragments_have_no_fee(self):
@@ -190,11 +307,12 @@ class ZuberiPlaythrough(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.finish(dig),[0])
         self.assertEqual(self.s.inv.bag_pieces().get(3191),1)
         self.assertNotIn(3906,self.s.inv.bag_pieces())
-        self.assertEqual(self.s.inv.bag_pieces().get(35839),1)
+        self.assertEqual(self.s.inv.bag_pieces().get(10652),1)
         self.assertEqual(self.store.money(self.s.char_id),before)
 
     async def test_insufficient_gold_preserves_purse_and_does_not_create_map_or_shovel(self):
         self.purse(49)
+        self.complete_first_assembly_and_dig()
         self.at(255,6511)
         qid=self.take(18480)
         before=self.s.inv.rows()
@@ -219,22 +337,83 @@ class ZuberiPlaythrough(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.store.quest_done(self.s.char_id,251))
         with patch.object(quests,'RNG',Roll(0)):
             self.assertEqual(self.finish(qid),[0])
-        self.assertEqual(self.s.inv.bag_pieces().get(35836),1)
+        self.assertEqual(self.s.inv.bag_pieces().get(10649),1)
         self.assertEqual(self.s.inv.bag_pieces().get(3893),1)
 
-    async def test_duplicate_is_a_personal_spare_not_a_second_set_bonus(self):
-        self.at(250,6512)
-        for _ in range(2):
-            self.s.inv.give_pieces(3892,1)
-            self.s.inv.give_pieces(3191,1)
-            self.s.count_bag()
+    async def test_repeat_paid_digs_grant_same_ordinary_gold_part_without_lifetime_cap(self):
+        import server
+        self.purse(200)
+        self.complete_first_assembly_and_dig()
+        self.assertEqual(server.DAILY_MAX,10)
+        daily_before=self.s.daily_available()
+        for index in range(2):
+            self.at(255,6511)
+            bought=self.take(18480)
+            self.assertEqual(self.hand_in(bought),[0])
+            self.assertEqual(self.store.money(self.s.char_id)[1],200-50*(index+1))
+            self.assertEqual(self.s.daily_available(),daily_before-index)
+            self.at(250,6512)
             qid=self.take(251)
+            self.assertTrue(quests.get(251).repeatable)
+            self.assertEqual(quests.get(251).draw(Roll(.124999999)),(10649,1))
+            self.assertEqual(quests.get(251).draw(Roll(.125)),(60042,1))
             with patch.object(quests,'RNG',Roll(0)):
                 self.assertEqual(self.finish(qid),[0])
-        rows=[r for r in self.s.inv.rows() if r['type_id']==35836]
+            self.assertEqual(self.s.daily_available(),daily_before-index-1)
+            current=copy.deepcopy(self.s.inv.rows())
+            self.assertNotEqual(self.finish(qid),[0])
+            self.assertEqual(self.s.inv.rows(),current)
+            self.assertEqual(self.store.money(self.s.char_id)[1],200-50*(index+1))
+        rows=[r for r in self.s.inv.rows() if r['type_id']==10649]
         self.assertEqual(len(rows),2)
         self.assertNotEqual(rows[0]['uniq'],rows[1]['uniq'])
         self.assertTrue(all(r['slot']==inventory.BAG for r in rows))
+        self.assertFalse(set(PARTS)&self.s.inv.bag_pieces().keys())
+
+    async def test_normal_families_grant_exactly_one_prize_and_both_coupons_redeem(self):
+        self.purse(500)
+        self.complete_first_assembly_and_dig()
+        for roll,prize in ((.125,60042),(.375,60045),(.625,MEDICINE),
+                           (.875,4921),(.9,4941),(.925,3897),
+                           (.95,3117),(.975,3211)):
+            self.at(255,6511)
+            bought=self.take(18480)
+            self.assertEqual(self.hand_in(bought),[0])
+            self.at(250,6512)
+            dig=self.take(251)
+            expected=self.s.inv.bag_pieces().copy()
+            for t,n in ((3892,1),(3191,1)):
+                expected[t]-=n
+                if not expected[t]:
+                    del expected[t]
+            expected[prize]=expected.get(prize,0)+1
+            with patch.object(quests,'RNG',Roll(roll)):
+                self.assertEqual(self.finish(dig),[0])
+            self.assertEqual(self.s.inv.bag_pieces(),expected)
+            if prize==MEDICINE:
+                actual=[r for r in self.s.inv.rows() if r['type_id']==MEDICINE]
+                self.assertEqual(len(actual),1)
+                self.assertEqual(actual[0]['use_count'],20)
+            before=copy.deepcopy(self.s.inv.rows())
+            self.assertNotEqual(self.finish(dig),[0])
+            self.assertEqual(self.s.inv.rows(),before)
+        self.assertEqual(self.s.daily_available(),0)
+        self.assertEqual(self.store.money(self.s.char_id)[1],100)
+        # These are the existing services at Huxley, usable even when the
+        # ten ordinary daily tasks are spent. No new coupon logic is needed.
+        self.at(261,5766)
+        for coupon,exchange_id in ((60042,18496),(60045,18499)):
+            q=quests.get(exchange_id)
+            expected=self.s.inv.bag_pieces().copy()
+            expected[coupon]-=1
+            if not expected[coupon]:
+                del expected[coupon]
+            expected[q.rew_obj[0]]=expected.get(q.rew_obj[0],0)+20
+            ticket=self.take(exchange_id)
+            self.assertEqual(self.hand_in(ticket),[0])
+            self.assertEqual(self.s.inv.bag_pieces(),expected)
+            self.assertNotEqual(self.hand_in(ticket),[0])
+        self.assertEqual(self.store.money(self.s.char_id)[1],100)
 
 
 class ZuberiMaintenance(unittest.TestCase):

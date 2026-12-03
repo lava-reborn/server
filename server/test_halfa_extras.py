@@ -60,6 +60,7 @@ On a socket (LAVA_ENCOUNTER_CHANCE=1, LAVA_KEEPSAKE_CHANCE=1):
     LAVA_RES=.../lava/res python3 server/test_halfa_extras.py
 """
 import json
+from fractions import Fraction
 import math
 import os
 import socket
@@ -366,11 +367,17 @@ try:
            [o for t in SKULLS for o, _n, _w in rows[t].rew_random
             if not items.params_of(o).get("g_cost") and o not in items.GOLD_INGOTS]),
           ([], 20, [5507, 5509, 5510, 5504, 5505], [6152, 6905, 7620], []))
-    check("Zuberi's five digs each draw only their own personal Q part at 12.5%,"
-          " otherwise two EK rounds at 20% or a kit at 67.5%; no ingot lottery",
-          {t: rows[t].rew_random for t in ZUBERI},
-          {t: [(part, 1, 125), (6156, 2, 200), (6905, 1, 675)]
-           for t, part in zip(ZUBERI, (35836, 35837, 35840, 35838, 35839))})
+    def zuberi_shares(q):
+        total=sum(w for _obj,_num,w in q.rew_random)
+        return {obj:Fraction(w,total) for obj,_num,w in q.rew_random}
+    ordinary={60042:Fraction(1,4),60045:Fraction(1,4),6906:Fraction(1,4)}
+    ordinary.update({t:Fraction(1,40) for t in (4921,4941,3897,3117,3211)})
+    check("Zuberi's G part12.5%, OTcoupon25%, EK/BBcoupon25%, Rezerv20uses25%,"
+          " five buffs2.5%each; exactly one prize, no raw-ammo or ingot lottery",
+          {t:(zuberi_shares(rows[t]),len(rows[t].rew_random),
+              all(n==1 for _obj,n,_w in rows[t].rew_random)) for t in ZUBERI},
+          {t:({**ordinary,part:Fraction(1,8)},9,True)
+           for t,part in zip(ZUBERI,(10649,10650,10653,10651,10652))})
 
     def gold_worth(obj, num):
         """What a thing drawn is worth in hundredths of an ounce: an ingot its
@@ -381,8 +388,8 @@ try:
             return items.GOLD_INGOTS[obj] * num
         return inventory.buy_price(items.params_of(obj), items.root_of(obj), num, True)
 
-    # Personal Q parts are not cash or NPC gold stock. Keep the existing
-    # gold-valued expectation only for the unchanged Conductor lottery.
+    # Keep the existing gold-valued expectation for the unchanged Conductor
+    # lottery; Zuberi G rewards have their separately approved chance and fee.
     worth = {t: round(sum(gold_worth(o, n) * w for o, n, w in rows[t].rew_random)
                       / float(sum(w for _o, _n, w in rows[t].rew_random)), 1)
              for t in SKULLS}

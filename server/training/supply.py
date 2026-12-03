@@ -117,7 +117,8 @@ def ammunition_classes():
     for source, entry in index().items():
         if items.root_of(copies.copy_type(source)) == items.FIRE_ARM:
             params = items.params_of(copies.copy_type(source))
-            groups[entry.weapon_class].update(copies.profile_source(t) for t in params.get('comp_array', ()))
+            groups.setdefault(entry.weapon_class, set()).update(
+                copies.profile_source(t) for t in params.get('comp_array', ()))
     return {key: frozenset(value) for key, value in groups.items()}
 
 

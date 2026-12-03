@@ -60,7 +60,7 @@ class EffectiveAccuracyBonuses(unittest.TestCase):
         prepared = battle_balance.weapon(shot, ch,
             dict(type_id=25803, root=items.FIRE_ARM, cur_mode=2), dict(acc_mod=0))
         self.assertEqual(prepared.cone, 0)
-        self.assertEqual(prepared.hit_cap, 1)
+        self.assertEqual(prepared.hit_cap, .995)
 
     def test_original_private_range_preparation_does_not_inherit_ordinary_effective_stat_adjustment(self):
         ch = self.character(bonus=1)

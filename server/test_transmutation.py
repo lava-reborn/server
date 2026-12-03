@@ -23,7 +23,7 @@ import transmutation as tm
 import travel
 import world
 from test_bar_recovery import BarRecovery
-from test_caravans import Session as CaravanVisitor
+from test_caravans import Session as CaravanVisitor, ClockLoop
 from testkit import run_cases
 
 
@@ -75,6 +75,13 @@ class TransmutationCore(unittest.IsolatedAsyncioTestCase):
         visitor = CaravanVisitor(self.manager)
         room = self.manager.start(visitor,(6001,1707))
         self.assertIsNotNone(room)
+        self.assertIsNone(room.caravan_astroblema)
+        rc = combat.room_combat(room,self.store)
+        chief = next(m for m in rc.mobs.values()
+                     if m.type_id in caravans.placement.BASHI_TYPES)
+        chief.hp = 0  # The lethal damage precedes the native kill handler.
+        with patch('asyncio.get_running_loop',return_value=ClockLoop()):
+            rc.kill(chief,None)
         eid = room.caravan_astroblema
         self.assertIsNotNone(eid)
         self.s.room, self.s.loc, self.s.on_map = room, room.loc, False
