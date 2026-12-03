@@ -5,7 +5,8 @@
   "8000002": "Хозяин клан базы",
   "8000003": "Телохранитель",
   "8000004": "Охранник",
-  "8000005": "Снабженец базы клана<br>Боевые стимуляторы (A)"
+  "8000005": "Снабженец базы клана<br>Боевые стимуляторы (A)",
+  "8000006": "Терминал бара"
  },
  "presentation": {
   "118": {
@@ -42,6 +43,30 @@
     "res": 728,
     "name": 8000005,
     "why": "Owner-approved A-only base medic uses the native Abu healer model; city assistants keep their appearance and inventories."
+   }
+  },
+  "1444": {
+   "5275": {
+    "res": 689,
+    "why": "Owner-approved base entrance uses the same native model as its bunker exit; service identity and passage quests stay unchanged."
+   }
+  },
+  "1445": {
+   "1013": {
+    "res": 4443,
+    "name": 8000001,
+    "why": "Owner-approved clan-base supply medic uses the native clan_healer_afrobase medical model, with a local caption. City Doctor Gofus and all stock bindings stay unchanged."
+   },
+   "2018": {
+    "res": 728,
+    "name": 8000005,
+    "why": "Owner-approved A-only base medic uses the native Abu healer model; city assistants keep their appearance and inventories."
+   }
+  },
+  "79": {
+   "804": {
+    "name": 8000006,
+    "why": "Owner-approved caption for the native entrance terminal of the Dongola bar; model and passage services stay unchanged."
    }
   }
  },
@@ -98,6 +123,9 @@
   "806": "Бармен Чакки"
  },
  "stock": {
+    "646": [
+      6190
+    ],
   "5212": [
    6188,
    6092,

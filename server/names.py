@@ -229,7 +229,8 @@ for _type, (_root, _internal_name) in items.catalogue().items():
         if items.ammunition_use_error(_type):
             ALL[_did] += '<br>' + items.AMMUNITION_UNAVAILABLE + '.'
 
-ALL[items.STRING_ID_OFFSET + items.EMITTER_KNIFE] = 'Излучатель (нож)'
+for _type in items.PERSONAL_EMITTERS:
+    ALL[items.STRING_ID_OFFSET + _type] = 'Излучатель'
 # Native texts.xml 1619, 1921 and 837; pistol/shotgun prose is already in the wiki.
 ALL[items.DESC_ID_OFFSET + items.EMITTER_KNIFE] = (
     'Излучает. Как-то, куда-то... Хммм... а это что за кнопочка? А рычажок?')

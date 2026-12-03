@@ -420,7 +420,10 @@ def owns(loc_id, type_id):
     and not the room's (world.belongs_here)."""
     if loc_id is None:
         return False
+    import holdings                     # late: the room never builds a timed reward box
     import quests                       # late: world and quests import each other
+    if holdings.box_site(loc_id, type_id) is not None:
+        return True
     if (int(loc_id), int(type_id)) == (quests.LABORANT_LOC, quests.LABORANT_NPC):
         return True
     return (int(loc_id), int(type_id)) in table().owned
@@ -463,6 +466,7 @@ def _entries(room):
     each for the life of the process."""
     got = _ROOMS.get(room)
     if got is None:
+        import holdings                 # reward boxes share the native timed-NPC lifecycle
         import names                    # late: see the imports
         import quests                   # the lab uses the warehouse ownership cycle
         got = []
@@ -470,6 +474,9 @@ def _entries(room):
         mt = _mob_types()
         for cell, t in room.loc.spawns:
             w = sched.owned.get((room.loc.id, t))
+            box = holdings.box_site(room.loc.id, t)
+            if box is not None:
+                w = sched.gates[box.gold_quest][0]
             daily_lab = (room.loc.id, t) == (quests.LABORANT_LOC, quests.LABORANT_NPC)
             # Held out, or none of the schedule's; one the client cannot draw
             # or name is left out, as the room leaves it (rooms.Room).
@@ -508,6 +515,7 @@ def keep(rc):
             if wall_now >= deadline:
                 del _LOCAL_QUEST_WINDOWS[quest_type]
                 touch(npc_type)
+    import holdings
     t = bosses.clock()
     slots = {}
     for e in _entries(rc.room):
@@ -520,6 +528,18 @@ def keep(rc):
         if e.window.name not in slots:
             slots[e.window.name] = e.window.slot(t)
         due = slots[e.window.name]
+        box = holdings.box_site(rc.room.loc.id, e.type_id)
+        if box is not None:
+            local = _LOCAL_QUEST_WINDOWS.get(box.gold_quest)
+            if local is not None and time.time() < local[1]:
+                due = local[1]
+            # The journal/claim day uses wall time, exactly like Session.day_start;
+            # only the event window/ownership clock may be moved for a local test.
+            if due is not None and not holdings.box_available(
+                    rc.store, box, day_start(time.time()), now=t):
+                due = None
+            _keep_npc(rc.room, e, due)
+            continue
         if e.root == world.MOB:
             # Prison reinforcements stop at 30 minutes. Existing survivors
             # remain available during settlement, without spawning a new wave.

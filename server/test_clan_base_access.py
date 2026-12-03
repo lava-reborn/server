@@ -301,7 +301,8 @@ class ClanBaseAccess(BaseScene):
                     self.assertFalse(self.store.has_quest(self.cid, kind))
                     self.assertEqual(self.s.loc.id, loc_id)
                     # A private packet must not edit the shared/native index.
-                    self.assertEqual(quests.given_by(npc.type_id), [kind])
+                    self.assertEqual(quests.given_by(npc.type_id),
+                                     [18203, 18205] if npc.type_id == 5275 else [kind])
 
     def test_all_six_lifts_keep_real_member_indices_and_complete_native_passages(self):
         self.member()

@@ -111,10 +111,13 @@ class BoundaryEncounters(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(sess.meetings);self.assertNotIn(sess,manager.met)
         self.assertNotIn(sess,manager.stationary);self.assertFalse(manager.today)
     async def test_only_magrib_attacks_the_intercepted_player(self):
-        sess=Walker();fighter=NS(sess=sess,eid=1,dead=False,interception=None,preparing=lambda:False)
-        guard=NS(type_id=98,alive=True,target=None,stats=NS(can_attack=True))
-        animal=NS(type_id=130,alive=True,target=None,stats=NS(can_attack=True))
-        rc=NS(room=NS(patrol_interceptions={70}),timer=object(),fighters=lambda:[],mobs={2:guard,3:animal},aggro=lambda m,f:attacks.append(m))
+        sess=Walker();fighter=NS(sess=sess,eid=1,cell=1301,dead=False,interception=None,preparing=lambda:False)
+        guard=NS(eid=2,type_id=98,cell=1300,alive=True,target=None,stats=NS(can_attack=True))
+        animal=NS(eid=3,type_id=130,cell=1301,alive=True,target=None,stats=NS(can_attack=True))
+        farther=NS(eid=4,type_id=98,cell=1340,alive=True,target=None,stats=NS(can_attack=True))
+        rc=NS(room=NS(patrol_interceptions={70},loc=NS(width=100)),timer=object(),
+              fighters=lambda:[],mobs={4:farther,2:guard,3:animal},aggro=lambda m,f:attacks.append(m))
+        rc.nearest_guards=lambda f,candidates,count:combat.RoomCombat.nearest_guards(rc,f,candidates,count)
         attacks=[];combat.RoomCombat.player_entered(rc,fighter)
         self.assertEqual(attacks,[guard])
 

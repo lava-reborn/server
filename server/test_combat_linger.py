@@ -1,6 +1,7 @@
 """Disconnected bodies remain vulnerable and reconnect without resetting combat.
 
-Issue #65: 900 seconds on war ground, immediate removal elsewhere. The wire
+Ordinary dangerous-ground lifetime is three minutes; active fights extend it
+up to ten minutes. Peaceful locations remove the body immediately. The wire
 exchange follows PersGenerator.selPers and Master.lenter; no extra cmdAck.
 Real Sessions exercise death, timers and AI in process, then handle_client
 runs behind a real TCP listener to check transport replacement and EOF.
@@ -36,6 +37,9 @@ class Writer:
 
     def close(self):
         self.closed = True
+
+    async def wait_closed(self):
+        pass
 
 
 def create(name, loc_id=100):
@@ -196,7 +200,12 @@ async def in_process():
     moved.close(force=True)
 
     with patch.object(server, "COMBAT_LINGER", 0.05):
-        timed = create("Timed")
+        # A dangerous but empty world room isolates the ordinary deadline.
+        # Room 100 has live aggressive mobs: their pursuit correctly extends
+        # presence under the approved rules and is not an expiry failure.
+        timed = create("Timed", world.pack(6040, 1763))
+        check("ordinary timeout fixture has no active opponents",
+              (timed.loc.war, timed.presence_in_combat()), (True, False))
         timed.close()
         money = timed.character().afro
         server.apply_admin_action(dict(char_id=timed.char_id, kind="money",

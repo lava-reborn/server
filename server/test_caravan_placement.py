@@ -3,6 +3,7 @@ from copy import deepcopy
 import random
 from types import SimpleNamespace as NS
 import unittest
+from unittest.mock import patch
 
 import caravan_placement as placement
 import mobs
@@ -179,6 +180,52 @@ class CaravanPlacement(unittest.TestCase):
         with self.assertRaises(ValueError):
             placement.plan(loc,[(1949,(1930,))],travel.W,occupied=(-1,),exits=exits)
 
+
+    def test_one_immutable_layout_serves_plan_landmark_and_live_entry(self):
+        loc, exits = scene()
+        groups = [(1949, (1930, 1931))] * 2
+        occupied = {64 * 64 + 20}
+        with patch.object(travel, 'exit_sides', return_value=exits), \
+                patch.object(placement, '_terrain', wraps=placement._terrain) as builds:
+            layout = placement.prepare(loc, occupied=occupied)
+            result = placement.plan(loc, groups, travel.W, occupied=occupied,
+                                    rng=random.Random(23), layout=layout)
+            self.assertIsNotNone(result)
+            site = placement.landmark_cell(loc, result.spawns, occupied=occupied,
+                                          rng=random.Random(23), layout=layout)
+            self.assertIsNotNone(site)
+            entry = placement.free_entry(loc, travel.W, result.spawns,
+                occupied=occupied | {cell for cell, _ in result.spawns}, layout=layout)
+            self.assertIsNotNone(entry)
+            self.assertEqual(builds.call_count, 1)
+        with self.assertRaises(TypeError):
+            layout.labels[result.entry] = -1
+        self.assertIsInstance(layout.free, frozenset)
+        self.assertTrue(all(isinstance(component, frozenset) for component in layout.components))
+        self.assertNotIn(site, {cell for cell, _ in result.spawns})
+
+    def test_prepared_layout_rebuilds_for_live_occupancy_obstacles_entries_and_passages(self):
+        for change in ('occupied', 'obstacles', 'entries', 'passages'):
+            with self.subTest(change=change):
+                loc, exits = scene()
+                layout = placement.prepare(loc, exits=exits)
+                occupied = set()
+                if change == 'occupied':
+                    occupied = {y * loc.width + x for y in range(loc.height) for x in range(5)}
+                elif change == 'obstacles':
+                    loc.obstacles.update(y * loc.width + 32 for y in range(loc.height))
+                elif change == 'entries':
+                    loc.entries = list(reversed(loc.entries))
+                else:
+                    exits = {cell: side for cell, side in exits.items() if side == travel.E}
+                groups = [(1949, (1930, 1931))] * 2
+                fresh = placement.plan(loc, groups, travel.W, occupied=occupied,
+                                       exits=exits, rng=random.Random(23))
+                with patch.object(placement, '_terrain', wraps=placement._terrain) as builds:
+                    actual = placement.plan(loc, groups, travel.W, occupied=occupied,
+                        exits=exits, rng=random.Random(23), layout=layout)
+                self.assertEqual(actual, fresh)
+                self.assertEqual(builds.call_count, 1)
 
 if __name__ == '__main__':
     from testkit import run_cases

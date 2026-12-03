@@ -46,7 +46,7 @@ In process:
   * the mines' gates: three ways down at levels 12-15, three up at any level;
     the lotteries: weighted expected value below the ticket, open to the town's
     band 12-16 and named for it; the warehouses:
-    three sites, their boxes 768-770 in the window wh_box;
+    three sites, their boxes 768-770 in the window wh_box_dn;
   * «Коллекция водителя шайтан-арбы»: its six pieces named and described,
     a live collection (keepsakes), Уорхол gives 270 and 271;
   * «Посланник Смерти»: part 1 alone (757), parts 2-6 not in the table.
@@ -453,12 +453,12 @@ try:
     with open(os.path.join(ROOT, "data", "holdings.json"), encoding=ENC) as fh:
         sites = json.load(fh)["sites"]
     check("the warehouses: three sites of data/holdings.json, their boxes' rows 768-770 the"
-          " holders', at the labels' levels, in the window of the boxes (wh_box)",
+          " holders', at the labels' levels, in the window of the boxes (wh_box_dn)",
           ({t: (real[t].holders, sites[s]["loc"], sites[s]["boss"], sites[s]["box"],
                 sites[s]["quest"], sites[s]["min_level"], real[t].give, real[t].level,
                 sched.gates[t][0].name, real[t].per_day)
             for t, (s, *_r) in BOXES.items()}, holdings.check()),
-          ({t: (s, loc, boss, box, t, lvl, [box], lvl, "wh_box", 1)
+          ({t: (s, loc, boss, box, t, lvl, [box], lvl, "wh_box_dn", 1)
             for t, (s, loc, boss, box, lvl) in BOXES.items()}, None))
 
     # Уорхол's collection and «Посланник Смерти».

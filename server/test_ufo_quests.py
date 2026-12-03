@@ -52,6 +52,26 @@ class UFOQuestChain(unittest.IsolatedAsyncioTestCase):
                             q_id=qid, obj_idx=choice))
         return [p['res'] for c, p in self.frames if c == 'cmdAck']
 
+    def open_battery_shop(self):
+        self.visit(50,ufo.MASTER)
+        eid=self.npc(ufo.MASTER)
+        self.frames.clear()
+        self.s.send_npc_info(eid)
+        info=next(p for c,p in self.frames if c=='userInfo_Trader')
+        self.assertEqual(info['type_list'],[ufo.BATTERY])
+        self.assertEqual((info['can_trade'],info['can_repair']),(1,0))
+        self.assertNotIn(ufo.BATTERY_PURCHASE,info['give_quests'])
+        self.assertIn(ufo.CONVERT,info['give_quests'])
+        self.s.cmd_ss_create(dict(s_type=inventory.SESSION_TRADE,target=eid))
+        self.assertEqual([p['res'] for c,p in self.frames if c=='cmdAck'],[0])
+        self.assertIsNotNone(self.s.inv.trade)
+        self.frames.clear()
+
+    def buy_batteries(self, count, status=inventory.UPD_BUY):
+        self.frames.clear()
+        self.s.cmd_ss_upd(dict(s_status=status,obj='0',param=count))
+        return [p['res'] for c,p in self.frames if c=='cmdAck']
+
     def cancel(self, qid):
         self.frames.clear()
         self.s.cmd_q_ca(dict(q_id=qid))
@@ -145,8 +165,8 @@ class UFOQuestChain(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(ufo.KIT,self.s.inv.bag_pieces())
         self.assertEqual(self.store.money(self.s.char_id),(50000,0))
         self.assertNotIn(ufo.BATTERY,self.s.inv.bag_pieces())
-        battery=self.accept(ufo.BATTERY_PURCHASE,ufo.MASTER)
-        self.assertEqual(self.finish(battery,ufo.MASTER),[0])
+        self.open_battery_shop()
+        self.assertEqual(self.buy_batteries(1),[0])
         self.assertEqual(self.s.inv.bag_pieces().get(ufo.BATTERY),1)
         self.assertEqual(self.store.money(self.s.char_id),(40000,0))
 
@@ -266,23 +286,71 @@ class UFOQuestChain(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(self.finish(qid,6522),[0])
         self.assertEqual((self.s.inv.rows(),self.store.money(self.s.char_id)),before)
 
-    async def test_one_battery_service_and_native_pack_price_are_not_confused(self):
+    async def test_shop_one_and_full_pack_charge_exactly_and_keep_native_compatibility(self):
         self.level(0)
-        self.purse(20000,0)
-        self.visit(50,ufo.MASTER)
+        self.purse(500000,0)
+        self.open_battery_shop()
         si=items.params_of(ufo.BATTERY)
         self.assertEqual((si['sell_num'],si['cost']),(20,200000))
         self.assertEqual(inventory.buy_price(si,items.AMMO,1),10000)
         self.assertEqual(inventory.buy_price(si,items.AMMO,20),200000)
-        for count in (1,2):
-            qid=self.accept(ufo.BATTERY_PURCHASE,ufo.MASTER)
-            self.assertEqual(self.finish(qid,ufo.MASTER),[0])
-            self.assertEqual(self.s.inv.bag_pieces().get(ufo.BATTERY),count)
-            self.assertEqual(self.store.money(self.s.char_id),(20000-count*10000,0))
-        qid=self.accept(ufo.BATTERY_PURCHASE,ufo.MASTER)
+        self.assertEqual(self.buy_batteries(1),[0])
+        self.assertEqual(self.store.money(self.s.char_id),(490000,0))
+        self.assertEqual(self.s.inv.bag_pieces().get(ufo.BATTERY),1)
+        self.assertEqual(self.buy_batteries(20),[0])
+        self.assertEqual(self.store.money(self.s.char_id),(290000,0))
+        self.assertEqual(self.s.inv.bag_pieces().get(ufo.BATTERY),21)
+        for weapon in (1569,1570):
+            self.assertIn(ufo.BATTERY,items.params_of(weapon)['comp_array'])
+        self.assertNotIn(ufo.BATTERY_PURCHASE,quests.given_by(ufo.MASTER))
+        self.assertFalse(ufo.available(self.s,quests.get(ufo.BATTERY_PURCHASE),self.store))
+
+    async def test_shop_no_money_overload_and_wrong_currency_preserve_purse_and_items(self):
+        self.purse(9999,10000)
+        self.open_battery_shop()
         before=self.s.inv.rows(),self.store.money(self.s.char_id)
-        self.assertNotEqual(self.finish(qid,ufo.MASTER),[0])
+        self.assertEqual(self.buy_batteries(1),[inventory.RES_NO_MONEY])
         self.assertEqual((self.s.inv.rows(),self.store.money(self.s.char_id)),before)
+        self.assertEqual(self.buy_batteries(1,inventory.UPD_BUY_GOLD),[inventory.RES_REFUSED])
+        self.assertEqual((self.s.inv.rows(),self.store.money(self.s.char_id)),before)
+        self.purse(1000000,10000)
+        with patch.object(self.s.inv,'carry_limit',return_value=0):
+            before=self.s.inv.rows(),self.store.money(self.s.char_id)
+            self.assertEqual(self.buy_batteries(20),[inventory.RES_OVERLOAD])
+            self.assertEqual((self.s.inv.rows(),self.store.money(self.s.char_id)),before)
+
+    async def test_shop_failed_create_rolls_back_money_and_sale_cannot_profit(self):
+        self.purse(1000000,0)
+        self.open_battery_shop()
+        before=self.s.inv.rows(),self.store.money(self.s.char_id)
+        with patch.object(self.s.inv,'create',side_effect=RuntimeError('test rollback')):
+            self.assertEqual(self.buy_batteries(20),[inventory.RES_REFUSED])
+        self.assertEqual((self.s.inv.rows(),self.store.money(self.s.char_id)),before)
+        self.assertEqual(self.buy_batteries(20),[0])
+        battery=next(r for r in self.s.inv.rows() if r['type_id']==ufo.BATTERY)
+        self.frames.clear()
+        self.s.cmd_ss_upd(dict(s_status=inventory.UPD_SELL,obj=inventory.oid_of(battery),param=20))
+        self.assertEqual([p['res'] for c,p in self.frames if c=='cmdAck'],[0])
+        self.assertLess(self.store.money(self.s.char_id)[0],1000000)
+        self.assertNotIn(ufo.BATTERY,self.s.inv.bag_pieces())
+
+    async def test_legacy_battery_service_and_forged_repair_are_refused(self):
+        self.level(10);self.purse()
+        self.open_battery_shop()
+        q=quests.get(ufo.BATTERY_PURCHASE)
+        old=self.store.take_quest(self.s.char_id,q.type,q.fresh_progress(),False)
+        before=self.s.inv.rows(),self.store.money(self.s.char_id)
+        self.assertNotEqual(self.finish(old,ufo.MASTER),[0])
+        self.assertEqual((self.s.inv.rows(),self.store.money(self.s.char_id)),before)
+        # The new ammo counter must not accidentally add repair/restoration.
+        row=self.s.inv.give_pieces(25566,1)[0]
+        self.store.update_item(row['uniq'],brk=1,max_break_cur=10)
+        for code in (inventory.UPD_REPAIR,inventory.UPD_REPAIR_GOLD,inventory.UPD_RESTORE):
+            before=self.s.inv.rows(),self.store.money(self.s.char_id)
+            self.frames.clear()
+            self.s.cmd_ss_upd(dict(s_status=code,obj=inventory.oid_of(row)))
+            self.assertEqual([p['res'] for c,p in self.frames if c=='cmdAck'],[inventory.RES_REFUSED])
+            self.assertEqual((self.s.inv.rows(),self.store.money(self.s.char_id)),before)
 
 
 if __name__=='__main__':

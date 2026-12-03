@@ -418,7 +418,8 @@ def _stat_fields(type_id):
     if mod is None:
         return copy.deepcopy(correction.get("values", {}))
     base, effect = mod
-    original = items.params_of(base)
+    # Cache source corrections independently of the player's zero-AP policy.
+    original = items.params_of(base, player_blade_cost=False)
     changed = copy.deepcopy(original)
     _apply(changed, effect)
     p = {}

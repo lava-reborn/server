@@ -64,7 +64,10 @@ def approved_release_overlay(t):
     if t in PERSONAL_PAPERS:
         return dict(quest=1, exchang=0, cost=0, g_cost=0)
     if t in PERSONAL_EMITTER_TYPES:
-        return dict(exchang=0, sell_mod=0, desc=items.DESC_ID_OFFSET + t)
+        return dict(exchang=0, sell_mod=0, desc=items.DESC_ID_OFFSET + t,
+                    **({'strike_cost': 0} if cat[t][0] == items.COLD_ARM else {}))
+    if cat[t][0] == items.COLD_ARM:
+        return dict(strike_cost=0)  # Approved player handling; archived NPC profiles remain separate.
     return {}
 
 
@@ -292,7 +295,8 @@ def deliberate(t):
     if t in RARE_REPAIR_TYPES:
         p.update(repair_cost=2500000, repair_factory_scale=1)
     if t in (4881, 4882, 4883, 4884):
-        p.update(quest=0, exchang=1, desc=items.DESC_ID_OFFSET + t)
+        p.update(quest=0, exchang=1, desc=items.DESC_ID_OFFSET + t,
+                 weight={4881: 8000, 4882: 10000, 4883: 10000, 4884: 12000}[t])
     p.update(items.equipment_level_fields(t, p))
     return cmd, p
 
@@ -565,6 +569,8 @@ import orig_texts                                     # noqa: E402
 _on = orig_texts.item_names()
 def expected_item_name(t, original):
     line = craft.blueprint_line(t)
+    if t in PERSONAL_EMITTER_TYPES:
+        return 'Излучатель'
     if t == 2186:
         return 'Вексель ЦСЦ'
     if line is None:

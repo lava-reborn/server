@@ -71,12 +71,19 @@
    "minutes": 60,
    "why": "RECOVERED. The money boxes of Вади-Хальфа's three склады 109-111: the map labels' «Дележ добычи с 19:00 до 20:00» (res/database/locations.xml 315-317). Opens the holders' daily rows (data/holdings.json, server/holdings.py); the warehouse master keeps an hour of his own and comes once a day, right after the box: 20:00 by default (bosses.WAREHOUSE_HOURS, LAVA_WAREHOUSE_HOURS; the owner's «на складах хозяин должен прриходить один раз!!!», 2026-10-12), so a clan collects at seven and defends at eight."
   },
+  "wh_box_dn": {
+   "daily": [
+    "19:00"
+   ],
+   "minutes": 15,
+   "why": "DESIGNED owner-approved 2026-12-03: all three Dongola warehouse boxes pay only from 19:00 to 19:15 Moscow time, matching Abu-Hamed. Halfa's hour and the 20:00 ownership reset/master window are unchanged."
+  },
   "wh_box_ah": {
    "daily": [
     "19:00"
    ],
    "minutes": 15,
-   "why": "RECOVERED (the owner's «сделай потом абу хамед в таком же формате», 2026-10-14; the plan's decision 12). The money box of Абу-Хамед's Центр 128 (stok_AH_vostok): the map's L327 «Дележ добычи с 19:00 до 19:15» -- a quarter of an hour, shorter than the hour of Вади-Хальфа's and Донгола's boxes (wh_box, «с 19:00 до 20:00»), so a window of its own. Opens the holders' daily row 771 (data/holdings.json wh_ah_center, server/holdings.py)."
+   "why": "RECOVERED (the owner's «сделай потом абу хамед в таком же формате», 2026-10-14; the plan's decision 12). The money box of Абу-Хамед's Центр 128 (stok_AH_vostok): the map's L327 «Дележ добычи с 19:00 до 19:15» -- a quarter of an hour, matching Донгола's wh_box_dn since 2026-12-03 and shorter than Вади-Хальфа's wh_box hour, so a window of its own. Opens the holders' daily row 771 (data/holdings.json wh_ah_center, server/holdings.py)."
   },
   "ny": {
    "dates": [
@@ -546,14 +553,14 @@
    "why": "RECOVERED (the owner's «и потом сделай донголу тоже», 2026-10-13). Донгола's «Охранник санатория особого режима» is taken at the station any time and handed in at the prison when the guard needs hands (62259), as 158."
   },
   {
-   "window": "wh_box",
+   "window": "wh_box_dn",
    "types": [
     768,
     769,
     770
    ],
    "gate": "both",
-   "why": "RECOVERED times (the owner's «и потом сделай донголу тоже», 2026-10-13). Донгола's «Патроны и афро владельцам склада», taken and handed in at the box only while the share-out lasts: the labels L323-L325 «Дележ добычи с 19:00 до 20:00», the hour of Вади-Хальфа's (a row of its own, so that 765-767's stays as it is); who may take them is data/holdings.json's (holders)."
+   "why": "RECOVERED times (the owner's «и потом сделай донголу тоже», 2026-10-13). Донгола's «Патроны и афро владельцам склада», taken and handed in at the box only while the share-out lasts: owner update 2026-12-03 limits all three boxes to 19:00-19:15 Moscow time (wh_box_dn), independently of Halfa; who may take them is data/holdings.json's (holders)."
   },
   {
    "window": "prison_ah_gates",
@@ -585,7 +592,8 @@
    "window": "clan_base_payment",
    "types": [
     18210,
-    18211
+    18211,
+    18212
    ],
    "gate": "both",
    "why": "DESIGNED owner-approved 2026-11-22: native base rent service, availability and payment recheck current capture, clan treasury rights and one-base limit."
@@ -595,13 +603,20 @@
    "types": [
     18220,
     18221,
-    18222,
+    18222
+   ],
+   "gate": "both",
+   "why": "DESIGNED owner-approved 2026-11-22: separate once-per-warehouse/day clan-gold service follows the existing personal box window. Persistent claims and native treasury permissions gate both offer and hand-in."
+  },
+  {
+   "window": "wh_box_dn",
+   "types": [
     18223,
     18224,
     18225
    ],
    "gate": "both",
-   "why": "DESIGNED owner-approved 2026-11-22: separate once-per-warehouse/day clan-gold service follows the existing personal box window. Persistent claims and native treasury permissions gate both offer and hand-in."
+   "why": "DESIGNED owner-approved 2026-12-03: Dongola's shared daily gold service is offered and handed in only from 19:00 to 19:15 Moscow time. Claims, ownership, tenure and treasury permissions are unchanged."
   },
   {
    "window": "wh_box_ah",

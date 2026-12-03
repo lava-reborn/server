@@ -28,7 +28,7 @@ class Presence:
         self.normal_until = self.started + min(duration, NORMAL_DURATION)
         self.until = self.started + MAX_DURATION
         self._cancelled = False
-        self.expiry = self.loop.call_later(max(0, self.normal_until - self.loop.time()), self.check)
+        self.expiry = self.loop.call_later(max(0, self.normal_until - self.loop.time()), self.normal_expiry)
         self.limit = self.loop.call_later(max(0, self.until - self.loop.time()), self.finish)
         self.map_entry = (self.loop.call_later(max(0, self.started + GLOBAL_DELAY - self.loop.time()), self.enter_local)
                           if sess.on_map else None)
@@ -54,6 +54,15 @@ class Presence:
     def finish(self):
         if self.current():
             self.sess.close(force=True)
+
+    def normal_expiry(self):
+        # asyncio timers may run one clock-resolution early. A check before
+        # the absolute deadline must not consume the sole ordinary timer.
+        self.expiry = None
+        self.check()
+        if self.current() and self.loop.time() < self.normal_until:
+            self.expiry = self.loop.call_later(
+                max(.001, self.normal_until - self.loop.time()), self.normal_expiry)
 
     def check(self):
         if not self.current():

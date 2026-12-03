@@ -3317,6 +3317,11 @@ def injected(training=None):
     wraps += lifecycle['wraps']
     from effects_client import patches as effect_patches
     wraps += effect_patches(Asm, UNDEF)['wraps']
+    from trophy_client import patches as trophy_patches
+    trophy = trophy_patches(Asm, UNDEF)
+    for name, params, body in trophy['globals']:
+        a.var('_global').push(name).function(params, body).op('setmember')
+    wraps += trophy['wraps']
     a.push(0).var('_global').push('__lcInstallTimeout').op('callmethod').op('pop')
     from chat_history import patches as history_patches
     history = history_patches(Asm, UNDEF)

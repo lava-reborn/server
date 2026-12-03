@@ -156,6 +156,22 @@ class DisconnectedPresence(unittest.IsolatedAsyncioTestCase):
         self.assertIs(body.room, hunter.room)
         self.assertIs(body.linger, state)
 
+    async def test_early_asyncio_timer_rearms_without_extending_absolute_deadline(self):
+        body = self.player('EarlyTimer', world.pack(6040, 1763))
+        body.close()
+        state = body.linger
+        deadline = state.normal_until
+        self.clock.t = deadline - .01
+        early = state.expiry
+        early.off = True
+        early.callback(*early.args)
+        self.assertIs(body.linger, state)
+        self.assertIsNot(state.expiry, early)
+        self.assertEqual(state.expiry.when(), deadline)
+        self.assertEqual(state.normal_until, deadline)
+        self.clock.advance(.01)
+        self.assert_gone(body)
+
     async def test_lingering_body_keeps_device_guard_until_ordinary_expiry(self):
         body = self.player('DeviceBody')
         other = self.player('DeviceOther')

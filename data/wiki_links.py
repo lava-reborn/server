@@ -143,6 +143,14 @@ AMMO_NAMES = {
 # arabic number of the roman numeral in the title, {r} the numeral itself.
 PIKODIN = {1: "50", 2: "80", 3: "99"}
 MANUAL = [
+    # Native Q rewards of Joe's token festival. Russian image names and a
+    # shared class/level leave their base models below automatic confidence.
+    # These are exact original object names, not the ordinary 1/2/3 families.
+    (r"^Winchester 1200$", ["shotgun_0_lvl_6"], 1.0),
+    (r"^Суоми М31$", ["sub_machine_guns_0_lvl_10"], 1.0),
+    (r"^Lewis$", ["machine_gun_0_lvl_16"], 1.0),
+    (r"^СВТ-40$", ["rifle_0_lvl_10"], 1.0),
+    (r"^Valmet M76F$", ["assault_rifle_0_lvl_14"], 1.0),
     # The live wiki's УФО.png is the original 130x58 emitter artwork:
     # ufo_gun_0 (1569), not the later 164x59 ufo_gun_pistols (6023/6214).
     # Its filename is Russian, so the automatic icon-name linker misses it.

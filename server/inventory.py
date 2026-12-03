@@ -86,6 +86,7 @@ import item_templates
 import pace
 import progression
 import restore_policy
+import repair_policy
 import quests
 import sets
 import setcraft
@@ -365,11 +366,14 @@ def di_params(row, store=None):
     else:
         p["break"] = row["brk"]
         p["max_break_cur"] = row["max_break_cur"]
-        si = items.params_of(row["type_id"]) or {}
-        if si.get("repair_factory_scale"):
-            # Native updateProperties retains per-instance repair_cost. Keep
-            # the repair quote proportional to the remaining factory ceiling.
-            p["repair_cost"] = repair_base_price(si, row["max_break_cur"])
+        # Only the scarce source families publish a per-instance quote.
+        # A private range template keeps its source's tariff; ordinary DI
+        # updates must not rebuild the full static item card after each shot.
+        if item_templates.source_type(row["type_id"]) in repair_policy.SCARCE_EQUIPMENT:
+            si = items.params_of(row["type_id"]) or {}
+            if si.get("repair_factory_scale"):
+                # Native updateProperties retains per-instance repair_cost.
+                p["repair_cost"] = repair_base_price(si, row["max_break_cur"])
         if root == items.FIRE_ARM:
             p["ammo_count"] = row["ammo_count"]
             p["ammo_type"] = row["ammo_type"]
@@ -1157,8 +1161,9 @@ class Inventory:
             return None
         return row
 
-    def banked(self):
-        return [r for r in self.rows() if r["slot"] == BANK]
+    def banked(self, type_id=None):
+        return self.store.items_of(self.char_id, type_id=type_id, slots=(BANK,)) \
+            if self.char_id else []
 
     def carried(self):
         return [r for r in self.rows() if r["slot"] != BANK]
@@ -1251,7 +1256,9 @@ class Inventory:
         if type_id == prison_armbands.TYPE:
             return prison_armbands.take_pieces(self, n, slots)
         taken = 0
-        for row in self.rows():
+        if n <= 0 or not self.char_id:
+            return taken
+        for row in self.store.items_of(self.char_id, type_id=type_id, slots=slots):
             if taken >= n:
                 break
             if row["type_id"] != type_id or row["slot"] not in slots \
@@ -1354,7 +1361,7 @@ class Inventory:
         n = int(n)
         taken = self.take_pieces(type_id, n)
         taken += self.take_pieces(type_id, n - taken, slots=BODY_SLOTS)
-        for row in self.banked():
+        for row in self.banked(type_id):
             if taken >= n:
                 break
             if row["type_id"] != type_id:
@@ -1862,6 +1869,10 @@ class Inventory:
             self.send("ss_di_heap", obj=BigUInt(str(text or "0")), size=0)
             return
         uniq, type_id, root = parsed
+        kept_di = trophies.registered_di(self.store, uniq, type_id, root)
+        if kept_di is not None:
+            self.send(DI_COMMAND.get(root, "ss_di_heap"), **kept_di)
+            return
         row = self.store.item(uniq)
         # Not "owned by me": a public trophy on another player is asked for
         # with target=<id>, and that is the one DI the client pulls for
@@ -2535,7 +2546,9 @@ class Inventory:
         if buyer and not eden_shop.available(self):
             self.ack(RES_REFUSED)
             return None
-        if trophies.is_registrar(trader) and not trophies.keeps_stall(trader):
+        import ufo_quests
+        if (trader == ufo_quests.MASTER
+                or (trophies.is_registrar(trader) and not trophies.keeps_stall(trader))):
             self.ack(RES_REFUSED)
             return None
         room = getattr(self.sess, "room", None)

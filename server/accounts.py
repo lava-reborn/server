@@ -2356,10 +2356,26 @@ class Store:
     # One row per item instance; a stack of ammunition is one row with a
     # count. The wire id is derived from (uniq, type_id, root) by
     # inventory.oid, never stored, so the layout can change in one place.
-    def items_of(self, char_id):
+    def items_of(self, char_id, *, type_id=None, slots=None):
+        """Current owned rows, optionally limited to a piece type and slots.
+
+        Piece reclamation must not materialize the whole bank for each
+        event-bound type. Filters stay in this fresh query, not in an
+        inventory snapshot retained across commands.
+        """
+        where, values = ["char_id = ?"], [char_id]
+        if type_id is not None:
+            where.append("type_id = ?")
+            values.append(type_id)
+        if slots is not None:
+            slots = tuple(slots)
+            if not slots:
+                return []
+            where.append("slot IN (%s)" % ", ".join("?" for _ in slots))
+            values.extend(slots)
         return [dict(r) for r in self.db.execute(
-            "SELECT * FROM items WHERE char_id = ? ORDER BY uniq",
-            (char_id,)).fetchall()]
+            "SELECT * FROM items WHERE %s ORDER BY uniq" % " AND ".join(where),
+            values).fetchall()]
 
     def item(self, uniq):
         row = self.db.execute("SELECT * FROM items WHERE uniq = ?",

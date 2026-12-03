@@ -22,9 +22,9 @@ which keys travel. The same files give the Russian names and descriptions
 names.py serves. A few medicines no article describes take numbers of our
 own, from data/heal_manual.json, laid over the same way (and the file
 overrules one article's price, the kit «Эгоист»'s), and so do the
-pieces of the clothing sets of data/sets.json (sets.py). A cold arm whose
-article leaves a hole a stall cannot sell around -- no price, a strike for
-no action points -- has it filled from data/coldarm_manual.json. And the
+pieces of the clothing sets of data/sets.json (sets.py). Cold-arm archive
+gaps are filled from data/coldarm_manual.json; the release's zero-AP player
+swings override its old designed action costs last. And the
 things the Nubian mine's marauders drop, whose articles the extractor could
 not read or the linker could not tie, take their numbers from the "items" of
 data/loot_manual.json, the file whose rows make them drop -- and so do
@@ -951,10 +951,10 @@ def root_of(type_id):
     return entry[0] if entry else None
 
 
-def params_of(type_id):
+def params_of(type_id, *, player_blade_cost=True):
     """The static fields of a type as one dict, or None. What ss_si_* sends,
     read back here for prices, weight, clip size and slot."""
-    info = static_info(type_id)
+    info = static_info(type_id, player_blade_cost=player_blade_cost)
     return info[1] if info else None
 
 
@@ -1268,7 +1268,7 @@ ADMIN_OVERRIDES = {
 }
 
 
-def static_info(type_id):
+def static_info(type_id, *, player_blade_cost=True):
     """Everything the client needs to describe one item type.
 
     Returns (command, params) or None when the type is unknown. The frame is
@@ -1401,7 +1401,8 @@ def static_info(type_id):
             info[1]["desc"] = DESC_ID_OFFSET + type_id
         import caravan_cargo
         if type_id in caravan_cargo.PACKS:
-            info[1].update(quest=0, exchang=1, desc=DESC_ID_OFFSET + type_id)
+            info[1].update(quest=0, exchang=1, desc=DESC_ID_OFFSET + type_id,
+                           weight=caravan_cargo.WEIGHTS[type_id])
         if type_id in QUEST_GIFTS_UNSOLD or type_id in QUEST_FARES_UNSOLD:
             info[1]["cost"] = 0
         # A gold ingot is worth its ounces: in gold, and in afro at the one
@@ -1552,6 +1553,11 @@ def static_info(type_id):
                   and info[1].get('use_count') == 1 and effects.definition(type_id) is None)
         info[1]['max_count'] = MEDICINE_STACK if single else 1
     if info:
+        # All ordinary blades share the release's zero-AP swing. Apply after
+        # wiki/manual/craft overlays; private mode templates returned above
+        # retain their independently pinned handling data.
+        if player_blade_cost and root_of(type_id) == COLD_ARM:
+            info[1]['strike_cost'] = 0
         info[1].update(equipment_level_fields(type_id, info[1]))
         if root_of(type_id) == AMMO:
             info[1]['desc'] = DESC_ID_OFFSET + type_id

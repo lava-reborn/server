@@ -176,6 +176,61 @@ class WeaponDurabilityMigration(unittest.TestCase):
         self.assertEqual(self.snapshot(), snapshot)
         self.assertEqual(dict(self.db.execute('SELECT * FROM items WHERE uniq=?', (fresh['uniq'],)).fetchone()), fresh)
 
+    def test_bounded_pages_preserve_sparse_and_negative_keys_across_all_storages(self):
+        source = next(iter(self.changes))
+        old, new = self.changes[source]
+        expected = migration.proportional_state(old // 3, old // 2, old, new)
+        originals = [self.give(source, old // 3, old // 2) for _ in range(5)]
+        sparse = (-7, 11, 101, 990, 10009)
+        for row, key in zip(originals, sparse):
+            self.db.execute('UPDATE items SET uniq=? WHERE uniq=?', (key, row['uniq']))
+            row['uniq'] = key
+        letters = [self.mail([row]) for row in originals]
+        lots = [self.lot(row) for row in originals]
+        for table, ids in (('mail', letters), ('auction_lots', lots)):
+            for prior, key in zip(ids, sparse):
+                self.db.execute('UPDATE ' + table + ' SET id=? WHERE id=?', (key, prior))
+        batches = []
+        execute = self.db.executemany
+        def bounded(sql, rows):
+            self.assertTrue(self.db.raw.in_transaction)
+            self.assertLessEqual(len(rows), 2)
+            batches.append(len(rows))
+            return execute(sql, rows)
+        with patch.object(migration, 'BATCH_SIZE', 2), patch.object(self.db, 'executemany', bounded):
+            self.assertTrue(self.run_migration())
+        self.assertEqual(batches, [2, 2, 1] * 3)
+        for row in self.db.execute('SELECT * FROM items ORDER BY uniq').fetchall():
+            self.assertEqual((row['brk'], row['max_break_cur']), expected)
+        for table, field in (('mail', 'items_json'), ('auction_lots', 'item_json')):
+            rows = self.db.execute('SELECT * FROM ' + table + ' ORDER BY id').fetchall()
+            self.assertEqual([row['id'] for row in rows], list(sparse))
+            for row in rows:
+                snapshot = json.loads(row[field])
+                snapshot = snapshot[0] if isinstance(snapshot, list) else snapshot
+                self.assertEqual((snapshot['brk'], snapshot['max_break_cur']), expected)
+                self.assertEqual(snapshot['uniq'], row['id'])
+        before = self.snapshot()
+        self.assertFalse(self.run_migration())
+        self.assertEqual(self.snapshot(), before)
+
+    def test_invalid_late_page_rolls_back_prior_batches_and_marker(self):
+        source = next(iter(self.changes))
+        old, _new = self.changes[source]
+        row = self.give(source, old // 3, old // 2)
+        for _ in range(4):
+            self.mail([row])
+        bad = self.mail([])
+        self.db.execute('UPDATE mail SET items_json=? WHERE id=?', ('{broken', bad))
+        before = self.snapshot()
+        with patch.object(migration, 'BATCH_SIZE', 2), \
+                patch.object(self.db, 'executemany', wraps=self.db.executemany) as writes:
+            with self.assertRaisesRegex(ValueError, 'mail'):
+                self.run_migration()
+        self.assertGreaterEqual(writes.call_count, 3)
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse(accounts.ran(self.db, migration.MIGRATION))
+
     def test_invalid_affected_state_rolls_back_items_snapshots_and_marker(self):
         source = next(iter(self.changes))
         old, _new = self.changes[source]

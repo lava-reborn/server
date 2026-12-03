@@ -276,6 +276,33 @@ def di_fields(store, uniq):
     return fields_of(rec) if rec is not None else dict(BLANK)
 
 
+def registered_di(store, uniq, type_id, root):
+    """One read for a registered entry, preserving physical/lot precedence.
+
+    The collection has no items row. Read its record once for both the
+    synthetic row and its words; never retain it beyond this request.
+    Matching physical or auction rows keep their ordinary fallback path,
+    including its validation/errors. Other owners' public DI stays readable.
+    """
+    if root != items.TROPHY:
+        return None
+    rec = store.db.execute(
+        "SELECT t.* FROM trophies AS t WHERE t.uniq = ? AND t.type_id = ?"
+        " AND t.registered_at IS NOT NULL AND t.owner <> 0"
+        " AND NOT EXISTS (SELECT 1 FROM items AS i WHERE i.uniq = t.uniq"
+        " AND i.type_id = ? AND i.root = ?)"
+        " AND NOT EXISTS (SELECT 1 FROM auction_lots AS a WHERE a.item_uniq = t.uniq"
+        " AND a.type_id = ? AND a.root = ?)",
+        (int(uniq), int(type_id), int(type_id), int(root), int(type_id), int(root))).fetchone()
+    if rec is None:
+        return None
+    row = dict(uniq=uniq, type_id=type_id, root=root, count=rec["kills"], slot=0)
+    params = inventory.di_params(row)
+    if "count" in params:
+        params.update(fields_of(rec))
+    return params
+
+
 def registered_row(store, uniq, type_id, root):
     """A registered trophy as a row push_di can describe, or None. It has no
     items row: it lives in its owner's collection under its old serial. One

@@ -280,10 +280,12 @@ class MobStats:
         self.dodge = float(row["dodge"])
         self.armor = float(row["armor"])
         self.ap_max = int(info.get("ap_max", row["ap"]))
-        self.xp_mult = float(role["xp_mult"])
-        # The curve's 4 * hp, kept for its record only: what a kill pays is
-        # progression.mob_xp, priced by level (the owner's rule, 2026-09-24).
-        self.xp_pool = int(row["xp_pool"] * self.xp_mult)
+        self.kill_xp_multiplier = (caravan_cargo.KILL_XP_MULTIPLIER
+                                   if type_id in caravan_cargo.BONUS_XP_TYPES else 1)
+        self.xp_mult = float(role["xp_mult"]) if self.kill_xp_multiplier == 1 else 1.0
+        # Caravan camels/chiefs pay three ordinary kills; other role rewards stay intact.
+        # xp_pool remains descriptive: damage ownership settles one kill's price.
+        self.xp_pool = int(row["xp_pool"] * self.xp_mult * self.kill_xp_multiplier)
         self.aggro = float(role["aggro"])
         self.range = int(weapon["range"])
         self.shots = max(1, int(weapon["shots"]))
@@ -856,6 +858,12 @@ def loot_for(st, rng, wanted=(), *, loc_id=None, ambush_camp=None,
     import maghrib_tokens
     wanted = maghrib_tokens.wanted_here(wanted, loc_id)
     if coasts.without_loot(loc_id, getattr(st, 'type_id', None)):
+        # Shared level-19 patrols remain free of ordinary valuable/equipment
+        # loot. Their approved fixed token is the only exception, still
+        # subject to the same level-gap gate as other ordinary patrol loot.
+        if (st.type_id == maghrib_tokens.SHARED_PATROL and multiplier > 0
+                and (killer_level is None or loot_level_factor(st.level - killer_level) > 0)):
+            return maghrib_tokens.patrol_loot([], loc_id, st.type_id, ambush_camp)
         return []
     if st.role != 'object' and (multiplier <= 0 or
             (killer_level is not None and loot_level_factor(st.level - killer_level) <= 0)):
@@ -975,6 +983,9 @@ class Mob:
         self.ap = self.stats.ap_max
         self.alive = True
         self.target = None          # a combat.Fighter, once provoked
+        # Patrol interception explicitly wakes one nearest guard. Other
+        # patrolmen retaliate when attacked, without proximity chain-aggro.
+        self.proximity_aggro = type_id != 98
         # Let go of a target (RoomCombat.mob_release) and not yet back home:
         # camp bosses retain damage and regenerate; other mobs heal there.
         self.homing = False
@@ -1125,6 +1136,10 @@ class Mob:
         """
         if not self.alive or self.aim is not None:
             return
+        if getattr(self, 'caravan_camel', False):
+            import camel_spit
+            camel_spit.think(rc, self, now)
+            return
         loc = rc.room.loc
         if self.target is not None and not self.target.present(rc):
             rc.mob_release(self)
@@ -1133,12 +1148,13 @@ class Mob:
                 return
             # A boss past its stay picks no new fight: the one it was in is
             # what kept it here (RoomCombat.keep_hours).
-            if self.stats.can_attack and not self.leaving:
+            if self.stats.can_attack and self.proximity_aggro and not self.leaving:
                 found = rc.nearest_fighter(self.cell, self.stats.aggro, self)
                 if found is not None:
                     rc.aggro(self, found)
                     return
-            if self.cell != self.home and self.stats.moves:
+            if (self.cell != self.home and self.stats.moves
+                    and not getattr(self, 'caravan_camel', False)):
                 rc.mob_walk(self, lambda c: c == self.home, now)
             elif self.homing:
                 rc.mob_recover(self)
@@ -1158,7 +1174,7 @@ class Mob:
             if self.ap >= self.stats.attack_ap:
                 rc.mob_attack(self, target, now)
             return
-        if not self.stats.moves:
+        if not self.stats.moves or getattr(self, 'caravan_camel', False):
             return
         if self.stats.ranged:
             goal = (lambda c: hex_distance(c, target.cell, loc.width) <= self.stats.range

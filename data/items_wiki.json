@@ -3,7 +3,7 @@
   "by_root": {
    "ammo": 123,
    "coldarm": 117,
-   "firearm": 966,
+   "firearm": 971,
    "heal": 134,
    "simple": 640,
    "trophy": 8,
@@ -12,7 +12,7 @@
   "conflicts": 394,
   "fields": "ss_si_* names as in server/items.py; sellable/auction/drop_on_death/ammo_calibre/*_pct/name_ru/desc_ru are wiki extras the server may ignore",
   "generated": "2026-11-30",
-  "items": 2069,
+  "items": 2074,
   "source": "data/wiki (CC BY-SA, lava-online.fandom.com/ru) via data/wiki_links.json"
  },
  "items": {
@@ -108124,6 +108124,441 @@
    "premium": 0,
    "use_count": 7000,
    "weight": 1531
-  }
+  },
+"26087": {
+ "weight": 3060,
+ "g_cost": 100,
+ "exchang": 1,
+ "sellable": 1,
+ "premium": 0,
+ "max_break_abs": 1200,
+ "need_skills_m": 2,
+ "need_skills": [
+  6
+ ],
+ "h_damage_min": [
+  7,
+  0,
+  0
+ ],
+ "h_damage_max": [
+  21,
+  0,
+  0
+ ],
+ "st_damage_min": [
+  7,
+  0,
+  0
+ ],
+ "st_damage_max": [
+  21,
+  0,
+  0
+ ],
+ "max_range": [
+  9,
+  0,
+  0
+ ],
+ "opt_range": [
+  2,
+  0,
+  0
+ ],
+ "end_opt_range": [
+  7,
+  0,
+  0
+ ],
+ "target_size": [
+  0.549,
+  0,
+  0
+ ],
+ "piercing": [
+  0,
+  0,
+  0
+ ],
+ "fire_mods": [
+  6,
+  0,
+  0
+ ],
+ "fire_times": [
+  800,
+  0,
+  0
+ ],
+ "fire_costs": [
+  20,
+  0,
+  0
+ ],
+ "weapon_type": 1,
+ "clip_size": 7,
+ "ammo_calibre": [
+  "12-й калибр"
+ ],
+ "name_ru": "Winchester 1200",
+ "desc_ru": "Редкий дробовик. Живая классика.",
+ "_wiki": {
+  "page": "Winchester 1200",
+  "column": "-[0]",
+  "variant": "Q",
+  "confidence": 1,
+  "method": "original_type_name",
+  "why": "Native Q object name/class/required shooting level matched directly to the archived original-game base article. Restored for the original Joe token exchange; no rebalance. Unspecified reload handling retains the existing shared 1500 ms / 4 AP default. Canonical base-calibre title expands all existing ammunition qualities; old wiki per-quality aliases are not trusted because some link to other calibres."
+ }
+},
+"25556": {
+ "weight": 4600,
+ "g_cost": 800,
+ "exchang": 1,
+ "sellable": 1,
+ "premium": 0,
+ "max_break_abs": 1325,
+ "need_skills_m": 2,
+ "need_skills": [
+  10
+ ],
+ "h_damage_min": [
+  12,
+  15,
+  0
+ ],
+ "h_damage_max": [
+  58,
+  35,
+  0
+ ],
+ "st_damage_min": [
+  0,
+  0,
+  0
+ ],
+ "st_damage_max": [
+  0,
+  0,
+  0
+ ],
+ "max_range": [
+  12,
+  12,
+  0
+ ],
+ "opt_range": [
+  3,
+  0,
+  0
+ ],
+ "end_opt_range": [
+  10,
+  10,
+  0
+ ],
+ "target_size": [
+  1.296,
+  0.912,
+  0
+ ],
+ "piercing": [
+  0,
+  0,
+  0
+ ],
+ "fire_mods": [
+  1,
+  4,
+  0
+ ],
+ "fire_times": [
+  450,
+  600,
+  0
+ ],
+ "fire_costs": [
+  11,
+  18,
+  0
+ ],
+ "weapon_type": 5,
+ "clip_size": 71,
+ "ammo_calibre": [
+  "9мм НАТО"
+ ],
+ "name_ru": "Суоми М31",
+ "desc_ru": "Редкий пистолет-пулемет. Продукт энтузиазма финского оружейника Аймо Лахти.",
+ "_wiki": {
+  "page": "Суоми М31",
+  "column": "-[0]",
+  "variant": "Q",
+  "confidence": 1,
+  "method": "original_type_name",
+  "why": "Native Q object name/class/required shooting level matched directly to the archived original-game base article. Restored for the original Joe token exchange; no rebalance. Unspecified reload handling retains the existing shared 1500 ms / 4 AP default. Canonical base-calibre title expands all existing ammunition qualities; old wiki per-quality aliases are not trusted because some link to other calibres."
+ }
+},
+"25145": {
+ "weight": 11800,
+ "g_cost": 6500,
+ "exchang": 1,
+ "sellable": 1,
+ "premium": 0,
+ "max_break_abs": 3000,
+ "need_skills_m": 2,
+ "need_skills": [
+  16
+ ],
+ "h_damage_min": [
+  10,
+  0,
+  0
+ ],
+ "h_damage_max": [
+  70,
+  0,
+  0
+ ],
+ "st_damage_min": [
+  0,
+  0,
+  0
+ ],
+ "st_damage_max": [
+  0,
+  0,
+  0
+ ],
+ "max_range": [
+  32,
+  0,
+  0
+ ],
+ "opt_range": [
+  10,
+  0,
+  0
+ ],
+ "end_opt_range": [
+  25,
+  0,
+  0
+ ],
+ "target_size": [
+  0.96,
+  0,
+  0
+ ],
+ "piercing": [
+  0,
+  0,
+  0
+ ],
+ "fire_mods": [
+  9,
+  0,
+  0
+ ],
+ "fire_times": [
+  1100,
+  0,
+  0
+ ],
+ "fire_costs": [
+  40,
+  0,
+  0
+ ],
+ "weapon_type": 4,
+ "clip_size": 97,
+ "ammo_calibre": [
+  "7.62х54R"
+ ],
+ "name_ru": "Lewis",
+ "desc_ru": "Редкий пулемет. Под белым солнцем пустыни вполне надежен и неприхотлив.",
+ "_wiki": {
+  "page": "Lewis",
+  "column": "-[0]",
+  "variant": "Q",
+  "confidence": 1,
+  "method": "original_type_name",
+  "why": "Native Q object name/class/required shooting level matched directly to the archived original-game base article. Restored for the original Joe token exchange; no rebalance. Unspecified reload handling retains the existing shared 1500 ms / 4 AP default. Canonical base-calibre title expands all existing ammunition qualities; old wiki per-quality aliases are not trusted because some link to other calibres."
+ }
+},
+"25851": {
+ "weight": 3850,
+ "g_cost": 1331,
+ "exchang": 1,
+ "sellable": 1,
+ "premium": 0,
+ "max_break_abs": 1500,
+ "need_skills_m": 2,
+ "need_skills": [
+  10
+ ],
+ "h_damage_min": [
+  70,
+  0,
+  70
+ ],
+ "h_damage_max": [
+  230,
+  0,
+  210
+ ],
+ "st_damage_min": [
+  0,
+  0,
+  0
+ ],
+ "st_damage_max": [
+  0,
+  0,
+  0
+ ],
+ "max_range": [
+  6,
+  0,
+  30
+ ],
+ "opt_range": [
+  3,
+  0,
+  20
+ ],
+ "end_opt_range": [
+  5,
+  0,
+  28
+ ],
+ "target_size": [
+  0.648,
+  0,
+  0.51
+ ],
+ "piercing": [
+  0,
+  0,
+  0
+ ],
+ "fire_mods": [
+  1,
+  0,
+  1
+ ],
+ "fire_times": [
+  1000,
+  0,
+  2000
+ ],
+ "fire_costs": [
+  25,
+  0,
+  25
+ ],
+ "weapon_type": 3,
+ "clip_size": 10,
+ "ammo_calibre": [
+  "7.62х54R"
+ ],
+ "name_ru": "СВТ-40",
+ "desc_ru": "Редкая винтовка. Старая добрая боевая подруга, не отказывающая ни при каких условиях.",
+ "_wiki": {
+  "page": "СВТ-40",
+  "column": "-[0]",
+  "variant": "Q",
+  "confidence": 1,
+  "method": "original_type_name",
+  "why": "Native Q object name/class/required shooting level matched directly to the archived original-game base article. Restored for the original Joe token exchange; no rebalance. Unspecified reload handling retains the existing shared 1500 ms / 4 AP default. Canonical base-calibre title expands all existing ammunition qualities; old wiki per-quality aliases are not trusted because some link to other calibres."
+ }
+},
+"25335": {
+ "weight": 4300,
+ "g_cost": 2100,
+ "exchang": 1,
+ "sellable": 1,
+ "premium": 0,
+ "max_break_abs": 2100,
+ "need_skills_m": 2,
+ "need_skills": [
+  14
+ ],
+ "h_damage_min": [
+  55,
+  36,
+  23
+ ],
+ "h_damage_max": [
+  135,
+  64,
+  37
+ ],
+ "st_damage_min": [
+  0,
+  0,
+  0
+ ],
+ "st_damage_max": [
+  0,
+  0,
+  0
+ ],
+ "max_range": [
+  27,
+  24,
+  12
+ ],
+ "opt_range": [
+  18,
+  8,
+  2
+ ],
+ "end_opt_range": [
+  24,
+  15,
+  6
+ ],
+ "target_size": [
+  0.999,
+  1.104,
+  2.796
+ ],
+ "piercing": [
+  0,
+  0,
+  0
+ ],
+ "fire_mods": [
+  1,
+  3,
+  6
+ ],
+ "fire_times": [
+  800,
+  700,
+  800
+ ],
+ "fire_costs": [
+  16,
+  21,
+  24
+ ],
+ "weapon_type": 2,
+ "clip_size": 30,
+ "ammo_calibre": [
+  "5.56х45мм НАТО"
+ ],
+ "name_ru": "Valmet M76F",
+ "desc_ru": "Редкий пистолет-пулемет. Продукт энтузиазма финского оружейника Аймо Лахти.",
+ "_wiki": {
+  "page": "Valmet M76F",
+  "column": "-[0]",
+  "variant": "Q",
+  "confidence": 1,
+  "method": "original_type_name",
+  "why": "Native Q object name/class/required shooting level matched directly to the archived original-game base article. Restored for the original Joe token exchange; no rebalance. Unspecified reload handling retains the existing shared 1500 ms / 4 AP default. Canonical base-calibre title expands all existing ammunition qualities; old wiki per-quality aliases are not trusted because some link to other calibres."
+ }
+}
  }
 }

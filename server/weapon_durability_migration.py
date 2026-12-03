@@ -89,6 +89,22 @@ def _snapshots(raw, context):
     raise ValueError('Unsupported attachment shape in %s' % context)
 
 
+BATCH_SIZE = 500
+
+
+def _pages(db, query, key, args=()):
+    """Bound memory by immutable primary key; the caller owns one transaction."""
+    last = None
+    while True:
+        after = '' if last is None else ' AND ' + key + '>?'
+        params = tuple(args) + (() if last is None else (last,)) + (BATCH_SIZE,)
+        rows = db.execute(query + after + ' ORDER BY ' + key + ' LIMIT ?', params).fetchall()
+        if not rows:
+            return
+        last = rows[-1][key]
+        yield rows
+
+
 def migrate(db):
     """Update all persistent ordinary instances in the caller's transaction.
 
@@ -100,30 +116,36 @@ def migrate(db):
     if not changes:
         return
     marks = ','.join('?' for _source in changes)
-    for row in db.execute('SELECT uniq,type_id,brk,max_break_cur FROM items'
-                          ' WHERE type_id IN (' + marks + ')', tuple(changes)).fetchall():
-        brk, ceiling = _scaled(dict(row), changes, 'item %s' % row['uniq'])
-        db.execute('UPDATE items SET brk=?,max_break_cur=? WHERE uniq=?', (brk, ceiling, row['uniq']))
+    for page in _pages(db, 'SELECT uniq,type_id,brk,max_break_cur FROM items'
+                       ' WHERE type_id IN (' + marks + ')', 'uniq', tuple(changes)):
+        updates = []
+        for row in page:
+            brk, ceiling = _scaled(dict(row), changes, 'item %s' % row['uniq'])
+            updates.append((brk, ceiling, row['uniq']))
+        db.executemany('UPDATE items SET brk=?,max_break_cur=? WHERE uniq=?', updates)
     for table, column in (('mail', 'items_json'), ('auction_lots', 'item_json')):
         if table == 'auction_lots':
-            rows = db.execute('SELECT id,type_id,item_json FROM auction_lots'
-                              ' WHERE type_id IN (' + marks + ')', tuple(changes)).fetchall()
+            pages = _pages(db, 'SELECT id,type_id,item_json FROM auction_lots'
+                           ' WHERE type_id IN (' + marks + ')', 'id', tuple(changes))
         else:
-            rows = db.execute("SELECT id,items_json FROM mail WHERE items_json <> '[]'").fetchall()
-        for row in rows:
-            context = '%s %s' % (table, row['id'])
-            value, records = _snapshots(row[column], context)
-            if table == 'auction_lots' and (not isinstance(value, dict)
-                    or value.get('type_id') != row['type_id']):
-                raise ValueError('Invalid affected auction snapshot: %s' % context)
-            changed = False
-            for record in records:
-                if not isinstance(record, dict):
-                    continue
-                state = _scaled(record, changes, context)
-                if state is not None:
-                    record['brk'], record['max_break_cur'] = state
-                    changed = True
-            if changed:
-                db.execute('UPDATE ' + table + ' SET ' + column + '=? WHERE id=?',
-                           (json.dumps(value, ensure_ascii=False, separators=(',', ':')), row['id']))
+            pages = _pages(db, "SELECT id,items_json FROM mail WHERE items_json <> '[]'", 'id')
+        for page in pages:
+            updates = []
+            for row in page:
+                context = '%s %s' % (table, row['id'])
+                value, records = _snapshots(row[column], context)
+                if table == 'auction_lots' and (not isinstance(value, dict)
+                        or value.get('type_id') != row['type_id']):
+                    raise ValueError('Invalid affected auction snapshot: %s' % context)
+                changed = False
+                for record in records:
+                    if not isinstance(record, dict):
+                        continue
+                    state = _scaled(record, changes, context)
+                    if state is not None:
+                        record['brk'], record['max_break_cur'] = state
+                        changed = True
+                if changed:
+                    updates.append((json.dumps(value, ensure_ascii=False, separators=(',', ':')), row['id']))
+            if updates:
+                db.executemany('UPDATE ' + table + ' SET ' + column + '=? WHERE id=?', updates)

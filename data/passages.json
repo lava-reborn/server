@@ -2410,6 +2410,9 @@
   },
   "716": {
    "why": "Native tomb interior: leave through its restored door to the Necropolis; no direct map escape."
+  },
+  "1445": {
+   "why": "DESIGNED restored clan-base interior: leave by native passage to the base entrance; no direct global-map shortcut from the bunker or inner yard."
   }
  },
  "walk_in": {},
@@ -3455,6 +3458,53 @@
     "target_loc_id": 671,
     "why": "DESIGNED way, RECOVERED place. 188: «Войти в дом» (46920-46922) at the house's door (1394, 19,87), the way in for the storm of the house (463). The cells are the ground beside the door, where a player coming the other way arrives (travel.door_arrival).",
     "return_quest": 465
+   },
+   {
+    "quest": 18446,
+    "return_quest": 18447,
+    "cells": [
+     [
+      32,
+      119
+     ],
+     [
+      32,
+      120
+     ],
+     [
+      33,
+      120
+     ],
+     [
+      32,
+      118
+     ]
+    ],
+    "target_loc_id": 671,
+    "why": "Recovery-only repeatable passage; identical native geometry to story passage 456. No reward or replay of the original story step."
+   },
+   {
+    "quest": 18448,
+    "cells": [
+     [
+      6,
+      65
+     ],
+     [
+      5,
+      66
+     ],
+     [
+      6,
+      66
+     ],
+     [
+      7,
+      65
+     ]
+    ],
+    "target_loc_id": 672,
+    "why": "Recovery-only repeatable passage; identical native geometry to story passage 460. No reward or replay of the original story step."
    }
   ],
   "671": [
@@ -3550,6 +3600,30 @@
     ],
     "target_loc_id": 188,
     "why": "Original wiki revision15498: optional repeatable lockpick exit671→188 at inner door1262. Main story uses451/453; free ordinary exit465 remains available. Existing main-door arrival cells retained."
+   },
+   {
+    "quest": 18447,
+    "return_quest": 18446,
+    "cells": [
+     [
+      35,
+      119
+     ],
+     [
+      35,
+      120
+     ],
+     [
+      36,
+      118
+     ],
+     [
+      36,
+      119
+     ]
+    ],
+    "target_loc_id": 188,
+    "why": "Recovery-only repeatable passage; identical native geometry to story passage 458. No reward or replay of the original story step."
    }
   ],
   "672": [
@@ -3575,6 +3649,29 @@
     ],
     "target_loc_id": 219,
     "why": "DESIGNED way, RECOVERED place. 672 «Дорога в Абри» (the quest copy, war 0, no way out of its own): «Небольшая ямка» (1417, Abri_BombPlace) at (16,107); «Заминировать дорогу» (46908-46911), the mine laid and the blast heard, leads to the road on the map, 219 (5876,1850), where the car stands among the survivors. The cells are the ground beside the pit, where a player coming the other way arrives (travel.door_arrival)."
+   },
+   {
+    "quest": 18449,
+    "cells": [
+     [
+      15,
+      107
+     ],
+     [
+      17,
+      107
+     ],
+     [
+      16,
+      108
+     ],
+     [
+      16,
+      106
+     ]
+    ],
+    "target_loc_id": 219,
+    "why": "Recovery-only repeatable passage; identical native geometry to story passage 461. No reward or replay of the original story step."
    }
   ],
   "219": [
@@ -5875,6 +5972,96 @@
     ],
     "target_loc_id": 716,
     "why": "Native Necropolis277 priest2041 at35,68 and tomb716. Owner approved free physical entrance at any level. Adjacent unblocked passage cells are designed, not an archived quest condition."
+   }
+  ],
+  "1444": [
+   {
+    "quest": 18205,
+    "cells": [
+     [
+      8,
+      28
+     ],
+     [
+      6,
+      29
+     ],
+     [
+      8,
+      29
+     ],
+     [
+      50,
+      35
+     ],
+     [
+      50,
+      36
+     ],
+     [
+      50,
+      37
+     ],
+     [
+      33,
+      70
+     ],
+     [
+      29,
+      72
+     ],
+     [
+      33,
+      72
+     ]
+    ],
+    "target_loc_id": 1445,
+    "why": "Owner-approved Wadi Halfa base: native lift geometry, only this base yard and bunker."
+   }
+  ],
+  "1445": [
+   {
+    "quest": 18206,
+    "cells": [
+     [
+      6,
+      35
+     ],
+     [
+      7,
+      35
+     ],
+     [
+      8,
+      36
+     ],
+     [
+      44,
+      37
+     ],
+     [
+      49,
+      37
+     ],
+     [
+      45,
+      38
+     ],
+     [
+      36,
+      70
+     ],
+     [
+      31,
+      75
+     ],
+     [
+      33,
+      76
+     ]
+    ],
+    "target_loc_id": 1444,
+    "why": "Owner-approved Wadi Halfa base: native lift geometry, only this base yard and bunker."
    }
   ]
  }

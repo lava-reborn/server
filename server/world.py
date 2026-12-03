@@ -99,8 +99,9 @@ def entity_root(type_id, root):
     # original Trader class must not expose an unrelated shop or repair tab.
     if type_id in INACTIVE_SET_EXCHANGERS or type_id in (688, 689):
         return COMMONER
-    # Alma's unused upgrade service now offers the approved golden gifts.
-    return TRADER if type_id in TROPHY_REGISTRARS or type_id == 1797 else root
+    # Alma offers golden gifts; Technomaster sells emitter batteries in the
+    # native shop. A Commoner has no Trader.loadSellList in the client.
+    return TRADER if type_id in TROPHY_REGISTRARS or type_id in (1797, 646) else root
 
 
 def _read(path):

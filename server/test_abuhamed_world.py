@@ -191,10 +191,11 @@ try:
           (list(range(764, 777)), list(range(1025, 1035)) + [1036],
            list(range(1728, 1737)) + list(range(2315, 2320))))
     r132, r133, r168, r263, r274 = (room(i) for i in CAMP_PLACES)
-    check("the pirates' camp 132: Коммодор Марабу, eleven of the fill with the treasurer, Йохан Демперс,"
-          " two boxes",
+    check("the pirates' camp 132: eleven fill retain the medical errands' Канонир and Кондуктор; "
+          "Коммодор Марабу, treasurer, Йохан Демперс and two boxes remain",
           stood(r132),
-          collections.Counter({770: 4, 774: 3, 776: 3, 2169: 2, 777: 1, 764: 1, 1750: 1}))
+          collections.Counter({770: 3, 774: 3, 776: 2, 766: 1, 767: 1,
+                               2169: 2, 777: 1, 764: 1, 1750: 1}))
     check("  ..their chief's place 133: Капитан Нгоро, the file's Мичман and Кавторанг, nine of the fill",
           stood(r133),
           collections.Counter({770: 4, 774: 4, 776: 3, 778: 1}))

@@ -337,7 +337,7 @@ STALLS = {(p, t): items.stock_for(t, p) for p in DONGOLA_PLACES for t in AT[p]}
 STALLS.update({(p, t): items.stock_for(t, p) for p, ts in WORLD_PUTS.items() for t in ts})
 check("Донгола is the band 12-16 of data/shop_bands.json, its places these",
       [(c[0], c[1], c[2], sorted(c[3])) for c in shop_bands.CITIES if c[0] == "Донгола"],
-      [("Донгола", LO, HI, [49, 50, 79, 103, 159, 195, 197, 445, 469, 1443])])
+      [("Донгола", LO, HI, [49, 50, 79, 103, 159, 195, 197, 445, 469, 1443, 1445])])
 check("no gun, knife or set piece out of 12-16 on a seller's stall of Донгола, no medicine out"
       " of its tiers 8_11-16_19; every one of a seller's band both ways, the ordinary for afro"
       " and the (G) for gold, but the apothecary Джут's gold alone and Абу-бакр's afro alone",

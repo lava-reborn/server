@@ -549,7 +549,8 @@ try:
            [(real[t].maxed(*tables(19, 4)), real[t].maxed(*tables(20, 4)),
              real[t].maxed(*tables(19, 5))) for t in (12070, 12000)],
            [t for t in quests.QUESTS if t not in lessons and quests.get(t).until_max]),
-          ({True}, [(False, True, False), (False, False, True)], [18420, 18421]))
+          ({True}, [(False, True, False), (False, False, True)],
+           list(range(379, 401)) + [18420, 18421]))
     check("  ..given by the teacher of the group, in the Академия",
           sorted({(k[0], tuple(sorted({w for q in g for w in q.give}))) for k, g in groups.items()}
                  ), sorted({("skill", (1425,)), ("skill", (1426,)), ("skill", (1427,)),

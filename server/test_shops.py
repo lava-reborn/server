@@ -272,11 +272,13 @@ for t in KNIVES:
         why.append("MeleeWeapon fields missing %s" % missing)
     else:
         # getAbsQuality divides by max_break_abs, the price by sell_num;
-        # checkDistance strikes nothing at a reach of 0; and combat charges
-        # strike_cost a swing, so at 0 the swings never end.
-        for k in ("max_break_abs", "sell_num", "max_range", "strike_cost"):
+        # checkDistance strikes nothing at a reach of 0. Knives now cost
+        # exactly 0 AP, but their positive swing time still limits attacks.
+        for k in ("max_break_abs", "sell_num", "max_range", "strike_time"):
             if p[k] <= 0:
                 why.append("%s %r" % (k, p[k]))
+        if p["strike_cost"] != 0:
+            why.append("strike_cost %r: knives must cost 0 AP" % p["strike_cost"])
         if not 0 < p["h_damage_min"] <= p["h_damage_max"]:
             why.append("damage %r-%r" % (p["h_damage_min"], p["h_damage_max"]))
     if not p["action_map"] & items.ACT_FIRE:
@@ -300,19 +302,19 @@ check("Одноглазый: each knife a full ss_si_coldarm, no zero where the 
 check("  ..no two knives under one name",
       len({names.text(items.STRING_ID_OFFSET + t) for t in KNIVES}), len(KNIVES))
 
-# Булыжник's article has no price and a strike for 0 AP; the file fills both
-# and says so, and the rest stays the wiki's.
+# Булыжник's article has no price; the file fills it. The approved common
+# knife rule restores a 0 AP swing, with the original positive swing time.
 manual = items.coldarm_manual()
 check("hand-made cold-arm numbers are for cold arms the client has, each saying why",
       [t for t, rec in manual.items() if cat.get(t, (None,))[0] != items.COLD_ARM
        or not rec.get("_source") or not rec.get("_designed")], [])
 p = items.params_of(6228)
-check("Булыжник: 100 afro, 5 AP, the rest the wiki's",
+check("Булыжник: 100 afro, 0 AP, the rest the wiki's",
       (p["cost"], p["g_cost"], p["strike_cost"], p["h_damage_min"], p["h_damage_max"],
        p["max_range"], p["max_break_abs"], p["weight"]),
-      (100, 0, 5, 27, 38, 1.7, 3000, 300))
+      (100, 0, 0, 27, 38, 1.7, 3000, 300))
 check("  ..and a knife the wiki prices keeps its own numbers",
-      (items.params_of(6229)["cost"], items.params_of(6229)["strike_cost"]), (253, 5))
+      (items.params_of(6229)["cost"], items.params_of(6229)["strike_cost"]), (253, 0))
 
 # Every other number is the article's, key by key: what the old tooltip
 # showed is what this one shows, and only the holes the file fills differ.
@@ -326,11 +328,12 @@ for t in KNIVES:
         off[t] = "no wiki table"
         continue
     ours = items._holes(rec, manual.get(t, {}))
-    diff = {k: (p.get(k), rec[k]) for k in WIKI_KEYS
-            if k in rec and k not in ours and p.get(k) != rec[k]}
+    expected = dict(rec, strike_cost=0)  # Approved common knife AP rule only.
+    diff = {k: (p.get(k), expected[k]) for k in WIKI_KEYS
+            if k in expected and k not in ours and p.get(k) != expected[k]}
     if diff:
         off[t] = diff
-check("each knife carries its wiki table's numbers, but for the holes the file fills", off, {})
+check("each knife keeps wiki numbers except approved 0 AP and holes the file fills", off, {})
 # names.py puts the original's name first, and it spells one of these with a
 # capital (Самодельный Нож (G)); otherwise each reads as its article names it.
 check("  ..and its article's name",

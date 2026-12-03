@@ -175,8 +175,8 @@ try:
     bases = sorted(i for i in world.static_ids()
                    if world.location(i).fn.startswith(("VES_KB", "KB_ZEON", "Backdoor_ZEON", "KB_Smersh",
                                                        "Backdoor_Smersh", "Clan_Base_A", "Clan_Base01")))
-    check("  ..only the two approved bases and their bunkers are restored",
-          ([i for i in bases if i not in ALL_RETIRED], len(bases)), ([118, 609, 1442, 1443], 31))
+    check("  ..only the three approved bases and their bunkers are restored",
+          ([i for i in bases if i not in ALL_RETIRED], len(bases)), ([118, 609, 1442, 1443, 1444, 1445], 33))
 except Exception:
     import traceback
     fails.append("the places broke:\n" + traceback.format_exc())

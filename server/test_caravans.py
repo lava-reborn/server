@@ -489,6 +489,61 @@ class Caravans(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls,[CELL])
 
 
+    async def test_creation_keeps_locked_postcommit_reads_and_join_uses_one_fresh_snapshot(self):
+        for joining in (False, True):
+            with self.subTest(joining=joining):
+                statements = []
+                self.store.db.raw.set_trace_callback(statements.append)
+                try:
+                    with patch.object(self.manager, '_read', wraps=self.manager._read) as reads, \
+                            patch.object(caravans, '_state', wraps=caravans._state) as decodes, \
+                            patch.object(caravans.placement, '_terrain', wraps=caravans.placement._terrain) as builds:
+                        room = self.manager.start(Session(self.manager), CELL)
+                    self.assertIsNotNone(room)
+                    self.assertEqual(reads.call_count, 1 if joining else 3)
+                    self.assertEqual([call.kwargs.get('lock', False) for call in reads.call_args_list],
+                                     [False] if joining else [False, True, False])
+                    self.assertEqual(decodes.call_count, 1)
+                    self.assertEqual(builds.call_count, 1)
+                    self.assertEqual(sum('SELECT * FROM caravan_encounters' in sql for sql in statements),
+                                     1 if joining else 3)
+                finally:
+                    self.store.db.raw.set_trace_callback(None)
+        # A later operation must still read durable changes; no rights/state TTL cache.
+        row = self.row()
+        state = json.loads(row['state_json'])
+        chief = next(slot for slot in state['slots'] if slot['type_id'] in caravans.placement.BASHI_TYPES)
+        chief.update(dead=True, hp=0)
+        self.store.db.execute('UPDATE caravan_encounters SET state_json=? WHERE cell=?',
+                              (caravans._dump(state), row['cell']))
+        self.store.db.commit()
+        self.assertIsNotNone(self.manager.start(Session(self.manager), CELL))
+        self.assertTrue(room.caravan_state['slots'][chief['slot']]['dead'])
+        self.assertIsNotNone(room.caravan_astroblema)
+
+    async def test_creation_uses_competing_locked_generation_and_fresh_postcommit_row(self):
+        room = self.rooms.get(world.pack(*CELL), restore_caravan=False)
+        winning = self.manager._new_state(room, 'maghrib_8', caravans.travel.W)
+        original_read = self.manager._read
+        competing = ['locked-winner', 'postcommit-winner']
+        def read(key, *, lock=False):
+            if lock and competing[0] == 'locked-winner':
+                self.store.db.execute('INSERT INTO caravan_encounters(cell,generation,kind,state_json,ready_at) '
+                                      'VALUES(?,?,?,?,0)',
+                                      (key, competing.pop(0), 'maghrib_8', caravans._dump(winning)))
+            elif not lock and competing == ['postcommit-winner']:
+                self.assertEqual(self.store.db._atomic_depth, 0)
+                self.store.db.execute('UPDATE caravan_encounters SET generation=? WHERE cell=?',
+                                      (competing.pop(0), key))
+                self.store.db.commit()
+            return original_read(key, lock=lock)
+        with patch.object(self.manager, '_read', side_effect=read):
+            self.assertIs(self.manager.start(Session(self.manager), CELL), room)
+        self.assertEqual(competing, [])
+        self.assertEqual(room.caravan_generation, 'postcommit-winner')
+        self.assertEqual(room.caravan_state, winning)
+        self.assertEqual(self.row()['generation'], 'postcommit-winner')
+
 if __name__ == '__main__':
     from testkit import run_cases
     run_cases(Caravans)

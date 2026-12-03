@@ -121,8 +121,8 @@
       "kind": "del_obj",
       "obj": 0,
       "name": "Купить блок питания ЭК",
-      "start": "Для пистолета и дробовика подойдёт блок питания ЭК. Один блок отдам за 10 000 афро.",
-      "notfinish": "Один блок питания ЭК стоит 10 000 афро.",
+      "start": "Блоки питания ЭК есть у меня в продаже.",
+      "notfinish": "Блоки питания ЭК есть у меня в продаже.",
       "finish": "Держи блок питания.",
       "own_texts": [
         "name",
@@ -130,12 +130,8 @@
         "notfinish",
         "finish"
       ],
-      "give": [
-        646
-      ],
-      "take": [
-        646
-      ],
+      "give": [],
+      "take": [],
       "repeatable": 1,
       "service": true,
       "level": 0,
@@ -148,7 +144,7 @@
         1
       ],
       "cost_afro": 10000,
-      "why": "Archived Блок питания ЭК revision13590: native vendor Иван змей Сидоркин. Native northern vendor5706 is in currently unbound camp429, so owner approved the existing reachable Commoner646 service instead. Each hand-in buys ONE battery for10000A; unchanged Ammo SI describes20 units for200000A. No free ammo and no researcher-kit bundle."
+      "why": "Legacy purchase service retained for old quest instances only. Owner2026-12-03: batteries are bought in Technomaster646 native Trader window; stock6190 uses unchanged200000A/20pack =10000A per piece. No new quest purchase or stale service hand-in is permitted."
     }
   ]
 }

@@ -70,15 +70,45 @@ class SourceChains(unittest.IsolatedAsyncioTestCase):
         self.level(2);self.visit(37)
         qid=self.take(231,106);self.finish(qid,106)
         final=self.take(232,106)
+        def status(qt):
+            self.s.writer.frames.clear();self.s.cmd_q_status(dict(q_type=qt))
+            return next(p['status'] for c,p in self.s.writer.frames if c=='q_status')
         for qt in range(233,237):
-            self.visit(37);qid=self.take(qt,106)
+            self.visit(37)
+            self.assertEqual(status(qt),1,('current chapter',qt))
+            for later in range(qt+1,237):
+                self.assertEqual(status(later),0,('future chapter must wait',later))
+            qid=self.take(qt,106)
             wanted={t for t,n in quests.get(qt).wants()}
             self.source(world.pack(5977,1726),{271,272,273,274,276,277,278,280,281,285},wanted)
             self.visit(37);self.finish(qid,106)
+        # Old players who lost a chapter can use the repeatable assembly;
+        # a missing input cannot pay the once-only final or consume its peers.
+        third=next(r for r in self.s.inv.rows() if r['type_id']==418)
+        self.store.delete_item(third['uniq']);self.s.count_bag()
+        purse=self.store.money(self.s.char_id)
+        self.s.writer.frames.clear()
+        self.s.cmd_q_co(dict(mob=self.npc(106),q_id=final,obj_idx=0))
+        self.assertNotEqual([p['res'] for c,p in self.s.writer.frames if c=='cmdAck'],[0])
+        self.assertEqual(self.store.money(self.s.char_id),purse)
+        self.assertEqual({t:n for t,n in self.s.inv.bag_pieces().items() if 416<=t<=419},
+                         {416:1,417:1,419:1})
+        self.assertEqual(status(235),1)
+        replacement=self.take(235,106)
+        self.source(world.pack(5977,1726),{271,272,273,274,276,277,278,280,281,285},set(range(428,432)))
+        self.visit(37);self.finish(replacement,106)
+        # Selection/login reload uses persisted quest history and the current
+        # inventory, not a cached chapter entitlement or a display flag.
+        self.s.char.save(self.store);self.s.load_character(self.s.char_id)
+        self.assertEqual(status(232),1)
+        self.assertTrue(all(self.store.quest_done(self.s.char_id,t) for t in range(233,237)))
+        self.assertEqual({t:n for t,n in self.s.inv.bag_pieces().items() if 416<=t<=419},
+                         {416:1,417:1,418:1,419:1})
         purse=self.store.money(self.s.char_id)
         self.finish(final,106)
-        self.assertEqual(self.store.money(self.s.char_id),(purse[0]+1000,purse[1]))
+        self.assertEqual(self.store.money(self.s.char_id),(purse[0]+75000,purse[1]))
         self.assertFalse(set(range(416,420))&self.s.inv.bag_pieces().keys())
+        self.assertEqual(status(232),0)
         self.s.writer.frames.clear();self.s.cmd_q_co(dict(mob=self.npc(106),q_id=final,obj_idx=0))
         self.assertNotEqual([p['res'] for c,p in self.s.writer.frames if c=='cmdAck'],[0])
 

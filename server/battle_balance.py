@@ -786,7 +786,7 @@ def equip_mob(stats, damage_scale, *, site=False):
     import items
     import combat
     type_id = max(choices, key=lambda row: (row[0], row[1], -row[2]))[2]
-    params = items.params_of(type_id)
+    params = items.params_of(type_id, player_blade_cost=False)
     factor = damage_scale / MOB_BALANCE_DIVISOR
     if not site:
         factor = min(1, factor)

@@ -22,6 +22,7 @@ import os
 import random
 import re
 import signal
+import sys
 import time
 
 import errlog
@@ -1415,6 +1416,8 @@ class Session:
                         PARTIES.online(old)
                         CLANS.online(old)
                         broadcast_online_count()
+                        if not old.on_map and old.enforce_base_capture_entry():
+                            return
                         if old.on_map:
                             old.resume_loading = False
                             old.send('gmap', x=old.gx, y=old.gy, v_rad=VIEW_RADIUS)
@@ -1568,6 +1571,30 @@ class Session:
         self.enter_location()
 
     # --- world -----------------------------------------------------------
+    def enforce_base_capture_entry(self):
+        if not self.char_id or self.loc is None:
+            return False
+        limit = holdings.capture_entry_limit(STORE, self.loc.id)
+        if limit is None or self.skill_level() <= limit:
+            return False
+        self.leave_base_capture()
+        return True
+
+    def leave_base_capture(self):
+        """Forced native map return; capture eviction cannot wait for combat."""
+        base = holdings.base_for(self.loc.id)
+        self._global_entry = None
+        self.resume_loading = False
+        self.on_map = True
+        self.cancel_travel()
+        self.leave_room()
+        self.gx, self.gy = world.cell_of(base.loc)
+        self.send("gmap", x=self.gx, y=self.gy, v_rad=VIEW_RADIUS)
+        self.send_marks()
+        GMAP.enter(self)
+        self.save_place()
+        self.answer("Во время захвата базы вход для персонажей выше 12-го уровня закрыт, пока хозяин не побеждён.")
+
     def enter_location(self, *, global_entry=None, reason='travel'):
         # Only an explicit map arrival carries its fractional entry point.
         # Doors, quests and resurrection keep their own placement rules.
@@ -1599,6 +1626,8 @@ class Session:
         # "online" to the roster holders. Also once a session.
         if not self.closed:
             CLANS.online(self)
+        if self.enforce_base_capture_entry():
+            return
         # Check the linked range once per selected character, not per move/map.
         if not self.closed and self.training_resume_char != self.char_id:
             # One attempt per selected character/session, including a failed
@@ -1686,6 +1715,8 @@ class Session:
         the failure path only.
         """
         self._quest_status_snapshot = None
+        if not self.on_map and self.enforce_base_capture_entry():
+            return
         if self.on_map and getattr(self, 'eden_sentence', None):
             self.send('cmdAck', res=RES_NO_WAY)
             return
@@ -1743,6 +1774,8 @@ class Session:
             self.combat.resend_room(resumed=True)
         else:
             self.enter_room()
+            if self.on_map:
+                return
         self.save_place()
         # A member's client asks for its roster now that it stands in a
         # location; one that has stopped listening is told to reload.
@@ -1780,6 +1813,8 @@ class Session:
         # or went while nobody stood here arrives or leaves now, before the
         # snapshot shows the newcomer who is in (combat.RoomCombat.keep_hours).
         self.combat.rc.keep_hours()
+        if self.enforce_base_capture_entry():
+            return
         self.room.enter(self)
         self.combat.entered()
         # PlayerRegister keeps existing player entities between visits and
@@ -2485,7 +2520,7 @@ class Session:
             return "Команда доступна только в локальном тестовом комплекте."
         base = holdings.base_for(self.loc.id)
         if base is None or self.loc.id != base.loc:
-            return "Войдите на поверхность клановой базы: /goto 1442 или /goto 118."
+            return "Войдите на поверхность клановой базы: /goto 1444, /goto 1442 или /goto 118."
         rc = self.room.combat
         due = rc.boss_slots(bosses.clock())
         if not any(slot is not None for slot in due.values()):
@@ -3185,7 +3220,7 @@ class Session:
         # every remaining q_idx; the live take/hand-in checks also remain.
         if (params['give_quests']
                 and all(t in quests.CLAN_BASE_ENTRIES for t in params['give_quests'])
-                and not self.base_entry_allowed(quests.get(params['give_quests'][0]))):
+                and not any(self.base_entry_allowed(quests.get(t)) for t in params['give_quests'])):
             params['give_quests'] = []
             params['take_quests'] = [t for t in params['take_quests']
                                      if t not in quests.CLAN_BASE_ENTRIES]
@@ -3198,7 +3233,7 @@ class Session:
             # or set seller sells its city's band (shop_bands.py), and one
             # type stands in several cities; inventory.TradeSession keeps the
             # same place for the purchase.
-            params.update(can_trade=1, can_repair=1,
+            params.update(can_trade=1, can_repair=int(type_id != ufo_quests.MASTER),
                           type_list=items.stock_for(type_id, self.room.loc.id),
                           bg_objects=[], bg_obj_rep_req=[],
                           # One source, not two: the client draws prices
@@ -4392,15 +4427,27 @@ class Session:
                           and row["type"] in quests.LABORANT_QUESTS)
         astro_room = (self.room if row and row["char_id"] == self.char_id
                       and row["type"] == transmutation.EXCAVATION else None)
+        gold_room = self.room if gold_site is not None else None
         try:
             committed = self.quest_write(self.hand_in_quest, p,
                                         clan_first=base is not None or gold_site is not None or lab_access)
         finally:
+            failed_delivery = sys.exc_info()[0] is not None
             # Reconcile durable shared state even when post-COMMIT ACK delivery
             # fails or the sender disconnects. Rollback keeps the site visible.
             manager = getattr(astro_room, 'caravans', None)
             if manager is not None:
                 manager.restore_room(astro_room)
+            gold_combat = getattr(gold_room, 'combat', None)
+            if gold_combat is not None:
+                # Read durable state even if COMMIT succeeded but ACK delivery
+                # failed. Never publish a disappearance from inside a transaction.
+                try:
+                    events.keep(gold_combat)
+                except Exception:
+                    if not failed_delivery:
+                        raise
+                    log.exception("  !!    refreshing warehouse box after failed delivery")
         if committed and base is not None and STORE.quest(q_id) is None:
             # Other sessions' frames must follow COMMIT, just like the
             # payer's buffered quest ACK. No stale treasury on rollback.
@@ -4408,8 +4455,6 @@ class Session:
             held = holdings.holder(STORE, base)
             if held is not None:
                 clans.clan_treasury.tell_balance(CLANS, held["clan_id"])
-        if committed and gold_site is not None and STORE.quest(q_id) is None:
-            events.touch(gold_site.box)
         if committed and lab and STORE.quest(q_id) is None:
             events.laborant_finished(combat.room_combat(self.room, STORE))
 
@@ -5281,6 +5326,8 @@ class Session:
         if self.room is None and "path" in p:
             self.cancel_passage()
             self.refuse_walk_between_rooms()
+            return
+        if combat.Fighter.refuse_immobility(self.combat):
             return
         # A refusal is not an acknowledgement with a non-zero res, it is a
         # breakMv, and it goes INSTEAD of the cmdAck: Location.breakMv starts

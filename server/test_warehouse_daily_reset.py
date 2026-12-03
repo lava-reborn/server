@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import accounts
 import bosses
+import events
 import holdings
 import items
 import storage
@@ -67,6 +68,22 @@ class WarehouseDailyReset(unittest.TestCase):
                     pool=100, fighters=fighters, killer=self.cid,
                     killer_clan=self.clan, killer_actor=self.cid)
         return NS(store=self.store, room=NS(players=[], npcs={})), NS(capture=snap)
+
+    def test_city_box_windows_gate_both_offer_and_late_hand_in(self):
+        # A quest taken at 19:14 cannot be handed in after the city's cutoff.
+        for site in self.sites:
+            short = site.key.startswith(('wh_dn_', 'wh_ah_'))
+            for hour, minute, second, opened in (
+                    (18, 59, 59, False), (19, 0, 0, True),
+                    (19, 14, 59, True), (19, 15, 0, not short),
+                    (19, 59, 59, not short), (20, 0, 0, False)):
+                self.now = datetime(2026, 11, 26, hour, minute, second,
+                                    tzinfo=bosses.ZONE).timestamp()
+                for quest in (site.quest, site.gold_quest):
+                    for carried in (False, True):
+                        with self.subTest(site=site.key, quest=quest, carried=carried,
+                                          time=(hour, minute, second)):
+                            self.assertEqual(events.quest_open(quest, carried), opened)
 
     def test_all_seven_reset_at_twenty_after_their_reward_windows_not_midnight(self):
         self.assertEqual(len(self.sites), 7)

@@ -8,6 +8,7 @@ from collections import deque
 from dataclasses import dataclass
 import math
 import random
+from types import MappingProxyType
 
 import mobs
 import progression
@@ -99,6 +100,42 @@ def _terrain(loc, occupied):
     return free, components, labels
 
 
+@dataclass(frozen=True)
+class PreparedTerrain:
+    """Immutable geometry for one operation, never a long-lived room cache."""
+    signature: tuple
+    occupied: frozenset
+    free: frozenset
+    components: tuple
+    labels: object
+    exits: object
+
+
+def prepare(loc, *, occupied=(), exits=None):
+    occupied = frozenset(occupied)
+    free, components, labels = _terrain(loc, occupied)
+    exits = _exits(loc, exits)
+    signature = (loc.width, loc.height, frozenset(loc.obstacles), tuple(loc.entries),
+                 tuple(sorted(exits.items())))
+    return PreparedTerrain(signature, occupied, frozenset(free),
+                           tuple(frozenset(c) for c in components), MappingProxyType(labels),
+                           MappingProxyType(exits))
+
+
+def _prepared(loc, occupied, exits, layout):
+    if layout is None:
+        return prepare(loc, occupied=occupied, exits=exits)
+    occupied = frozenset(occupied)
+    exits = _exits(loc, exits)
+    signature = (loc.width, loc.height, frozenset(loc.obstacles), tuple(loc.entries),
+                 tuple(sorted(exits.items())))
+    if layout.signature == signature and layout.occupied == occupied:
+        return layout
+    # Live occupants/obstacles/passages may have changed since preparation.
+    # Rebuild their connectivity instead of trusting an obsolete component map.
+    return prepare(loc, occupied=occupied, exits=exits)
+
+
 def _exits(loc, exits):
     value = travel.exit_sides(loc) if exits is None else exits
     size = loc.width * loc.height
@@ -166,7 +203,7 @@ def _cluster(loc, camel, guards, anchor, pool, component, used, entry, ranges, r
     return GroupPlacement((anchor, camel), tuple((cell, guards[index]) for cell, index in ordered))
 
 
-def plan(loc, groups, side, *, occupied=(), ranges=None, rng=None, exits=None):
+def plan(loc, groups, side, *, occupied=(), ranges=None, rng=None, exits=None, layout=None):
     """Place every requested actor, or None; never silently trim a group.
 
     groups is [(native_camel_type, (guard_type, ...)), ...]. ranges is the
@@ -180,10 +217,10 @@ def plan(loc, groups, side, *, occupied=(), ranges=None, rng=None, exits=None):
         for kind in (camel, *guards):
             _range(kind, ranges)
     rng = rng if rng is not None else random.Random()
-    free, components, labels = _terrain(loc, occupied)
-    exits = _exits(loc, exits)
+    layout = _prepared(loc, occupied, exits, layout)
+    free, components, labels, exits = layout.free, layout.components, layout.labels, layout.exits
     entries = _entries(loc, side, exits, free, labels)
-    # Keep actors away from every real exit/entry and give them room to move.
+    # Plan-only clearance is not needed by landmark/free-entry callers.
     margins = _expand(loc, set(exits) | {c for c in loc.entries if c in free}, EXIT_MARGIN)
     roomy = {cell for cell in free if cell not in margins
              and len(progression.hex_neighbours(cell, loc.width, loc.height)) == 6
@@ -221,18 +258,19 @@ def plan(loc, groups, side, *, occupied=(), ranges=None, rng=None, exits=None):
     return None
 
 
-def landmark_cell(loc, spawns, *, occupied=(), rng=None):
+def landmark_cell(loc, spawns, *, occupied=(), rng=None, layout=None):
     """One shared research site near the caravan, on its connected ground."""
     spawns = tuple(spawns)
     if not spawns:
         return None
-    free, components, labels = _terrain(loc, occupied)
+    layout = _prepared(loc, occupied, None, layout)
+    free, components, labels = layout.free, layout.components, layout.labels
     anchor = spawns[0][0]
     if anchor not in free:
         return None
     actors = {cell for cell, kind in spawns}
     component = components[labels[anchor]]
-    exits = set(_exits(loc, None))
+    exits = set(layout.exits)
     candidates = [cell for cell in sorted(component - actors - exits - set(loc.entries))
                   if 2 <= mobs.hex_distance(anchor, cell, loc.width) <= 7
                   and all(mobs.hex_distance(cell, other, loc.width) >= ACTOR_SPACING
@@ -241,7 +279,7 @@ def landmark_cell(loc, spawns, *, occupied=(), rng=None):
     return candidates[0] if candidates else None
 
 
-def free_entry(loc, side, spawns, *, occupied=(), ranges=None, exits=None):
+def free_entry(loc, side, spawns, *, occupied=(), ranges=None, exits=None, layout=None):
     """Choose another free entry to the same actors; never create a new pack."""
     if side not in travel.SIDES:
         raise ValueError('Unknown crossed side')
@@ -257,8 +295,8 @@ def free_entry(loc, side, spawns, *, occupied=(), ranges=None, exits=None):
         _range(kind, ranges)
     spawn_cells = {cell for cell, kind in spawns}
     occupied = set(occupied)
-    free, components, labels = _terrain(loc, occupied - spawn_cells)
-    exits = _exits(loc, exits)
+    layout = _prepared(loc, occupied - spawn_cells, exits, layout)
+    free, components, labels, exits = layout.free, layout.components, layout.labels, layout.exits
     for entry in _entries(loc, side, exits, free, labels):
         if entry in occupied or entry in spawn_cells:
             continue

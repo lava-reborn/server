@@ -250,7 +250,7 @@ class ActionRecovery(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(combat.Fighter.recovering(self.a.combat))
                 self.a.combat.use_fire(request)
                 self.assertIsNone(self.a.combat.strike)
-            self.assertEqual(self.a.combat.ap, before - 8)
+            self.assertEqual(self.a.combat.ap, before)
             self.assertEqual(self.case.store.item(blade['uniq'])['brk'], worn - 1)
             clock = self.a.combat.recovery_until
             self.assertAlmostEqual(clock - deadline, .240)

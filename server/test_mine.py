@@ -151,9 +151,9 @@ check("the mine has no walk-in any more: its quests are the way",
 check("the table names both ways of the mine",
       sorted(k for k in WAYS if k[0] in (MOUTH, TIER1, TIER2, TIER3)),
       [(MOUTH, DOWN), (TIER1, UP)])
-check("the three restored clan-base ways tell the native client that they move the player",
-      [(t, quests.get(t).si_frame()[1]["rew_loc"]) for t in (18201, 18202, 18203)],
-      [(18201, 1), (18202, 1), (18203, 1)])
+check("the five restored clan-base ways tell the native client that they move the player",
+      [(t, quests.get(t).si_frame()[1]["rew_loc"]) for t in (18201, 18202, 18203, 18205, 18206)],
+      [(18201, 1), (18202, 1), (18203, 1), (18205, 1), (18206, 1)])
 for (key, qtype), rec in sorted(WAYS.items()):
     loc = world.location(key)
     q = quests.get(qtype)
@@ -221,6 +221,8 @@ for (key, qtype), rec in sorted(WAYS.items()):
            (rec.get("why", "").startswith(("DESIGNED", "RECOVERED"))
             or qtype in (18401, 18402) and "DESIGNED adjacent open cells" in rec.get("why", "")
             or qtype == 18462 and "Owner approved free physical entrance" in rec.get("why", "")
+            or qtype in (18205, 18206) and rec.get("why", "") ==
+            "Owner-approved Wadi Halfa base: native lift geometry, only this base yard and bunker."
             or qtype in (451, 452) and rec.get("why", "").startswith("Original wiki revision"))), (True, True))
     check("%s: drawn on ground a walker can stand on" % key,
           (len(way), sorted(c for c in way if c in loc.obstacles)), (len(rec["cells"]), []))

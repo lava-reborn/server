@@ -153,27 +153,27 @@
     "pages": 16
    },
    "Огнестрел": {
-    "candidates": 45,
-    "linked": 334,
+    "candidates": 40,
+    "linked": 339,
     "methods": {
-     "firearm_class_level": 47,
+     "firearm_class_level": 42,
      "hand": 305,
      "icon_exact": 20,
      "icon_prefix": 5,
-     "manual": 1,
+     "manual": 6,
      "title": 1
     },
     "pages": 401
    },
    "Огнестрельное оружие": {
-    "candidates": 45,
-    "linked": 334,
+    "candidates": 40,
+    "linked": 339,
     "methods": {
-     "firearm_class_level": 47,
+     "firearm_class_level": 42,
      "hand": 305,
      "icon_exact": 20,
      "icon_prefix": 5,
-     "manual": 1,
+     "manual": 6,
      "title": 1
     },
     "pages": 401
@@ -283,7 +283,7 @@
    "II": "actionpoint",
    "III": "damage"
   },
-  "linked_type_ids": 2081,
+  "linked_type_ids": 2086,
   "mod_suffix": {
    "II": "weight",
    "III": "perception",
@@ -1380,6 +1380,9 @@
   "25143": [
    "MG-3 Mod XIV"
   ],
+  "25145": [
+   "Lewis"
+  ],
   "25146": [
    "Lewis Mod X"
   ],
@@ -1730,6 +1733,9 @@
   ],
   "25321": [
    "FN F2000"
+  ],
+  "25335": [
+   "Valmet M76F"
   ],
   "25341": [
    "Кустарный ПП"
@@ -2220,6 +2226,9 @@
   ],
   "25540": [
    "Бизон ПП-19"
+  ],
+  "25556": [
+   "Суоми М31"
   ],
   "25562": [
    "Самострел"
@@ -2938,6 +2947,9 @@
   "25849": [
    "Brugger & Thomet APR 338 Mod XV"
   ],
+  "25851": [
+   "СВТ-40"
+  ],
   "25856": [
    "Самопальный дробовик"
   ],
@@ -3526,6 +3538,9 @@
   ],
   "26085": [
    "Remington 11-87 Mod XV"
+  ],
+  "26087": [
+   "Winchester 1200"
   ],
   "261": [
    "Трубка"
@@ -17414,59 +17429,22 @@
     "Огнестрельное оружие",
     "Пулеметы"
    ],
-   "confidence": 0.15,
+   "confidence": 1.0,
    "kind": "firearm",
    "links": [
     {
-     "candidates": [
-      {
-       "family": "machine_gun_0_lvl_16",
-       "type_ids": [
-        25145
-       ]
-      },
-      {
-       "family": "machine_gun_1_lvl_16",
-       "type_ids": [
-        24989
-       ]
-      },
-      {
-       "family": "machine_gun_2_lvl_16",
-       "type_ids": [
-        25006
-       ]
-      },
-      {
-       "family": "machine_gun_3_lvl_16",
-       "type_ids": [
-        40036
-       ]
-      }
-     ],
-     "column": "",
-     "confidence": 0.15,
-     "key": "machine_gun lvl 16 A",
-     "level": 16,
-     "method": "firearm_class_level",
+     "confidence": 1.0,
+     "key": "Lewis",
+     "method": "manual",
      "names": [
-      "machine_gun_0_lvl_16",
-      "machine_gun_1_lvl_16",
-      "machine_gun_2_lvl_16",
-      "machine_gun_3_lvl_16"
+      "machine_gun_0_lvl_16"
      ],
      "type_ids": [
-      24989,
-      25006,
-      25145,
-      40036
+      25145
      ],
      "variants": {
       "A": [
-       24989,
-       25006,
-       25145,
-       40036
+       25145
       ]
      }
     }
@@ -28362,49 +28340,21 @@
     "Автоматы",
     "Огнестрельное оружие"
    ],
-   "confidence": 0.2,
+   "confidence": 1.0,
    "kind": "firearm",
    "links": [
     {
-     "candidates": [
-      {
-       "family": "assault_rifle_0_lvl_14",
-       "type_ids": [
-        25335
-       ]
-      },
-      {
-       "family": "assault_rifle_1_lvl_14",
-       "type_ids": [
-        25217
-       ]
-      },
-      {
-       "family": "assault_rifle_2_lvl_14",
-       "type_ids": [
-        25233
-       ]
-      }
-     ],
-     "column": "",
-     "confidence": 0.2,
-     "key": "assault_rifle lvl 14 A",
-     "level": 14,
-     "method": "firearm_class_level",
+     "confidence": 1.0,
+     "key": "Valmet M76F",
+     "method": "manual",
      "names": [
-      "assault_rifle_0_lvl_14",
-      "assault_rifle_1_lvl_14",
-      "assault_rifle_2_lvl_14"
+      "assault_rifle_0_lvl_14"
      ],
      "type_ids": [
-      25217,
-      25233,
       25335
      ],
      "variants": {
       "A": [
-       25217,
-       25233,
        25335
       ]
      }
@@ -29259,49 +29209,21 @@
     "Дробовики",
     "Огнестрельное оружие"
    ],
-   "confidence": 0.2,
+   "confidence": 1.0,
    "kind": "firearm",
    "links": [
     {
-     "candidates": [
-      {
-       "family": "shotgun_0_lvl_6",
-       "type_ids": [
-        26087
-       ]
-      },
-      {
-       "family": "shotgun_1_lvl_6",
-       "type_ids": [
-        25899
-       ]
-      },
-      {
-       "family": "shotgun_2_lvl_6",
-       "type_ids": [
-        25912
-       ]
-      }
-     ],
-     "column": "",
-     "confidence": 0.2,
-     "key": "shotgun lvl 6 A",
-     "level": 6,
-     "method": "firearm_class_level",
+     "confidence": 1.0,
+     "key": "Winchester 1200",
+     "method": "manual",
      "names": [
-      "shotgun_0_lvl_6",
-      "shotgun_1_lvl_6",
-      "shotgun_2_lvl_6"
+      "shotgun_0_lvl_6"
      ],
      "type_ids": [
-      25899,
-      25912,
       26087
      ],
      "variants": {
       "A": [
-       25899,
-       25912,
        26087
       ]
      }
@@ -58300,50 +58222,22 @@
     "Винтовки",
     "Огнестрельное оружие"
    ],
-   "confidence": 0.2,
+   "confidence": 1.0,
    "kind": "firearm",
    "links": [
     {
-     "candidates": [
-      {
-       "family": "rifle_0_lvl_10",
-       "type_ids": [
-        25851
-       ]
-      },
-      {
-       "family": "rifle_1_lvl_10",
-       "type_ids": [
-        25707
-       ]
-      },
-      {
-       "family": "rifle_2_lvl_10",
-       "type_ids": [
-        41556
-       ]
-      }
-     ],
-     "column": "",
-     "confidence": 0.2,
-     "key": "rifle lvl 10 A",
-     "level": 10,
-     "method": "firearm_class_level",
+     "confidence": 1.0,
+     "key": "СВТ-40",
+     "method": "manual",
      "names": [
-      "rifle_0_lvl_10",
-      "rifle_1_lvl_10",
-      "rifle_2_lvl_10"
+      "rifle_0_lvl_10"
      ],
      "type_ids": [
-      25707,
-      25851,
-      41556
+      25851
      ],
      "variants": {
       "A": [
-       25707,
-       25851,
-       41556
+       25851
       ]
      }
     }
@@ -63471,49 +63365,21 @@
     "Огнестрельное оружие",
     "Пистолет-пулеметы"
    ],
-   "confidence": 0.2,
+   "confidence": 1.0,
    "kind": "firearm",
    "links": [
     {
-     "candidates": [
-      {
-       "family": "sub_machine_guns_0_lvl_10",
-       "type_ids": [
-        25556
-       ]
-      },
-      {
-       "family": "sub_machine_guns_1_lvl_10",
-       "type_ids": [
-        25405
-       ]
-      },
-      {
-       "family": "sub_machine_guns_2_lvl_10",
-       "type_ids": [
-        25421
-       ]
-      }
-     ],
-     "column": "",
-     "confidence": 0.2,
-     "key": "sub_machine_guns lvl 10 A",
-     "level": 10,
-     "method": "firearm_class_level",
+     "confidence": 1.0,
+     "key": "Суоми М31",
+     "method": "manual",
      "names": [
-      "sub_machine_guns_0_lvl_10",
-      "sub_machine_guns_1_lvl_10",
-      "sub_machine_guns_2_lvl_10"
+      "sub_machine_guns_0_lvl_10"
      ],
      "type_ids": [
-      25405,
-      25421,
       25556
      ],
      "variants": {
       "A": [
-       25405,
-       25421,
        25556
       ]
      }

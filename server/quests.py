@@ -1169,8 +1169,8 @@ DISABLED_ACADEMY_LESSONS = frozenset(range(12000, 12075))
 REPLACED_WAREHOUSE_REWARDS = frozenset(range(765, 772))
 # Downward passages require the paid owner. The courtyard and the return
 # lifts remain open, including for a character who left the clan inside.
-CLAN_BASE_ENTRIES = frozenset((18201, 18203))
-CLAN_BASE_EXITS = frozenset((18202, 18204))
+CLAN_BASE_ENTRIES = frozenset((18201, 18203, 18205))
+CLAN_BASE_EXITS = frozenset((18202, 18204, 18206))
 BAR_ENTRY, BAR_EXIT = 18401, 18402
 BAR_LOCATION, BAR_STREET = 1010, 79
 BAR_VOUCHER_ISSUE, BAR_VOUCHER_PAYOUT = 18404, 18405

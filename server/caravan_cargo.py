@@ -14,8 +14,13 @@ CAMEL_CARGO = {1949: 4881, 1950: 4882, 1951: 4883, 1952: 4884}
 # Exact native cargo camels only; quest mounts and other animals are untouched.
 CAMEL_VITALS = {1949: (3000, 1500), 1950: (6000, 3000),
                 1951: (12000, 6000), 1952: (18000, 9000)}
+# Three ordinary kills at the same mob level, not three animal-role rewards.
+KILL_XP_MULTIPLIER = 3
+BONUS_XP_TYPES = frozenset(CAMEL_VITALS) | frozenset(CHIEF_LEVELS)
 TITLES = {4881: 'Легкий тюк', 4882: 'Потрепанный тюк',
           4883: 'Военный тюк', 4884: 'Большой тюк'}
+# Owner-approved carried mass, in grams, from the lowest caravan tier.
+WEIGHTS = {4881: 8000, 4882: 10000, 4883: 10000, 4884: 12000}
 OPENING_FEES = {4881: 5000, 4882: 10000, 4883: 15000, 4884: 20000}
 OPENING_QUESTS = {4881: 18406, 4882: 18407, 4883: 18408, 4884: 18409}
 

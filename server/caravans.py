@@ -25,6 +25,7 @@ import world
 log = logging.getLogger('lava')
 CHANCE = .03
 COOLDOWN = 1800
+CHIEF_CHANCE = .25
 ASTROBLEMA = 2457
 DATA = Path(__file__).resolve().parents[1] / 'data' / 'caravan_locations.json'
 KINDS = {
@@ -198,8 +199,9 @@ class Caravans:
         return self.store.db.execute(sql, (key,)).fetchone()
 
     @staticmethod
-    def _active(row):
-        return row is not None and any(not s['dead'] for s in _state(row)['slots'])
+    def _active(row, state=None):
+        return row is not None and any(not s['dead'] for s in
+                                       (state if state is not None else _state(row))['slots'])
 
     @staticmethod
     def _occupied(room, *, previous=False):
@@ -210,17 +212,22 @@ class Caravans:
         out.update(n.cell for eid, n in room.npcs.items() if eid not in old)
         return out
 
-    def _new_state(self, room, kind, side):
+    def _new_state(self, room, kind, side, *, layout=None):
         camel, guards, chief = KINDS[kind]
+        # One joint roll, stored in the generation: joining/restoring never rerolls.
+        has_chief = self.placement_rng.random() < CHIEF_CHANCE
         count = self.placement_rng.choice((1, 2))
-        groups = [(camel, (*guards, chief))] + [(camel, guards)]*(count-1)
+        first_guards = (*guards, chief) if has_chief else guards
+        groups = [(camel, first_guards)] + [(camel, guards)]*(count-1)
         ranges = {t:mobs.stats(t).range for c, g in groups for t in (c, *g)}
         occupied = self._occupied(room, previous=True)
+        if layout is None:
+            layout = placement.prepare(room.loc, occupied=occupied)
         result = placement.plan(room.loc, groups, side, occupied=occupied,
-                                ranges=ranges, rng=self.placement_rng)
+                                ranges=ranges, rng=self.placement_rng, layout=layout)
         if result is None and count == 2:
             result = placement.plan(room.loc, groups[:1], side, occupied=occupied,
-                                    ranges=ranges, rng=self.placement_rng)
+                                    ranges=ranges, rng=self.placement_rng, layout=layout)
         if result is None:
             return None
         slots = []
@@ -230,11 +237,14 @@ class Caravans:
                 slots.append(dict(slot=len(slots), type_id=type_id, group=group_id,
                                   camel=index == 0, home=cell, cell=cell,
                                   hp=st.hp_max, sp=st.sp_max, ap=st.ap_max, dead=False))
-        landmark = placement.landmark_cell(room.loc, result.spawns,
-                                           occupied=occupied, rng=self.placement_rng)
-        if landmark is None:
-            return None
-        return dict(version=1, slots=slots, astroblema=dict(cell=landmark, claimed=False))
+        site = None
+        if has_chief:
+            landmark = placement.landmark_cell(room.loc, result.spawns,
+                occupied=occupied, rng=self.placement_rng, layout=layout)
+            if landmark is None:
+                return None
+            site = dict(cell=landmark, claimed=False)
+        return dict(version=1, slots=slots, astroblema=site)
 
     def start(self, sess, cell, leg=None):
         """After a successful roll: create or join this cell's normal room."""
@@ -247,16 +257,17 @@ class Caravans:
         loc_id = world.pack(*cell)
         if not world.passable(*cell) or world.location_at(*cell) != loc_id:
             return None
-        room = self.rooms.get(loc_id)
-        self.restore_room(room)
-        row = self._read(key)
-        if not self._active(row):
+        room = self.rooms.get(loc_id, restore_caravan=False)
+        row, state = self.restore_room(room)
+        layout = None
+        if not self._active(row, state):
             if room.players:
                 return None  # Never create a new pack under existing occupants.
             if row is not None and row['ready_at'] > self.clock():
                 return None
             side = encounters.entered_cell_over(leg, cell) if leg else travel.W
-            state = self._new_state(room, kind, side)
+            layout = placement.prepare(room.loc, occupied=self._occupied(room, previous=True))
+            state = self._new_state(room, kind, side, layout=layout)
             if state is None:
                 return None
             raw, generation = _dump(state), uuid.uuid4().hex
@@ -273,11 +284,9 @@ class Caravans:
                         'WHERE cell=? AND generation=? AND state_json=?',
                         (generation, kind, raw, key, current['generation'], current['state_json']))
             # Never publish actors before commit was confirmed.
-            self.restore_room(room)
-            row = self._read(key)
-        if not self._active(row):
+            row, state = self.restore_room(room)
+        if not self._active(row, state):
             return None
-        self.restore_room(room)
         side = encounters.entered_cell_over(leg, cell) if leg else travel.W
         if room.combat is not None:
             spawns = [(m.cell, m.type_id) for m in room.combat.mobs.values()
@@ -287,22 +296,22 @@ class Caravans:
                       if eid in room.caravan_slots]
         ranges = {t:mobs.stats(t).range for c,t in spawns}
         pos = placement.free_entry(room.loc, side, spawns,
-                                    occupied=self._occupied(room), ranges=ranges)
+                                    occupied=self._occupied(room), ranges=ranges, layout=layout)
         if pos is None:
             return None
         sess.meet(loc_id, pos, *cell)
         return room
 
     def restore_room(self, room):
-        """Attach saved actors only to a shared normal-world room, once."""
+        """Attach a fresh durable snapshot and return it for this operation only."""
         if type(room.key) is not int:
-            return
+            return None, None
         cell = world.unpack(room.key)
         if cell not in self.marks or world.pack(*cell) != room.key:
-            return
+            return None, None
         row = self._read(_key(cell))
         if row is None:
-            return
+            return None, None
         state = _state(row)
         room.caravans = self
         room.caravan_cell = _key(cell)
@@ -311,7 +320,7 @@ class Caravans:
             room.caravan_state = state
             self._discard_claimed(room, state)
             self._restore_astroblema(room, state)
-            return
+            return row, state
         # A new generation replaces only old caravan actors, never ground/players.
         for eid in getattr(room, 'caravan_slots', {}):
             room.npcs.pop(eid, None)
@@ -337,6 +346,7 @@ class Caravans:
             for sess in list(room.players):
                 room_api.send_npc_info_to(sess, eid)
         self._restore_astroblema(room, state)
+        return row, state
 
     @staticmethod
     def _astroblema_unlocked(state):
@@ -419,6 +429,58 @@ class Caravans:
                     self._stop(room, mob)
                     mob.alive, mob.hp = False, 0
 
+    def _group_slot(self, combat, mob):
+        """The current native actor's slot, never a foreign or stale figure."""
+        room = combat.room
+        index = getattr(mob, 'caravan_slot', None)
+        state = getattr(room, 'caravan_state', None)
+        if (getattr(room, 'caravans', None) is not self
+                or type(index) is not int or not isinstance(state, dict)
+                or combat.mobs.get(getattr(mob, 'eid', None)) is not mob
+                or getattr(mob, 'caravan_generation', None) != getattr(room, 'caravan_generation', None)
+                or getattr(mob, 'caravan_cell', None) != getattr(room, 'caravan_cell', None)
+                or getattr(room, 'caravan_slots', {}).get(mob.eid) != index):
+            return None
+        slots = state.get('slots', ())
+        if not 0 <= index < len(slots):
+            return None
+        slot = slots[index]
+        if (not isinstance(slot, dict) or slot.get('slot') != index
+                or slot.get('type_id') != mob.type_id or slot.get('dead')
+                or slot.get('camel') != getattr(mob, 'caravan_camel', None)
+                or type(slot.get('group')) is not int or slot['group'] < 0):
+            return None
+        return slot
+
+    def group_members(self, combat, mob):
+        """Alive members of this actor's persisted group in this one room."""
+        source = self._group_slot(combat, mob)
+        if source is None or not mob.alive:
+            return ()
+        members = []
+        for candidate in combat.mobs.values():
+            slot = self._group_slot(combat, candidate)
+            if (slot is not None and slot['group'] == source['group']
+                    and candidate.alive and candidate.hp > 0 and not candidate.away):
+                members.append(candidate)
+        return tuple(sorted(members, key=lambda actor: actor.caravan_slot))
+
+    def provoke_group(self, combat, mob, attacker, t):
+        """A paid hostile action wakes only this camel's own escort."""
+        import holdings                 # late: preserve native friendly-guard rules
+        if (not attacker.is_player or not attacker.present(combat)
+                or holdings.defender_friendly(combat, mob, attacker)):
+            return 0
+        provoked = 0
+        for member in self.group_members(combat, mob):
+            if member.caravan_camel:
+                # Camels stay anchored; the separate spit action owns this target.
+                member.spit_target = attacker
+            elif member.stats.can_attack and member.target is not attacker:
+                combat.aggro(member, attacker, t, retaliation=True)
+                provoked += int(member.target is attacker)
+        return provoked
+
     def bind_combat(self, combat):
         room = combat.room
         for eid, index in getattr(room, 'caravan_slots', {}).items():
@@ -434,7 +496,11 @@ class Caravans:
             mob.caravan_generation = room.caravan_generation
             mob.caravan_cell = room.caravan_cell
             mob.caravan_camel = slot['camel']
-            mob.home, mob.cell = slot['home'], slot['cell']
+            mob.proximity_aggro = False
+            # Freeze a legacy live snapshot where it was saved, without a
+            # teleport onto another actor that may now occupy its old home.
+            mob.home = slot['cell'] if slot['camel'] else slot['home']
+            mob.cell = slot['cell']
             mob.hp, mob.sp, mob.ap = slot['hp'], slot['sp'], slot['ap']
 
     def _live_state(self, row, combat, *, strict=False):

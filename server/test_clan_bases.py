@@ -1269,7 +1269,8 @@ class ClanBases(unittest.TestCase):
             cid, _ = setup.create_character(aid, "RaceOwner", 0, "1")
             clan = setup.clan_create(cid, "Race clan", "race-clan", "", None)
             setup.close()
-            barrier = threading.Barrier(2)
+            keys = holdings.base_keys()
+            barrier = threading.Barrier(len(keys))
             results, errors = [], []
             def race(key):
                 connection = None
@@ -1283,14 +1284,14 @@ class ClanBases(unittest.TestCase):
                 finally:
                     if connection is not None:
                         connection.close()
-            threads = [threading.Thread(target=race, args=(key,)) for key in holdings.base_keys()]
+            threads = [threading.Thread(target=race, args=(key,)) for key in keys]
             for thread in threads:
                 thread.start()
             for thread in threads:
                 thread.join(timeout=20)
             self.assertFalse(any(thread.is_alive() for thread in threads))
             self.assertEqual(errors, [])
-            self.assertEqual(sorted(results), ["occupied", "ok"])
+            self.assertEqual(sorted(results), sorted(["ok"] + ["occupied"] * (len(keys) - 1)))
             restored = accounts.Store(path)
             try:
                 self.assertEqual(len(restored.holdings()), 1)

@@ -118,7 +118,7 @@ BUFF_RANKS = {4: (0, 0), 8: (1, 3), 12: (3, 5), 16: (5, 7), 20: (7, 9)}
 BUFF_ASSISTANTS = frozenset((1196, 2015, 2016, 2017, 2018, 5216))
 BUFF_SELLERS = BUFF_ASSISTANTS | {1013, 5215}
 BASE_AMMO_SELLERS = frozenset((714, 5240))
-BASE_INTERIORS = frozenset((609, 1443))
+BASE_INTERIORS = frozenset((609, 1443, 1445))
 BASE_MEDICS = {1013: "gold", 2018: "afro"}
 PRISON_SUPPLIERS = frozenset((2180, 2181, 880))
 # Weapon/ammunition counters share a market, not duplicate inventories.

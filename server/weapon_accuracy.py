@@ -2,7 +2,7 @@
 
 Input cones are fully prepared by combat/battle_balance. This module never
 prepares ammunition, applies character bonuses or changes catalogue records.
-Only immutable, character-independent reference numbers are cached.
+Only immutable numeric curves and character-independent references are cached.
 """
 from functools import lru_cache
 import math
@@ -45,13 +45,12 @@ def validate(curve):
         previous_distance, previous_chance = pair
 
 
-def _interpolate(curve, distance):
-    """The chart's monotone cubic Hermite interpolation, including end slopes."""
-    if distance <= curve[0][0] or len(curve) == 1:
-        return curve[0][1]
-    if distance >= curve[-1][0]:
-        return curve[-1][1]
+@lru_cache(maxsize=1024)
+def _coefficients(curve):
+    """Bounded Hermite geometry, keyed only by an immutable prepared curve."""
     widths = [b[0] - a[0] for a, b in zip(curve, curve[1:])]
+    if not widths:
+        return (), ()
     secants = [(b[1] - a[1]) / width
                for a, b, width in zip(curve, curve[1:], widths)]
     slopes = [secants[0]]
@@ -62,6 +61,16 @@ def _interpolate(curve, distance):
             w1, w2 = 2 * widths[i] + widths[i - 1], widths[i] + 2 * widths[i - 1]
             slopes.append((w1 + w2) / (w1 / secants[i - 1] + w2 / secants[i]))
     slopes.append(secants[-1])
+    return tuple(widths), tuple(slopes)
+
+
+def _interpolate(curve, distance):
+    """The chart's monotone cubic Hermite interpolation, including end slopes."""
+    if distance <= curve[0][0] or len(curve) == 1:
+        return curve[0][1]
+    if distance >= curve[-1][0]:
+        return curve[-1][1]
+    widths, slopes = _coefficients(curve)
     i = next(i for i in range(len(widths)) if distance <= curve[i + 1][0])
     t = _clamp((distance - curve[i][0]) / widths[i], 0., 1.)
     t2, t3 = t * t, t * t * t

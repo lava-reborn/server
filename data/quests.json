@@ -7222,13 +7222,13 @@
       "type": 225,
       "kind": "bring_l_obj",
       "name": "Веселый праздник: Winchester 1200[Q][6]",
-      "start": "Солдаты находятся на север отсюда. Люшер укажет тебе путь!<Br><Br><b>Задача:</b> собрать 50 жетонов Патрульных Магриба.<Br><Br><b>Внимание!!! Задание рассчитано на группу игроков. Одинокого неподготовленного путника ждут неприятные сюрпризы.</b>",
+      "start": "Принеси мне 50 жетонов солдат Магриба, и я помогу тебе оружием.",
       "notfinish": "Только поспеши до окончания фестиваля, а то я боюсь, что не успею.",
       "finish": "Ура, жетоны! Пойду расскажу мастерам, что я прошел испытание! Но сначала надо их выбросить, а то мастера не поверят моему рассказу.",
-      "give": [],
-      "take": [],
+      "give": [103],
+      "take": [103],
       "objs": [
-        {"obj": 286, "num": 50, "mobs": [301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311], "drop": 1.0}
+        {"obj": 286, "num": 50}
       ],
       "rew_obj": [26087],
       "num_rew_obj": [1],
@@ -7238,21 +7238,22 @@
       "level": 8,
       "q_type": 0,
       "need_quest": 223,
-      "loc": 49096377,
+      "loc": 49047203,
       "finish_loc": 49047203,
-      "why": "SWITCHED OFF (give/take []) until the gun has its numbers: 26087 has no item record -- no wiki table and no hand-made one -- so the server would hand over items.designed_info's default frame, a tier-1 pistol on 9 mm (clip 8, damage 12-26, no skill needed) under a Дробовик's name. Give it back to Джо (103) once the type has a record; server/test_halfa_city.py asks for exactly that. RECOVERED texts (47340 name, 47341 start 'собрать 50 жетонов Патрульных Магриба', 47338 and 47339 shared, stored once) and reward (26087, the name's [Q] gun, the file's own (Q) family -- not premium), DESIGNED drop and one-off. 286 «Жетон Магриба» (Magrib_tokens) from the Магриб soldiers of the camp north-east of town (85, 87: 301-311), a slot drop, certain, while the quest is short of them ('рассчитано на группу'). After 223."
+      "why": "RECOVERED original texts 47340-47349, native Q object 26087, and archived original-game Wiki article «Winchester 1200» (revision 10835). Owner 2026-12-03: restore other-weapon exchanges for transferable patrol token 286. Джо (103), оазис Вади-Хальфы, after 223; 50 ordinary tokens for one native gun. Source combat modes, calibre, shooting requirement, clip, wear, weight and catalogue price are restored in items_wiki.json by direct original-type name mapping. Existing one-off and level-8 admission retained; no additional camp quest drop or premium status. Festival personal-token quest 224 is separate.",
+      "own_texts": ["start"]
     },
     {
       "type": 226,
       "kind": "bring_l_obj",
       "name": "Веселый праздник: Суоми М31[Q][10]",
-      "start": "Солдаты находятся на север отсюда. Люшер укажет тебе путь!<Br><Br><b>Задача:</b> собрать 80 жетонов Патрульных Магриба.<Br><Br><b>Внимание!!! Задание рассчитано на группу игроков. Одинокого неподготовленного путника ждут неприятные сюрпризы.</b>",
+      "start": "Принеси мне 80 жетонов солдат Магриба, и я помогу тебе оружием.",
       "notfinish": "Только поспеши до окончания фестиваля, а то я боюсь, что не успею.",
       "finish": "Ура, жетоны! Пойду расскажу мастерам, что я прошел испытание! Но сначала надо их выбросить, а то мастера не поверят моему рассказу.",
-      "give": [],
-      "take": [],
+      "give": [103],
+      "take": [103],
       "objs": [
-        {"obj": 286, "num": 80, "mobs": [301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311], "drop": 1.0}
+        {"obj": 286, "num": 80}
       ],
       "rew_obj": [25556],
       "num_rew_obj": [1],
@@ -7262,21 +7263,22 @@
       "level": 8,
       "q_type": 0,
       "need_quest": 223,
-      "loc": 49096377,
+      "loc": 49047203,
       "finish_loc": 49047203,
-      "why": "SWITCHED OFF (give/take []) until the gun has its numbers: 25556 has no item record -- no wiki table and no hand-made one -- so the server would hand over items.designed_info's default frame, a tier-1 pistol on 9 mm (clip 8, damage 12-26, no skill needed) under a Пистолет-пулемёт's name. Give it back to Джо (103) once the type has a record; server/test_halfa_city.py asks for exactly that. RECOVERED texts (47342 name, 47343 start 'собрать 80 жетонов Патрульных Магриба', 47338 and 47339 shared, stored once) and reward (25556, the name's [Q] gun, the file's own (Q) family -- not premium), DESIGNED drop and one-off. 286 «Жетон Магриба» (Magrib_tokens) from the Магриб soldiers of the camp north-east of town (85, 87: 301-311), a slot drop, certain, while the quest is short of them ('рассчитано на группу'). After 223."
+      "why": "RECOVERED original texts 47340-47349, native Q object 25556, and archived original-game Wiki article «Суоми М31» (revision 11368). Owner 2026-12-03: restore other-weapon exchanges for transferable patrol token 286. Джо (103), оазис Вади-Хальфы, after 223; 80 ordinary tokens for one native gun. Source combat modes, calibre, shooting requirement, clip, wear, weight and catalogue price are restored in items_wiki.json by direct original-type name mapping. Existing one-off and level-8 admission retained; no additional camp quest drop or premium status. Festival personal-token quest 224 is separate.",
+      "own_texts": ["start"]
     },
     {
       "type": 227,
       "kind": "bring_l_obj",
       "name": "Веселый праздник: Lewis[Q][16]",
-      "start": "Солдаты находятся на север отсюда. Люшер укажет тебе путь!<Br><Br><b>Задача:</b> собрать 200 жетонов Патрульных Магриба.<Br><Br><b>Внимание!!! Задание рассчитано на группу игроков. Одинокого неподготовленного путника ждут неприятные сюрпризы.</b>",
+      "start": "Принеси мне 200 жетонов солдат Магриба, и я помогу тебе оружием.",
       "notfinish": "Только поспеши до окончания фестиваля, а то я боюсь, что не успею.",
       "finish": "Ура, жетоны! Пойду расскажу мастерам, что я прошел испытание! Но сначала надо их выбросить, а то мастера не поверят моему рассказу.",
-      "give": [],
-      "take": [],
+      "give": [103],
+      "take": [103],
       "objs": [
-        {"obj": 286, "num": 200, "mobs": [301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311], "drop": 1.0}
+        {"obj": 286, "num": 200}
       ],
       "rew_obj": [25145],
       "num_rew_obj": [1],
@@ -7286,21 +7288,22 @@
       "level": 8,
       "q_type": 0,
       "need_quest": 223,
-      "loc": 49096377,
+      "loc": 49047203,
       "finish_loc": 49047203,
-      "why": "SWITCHED OFF (give/take []) until the gun has its numbers: 25145 has no item record -- no wiki table and no hand-made one -- so the server would hand over items.designed_info's default frame, a tier-1 pistol on 9 mm (clip 8, damage 12-26, no skill needed) under a Пулемет's name. Give it back to Джо (103) once the type has a record; server/test_halfa_city.py asks for exactly that. RECOVERED texts (47344 name, 47345 start 'собрать 200 жетонов Патрульных Магриба', 47338 and 47339 shared, stored once) and reward (25145, the name's [Q] gun, the file's own (Q) family -- not premium), DESIGNED drop and one-off. 286 «Жетон Магриба» (Magrib_tokens) from the Магриб soldiers of the camp north-east of town (85, 87: 301-311), a slot drop, certain, while the quest is short of them ('рассчитано на группу'). After 223."
+      "why": "RECOVERED original texts 47340-47349, native Q object 25145, and archived original-game Wiki article «Lewis» (revision 15769). Owner 2026-12-03: restore other-weapon exchanges for transferable patrol token 286. Джо (103), оазис Вади-Хальфы, after 223; 200 ordinary tokens for one native gun. Source combat modes, calibre, shooting requirement, clip, wear, weight and catalogue price are restored in items_wiki.json by direct original-type name mapping. Existing one-off and level-8 admission retained; no additional camp quest drop or premium status. Festival personal-token quest 224 is separate.",
+      "own_texts": ["start"]
     },
     {
       "type": 228,
       "kind": "bring_l_obj",
       "name": "Веселый праздник: СВТ-40[Q][10]",
-      "start": "Солдаты находятся на север отсюда. Люшер укажет тебе путь!<Br><Br><b>Задача:</b> собрать 120 жетонов Патрульных Магриба.<Br><Br><b>Внимание!!! Задание рассчитано на группу игроков. Одинокого неподготовленного путника ждут неприятные сюрпризы.</b>",
+      "start": "Принеси мне 120 жетонов солдат Магриба, и я помогу тебе оружием.",
       "notfinish": "Только поспеши до окончания фестиваля, а то я боюсь, что не успею.",
       "finish": "Ура, жетоны! Пойду расскажу мастерам, что я прошел испытание! Но сначала надо их выбросить, а то мастера не поверят моему рассказу.",
-      "give": [],
-      "take": [],
+      "give": [103],
+      "take": [103],
       "objs": [
-        {"obj": 286, "num": 120, "mobs": [301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311], "drop": 1.0}
+        {"obj": 286, "num": 120}
       ],
       "rew_obj": [25851],
       "num_rew_obj": [1],
@@ -7310,21 +7313,22 @@
       "level": 8,
       "q_type": 0,
       "need_quest": 223,
-      "loc": 49096377,
+      "loc": 49047203,
       "finish_loc": 49047203,
-      "why": "SWITCHED OFF (give/take []) until the gun has its numbers: 25851 has no item record -- no wiki table and no hand-made one -- so the server would hand over items.designed_info's default frame, a tier-1 pistol on 9 mm (clip 8, damage 12-26, no skill needed) under a Винтовка's name. Give it back to Джо (103) once the type has a record; server/test_halfa_city.py asks for exactly that. RECOVERED texts (47346 name, 47347 start 'собрать 120 жетонов Патрульных Магриба', 47338 and 47339 shared, stored once) and reward (25851, the name's [Q] gun, the file's own (Q) family -- not premium), DESIGNED drop and one-off. 286 «Жетон Магриба» (Magrib_tokens) from the Магриб soldiers of the camp north-east of town (85, 87: 301-311), a slot drop, certain, while the quest is short of them ('рассчитано на группу'). After 223."
+      "why": "RECOVERED original texts 47340-47349, native Q object 25851, and archived original-game Wiki article «СВТ-40» (revision 11119). Owner 2026-12-03: restore other-weapon exchanges for transferable patrol token 286. Джо (103), оазис Вади-Хальфы, after 223; 120 ordinary tokens for one native gun. Source combat modes, calibre, shooting requirement, clip, wear, weight and catalogue price are restored in items_wiki.json by direct original-type name mapping. Existing one-off and level-8 admission retained; no additional camp quest drop or premium status. Festival personal-token quest 224 is separate.",
+      "own_texts": ["start"]
     },
     {
       "type": 229,
       "kind": "bring_l_obj",
       "name": "Веселый праздник: Valmet M76F[Q][14]",
-      "start": "Солдаты находятся на север отсюда. Люшер укажет тебе путь!<Br><Br><b>Задача:</b> собрать 150 жетонов Патрульных Магриба.<Br><Br><b>Внимание!!! Задание рассчитано на группу игроков. Одинокого неподготовленного путника ждут неприятные сюрпризы.</b>",
+      "start": "Принеси мне 150 жетонов солдат Магриба, и я помогу тебе оружием.",
       "notfinish": "Только поспеши до окончания фестиваля, а то я боюсь, что не успею.",
       "finish": "Ура, жетоны! Пойду расскажу мастерам, что я прошел испытание! Но сначала надо их выбросить, а то мастера не поверят моему рассказу.",
-      "give": [],
-      "take": [],
+      "give": [103],
+      "take": [103],
       "objs": [
-        {"obj": 286, "num": 150, "mobs": [301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311], "drop": 1.0}
+        {"obj": 286, "num": 150}
       ],
       "rew_obj": [25335],
       "num_rew_obj": [1],
@@ -7334,9 +7338,10 @@
       "level": 8,
       "q_type": 0,
       "need_quest": 223,
-      "loc": 49096377,
+      "loc": 49047203,
       "finish_loc": 49047203,
-      "why": "SWITCHED OFF (give/take []) until the gun has its numbers: 25335 has no item record -- no wiki table and no hand-made one -- so the server would hand over items.designed_info's default frame, a tier-1 pistol on 9 mm (clip 8, damage 12-26, no skill needed) under a Автомат's name. Give it back to Джо (103) once the type has a record; server/test_halfa_city.py asks for exactly that. RECOVERED texts (47348 name, 47349 start 'собрать 150 жетонов Патрульных Магриба', 47338 and 47339 shared, stored once) and reward (25335, the name's [Q] gun, the file's own (Q) family -- not premium), DESIGNED drop and one-off. 286 «Жетон Магриба» (Magrib_tokens) from the Магриб soldiers of the camp north-east of town (85, 87: 301-311), a slot drop, certain, while the quest is short of them ('рассчитано на группу'). After 223."
+      "why": "RECOVERED original texts 47340-47349, native Q object 25335, and archived original-game Wiki article «Valmet M76F» (revision 11258). Owner 2026-12-03: restore other-weapon exchanges for transferable patrol token 286. Джо (103), оазис Вади-Хальфы, after 223; 150 ordinary tokens for one native gun. Source combat modes, calibre, shooting requirement, clip, wear, weight and catalogue price are restored in items_wiki.json by direct original-type name mapping. Existing one-off and level-8 admission retained; no additional camp quest drop or premium status. Festival personal-token quest 224 is separate.",
+      "own_texts": ["start"]
     },
     {
       "type": 230,
@@ -7400,7 +7405,7 @@
       ],
       "rew_obj": [],
       "num_rew_obj": [],
-      "rew_afro": 1000,
+      "rew_afro": 75000,
       "rew_gold": 0,
       "repeatable": 0,
       "level": 0,
@@ -7408,7 +7413,7 @@
       "need_quest": 231,
       "loc": 48883391,
       "finish_loc": 48883391,
-      "why": "RECOVERED texts (47355-47358: 'собрать четыре части журнала') and things (416-419 Magazine_Chapter_1..4, «Первая ... Четвертая часть журнала»), DESIGNED money. The four parts, each put together from four pages by 233-236. 1000 afro. After 231."
+      "why": "RECOVERED texts (47355-47358: 'собрать четыре части журнала') and things (416-419 Magazine_Chapter_1..4, «Первая ... Четвертая часть журнала»). The four parts are assembled from four pages each by 233-236, in order. OWNER APPROVED 2026-12-03: 75 000 afro for handing in the whole journal after 231; final remains once per character. Assembly services remain repeatable so lost parts can be collected again."
     },
     {
       "type": 233,
@@ -12880,7 +12885,7 @@
       "holders": "wh_dn_sever",
       "level": 12,
       "q_type": 0,
-      "why": "RECOVERED texts and pay, DESIGNED workings, as Вади-Хальфа's 765-767 (the owner's «и потом сделай донголу тоже», 2026-10-13; the plan's decision 25): the money box of the Северный склад (6827, «Ящик с деньгами<Br>Северный склад», location 113), «Патроны и афро владельцам склада (Бж.)» №0000768 (texts.xml 26363 name, 26367 start: «патроны и 24000 афро»), the series' second of the [12] pair -- the levels of its bosses [8, 8, 12, 12, 16, 16, 17, 22] give 765-767 to Вади-Хальфа and 768-770 to Донгола, whose three warehouses' masters are [12], [16] and [16] (9613-9615) and whose labels L323-L325 say «Захват возможен игроками 12/16/16 уровня». Less the tier and the hint of residence and citizenship (own_texts). 50 rounds of «5.56х45мм НАТО $КС» (6097), DESIGNED, the cheapest round of the band's machine guns and assault rifles. Only between 19:00 and 20:00 (data/schedule.json wh_box, the labels' «Дележ добычи с 19:00 до 20:00»), at the site's level, to a member of the clan holding wh_dn_sever for a day at least, one character of an account a day (holders; holdings.box_refusal). A service outside the daily limit, once a day (per_day 1, the original's)."
+      "why": "RECOVERED texts and pay, DESIGNED workings, as Вади-Хальфа's 765-767 (the owner's «и потом сделай донголу тоже», 2026-10-13; the plan's decision 25): the money box of the Северный склад (6827, «Ящик с деньгами<Br>Северный склад», location 113), «Патроны и афро владельцам склада (Бж.)» №0000768 (texts.xml 26363 name, 26367 start: «патроны и 24000 афро»), the series' second of the [12] pair -- the levels of its bosses [8, 8, 12, 12, 16, 16, 17, 22] give 765-767 to Вади-Хальфа and 768-770 to Донгола, whose three warehouses' masters are [12], [16] and [16] (9613-9615) and whose labels L323-L325 say «Захват возможен игроками 12/16/16 уровня». Less the tier and the hint of residence and citizenship (own_texts). 50 rounds of «5.56х45мм НАТО $КС» (6097), DESIGNED, the cheapest round of the band's machine guns and assault rifles. Owner update 2026-12-03: only between 19:00 and 19:15 Moscow time (data/schedule.json wh_box_dn), at the site's level, to a member of the clan holding wh_dn_sever for a day at least, one character of an account a day (holders; holdings.box_refusal). A service outside the daily limit, once a day (per_day 1, the original's)."
     },
     {
       "type": 769,
@@ -12906,7 +12911,7 @@
       "holders": "wh_dn_vostok",
       "level": 16,
       "q_type": 0,
-      "why": "RECOVERED texts and pay, DESIGNED workings, as Вади-Хальфа's 765-767 (the owner's «и потом сделай донголу тоже», 2026-10-13; the plan's decision 25): the money box of the Восточный склад (6828, «Ящик с деньгами<Br>Восточный склад», location 114), «Патроны и афро владельцам склада (Бж.)» №0000769 (texts.xml 26363 name, 26368 start: «патроны и 32000 афро»), the series' first of the [16] pair -- the levels of its bosses [8, 8, 12, 12, 16, 16, 17, 22] give 765-767 to Вади-Хальфа and 768-770 to Донгола, whose three warehouses' masters are [12], [16] and [16] (9613-9615) and whose labels L323-L325 say «Захват возможен игроками 12/16/16 уровня». Less the tier and the hint of residence and citizenship (own_texts). 50 rounds of «5.56х45мм НАТО $КС» (6097), DESIGNED, the cheapest round of the band's machine guns and assault rifles. Only between 19:00 and 20:00 (data/schedule.json wh_box, the labels' «Дележ добычи с 19:00 до 20:00»), at the site's level, to a member of the clan holding wh_dn_vostok for a day at least, one character of an account a day (holders; holdings.box_refusal). A service outside the daily limit, once a day (per_day 1, the original's)."
+      "why": "RECOVERED texts and pay, DESIGNED workings, as Вади-Хальфа's 765-767 (the owner's «и потом сделай донголу тоже», 2026-10-13; the plan's decision 25): the money box of the Восточный склад (6828, «Ящик с деньгами<Br>Восточный склад», location 114), «Патроны и афро владельцам склада (Бж.)» №0000769 (texts.xml 26363 name, 26368 start: «патроны и 32000 афро»), the series' first of the [16] pair -- the levels of its bosses [8, 8, 12, 12, 16, 16, 17, 22] give 765-767 to Вади-Хальфа and 768-770 to Донгола, whose three warehouses' masters are [12], [16] and [16] (9613-9615) and whose labels L323-L325 say «Захват возможен игроками 12/16/16 уровня». Less the tier and the hint of residence and citizenship (own_texts). 50 rounds of «5.56х45мм НАТО $КС» (6097), DESIGNED, the cheapest round of the band's machine guns and assault rifles. Owner update 2026-12-03: only between 19:00 and 19:15 Moscow time (data/schedule.json wh_box_dn), at the site's level, to a member of the clan holding wh_dn_vostok for a day at least, one character of an account a day (holders; holdings.box_refusal). A service outside the daily limit, once a day (per_day 1, the original's)."
     },
     {
       "type": 770,
@@ -12932,7 +12937,7 @@
       "holders": "wh_dn_ug",
       "level": 16,
       "q_type": 0,
-      "why": "RECOVERED texts and pay, DESIGNED workings, as Вади-Хальфа's 765-767 (the owner's «и потом сделай донголу тоже», 2026-10-13; the plan's decision 25): the money box of the Южный склад (6829, «Ящик с деньгами<Br>Южный склад», location 112), «Патроны и афро владельцам склада (Бж.)» №0000770 (texts.xml 26363 name, 26369 start: «патроны и 32000 афро»), the series' second of the [16] pair -- the levels of its bosses [8, 8, 12, 12, 16, 16, 17, 22] give 765-767 to Вади-Хальфа and 768-770 to Донгола, whose three warehouses' masters are [12], [16] and [16] (9613-9615) and whose labels L323-L325 say «Захват возможен игроками 12/16/16 уровня». Less the tier and the hint of residence and citizenship (own_texts). 50 rounds of «5.56х45мм НАТО $КС» (6097), DESIGNED, the cheapest round of the band's machine guns and assault rifles. Only between 19:00 and 20:00 (data/schedule.json wh_box, the labels' «Дележ добычи с 19:00 до 20:00»), at the site's level, to a member of the clan holding wh_dn_ug for a day at least, one character of an account a day (holders; holdings.box_refusal). A service outside the daily limit, once a day (per_day 1, the original's)."
+      "why": "RECOVERED texts and pay, DESIGNED workings, as Вади-Хальфа's 765-767 (the owner's «и потом сделай донголу тоже», 2026-10-13; the plan's decision 25): the money box of the Южный склад (6829, «Ящик с деньгами<Br>Южный склад», location 112), «Патроны и афро владельцам склада (Бж.)» №0000770 (texts.xml 26363 name, 26369 start: «патроны и 32000 афро»), the series' second of the [16] pair -- the levels of its bosses [8, 8, 12, 12, 16, 16, 17, 22] give 765-767 to Вади-Хальфа and 768-770 to Донгола, whose three warehouses' masters are [12], [16] and [16] (9613-9615) and whose labels L323-L325 say «Захват возможен игроками 12/16/16 уровня». Less the tier and the hint of residence and citizenship (own_texts). 50 rounds of «5.56х45мм НАТО $КС» (6097), DESIGNED, the cheapest round of the band's machine guns and assault rifles. Owner update 2026-12-03: only between 19:00 and 19:15 Moscow time (data/schedule.json wh_box_dn), at the site's level, to a member of the clan holding wh_dn_ug for a day at least, one character of an account a day (holders; holdings.box_refusal). A service outside the daily limit, once a day (per_day 1, the original's)."
     },
     {
       "type": 771,
@@ -16175,6 +16180,157 @@
       "finish_loc": 48899775,
       "why": "Owner 2026-12-02: separate targeted Zuberi map purchase, 0.50 G. Same existing sellers and shovel; split from250 to leave unrelated Conductor maps at their previous0.20 G. The free four-boss-fragment route256 is unchanged.",
       "own_texts": ["name", "start"]
+    },
+    {
+      "type": 18205,
+      "kind": "del_obj",
+      "name": "Войти в бункер",
+      "start": "Войти в бункер? Вход доступен только участникам клана, оплатившего аренду этой базы.",
+      "notfinish": "Подойди к переходу.",
+      "finish": "Можно проходить.",
+      "own_texts": ["name", "start", "notfinish", "finish"],
+      "give": [5275],
+      "take": [5275],
+      "obj": 0,
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "rew_loc": 1,
+      "repeatable": 1,
+      "service": true,
+      "level": 0,
+      "q_type": 0,
+      "why": "Owner-approved 2026-12-03 Wadi Halfa base: native passage/weekly treasury service, same payment and ownership rules as Dongola. Capture requires three living clan contributors level8–12.",
+      "loc": 1444,
+      "finish_loc": 1444
+    },
+    {
+      "type": 18206,
+      "kind": "del_obj",
+      "name": "Подняться на поверхность",
+      "start": "Подняться на поверхность?",
+      "notfinish": "Подойди к переходу.",
+      "finish": "Можно проходить.",
+      "own_texts": ["name", "start", "notfinish", "finish"],
+      "give": [689],
+      "take": [689],
+      "obj": 0,
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "rew_loc": 1,
+      "repeatable": 1,
+      "service": true,
+      "level": 0,
+      "q_type": 0,
+      "why": "Owner-approved 2026-12-03 Wadi Halfa base: native passage/weekly treasury service, same payment and ownership rules as Dongola. Capture requires three living clan contributors level8–12.",
+      "loc": 1445,
+      "finish_loc": 1445
+    },
+    {
+      "type": 18212,
+      "kind": "del_obj",
+      "name": "Оплатить аренду клановой базы из казны",
+      "start": "Захват: суббота, 20:00-21:00 по Москве. Хозяин и три телохранителя появляются по таймеру; зачищать часовых заранее не нужно. Для захвата нужны три живых соклановца 8–12 в комнате хозяина при его смерти; каждый должен нанести ему урон. Базу получает только клан добившего хозяина, если его участники выполнили эти условия. После захвата глава или участник с правом расходовать афро из казны берёт и сдаёт это задание у флага до 21:15 по Москве. Аренда оплачивается из казны один раз на весь клан: 1 500 000 афро. До оплаты вход в бункер и его услуги закрыты. После оплаты все текущие соклановцы получают доступ и льготы до следующей субботы, 19:55; выйти можно всегда. Повторная сдача и автоматическое продление невозможны: нужен новый захват. Один клан может владеть одной базой; склады не учитываются. Между битвами десять обычных охранников возрождаются через пять минут; во время захвата повторных волн нет. Пока хозяин жив в период захвата, персонажи выше 12-го уровня не могут войти на базу.",
+      "notfinish": "Захватите базу в этой недельной битве и пополните казну клана.",
+      "finish": "Оплатить 1 500 000 афро из казны клана.",
+      "own_texts": ["name", "start", "notfinish", "finish"],
+      "give": [4428],
+      "take": [4428],
+      "obj": 0,
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "repeatable": 1,
+      "service": true,
+      "level": 0,
+      "q_type": 0,
+      "why": "Owner-approved 2026-12-03 Wadi Halfa base: native passage/weekly treasury service, same payment and ownership rules as Dongola. Capture requires three living clan contributors level8–12."
+    },
+    {
+      "type": 18446,
+      "kind": "del_obj",
+      "name": "Вернуться в сад",
+      "start": "<i>Вы направляетесь к садовым воротам.</i><Br><Br><b>Задача:</b> Вернуться в сад.",
+      "notfinish": "",
+      "finish": "<i>Вы проходите через садовые ворота.</i>",
+      "give": [1415],
+      "take": [1415],
+      "obj": 0,
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "rew_loc": 1,
+      "repeatable": 1,
+      "service": true,
+      "level": 8,
+      "q_type": 0,
+      "need_quest": 456,
+      "why": "Recovery passage: after the original one-time story passage, return through the same garden gate without replaying experience, items, money or story completion. Native geometry and prerequisites are retained."
+    },
+    {
+      "type": 18447,
+      "kind": "del_obj",
+      "name": "Покинуть сад",
+      "start": "<i>Вы направляетесь к садовым воротам.</i><Br><Br><b>Задача:</b> Покинуть сад.",
+      "notfinish": "",
+      "finish": "<i>Вы проходите через садовые ворота.</i>",
+      "give": [1395],
+      "take": [1395],
+      "obj": 0,
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "rew_loc": 1,
+      "repeatable": 1,
+      "service": true,
+      "level": 8,
+      "q_type": 0,
+      "need_quest": 458,
+      "why": "Recovery passage: after the original one-time story passage, return through the same garden gate without replaying experience, items, money or story completion. Native geometry and prerequisites are retained."
+    },
+    {
+      "type": 18448,
+      "kind": "del_obj",
+      "name": "Вернуться к месту засады",
+      "start": "<i>Вы возвращаетесь к месту засады.</i><Br><Br><b>Задача:</b> Вернуться к месту засады.",
+      "notfinish": "",
+      "finish": "<i>Вы продолжаете путь.</i>",
+      "give": [1415],
+      "take": [1415],
+      "obj": 0,
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "rew_loc": 1,
+      "repeatable": 1,
+      "service": true,
+      "level": 8,
+      "q_type": 0,
+      "need_quest": 460,
+      "why": "Recovery passage: continue the mine ambush after the original one-time journey without replaying money, items, experience or story completion. Same native route geometry as the original story step."
+    },
+    {
+      "type": 18449,
+      "kind": "del_obj",
+      "name": "Покинуть место засады",
+      "start": "<i>Вы готовы продолжить путь.</i><Br><Br><b>Задача:</b> Покинуть место засады.",
+      "notfinish": "",
+      "finish": "<i>Вы продолжаете путь.</i>",
+      "give": [1417],
+      "take": [1417],
+      "obj": 0,
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "rew_loc": 1,
+      "repeatable": 1,
+      "service": true,
+      "level": 8,
+      "q_type": 0,
+      "need_quest": 461,
+      "why": "Recovery passage: continue the mine ambush after the original one-time journey without replaying money, items, experience or story completion. Same native route geometry as the original story step."
     }
   ]
 }

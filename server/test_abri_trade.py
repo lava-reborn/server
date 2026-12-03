@@ -258,11 +258,11 @@ check("Фрея Каплан's 24 gifts, her article's order: gift_kid_1..10, gi
       + [("gift_%d" % k, w) for k, w in zip(range(4), GIFT_WORDS[20:])])
 check("  ..each at its article's price, afro or gold alone", [price(t) for t in GIFTS],
       GIFT_PRICES)
-check("  ..each the articles' trinket: 1-1 damage, 30 000 wear, 100 g, no exchange, 5 AP a"
-      " strike (data/coldarm_manual.json), never the designed frame's weapon",
+check("  ..each the articles' trinket: 1-1 damage, 30 000 wear, 100 g, no exchange,"
+      " with the approved zero-AP player strike, never the designed frame's weapon",
       sorted({(p["h_damage_min"], p["h_damage_max"], p["st_damage_min"], p["st_damage_max"],
                p["max_break_abs"], p["weight"], p["exchang"], p["strike_cost"])
-              for p in map(items.params_of, GIFTS)}), [(1, 1, 1, 1, 30000, 100, 0, 5)])
+              for p in map(items.params_of, GIFTS)}), [(1, 1, 1, 1, 30000, 100, 0, 0)])
 check("  ..the three postcards one «Открытка» with three verses, the shell amulet and the"
       " perfume named by the rows of their words (1269, 766)",
       ([orig(t) for t in (4350, 4351, 4352)], orig(4344), orig(4347)),

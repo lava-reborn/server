@@ -351,7 +351,7 @@ class Rooms:
         self.ids = ids or IdAllocator()
         self.rooms = {}
 
-    def get(self, key):
+    def get(self, key, *, restore_caravan=True):
         room = self.rooms.get(key)
         if room is None:
             loc_id = key[0] if isinstance(key, tuple) else key
@@ -360,7 +360,7 @@ class Rooms:
             import transmutation
             transmutation.prepare_room(room, self.ids)
         manager = getattr(self, 'caravans', None)
-        if manager is not None:
+        if manager is not None and restore_caravan:
             manager.restore_room(room)
         return room
 

@@ -750,7 +750,7 @@ class ReleaseCatalogue(unittest.TestCase):
         self.assertFalse(manager.today)
         self.assertFalse(manager.rooms.rooms)
 
-    def test_collectible_svd_damage_is_capped_at_five_percent_over_matching_gold_rifle(self):
+    def test_collectible_svd_damage_matches_approved_five_percent_rounding(self):
         references = {7065: 25756, 7066: 25785, 7067: 25804, 7068: 25820, 7069: 25836}
         sources = {t for t, (root, name) in items.catalogue().items()
                    if root == items.FIRE_ARM and name.startswith('lamantin_rifle_')}
@@ -762,14 +762,18 @@ class ReleaseCatalogue(unittest.TestCase):
                 self.assertGreater(gold['g_cost'], 0)
                 self.assertEqual(current['fire_mods'], gold['fire_mods'])
                 for field in ('h_damage_min', 'h_damage_max', 'st_damage_min', 'st_damage_max'):
-                    expected = [value * 105 // 100 for value in gold[field]]
-                    if source in (7065, 7066, 7067):
-                        # Only released <=17 weapons are restored in this change.
-                        expected = [min(original, limit) for original, limit
-                                    in zip(items.wiki()[source][field], expected)]
+                    released = source in (7065, 7066, 7067)
+                    # The archived-weapon restoration gives released SVDs
+                    # exactly +5% over plain G, rounded half up. Older raw
+                    # wiki values are not an additional cap on that approval.
+                    expected = [(value * 105 + (50 if released else 0)) // 100
+                                for value in gold[field]]
                     self.assertEqual(current[field], expected)
                     for actual, base in zip(current[field], gold[field]):
-                        self.assertLessEqual(actual * 100, base * 105)
+                        if released:
+                            self.assertLessEqual(abs(actual * 100 - base * 105), 50)
+                        else:
+                            self.assertLessEqual(actual * 100, base * 105)
                         self.assertGreaterEqual(actual, base)
 
     def test_collectible_svd_handling_and_original_range_frames_are_preserved(self):

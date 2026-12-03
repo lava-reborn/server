@@ -98,7 +98,7 @@ class QuestRecovery(unittest.IsolatedAsyncioTestCase):
             self.assertNotEqual(self.finish(qid), [0])
         before = self.store.money(self.cid)
         self.assertEqual(self.finish(final), [0])
-        self.assertEqual(self.store.money(self.cid), (before[0] + 1000, before[1]))
+        self.assertEqual(self.store.money(self.cid), (before[0] + 75000, before[1]))
         self.assertFalse(any(t in self.s.inv.bag_pieces() for t in range(416, 420)))
         self.assertNotEqual(self.finish(final), [0])
 
