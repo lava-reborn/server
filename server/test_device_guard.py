@@ -288,6 +288,47 @@ class DeviceGuardCases(unittest.IsolatedAsyncioTestCase):
             capture_output=True, text=True, env=env, check=False)
         self.assertEqual(removed.returncode, 0, removed.stderr)
 
+    async def test_direct_flash_refusal_sends_kickban_while_gateway_omits_it(self):
+        self._register_with_char("alice", "Alice")
+        self._register_with_char("bob", "Bob")
+        self.store.register("carol", "secret")
+
+        # Alice enters through the web gateway on 203.0.113.10.
+        alice_web = self._enter("alice", ("172.17.0.2", 50080),
+                                hello_extra={"client_ip": "203.0.113.10", "device": DEV_A})
+        self.assertFalse(alice_web.closed)
+        self.assertTrue(alice_web.via_gateway)
+
+        # Direct Flash client for Bob on the same IP gets both sessionBlocked and kickban.
+        bob_flash = self._enter("bob", ("203.0.113.10", 50081))
+        self.assertTrue(bob_flash.closed)
+        self.assertFalse(bob_flash.via_gateway)
+        self.assertIn(("sessionBlocked", {"reason": "device_in_use"}), bob_flash.writer.frames)
+        kick_frames = [p for cmd, p in bob_flash.writer.frames if cmd == "kickban"]
+        self.assertEqual(len(kick_frames), 1)
+        self.assertEqual(kick_frames[0]["seconds"], 0)
+        self.assertIn("другой аккаунт", kick_frames[0]["reason"])
+
+        # Direct Flash actPlayer refusal also includes kickban.
+        carol_flash = self._connect(("203.0.113.10", 50082))
+        carol_flash.handle("hello", {"minor": 2, "major": 0})
+        carol_flash.handle("login", {"hash": accounts.credential("carol", "secret")})
+        carol_flash.handle("newPers", {"res": 1, "sex": 0, "name": "Carol"})
+        carol_flash.writer.frames.clear()
+        carol_flash.handle("actPlayer", {})
+        self.assertTrue(carol_flash.closed)
+        self.assertIn(("cmdAck", {"res": 4}), carol_flash.writer.frames)
+        self.assertIn(("sessionBlocked", {"reason": "device_in_use"}), carol_flash.writer.frames)
+        self.assertTrue(any(cmd == "kickban" for cmd, _ in carol_flash.writer.frames))
+
+        # WebSocket gateway client gets sessionBlocked only (no kickban to shadow WS 4002).
+        bob_web = self._enter("bob", ("172.17.0.2", 50083),
+                              hello_extra={"client_ip": "203.0.113.10", "device": DEV_B})
+        self.assertTrue(bob_web.closed)
+        self.assertTrue(bob_web.via_gateway)
+        self.assertIn(("sessionBlocked", {"reason": "device_in_use"}), bob_web.writer.frames)
+        self.assertFalse(any(cmd == "kickban" for cmd, _ in bob_web.writer.frames))
+
 
 if __name__ == "__main__":
     run_cases(DeviceGuardCases)

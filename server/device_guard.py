@@ -152,6 +152,15 @@ class Policy:
             whitelist_logins=wl_logins,
         )
 
+    def is_gateway_hello(self, raw_peer_ip, params):
+        """True when hello carried trusted gateway identity (WebSocket client)."""
+        if not raw_peer_ip or not _ip_in_networks(raw_peer_ip, self.trusted_gateways):
+            return False
+        if not isinstance(params, dict):
+            return False
+        return (normalize_ip(params.get("client_ip")) is not None
+                or is_valid_device_id(params.get("device")))
+
     def resolve_hello(self, raw_peer_ip, params):
         """Return (effective_ip, device_id) from a hello frame.
 
