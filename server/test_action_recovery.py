@@ -226,6 +226,8 @@ class ActionRecovery(unittest.IsolatedAsyncioTestCase):
         self.a.char.set_skill(combat.progression.MELEE, 17)
         self.a.char.set_spec(1, 3)
         blade = self.a.inv.create(6241, slot=inventory.PRIMARY)
+        cost = items.params_of(6241)['strike_cost']
+        self.assertGreater(cost, 0)
         self.b.pos = 1
         request = dict(obj=inventory.oid_of(blade), target='1%08x' % self.b.pid)
         clock = 100.0
@@ -250,7 +252,7 @@ class ActionRecovery(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(combat.Fighter.recovering(self.a.combat))
                 self.a.combat.use_fire(request)
                 self.assertIsNone(self.a.combat.strike)
-            self.assertEqual(self.a.combat.ap, before)
+            self.assertEqual(self.a.combat.ap, before - cost)
             self.assertEqual(self.case.store.item(blade['uniq'])['brk'], worn - 1)
             clock = self.a.combat.recovery_until
             self.assertAlmostEqual(clock - deadline, .240)

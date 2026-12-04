@@ -197,6 +197,7 @@ class MansionRoute(unittest.IsolatedAsyncioTestCase):
 
     async def test_optional_legacy_lockpick_source_is_half_and_exit_does_not_gate_main(self):
         self.visit(671, 1262)
+        self.checkpoint(451)
         qid = self.accept(452, 1262)
         self.assertNotEqual(self.finish(qid, 1262), [0])
         wanted = quests.wanted_things(self.store, self.s.char_id, {})

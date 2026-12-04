@@ -170,10 +170,20 @@ def launcher_ok(value):
     return True
 
 
+_CARAVAN_SPELLING = re.compile(r"\bкорован", re.IGNORECASE)
+
+
+def _caravan_spelling(match):
+    word = match.group()
+    return 'КАРАВАН' if word.isupper() else ('Караван' if word[0].isupper() else 'караван')
+
+
 def clean(text):
     """The fixes every string gets, whatever it names."""
     if not text:
         return text
+    # Normalize player-facing prose while retaining raw archive identities.
+    text = _CARAVAN_SPELLING.sub(_caravan_spelling, text)
     text = text.replace("%sex??", "%sex?")
     text = text.replace('\\"', '"')
     text = safe_tags(text)

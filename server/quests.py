@@ -459,6 +459,9 @@ RECOVERABLE_STEPS = (
 )
 RECOVERABLE_CONSUMERS = frozenset(c for _p, cs, _t in RECOVERABLE_STEPS for c in cs)
 RECOVERABLE_TYPES = frozenset(t for _p, _cs, t in RECOVERABLE_STEPS)
+# These retained instances already prove old progress in recover_cinema()
+# and accounts.preserve_maghrib_festival(). Fresh offers still need history.
+LEGACY_ACTIVE_PREREQUISITES = frozenset((212, 213, 214, 216, 217, 18400))
 BOER_ROUTES = {4193 + i: (889 + i, 893 + i) for i in range(4)}
 BOER_RECOVERY_SERVICES = {18430 + i: 4193 + i for i in range(4)}
 
@@ -866,9 +869,10 @@ class Quest:
             ([("obj", self.obj)] if self.obj else []) + \
             [("objs", t) for t, _n, _mobs in self.objs]
 
-    def prerequisites_met(self, done):
-        """Whether the chain lets this quest be offered; done(type) answers
-        whether this character has handed that type in."""
+    def prerequisites_met(self, done, *, carried=False):
+        """Declared history gates, also checked for saved active instances."""
+        if carried and self.type in LEGACY_ACTIVE_PREREQUISITES:
+            return True
         return all(done(t) for t in self.need_all) and \
             (not self.need_any or any(done(t) for t in self.need_any))
 

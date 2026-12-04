@@ -106,7 +106,14 @@ class ReleaseQuests(unittest.TestCase):
 
     def test_lockpicks_are_optional_repeatable_exit_and_commit_before_way(self):
         self.at(671,1262)
-        qid=self.take(452,1262)
+        quest=quests.get(452)
+        self.assertFalse(self.s.quest_available(quest))
+        # A saved premature journal cannot bypass the admission receipt.
+        qid=self.store.take_quest(self.cid,452,quest.fresh_progress(),False)
+        self.assertEqual(self.hand_in(qid),[server.RES_NOT_AVAILABLE])
+        self.assertIsNotNone(self.store.quest(qid))
+        self.done(451)
+        self.assertTrue(self.s.quest_available(quest))
         self.assertEqual(self.hand_in(qid),[server.RES_NOT_READY])
         self.assertEqual(self.moves,[])
         self.give(3770)

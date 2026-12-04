@@ -173,7 +173,7 @@ def prepare(sources):
     frames = {}
     prices = {}
     for source, target in copies.items():
-        command, base = items.static_info(source, player_blade_cost=False)
+        command, base = items.static_info(source)
         from training import balance as training_balance
         base = training_balance.before_release(source, copy.deepcopy(base))
         from training import legacy as training_legacy
@@ -203,7 +203,7 @@ def prepare(sources):
     roots = {target: table[source][0] for source, target in copies.items()}
     prototype_sources = {}
     for target, record in prototypes.items():
-        command, base = items.static_info(record['base'], player_blade_cost=False)
+        command, base = items.static_info(record['base'])
         params = copy.deepcopy(base)
         definition = record['data']
         for field in FIELDS | {'need_skills_m', 'need_skills', 'need_specs_m', 'need_specs', 'comp_array', 'cost', 'g_cost'}:

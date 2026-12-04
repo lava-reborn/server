@@ -2974,12 +2974,76 @@ def fn_action_use_ack():
     # Only one command remains in flight; after its ack the player may
     # replace the delayed effect instead of waiting for the old shot.
     a.var("this").push("coolDownBlock", False).op("setmember")
+    # A refused swing cannot leave its target-specific AP exception armed.
+    a.var("obj").member("param", "res").op("not").iftrue("out")
+    a.var("this").push("__camelAPFree", False).op("setmember")
+    a.var("this").push("__camelAPItem", UNDEF).op("setmember")
+    a.label("out")
+    return a
+
+
+def fn_camel_mob_info():
+    """Refresh the explicit server combat rule, independently of mob artwork."""
+    a = Asm()
+    a.var("obj").push(1).var("this").push("__camelMobInfoOrig").op("callmethod").op("pop")
+    a.var("this").push("freeMeleeTarget").var("obj").member("param", "free_melee").push(1).op("equals2").op("setmember")
+    return a
+
+
+def fn_camel_strike():
+    """Keep the free camel swing local to one accepted cold-weapon request."""
+    a = Asm()
+    a.push("blocked").var("this").member("coolDownBlock").op("definelocal")
+    a.var("this").push("__camelStrikeFree", False).op("setmember")
+    a.var("targetType").push(1).op("equals2").op("not").iftrue("original")
+    a.push("item").var("this").member("gamer", "equipment", "primaryItem").op("definelocal")
+    a.var("item").op("not").iftrue("original")
+    # PersEquip's bare fist is also a MeleeWeapon, but has root FIST=-1.
+    a.var("item").member("rootID").var("_global").member("lol", "core", "objects", "Item", "COLD_ARM").op("equals2").op("not").iftrue("original")
+    a.var("item").member("__className").push("MeleeWeapon").op("equals2").op("not").iftrue("original")
+    a.push("master").push(0).var("_global").member("lol", "core", "Master").push("getInstance").op("callmethod").op("definelocal")
+    a.push("victim").var("target").push(1).var("master").push("getPlayer").op("callmethod").op("definelocal")
+    a.var("victim").member("isMob").op("not").iftrue("original")
+    a.var("victim").member("freeMeleeTarget").op("not").iftrue("original")
+    a.var("this").push("__camelStrikeFree", True).op("setmember")
+    a.label("original")
+    a.var("target").var("targetType").push(2).var("this").push("__camelStrikeOrig").op("callmethod").op("pop")
+    # Native useItem sets this latch only after XMC.Send accepts the request.
+    # Do not replace the cost of a previous swing on a blocked/failed send.
+    a.var("blocked").iftrue("out")
+    a.var("this").member("coolDownBlock").op("not").iftrue("out")
+    a.var("this").push("__camelAPFree").var("this").member("__camelStrikeFree").op("setmember")
+    a.var("this").push("__camelAPItem").var("this").member("__usedItem").op("setmember")
+    a.label("out")
+    a.var("this").push("__camelStrikeFree", False).op("setmember")
+    return a
+
+
+def fn_camel_release_ap():
+    """The hit/miss consumes one saved exception, never the next action's AP."""
+    a = Asm()
+    a.var("this").member("__camelAPFree").op("not").iftrue("original")
+    a.var("this").member("useType").var("_global").member("lol", "core", "objects", "Item", "FIRE").op("equals2").op("not").iftrue("original")
+    a.var("this").member("__usedItem").var("this").member("__camelAPItem").op("equals2").op("not").iftrue("original")
+    a.var("this").push("__camelAPFree", False).op("setmember")
+    a.var("this").push("__camelAPItem", UNDEF).op("setmember")
+    a.var("this").push("penaltyAP", 1).op("setmember")
+    a.push(True).iftrue("out")
+    a.label("original")
+    a.var("this").push("__camelAPFree", False).op("setmember")
+    a.var("this").push("__camelAPItem", UNDEF).op("setmember")
+    a.push(0).var("this").push("__camelReleaseAPOrig").op("callmethod").op("pop")
+    a.label("out")
     return a
 
 
 def fn_medicine_can_use():
-    """Check the medicine's AP, not the primary weapon's unrelated cost."""
+    """Check the accepted action's AP without changing global item costs."""
     a = Asm()
+    a.var("this").member("__camelStrikeFree").op("not").iftrue("medicine_check")
+    a.var("this").member("useType").var("_global").member("lol", "core", "objects", "Item", "FIRE").op("equals2").op("not").iftrue("medicine_check")
+    a.push(True).op("return")
+    a.label("medicine_check")
     a.push("item").var("this").member("__usedItem").op("definelocal")
     a.var("item").op("not").iftrue("original")
     a.var("item").member("rootID").var("_global").member("lol", "core", "objects", "Item", "HEAL_ITEM").op("equals2").op("not").iftrue("original")
@@ -3074,6 +3138,12 @@ def injected(training=None):
          ("obj",), fn_action_use_ack()),
         (("core", "objects", "ItemActivator"), "canUse", "__medicineCanUseOrig",
          (), fn_medicine_can_use()),
+        (("core", "player", "Mob"), "userInfo", "__camelMobInfoOrig",
+         ("obj",), fn_camel_mob_info()),
+        (("core", "objects", "ItemActivator"), "strike", "__camelStrikeOrig",
+         ("targetType", "target"), fn_camel_strike()),
+        (("core", "objects", "ItemActivator"), "releaseAPCost", "__camelReleaseAPOrig",
+         (), fn_camel_release_ap()),
         (("services", "HotKeyManager"), "onKeyDown", "__keysDownOrig",
          (), fn_hotkey_reconcile("__keysDownOrig")),
         (("services", "HotKeyManager"), "onKeyUp", "__keysUpOrig",

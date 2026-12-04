@@ -1295,7 +1295,7 @@ class Fighter:
         rc = self.rc
         if rc is not None:
             for mob in rc.mobs.values():
-                if mob.target is self:
+                if mob.target is self or mob.spit_target is self:
                     rc.mob_release(mob)
 
     def moved(self, cells):
@@ -1712,7 +1712,11 @@ class Fighter:
             shown = (source['mob_records'][index]['level'] if index is not None
                      else mobs.TYPES.get(str(mob.type_id), {}).get('level', shown))
             shown = max(1, shown)
-        return dict(lvl=shown)
+        # Explicit action policy, not a rule inferred from the visual model.
+        info = dict(lvl=shown)
+        if mobs.is_caravan_camel(mob.type_id):
+            info['free_melee'] = 1
+        return info
 
     def after_npc_info(self, npc_id):
         """usrUp right behind a mob's userInfo, or the bar over its head
@@ -2134,6 +2138,8 @@ class Fighter:
                 return
             si = items.params_of(row["type_id"]) or {}
             cost, spec = si.get("strike_cost", 0), SPEC_BLADE
+            if target is not None and not target.is_player and mobs.is_caravan_camel(target.type_id):
+                cost = 0
             delay = si.get("strike_time", 0) / 1000.0
             dmin = si.get("h_damage_min", 1) + strength
             dmax = si.get("h_damage_max", 1) + strength
@@ -2657,7 +2663,7 @@ class Fighter:
         rc = self.rc
         if rc is not None:
             for mob in rc.mobs.values():
-                if mob.target is self:
+                if mob.target is self or mob.spit_target is self:
                     rc.mob_release(mob)
         log.info("  ..    %s died%s", self.sess.nick,
                  "" if killer is None else " to %s" % killer.eid)
@@ -3239,7 +3245,7 @@ class RoomCombat:
             # next arrival finds it at peace (lcall;ws reads room.ws).
             self.room.ws = False
             for mob in self.mobs.values():
-                if mob.target is not None:
+                if mob.target is not None or mob.spit_target is not None:
                     self.mob_release(mob)
                 if mob.aim is not None:
                     mob.aim.cancel()
@@ -3291,7 +3297,8 @@ class RoomCombat:
         """Camp bosses recover by elapsed quiet minutes, even while a room sleeps."""
         if eden_harvest.is_palm(self.room.loc, mob):
             return
-        if not mob.alive or mob.target is not None:
+        import camel_spit
+        if not mob.alive or mob.target is not None or camel_spit.engaged(self, mob):
             return
         boss = bosses.uses_camp_recovery(self.room.loc.id, mob.type_id)
         if mob.homing and not boss:
@@ -3335,8 +3342,10 @@ class RoomCombat:
         player is not shut in by that: ws=1 greys the map button, but the
         exit window of a zone cell opens by the exit timer alone.
         """
+        import camel_spit
         for mob in self.mobs.values():
-            if mob.alive and (mob.target is not None or mob.aim is not None):
+            if mob.alive and (mob.target is not None or mob.aim is not None
+                              or camel_spit.engaged(self, mob)):
                 return True
         fighters = self.fighters()
         living = {f for f in fighters if not f.dead}
@@ -3462,7 +3471,7 @@ class RoomCombat:
         """One leg of a walk towards the nearest cell satisfying goal, as
         userMove;id;path to everyone. The shared motion clock exposes its
         current hex; busy_until prevents acting before the leg ends."""
-        if getattr(mob, 'caravan_camel', False):
+        if not mob.stats.moves or getattr(mob, 'caravan_camel', False):
             return
         loc = self.room.loc
         blocked = movement.get(self.room).occupied(mob)
@@ -3498,7 +3507,9 @@ class RoomCombat:
         let go, a creature whose target was still in reach took him again a
         tick later, whole every time."""
         mob.target = None
-        mob.homing = True
+        mob.spit_target = None
+        mob.spit_next_at = None
+        mob.homing = not getattr(mob, 'caravan_camel', False)
         if bosses.uses_camp_recovery(self.room.loc.id, mob.type_id):
             # Time spent fighting must not become banked regeneration.
             mob.regen_at = now() + REGEN_PERIOD
@@ -3898,6 +3909,8 @@ class RoomCombat:
             self.room.motion.forget(mob)
         mob.alive = False
         mob.target = None
+        mob.spit_target = None
+        mob.spit_next_at = None
         if mob.aim is not None:
             mob.aim.cancel()
             mob.aim = None

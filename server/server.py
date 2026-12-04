@@ -3890,6 +3890,8 @@ class Session:
         if gold_site is not None and holdings.gold_refusal(
                 STORE, gold_site, self.char_id, self.day_start()) is not None:
             return False
+        if not quest.prerequisites_met(done, carried=carried):
+            return False
         if carried:
             return True
         # A craftsman's step (setcraft.py) only for the piece in the bag.
@@ -3931,7 +3933,7 @@ class Session:
         excluded = self.excluded(quest, state) if state is not None else self.excluded(quest)
         if excluded:
             return False
-        return quest.prerequisites_met(done)
+        return True
 
     def excluded(self, quest, state=None):
         """Whether the other branch keeps this quest from this character
@@ -4518,6 +4520,13 @@ class Session:
         npc_type = self.npc_type(p.get("mob"))
         if not quest or npc_type not in quest.take:
             self.send("cmdAck", res=RES_WRONG_NPC)
+            return
+        # Re-read declared chain gates under quest_write's character lock.
+        # An old active instance is not permission to skip an earlier stage.
+        if not quest.prerequisites_met(
+                lambda kind: STORE.quest_done(self.char_id, kind), carried=True):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Сначала завершите предыдущие задания этой цепочки. Задание и предметы сохранены.")
             return
         # Recheck the whole UFO entitlement under quest_write's character
         # lock: an old journal is not another knife or another conversion.

@@ -249,6 +249,12 @@ def find_path(loc, start, goal, blocked=(), limit=SEARCH_LIMIT, toward=None):
 BUM_RESOURCES = frozenset(('bich', '120'))
 
 
+def is_caravan_camel(type_id):
+    """The four native cargo camels, independent of their visual resource."""
+    import caravan_cargo
+    return type_id in caravan_cargo.CAMEL_VITALS
+
+
 class MobStats:
     """One type's numbers, from mob_types.json through mob_curves.json."""
 
@@ -262,7 +268,7 @@ class MobStats:
         is_bum = self.role == "mob" and info.get("resource") in BUM_RESOURCES
         self.weapon_class = "knife" if is_bum else info.get("weapon_class", "fist")
         self.melee_only = self.weapon_class in ('knife', 'fist')
-        self.hex_ms = int(info.get("hex_ms", HEX_MS))
+        self.hex_ms = 0 if is_caravan_camel(type_id) else int(info.get("hex_ms", HEX_MS))
         row = LEVELS[str(max(0, min(MAX_LEVEL, self.level)))]
         role = ROLES.get(self.role, ROLES["mob"])
         weapon = WEAPONS.get(self.weapon_class, WEAPONS["fist"])
@@ -936,7 +942,11 @@ def stats(type_id):
 
 
 def visual_type(type_id, weapon_type_id):
-    """Keep native bodies; only the incomplete m7 armed rig needs its twin."""
+    """Choose presentation only; combat identity and equipment stay native."""
+    if is_caravan_camel(type_id):
+        # Native seated, loaded camel. Every action remains seated, including
+        # the animal attack pair; the old 1444 rig stands up in these states.
+        return 4088
     info = TYPES.get(str(type_id), {})
     if (info.get('role') in ('mob', 'boss') and info.get('resource') == 'm7'
             and weapon_type_id is not None and items.root_of(weapon_type_id) == items.FIRE_ARM):
@@ -983,6 +993,8 @@ class Mob:
         self.ap = self.stats.ap_max
         self.alive = True
         self.target = None          # a combat.Fighter, once provoked
+        self.spit_target = None
+        self.spit_next_at = None
         # Patrol interception explicitly wakes one nearest guard. Other
         # patrolmen retaliate when attacked, without proximity chain-aggro.
         self.proximity_aggro = type_id != 98
@@ -1106,6 +1118,8 @@ class Mob:
             self.regen_at = 0.0
         self.alive = True
         self.target = None
+        self.spit_target = None
+        self.spit_next_at = None
         self.homing = False
         self.xp_ledger = {}
         self.loot_level = 0

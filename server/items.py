@@ -957,10 +957,10 @@ def root_of(type_id):
     return entry[0] if entry else None
 
 
-def params_of(type_id, *, player_blade_cost=True):
+def params_of(type_id):
     """The static fields of a type as one dict, or None. What ss_si_* sends,
     read back here for prices, weight, clip size and slot."""
-    info = static_info(type_id, player_blade_cost=player_blade_cost)
+    info = static_info(type_id)
     return info[1] if info else None
 
 
@@ -1274,7 +1274,7 @@ ADMIN_OVERRIDES = {
 }
 
 
-def static_info(type_id, *, player_blade_cost=True):
+def static_info(type_id):
     """Everything the client needs to describe one item type.
 
     Returns (command, params) or None when the type is unknown. The frame is
@@ -1559,11 +1559,6 @@ def static_info(type_id, *, player_blade_cost=True):
                   and info[1].get('use_count') == 1 and effects.definition(type_id) is None)
         info[1]['max_count'] = MEDICINE_STACK if single else 1
     if info:
-        # All ordinary blades share the release's zero-AP swing. Apply after
-        # wiki/manual/craft overlays; private mode templates returned above
-        # retain their independently pinned handling data.
-        if player_blade_cost and root_of(type_id) == COLD_ARM:
-            info[1]['strike_cost'] = 0
         info[1].update(equipment_level_fields(type_id, info[1]))
         if root_of(type_id) == AMMO:
             info[1]['desc'] = DESC_ID_OFFSET + type_id

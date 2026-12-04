@@ -276,6 +276,75 @@ class CamelSpit(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(c=='caMiss' for c,p in self.s.writer.frames))
         self.assertEqual(self.s.combat.camel_spit_next_at,self.t+5.)
 
+    async def test_attacked_surviving_camel_keeps_war_out_of_range_until_departure_or_death(self):
+        camel = self.camels[0]
+        for other in self.rc.mobs.values():
+            if other is not camel:
+                other.alive = False
+                other.hp = 0
+                other.target = None
+        camel.spit_target = None
+        self.assertFalse(camel_spit.engaged(self.rc, camel))
+        self.rc.after_hostile(self.s.combat, camel)
+        self.assertTrue(camel_spit.engaged(self.rc, camel))
+        self.rc.set_ws(True)
+        self.s.pos = 399
+        self.assertFalse(camel_spit.in_reach(self.rc, camel, self.s.combat))
+        self.assertTrue(self.rc.hostilities(self.t + 1000))
+        anchor = camel.cell
+        camel.hp -= 100
+        camel.sp -= 100
+        camel.regen_at = 0
+        hp, sp = camel.hp, camel.sp
+        for _ in range(10):
+            self.t += 10
+            camel.think(self.rc, self.t)
+            self.rc.regen_mob(camel, self.t)
+            self.rc.calm(self.t)
+            self.assertTrue(self.room.ws)
+            self.assertEqual((camel.cell, camel.hp, camel.sp), (anchor, hp, sp))
+        # Use the actual departure hook: a later arrival must not revive aggro.
+        self.s.combat.left()
+        self.assertIsNone(camel.spit_target)
+        self.assertIsNone(camel.spit_next_at)
+        self.rc.calm(self.t)
+        self.assertFalse(self.room.ws)
+        self.s.combat.entered()
+        self.rc.calm(self.t)
+        self.assertFalse(camel_spit.engaged(self.rc, camel))
+        self.assertFalse(self.room.ws)
+        # Death and direct removal of either participant cannot retain the war.
+        self.rc.after_hostile(self.s.combat, camel)
+        self.rc.set_ws(True)
+        self.s.character().hp = 0
+        self.s.combat.dead = True
+        self.assertFalse(camel_spit.engaged(self.rc, camel))
+        self.rc.calm(self.t)
+        self.assertFalse(self.room.ws)
+        self.replenish()
+        self.s.combat.dead = False
+        self.rc.after_hostile(self.s.combat, camel)
+        self.rc.set_ws(True)
+        self.s.room = None
+        self.assertFalse(camel_spit.engaged(self.rc, camel))
+        self.rc.calm(self.t)
+        self.assertFalse(self.room.ws)
+        self.s.room = self.room
+        self.rc.after_hostile(self.s.combat, camel)
+        self.rc.set_ws(True)
+        self.rc.mobs.pop(camel.eid)
+        self.assertFalse(camel_spit.engaged(self.rc, camel))
+        self.rc.calm(self.t)
+        self.assertFalse(self.room.ws)
+        self.rc.mobs[camel.eid] = camel
+        self.rc.after_hostile(self.s.combat, camel)
+        self.rc.set_ws(True)
+        camel.alive = False
+        camel.hp = 0
+        self.assertFalse(camel_spit.engaged(self.rc, camel))
+        self.rc.calm(self.t)
+        self.assertFalse(self.room.ws)
+
     async def test_camel_never_uses_ordinary_melee_or_chase_and_other_npc_unchanged(self):
         camel=self.camels[0]
         anchor=camel.cell

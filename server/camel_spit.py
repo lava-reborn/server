@@ -20,6 +20,14 @@ def _present(rc, target):
             and target.present(rc))
 
 
+def engaged(rc, camel):
+    """An attacked camel keeps the fight, even beyond its spit range."""
+    manager = getattr(rc.room, 'caravans', None)
+    return (getattr(camel, 'caravan_camel', False) and manager is not None
+            and _present(rc, getattr(camel, 'spit_target', None))
+            and camel in manager.group_members(rc, camel))
+
+
 def target_for(rc, camel):
     manager = getattr(rc.room, 'caravans', None)
     if manager is None:
