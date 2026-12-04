@@ -34,6 +34,8 @@
 - /lava_ci*
 - .github/
 - .claude/
+# Release documentation stays in Git, outside the server deployment archive.
+- /docs/
 - res/
 - dist/
 - logs/
