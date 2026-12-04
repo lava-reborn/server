@@ -98,7 +98,13 @@ class AcademySuspension(unittest.TestCase):
                     self.assertEqual(self.snapshot(), before)
                     self.assertEqual(dict(self.store.quest(active)), record)
                     self.assertEqual(self.s.char.level, 17)
-                    self.assertIn('отключены', self.messages[-1])
+                    q = quests.get(kind)
+                    # The fixture has no completed lessons: a declared chain gate
+                    # refuses first; a chain's first lesson reaches the disabled gate.
+                    expected = ("Сначала завершите предыдущие задания этой цепочки. Задание и предметы сохранены."
+                                if q.need_all or q.need_any else
+                                "Учебные занятия на получение опыта отключены. Задание можно отменить в журнале.")
+                    self.assertEqual(self.messages[-1], expected)
                 self.store.drop_quest(active)
 
     def test_every_old_lesson_can_be_cancelled_without_charging_or_rewarding(self):

@@ -1,4 +1,5 @@
 """Explicit completion of missing A/G services (owner request 2026-10-24).
+Native Lewis Q services restored from their archived articles, 2026-12-04.
 
 Use documented Mod tables, not every placeholder modification in objects.xml.
 Starter weapons have no Mod tables: damage and precision are designed services.
@@ -19,12 +20,16 @@ FAMILIES = {
     "sub_machine_guns_1_lvl_10": "dongola",
     **{"shotgun_%d_lvl_%d" % (i, level): "halfa"
        for level in range(9, 13) for i in (1, 2)},
+    "machine_gun_0_lvl_16": "dongola",
     "machine_gun_2_lvl_16": "dongola",
     "assault_rifle_1_lvl_17": "abu_hamed",
 }
 STARTERS = {"pistols_1_lvl_0", "assault_rifle_1_lvl_1"}
+# The old family index calls the native Q Lewis its A member.
+# Keep its original variant at the existing class master.
+NATIVE_Q_GUNS = frozenset((25145,))
 MISSING_GUNS = frozenset({
-    25562, 26242, 25657, 25320,
+    25562, 26242, 25657, 25320, 25145,
     25373, 25374, 25389, 25390, 25405, 25406,
     25983, 25984, 25996, 25997, 26009, 26010, 26022, 26023,
     26035, 26036, 26048, 26049, 26061, 26062, 26074, 26075,
@@ -63,6 +68,7 @@ def additions(city, existing, *, blueprint, eligible, params, service,
             gun = entry["members"].get(line)
             if str(gun) not in wiki or not eligible(gun):
                 continue
+            variant = "Q" if gun in NATIVE_Q_GUNS else line
             effects = {k.split(":", 1)[1] for k, t in entry["members"].items()
                        if k.startswith(line + ":") and str(t) in wiki}
             # A documented counterpart's service must not disappear merely
@@ -84,12 +90,12 @@ def additions(city, existing, *, blueprint, eligible, params, service,
                     continue
                 mod = entry["members"][line + ":" + effect]
                 bp_level = max(level, 1)
-                bp = blueprint(effect, bp_level, line)
+                bp = blueprint(effect, bp_level, variant)
                 if not eligible(mod) or not eligible(bp):
                     raise ValueError("missing completion item: %s %s %s" % (family, line, effect))
                 if params(mod)["max_break_abs"] < params(gun)["max_break_abs"]:
                     raise ValueError("completion would reduce durability: %s" % mod)
-                masters = city["masters"].get((cls, line))
+                masters = city["masters"].get((cls, variant))
                 if not masters:
                     raise ValueError("no completion master: %s %s %s" % (home, cls, line))
                 name = wiki[str(gun)]["name_ru"] + (" (G)" if line == "G" else "")
@@ -98,7 +104,7 @@ def additions(city, existing, *, blueprint, eligible, params, service,
                 if chiefs:
                     slot.update(mobs=chiefs, drop=0.1, one_of="craft_blueprint")
                 craft = dict(family="upgrade", gun=gun, mod=mod, blueprint=bp,
-                             effect=effect, line=line, level=level,
+                             effect=effect, line=variant, level=level,
                              key="upgrade:%s:completion-%d-%s" % (home, gun, effect))
                 if bp_level != level:
                     craft["blueprint_level"] = bp_level
@@ -117,6 +123,14 @@ def additions(city, existing, *, blueprint, eligible, params, service,
                          "starter weapons. Samostrel uses level-1 blueprints. "
                          "Halfa shotgun masters also serve levels 9-12; its rifle apprentice "
                          "serves the starter AK. No existing recipe is replaced."))
+                if gun in NATIVE_Q_GUNS:
+                    row["why"] = (
+                        "RECOVERED: archived original-game Wiki quests «Lewis: вес» and "
+                        "«Lewis: скорострельность», their native Mod II/X tables, and "
+                        "Подмастерье Али at the Dongola machine-gun masters. Owner 2026-12-04: "
+                        "restore only documented native Q modifications using existing "
+                        "level-16 blueprints and the current service, wear and ammunition rules. "
+                        "No weapon stats, prices, specializations or placeholder Mods changed.")
                 out.append(service(city, row))
                 seen.add((gun, effect))
     return out

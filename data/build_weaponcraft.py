@@ -286,6 +286,7 @@ CITIES = [
     dict(name="dongola", band=(9, 16),
          masters={("assault", "A"): [335], ("assault", "G"): [382],
                   ("mg", "A"): [345], ("mg", "G"): [385],
+                  ("mg", "Q"): [345],  # native Lewis services, same class master
                   ("rifle", "A"): [346], ("rifle", "G"): [386],
                   ("smg", "A"): [347], ("smg", "G"): [387]},
          camps=[((12, 14), (93, 91)), ((15, 16), (98, 99))],
@@ -344,6 +345,10 @@ CITIES = [
 # (server/test_shops.py holds his list): the valley's 2у/4у blueprints are
 # the owner's to add there.
 Q_STALL = 5770
+# The Mauser keeps its already released twelve numbered services.
+# Other Q guns require their own documented modification tables;
+# restoring a base article must not open placeholder Mod objects.
+Q_TEMPLATE_GUNS = frozenset((25666,))
 EXTRA_STALLS = {1152: dict(blueprints=(5192, 2279), knives=(2279,))}
 # The knife stalls whose list is the owner's file's (data/npcs.json 'stock',
 # --stock prints it), by the whetstones whose blueprints they sell:
@@ -573,6 +578,9 @@ def recipe_row(city, gun, line, effect, level, givers, ids, texts, numbered):
     mod = mod_type(gun, effect)
     bp = blueprint(effect, level, line, numbered)
     why = "%d %s" % (ids[0], texts[ids[0]])
+    if line == "Q" and gun not in Q_TEMPLATE_GUNS and mod not in WIKI:
+        report["upgrade"].append("%s: no documented Q modification %s" % (why, effect))
+        return None
     if not givers:
         report["upgrade"].append("%s: no master of %s [%s] in %s"
                                  % (why, craft.weapon_of(gun), line, city["name"]))

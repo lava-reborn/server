@@ -70,8 +70,8 @@ class WeaponcraftCompletion(unittest.TestCase):
         self.assertEqual(len(pairs), len(set(pairs)))
         old_pairs = {(r['craft']['gun'], r['craft']['effect']) for r in self.rows if r not in self.added}
         self.assertFalse(set(pairs) & old_pairs)
-        self.assertEqual(len(self.added), 78)
-        self.assertEqual(len({r['craft']['gun'] for r in self.added}), 27)
+        self.assertEqual(len(self.added), 80)
+        self.assertEqual(len({r['craft']['gun'] for r in self.added}), 28)
         self.assertEqual(len(self.doc['types']), len(set(self.doc['types'].values())))
 
     def test_regeneration_preserves_rows_and_types(self):
@@ -116,7 +116,11 @@ class WeaponcraftCompletion(unittest.TestCase):
             stalls = city['stalls'][classes[c['gun']]]
             self.assertTrue(stalls)
             for stall in stalls:
-                self.assertIn(c['blueprint'], stocks[str(stall)])
+                if c['line'] == 'Q':
+                    self.assertEqual(c['gun'], 25145)
+                    self.assertIn(c['blueprint'], self.doc['stock']['5770'])
+                else:
+                    self.assertIn(c['blueprint'], stocks[str(stall)])
             self.assertEqual((row['level'], row['max_level']), (max(0, c['level'] - 3), 20))
 
     def test_desert_eagle_and_f2000_gold_match_afro_options(self):

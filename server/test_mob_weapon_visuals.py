@@ -1,5 +1,6 @@
 """Armed NPC presentation keeps real combat identity and native guard art."""
 import copy
+import hashlib
 import os
 from pathlib import Path
 from types import SimpleNamespace as NS
@@ -58,6 +59,19 @@ class MobWeaponVisuals(unittest.TestCase):
         resource = world.mob_types()[4088][2]
         self.assertEqual(resource, '1f_Camel')
         resources = Path(world.RES) / 'mobs'
+        fixture = Path(__file__).with_name('fixtures') / 'mobs'
+        # Original client/base.txt bytes, not generated animation stand-ins.
+        frozen = {
+            '1f_Camel.xml': (4731, '1a3863c6ce458859e5d8fa8e534e6fbfb777f046060403bce52c6d7da3879d5d'),
+            '1f_Camel/1f_Camel_fist_stand.swf': (13682, '606705aa12f672b1b61d460d751116363fd816907182e35b08d933052f6bb5b4'),
+        }
+        for relative, expected in frozen.items():
+            body = (fixture / relative).read_bytes()
+            self.assertEqual((len(body), hashlib.sha256(body).hexdigest()), expected, relative)
+        # The CI server slice has no mob art. A partial/broken real installation
+        # must still fail; only an entirely absent pair uses the frozen fixture.
+        if not any((resources / relative).exists() for relative in frozen):
+            resources = fixture
         xml = ET.parse(resources / (resource + '.xml')).getroot()
         self.assertEqual(xml.get('composite'), 'false')
         # These unarmed animals use fist, including every caHit/caMiss action.

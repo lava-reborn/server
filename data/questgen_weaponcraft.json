@@ -31096,6 +31096,108 @@
    ],
    "type": 10887,
    "why": "DESIGNED, owner 2026-10-24: complete missing A/G upgrades with existing items; documented Mod tables, or damage/precision for starter weapons. Samostrel uses level-1 blueprints. Halfa shotgun masters also serve levels 9-12; its rifle apprentice serves the starter AK. No existing recipe is replaced."
+  },
+  {
+   "craft": {
+    "blueprint": 867,
+    "effect": "shotspeed",
+    "family": "upgrade",
+    "gun": 25145,
+    "key": "upgrade:dongola:completion-25145-shotspeed",
+    "level": 16,
+    "line": "Q",
+    "mod": 25146
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    345
+   ],
+   "kind": "bring_l_obj",
+   "level": 13,
+   "max_level": 20,
+   "name": "Lewis: скорострельность",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25145
+    },
+    {
+     "drop": 0.1,
+     "mobs": [
+      407,
+      408
+     ],
+     "num": 1,
+     "obj": 867,
+     "one_of": "craft_blueprint"
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25146
+   ],
+   "service": true,
+   "start": "Хочешь улучшить свое оружие? Мне нужен соответствующий чертеж и, собственно, само оружие.<Br><b>Задача:</b> принести Lewis и Чертеж: Скорострельность (16у)<Br><Br><b>Внимание!!! Каждый экземпляр оружия можно улучшить только один раз.</b>",
+   "take": [
+    345
+   ],
+   "type": 10888,
+   "why": "RECOVERED: archived original-game Wiki quests «Lewis: вес» and «Lewis: скорострельность», their native Mod II/X tables, and Подмастерье Али at the Dongola machine-gun masters. Owner 2026-12-04: restore only documented native Q modifications using existing level-16 blueprints and the current service, wear and ammunition rules. No weapon stats, prices, specializations or placeholder Mods changed."
+  },
+  {
+   "craft": {
+    "blueprint": 882,
+    "effect": "weight",
+    "family": "upgrade",
+    "gun": 25145,
+    "key": "upgrade:dongola:completion-25145-weight",
+    "level": 16,
+    "line": "Q",
+    "mod": 25147
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    345
+   ],
+   "kind": "bring_l_obj",
+   "level": 13,
+   "max_level": 20,
+   "name": "Lewis: вес",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25145
+    },
+    {
+     "drop": 0.1,
+     "mobs": [
+      407,
+      408
+     ],
+     "num": 1,
+     "obj": 882,
+     "one_of": "craft_blueprint"
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25147
+   ],
+   "service": true,
+   "start": "Хочешь улучшить свое оружие? Мне нужен соответствующий чертеж и, собственно, само оружие.<Br><b>Задача:</b> принести Lewis и Чертеж: Вес (16у)<Br><Br><b>Внимание!!! Каждый экземпляр оружия можно улучшить только один раз.</b>",
+   "take": [
+    345
+   ],
+   "type": 10889,
+   "why": "RECOVERED: archived original-game Wiki quests «Lewis: вес» and «Lewis: скорострельность», their native Mod II/X tables, and Подмастерье Али at the Dongola machine-gun masters. Owner 2026-12-04: restore only documented native Q modifications using existing level-16 blueprints and the current service, wear and ammunition rules. No weapon stats, prices, specializations or placeholder Mods changed."
   }
  ],
  "stock": {
@@ -31129,7 +31231,9 @@
    732,
    733,
    45329,
-   45330
+   45330,
+   867,
+   882
   ]
  },
  "types": {
@@ -31547,6 +31651,8 @@
   "upgrade:dongola:59451": 10325,
   "upgrade:dongola:59453": 10326,
   "upgrade:dongola:completion-25006-attrition_x2": 10856,
+  "upgrade:dongola:completion-25145-shotspeed": 10888,
+  "upgrade:dongola:completion-25145-weight": 10889,
   "upgrade:dongola:completion-25373-attrition_x2": 10864,
   "upgrade:dongola:completion-25373-damage": 10865,
   "upgrade:dongola:completion-25373-shotrange": 10866,
