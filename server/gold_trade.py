@@ -155,7 +155,7 @@ def afro_sale_unit(type_id, params, share=NPC_SALE_SHARE):
     """Healthy A-gear/consumable payout; purchase and repair fields stay separate."""
     if (items.root_of(type_id) not in (*items.BREAKABLE_ROOTS, items.HEAL, items.AMMO, items.TRASH)
             or params.get("quest") or type_id in items.PERSONAL_EQUIPMENT
-            or type_id in items.NO_NPC_BUYBACK
+            or items.npc_buyback_forbidden(type_id)
             or type_id in mortimer.VALUABLES or gold_priced(type_id, params)
             or params.get("cost", 0) <= 0):
         return 0
@@ -172,7 +172,7 @@ def sale_unit(type_id, params, share=NPC_SALE_SHARE):
 
     A blueprint with an alternative gold purchase price stays an A item.
     """
-    if (protected(type_id, params) or type_id in items.NO_NPC_BUYBACK
+    if (protected(type_id, params) or items.npc_buyback_forbidden(type_id)
             or not gold_priced(type_id, params)):
         return 0
     share = effective_sale_share(type_id, share)

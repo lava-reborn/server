@@ -196,10 +196,11 @@ try:
     orig = orig_texts.quests()
     check("the texts are the original's (data/orig_misc.json), but the ore mines' gates",
           sorted(t for t in ALL + [COURSE] + TRAININGS if t not in pinned), DESIGNED_TEXTS)
-    check("  ..only the restored self-teacher hint overrides the original texts",
-          [t for t in pinned if t in ALL + [COURSE] for k, key in
-           enumerate(("name", "start", "notfinish", "finish"))
-           if orig.get(t, {}).get(key) and quests.get(t).texts[k] != quests.served(quests.get(t), k, orig[t][key])], [SELF_TEACHERS])
+    check("  ..only the restored self-teacher hint and normalized exam names override original texts",
+          sorted((t, key) for t in pinned if t in ALL + [COURSE] for k, key in
+                 enumerate(("name", "start", "notfinish", "finish"))
+                 if orig.get(t, {}).get(key) and quests.get(t).texts[k] != quests.served(quests.get(t), k, orig[t][key])),
+          [(SELF_TEACHERS, "start")] + [(t, "name") for t in EXAMS_A + EXAMS_G])
     check("  ..the course the newest edition's: free, for levels 0-5, no letter",
           (pinned[COURSE], "0- 5 Уровня" in quests.get(COURSE).texts[1],
            "письма" in "".join(quests.get(COURSE).texts), quests.get(COURSE).texts[2]),

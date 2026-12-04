@@ -26,7 +26,7 @@ def unit_price(type_id):
     si = items.params_of(type_id) or {}
     if (items.root_of(type_id) not in NOMINAL_ROOTS
             or eden.restricted_item(type_id) or gold_trade.protected(type_id, si)
-            or type_id in items.NO_NPC_BUYBACK):
+            or items.npc_buyback_forbidden(type_id)):
         return Fraction(0), False
     gold = gold_trade.gold_priced(type_id, si)
     price = si.get('g_cost' if gold else 'cost', 0)

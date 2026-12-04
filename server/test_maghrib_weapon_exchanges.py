@@ -11,15 +11,21 @@ import sys
 import unittest
 from unittest.mock import patch
 
+import barter
 import boundary_world
 import combat
+import craft
+import eden_shop
 import encounters
+import gold_trade
 import inventory
 import items
 import maghrib_tokens
+import mail
 import mobs
 import ufo_patrols
 import quests
+import restore_policy
 import world
 from test_source_chains import SourceChains
 from testkit import run_cases
@@ -206,6 +212,64 @@ class CurrentPatrolTokenSources(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.patcher.stop();cls.clear()
+    def test_all_five_reward_families_keep_no_npc_cashout_after_any_native_blueprint(self):
+        families = {26087: ('shotgun_0_lvl_6', 13, 100),
+                    25556: ('sub_machine_guns_0_lvl_10', 13, 800),
+                    25851: ('rifle_0_lvl_10', 13, 1331),
+                    25335: ('assault_rifle_0_lvl_14', 13, 2100),
+                    25145: ('machine_gun_0_lvl_16', 14, 6500)}
+        checked = set()
+        for base, (stem, count, gold) in families.items():
+            family = {t for t, (root, name) in items.catalogue().items()
+                      if root == items.FIRE_ARM and (name == stem or name.startswith(stem + '_mod_'))}
+            self.assertEqual(len(family), count)
+            self.assertIn(base, family)
+            for kind in sorted(family):
+                with self.subTest(base=base, type_id=kind):
+                    params = items.params_of(kind)
+                    self.assertTrue(items.npc_buyback_forbidden(kind))
+                    self.assertEqual((params['cost'], params['g_cost'], params['sell_mod'], params['exchang']),
+                                     (0, gold, 0, 1))
+                    self.assertEqual(gold_trade.afro_sale_unit(kind, params), 0)
+                    for share in (gold_trade.NPC_SALE_SHARE, gold_trade.BASE_SALE_SHARE):
+                        self.assertEqual(gold_trade.sale_unit(kind, params, share), 0)
+                    self.assertEqual(eden_shop.unit_price(kind)[0], 0)
+                    row = dict(uniq=kind, type_id=kind, root=items.FIRE_ARM, count=1,
+                               brk=params['max_break_abs'], max_break_cur=params['max_break_abs'])
+                    self.assertEqual(eden_shop.sale_price(row, 1)[0], 0)
+                    self.assertTrue(barter.tradable(kind))
+                    self.assertTrue(mail.postable(kind))
+                    self.assertTrue(gold_trade.auctionable(kind))
+                    self.assertGreater(inventory.repair_base_price(params), 0)
+                    currency, price = restore_policy.quote(kind, params, params['max_break_abs'] // 2)
+                    self.assertEqual(currency, 'gold')
+                    self.assertGreater(price, 0)
+                    self.assertFalse(combat.drops_on_death(kind))
+                    if kind != base:
+                        self.assertEqual(craft.mod_of(kind)[0], base)
+                        self.assertTrue(craft.modified_weapon(kind))
+            checked.update(family)
+        self.assertEqual(len(checked), 66)
+
+    def test_mauser_and_all_twelve_modifications_keep_their_separate_existing_policy(self):
+        stem = 'pistols_0_lvl_2'
+        family = {t for t, (root, name) in items.catalogue().items()
+                  if root == items.FIRE_ARM and (name == stem or name.startswith(stem + '_mod_'))}
+        self.assertEqual(len(family), 13)
+        self.assertIn(25666, family)
+        for kind in sorted(family):
+            with self.subTest(type_id=kind):
+                params = items.params_of(kind)
+                self.assertFalse(items.npc_buyback_forbidden(kind))
+                self.assertEqual((params['cost'], params['g_cost'], params['sell_mod'], params['exchang']),
+                                 (0, 30, 1, 1))
+                self.assertEqual(gold_trade.sale_unit(kind, params), 10500)
+                self.assertEqual(eden_shop.unit_price(kind), (30, True))
+                self.assertTrue(barter.tradable(kind))
+                self.assertTrue(mail.postable(kind))
+                self.assertTrue(gold_trade.auctionable(kind))
+                self.assertFalse(combat.drops_on_death(kind))
+
     def test_all_current_authored_patrol_marks_and_ufo_radius_use_the_same_source_identity(self):
         checked=set()
         for key,row in self.doc['cells'].items():

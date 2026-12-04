@@ -563,6 +563,16 @@ MAGHRIB_WEAPON_REWARDS = frozenset((26087, 25556, 25145, 25851, 25335))
 # and their own repair valuation, without NPC cashout.
 NO_NPC_BUYBACK = MAGHRIB_WEAPON_REWARDS | frozenset((5269, 25146, 25147))
 
+
+def npc_buyback_forbidden(type_id):
+    """Keep a reward's NPC-sale restriction on every native modification."""
+    type_id = int(type_id)
+    if type_id in NO_NPC_BUYBACK:
+        return True
+    modified = craft.mod_of(type_id)
+    return bool(modified and modified[0] in NO_NPC_BUYBACK)
+
+
 # Owner-approved temporary pause, separate from retirement/confiscation.
 # Exact ordinary IDs only: native MP-40 level 9, its modifications, event
 # Schmeisser MP 43 and private simulator copies are not these models.
@@ -1392,7 +1402,7 @@ def static_info(type_id):
             info[1].update(quest=1, exchang=0)
         if type_id in PERSONAL_QUEST_REWARDS:
             info[1]["exchang"] = 0
-        if type_id in PERSONAL_EQUIPMENT or type_id in NO_NPC_BUYBACK:
+        if type_id in PERSONAL_EQUIPMENT or npc_buyback_forbidden(type_id):
             info[1]['sell_mod'] = 0
         if type_id in (5736, 2189):
             # Personal intermediates: Maris's stone and Jay's Cobra amulet.
