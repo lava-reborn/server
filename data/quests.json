@@ -1043,16 +1043,17 @@
       "rew_afro": 0,
       "rew_gold": 0,
       "rew_random": [
-        {"obj": 7620, "num": 1, "w": 5},
-        {"obj": 6152, "num": 2, "w": 25},
-        {"obj": 6905, "num": 1, "w": 70}
+        {"obj": 7620, "num": 1, "w": 2},
+        {"obj": 6152, "num": 10, "w": 5},
+        {"obj": 6164, "num": 10, "w": 5},
+        {"obj": 6905, "num": 1, "w": 28}
       ],
       "repeatable": 1,
       "level": 0,
       "q_type": 0,
       "loc": 48138211,
       "finish_loc": 48138211,
-      "why": "RECOVERED texts (texts.xml 41534 «Зарытые сокровища», the line of №B81000055 (41535) «Они или не они, вот в чем вопрос. Без карты и лопатки не проверить.» as the start and the notfinish, the finish 41536 «Спасибо тебе, Билли Джей.»), DESIGNED pairing and treasure. The dig of Дирижер's map of 5876х2019 (5504, qMapTreasureIsland_1; texts.xml 6047 and its description 6048) at the skull TreasureIsland_1 (2096) in 68: bring the map and a sapper shovel (3191), both left in the pit. The skulls and the maps pair by their numbers, and the map's coordinates are the skull's place. The texts promise «и зототые чаши и оружие» and Мортимер's «отрытые где-то в песках слитки» (41531): one draw, DESIGNED to the map's fee -- «1 унция золота» (7620) 5 in 100, 2 rounds «9мм НАТО (G) ЭК» (6152) 25 in 100, a kit «Аптечка «Самоспас» (G)» (6905) 70 in 100. Priced at the ingot's ounce (items.GOLD_INGOTS) and as the stalls sell the rest for gold -- a round 0,10 G (5218/5219 and the gold lottery 309), the kit 0,06 G -- a dig is worth 0,14 G of goods for the 0,20 G the map costs at Бари (row 250): the house wins. Repeatable. SWITCHED ON 2026-10-13 with Донгола (the owner's «и потом сделай донголу тоже», 2026-10-13): give/take [2096], the skull in «Тайная Сделка» (68, 5876,2019); the map 5504 is sold in row 250 and drawn in 257."
+      "why": "RECOVERED texts (texts.xml 41534 «Зарытые сокровища», the line of №B81000055 (41535) «Они или не они, вот в чем вопрос. Без карты и лопатки не проверить.» as the start and the notfinish, the finish 41536 «Спасибо тебе, Билли Джей.»), DESIGNED pairing and treasure. The dig of Дирижер's map of 5876х2019 (5504, qMapTreasureIsland_1; texts.xml 6047 and its description 6048) at the skull TreasureIsland_1 (2096) in 68: bring the map and a sapper shovel (3191), both left in the pit. The skulls and the maps pair by their numbers, and the map's coordinates are the skull's place. The texts promise «и зототые чаши и оружие» and Мортимер's «отрытые где-то в песках слитки» (41531): one draw, OWNER 2026-12-04: keep the 0.20 G map fee, 5% one-ounce ingot and 70% Samospas kit; the 25% ammunition category now awards ten 9mm NATO gold rounds, equally split between EK (12.5%) and BB (12.5%). The shovel and map are consumed as before; no Zuberi rewards or unavailable sites change. Repeatable. SWITCHED ON 2026-10-13 with Донгола (the owner's «и потом сделай донголу тоже», 2026-10-13): give/take [2096], the skull in «Тайная Сделка» (68, 5876,2019); the map 5504 is sold in row 250 and drawn in 257."
     },
     {
       "type": 261,
@@ -1072,16 +1073,17 @@
       "rew_afro": 0,
       "rew_gold": 0,
       "rew_random": [
-        {"obj": 7620, "num": 1, "w": 5},
-        {"obj": 6152, "num": 2, "w": 25},
-        {"obj": 6905, "num": 1, "w": 70}
+        {"obj": 7620, "num": 1, "w": 2},
+        {"obj": 6152, "num": 10, "w": 5},
+        {"obj": 6164, "num": 10, "w": 5},
+        {"obj": 6905, "num": 1, "w": 28}
       ],
       "repeatable": 1,
       "level": 0,
       "q_type": 0,
       "loc": 0,
       "finish_loc": 0,
-      "why": "RECOVERED texts (texts.xml 41534 «Зарытые сокровища», the line of №B81000056 (41537) «Они или не они, вот в чем вопрос. Без карты и лопатки не проверить.» as the start and the notfinish, the finish 41536 «Спасибо тебе, Билли Джей.»), DESIGNED pairing and treasure. The dig of Дирижер's map of 5876х2031 (5505, qMapTreasureIsland_2; texts.xml 6047 and its description 6049) at the skull TreasureIsland_2 (2097) in 146: bring the map and a sapper shovel (3191), both left in the pit. The skulls and the maps pair by their numbers, and the map's coordinates are the skull's place. The texts promise «и зототые чаши и оружие» and Мортимер's «отрытые где-то в песках слитки» (41531): one draw, DESIGNED to the map's fee -- «1 унция золота» (7620) 5 in 100, 2 rounds «9мм НАТО (G) ЭК» (6152) 25 in 100, a kit «Аптечка «Самоспас» (G)» (6905) 70 in 100. Priced at the ingot's ounce (items.GOLD_INGOTS) and as the stalls sell the rest for gold -- a round 0,10 G (5218/5219 and the gold lottery 309), the kit 0,06 G -- a dig is worth 0,14 G of goods for the 0,20 G the map costs at Бари (row 250): the house wins. Repeatable. SWITCHED ON 2026-10-13 with Донгола (the owner's «и потом сделай донголу тоже», 2026-10-13): give/take [2097], the skull in «Пустошь: дорога» 146 (5876,2031, placed by the WORLD package); the map 5505 is sold in row 250 and drawn in 257."
+      "why": "RECOVERED texts (texts.xml 41534 «Зарытые сокровища», the line of №B81000056 (41537) «Они или не они, вот в чем вопрос. Без карты и лопатки не проверить.» as the start and the notfinish, the finish 41536 «Спасибо тебе, Билли Джей.»), DESIGNED pairing and treasure. The dig of Дирижер's map of 5876х2031 (5505, qMapTreasureIsland_2; texts.xml 6047 and its description 6049) at the skull TreasureIsland_2 (2097) in 146: bring the map and a sapper shovel (3191), both left in the pit. The skulls and the maps pair by their numbers, and the map's coordinates are the skull's place. The texts promise «и зототые чаши и оружие» and Мортимер's «отрытые где-то в песках слитки» (41531): one draw, OWNER 2026-12-04: keep the 0.20 G map fee, 5% one-ounce ingot and 70% Samospas kit; the 25% ammunition category now awards ten 9mm NATO gold rounds, equally split between EK (12.5%) and BB (12.5%). The shovel and map are consumed as before; no Zuberi rewards or unavailable sites change. Repeatable. SWITCHED ON 2026-10-13 with Донгола (the owner's «и потом сделай донголу тоже», 2026-10-13): give/take [2097], the skull in «Пустошь: дорога» 146 (5876,2031, placed by the WORLD package); the map 5505 is sold in row 250 and drawn in 257."
     },
     {
       "type": 262,
@@ -1130,16 +1132,17 @@
       "rew_afro": 0,
       "rew_gold": 0,
       "rew_random": [
-        {"obj": 7620, "num": 1, "w": 5},
-        {"obj": 6152, "num": 2, "w": 25},
-        {"obj": 6905, "num": 1, "w": 70}
+        {"obj": 7620, "num": 1, "w": 2},
+        {"obj": 6152, "num": 10, "w": 5},
+        {"obj": 6164, "num": 10, "w": 5},
+        {"obj": 6905, "num": 1, "w": 28}
       ],
       "repeatable": 1,
       "level": 0,
       "q_type": 0,
       "loc": 48924359,
       "finish_loc": 48924359,
-      "why": "RECOVERED texts (texts.xml 41534 «Зарытые сокровища», the line of №B81000058 (41539) «Они или не они, вот в чем вопрос. Без карты и лопатки не проверить.» as the start and the notfinish, the finish 41536 «Спасибо тебе, Билли Джей.»), DESIGNED pairing and treasure. The dig of Дирижер's map of 5972х1735 (5507, qMapTreasureIsland_4; texts.xml 6047 and its description 6051) at the skull TreasureIsland_4 (2099) in 139: bring the map and a sapper shovel (3191), both left in the pit. The skulls and the maps pair by their numbers, and the map's coordinates are the skull's place. The texts promise «и зототые чаши и оружие» and Мортимер's «отрытые где-то в песках слитки» (41531): one draw, DESIGNED to the map's fee -- «1 унция золота» (7620) 5 in 100, 2 rounds «9мм НАТО (G) ЭК» (6152) 25 in 100, a kit «Аптечка «Самоспас» (G)» (6905) 70 in 100. Priced at the ingot's ounce (items.GOLD_INGOTS) and as the stalls sell the rest for gold -- a round 0,10 G (5218/5219 and the gold lottery 309), the kit 0,06 G -- a dig is worth 0,14 G of goods for the 0,20 G the map costs at Бари (row 250): the house wins. Repeatable."
+      "why": "RECOVERED texts (texts.xml 41534 «Зарытые сокровища», the line of №B81000058 (41539) «Они или не они, вот в чем вопрос. Без карты и лопатки не проверить.» as the start and the notfinish, the finish 41536 «Спасибо тебе, Билли Джей.»), DESIGNED pairing and treasure. The dig of Дирижер's map of 5972х1735 (5507, qMapTreasureIsland_4; texts.xml 6047 and its description 6051) at the skull TreasureIsland_4 (2099) in 139: bring the map and a sapper shovel (3191), both left in the pit. The skulls and the maps pair by their numbers, and the map's coordinates are the skull's place. The texts promise «и зототые чаши и оружие» and Мортимер's «отрытые где-то в песках слитки» (41531): one draw, OWNER 2026-12-04: keep the 0.20 G map fee, 5% one-ounce ingot and 70% Samospas kit; the 25% ammunition category now awards ten 9mm NATO gold rounds, equally split between EK (12.5%) and BB (12.5%). The shovel and map are consumed as before; no Zuberi rewards or unavailable sites change. Repeatable."
     },
     {
       "type": 264,
@@ -1188,16 +1191,17 @@
       "rew_afro": 0,
       "rew_gold": 0,
       "rew_random": [
-        {"obj": 7620, "num": 1, "w": 5},
-        {"obj": 6152, "num": 2, "w": 25},
-        {"obj": 6905, "num": 1, "w": 70}
+        {"obj": 7620, "num": 1, "w": 2},
+        {"obj": 6152, "num": 10, "w": 5},
+        {"obj": 6164, "num": 10, "w": 5},
+        {"obj": 6905, "num": 1, "w": 28}
       ],
       "repeatable": 1,
       "level": 0,
       "q_type": 0,
       "loc": 0,
       "finish_loc": 0,
-      "why": "RECOVERED texts (texts.xml 41534 «Зарытые сокровища», the line of №B81000060 (41541) «Они или не они, вот в чем вопрос. Без карты и лопатки не проверить.» as the start and the notfinish, the finish 41536 «Спасибо тебе, Билли Джей.»), DESIGNED pairing and treasure. The dig of Дирижер's map of 5864х1838 (5509, qMapTreasureIsland_6; texts.xml 6047 and its description 6053) at the skull TreasureIsland_6 (2101) in 262: bring the map and a sapper shovel (3191), both left in the pit. The skulls and the maps pair by their numbers, and the map's coordinates are the skull's place. The texts promise «и зототые чаши и оружие» and Мортимер's «отрытые где-то в песках слитки» (41531): one draw, DESIGNED to the map's fee -- «1 унция золота» (7620) 5 in 100, 2 rounds «9мм НАТО (G) ЭК» (6152) 25 in 100, a kit «Аптечка «Самоспас» (G)» (6905) 70 in 100. Priced at the ingot's ounce (items.GOLD_INGOTS) and as the stalls sell the rest for gold -- a round 0,10 G (5218/5219 and the gold lottery 309), the kit 0,06 G -- a dig is worth 0,14 G of goods for the 0,20 G the map costs at Бари (row 250): the house wins. Repeatable. SWITCHED ON 2026-10-12 with Абри (the owner's «Делаем Абри», 2026-10-12): the skull 2101 stands in 262 on 5864,1838 (data/settlements_verified.json, the WORLD package) and gives and takes it, and the map is sold by «Карты сокровищ» (250)."
+      "why": "RECOVERED texts (texts.xml 41534 «Зарытые сокровища», the line of №B81000060 (41541) «Они или не они, вот в чем вопрос. Без карты и лопатки не проверить.» as the start and the notfinish, the finish 41536 «Спасибо тебе, Билли Джей.»), DESIGNED pairing and treasure. The dig of Дирижер's map of 5864х1838 (5509, qMapTreasureIsland_6; texts.xml 6047 and its description 6053) at the skull TreasureIsland_6 (2101) in 262: bring the map and a sapper shovel (3191), both left in the pit. The skulls and the maps pair by their numbers, and the map's coordinates are the skull's place. The texts promise «и зототые чаши и оружие» and Мортимер's «отрытые где-то в песках слитки» (41531): one draw, OWNER 2026-12-04: keep the 0.20 G map fee, 5% one-ounce ingot and 70% Samospas kit; the 25% ammunition category now awards ten 9mm NATO gold rounds, equally split between EK (12.5%) and BB (12.5%). The shovel and map are consumed as before; no Zuberi rewards or unavailable sites change. Repeatable. SWITCHED ON 2026-10-12 with Абри (the owner's «Делаем Абри», 2026-10-12): the skull 2101 stands in 262 on 5864,1838 (data/settlements_verified.json, the WORLD package) and gives and takes it, and the map is sold by «Карты сокровищ» (250)."
     },
     {
       "type": 266,
@@ -1217,16 +1221,17 @@
       "rew_afro": 0,
       "rew_gold": 0,
       "rew_random": [
-        {"obj": 7620, "num": 1, "w": 5},
-        {"obj": 6152, "num": 2, "w": 25},
-        {"obj": 6905, "num": 1, "w": 70}
+        {"obj": 7620, "num": 1, "w": 2},
+        {"obj": 6152, "num": 10, "w": 5},
+        {"obj": 6164, "num": 10, "w": 5},
+        {"obj": 6905, "num": 1, "w": 28}
       ],
       "repeatable": 1,
       "level": 0,
       "q_type": 0,
       "loc": 0,
       "finish_loc": 0,
-      "why": "RECOVERED texts (texts.xml 41534 «Зарытые сокровища», the line of №B81000061 (41542) «Они или не они, вот в чем вопрос. Без карты и лопатки не проверить.» as the start and the notfinish, the finish 41536 «Спасибо тебе, Билли Джей.»), DESIGNED pairing and treasure. The dig of Дирижер's map of 5862х1846 (5510, qMapTreasureIsland_7; texts.xml 6047 and its description 6054) at the skull TreasureIsland_7 (2102) in 189: bring the map and a sapper shovel (3191), both left in the pit. The skulls and the maps pair by their numbers, and the map's coordinates are the skull's place. The texts promise «и зототые чаши и оружие» and Мортимер's «отрытые где-то в песках слитки» (41531): one draw, DESIGNED to the map's fee -- «1 унция золота» (7620) 5 in 100, 2 rounds «9мм НАТО (G) ЭК» (6152) 25 in 100, a kit «Аптечка «Самоспас» (G)» (6905) 70 in 100. Priced at the ingot's ounce (items.GOLD_INGOTS) and as the stalls sell the rest for gold -- a round 0,10 G (5218/5219 and the gold lottery 309), the kit 0,06 G -- a dig is worth 0,14 G of goods for the 0,20 G the map costs at Бари (row 250): the house wins. Repeatable. SWITCHED ON 2026-10-12 with Абри (the owner's «Делаем Абри», 2026-10-12): the skull 2102 stands in 189 on 5862,1846 (data/settlements_verified.json, the WORLD package) and gives and takes it, and the map is sold by «Карты сокровищ» (250)."
+      "why": "RECOVERED texts (texts.xml 41534 «Зарытые сокровища», the line of №B81000061 (41542) «Они или не они, вот в чем вопрос. Без карты и лопатки не проверить.» as the start and the notfinish, the finish 41536 «Спасибо тебе, Билли Джей.»), DESIGNED pairing and treasure. The dig of Дирижер's map of 5862х1846 (5510, qMapTreasureIsland_7; texts.xml 6047 and its description 6054) at the skull TreasureIsland_7 (2102) in 189: bring the map and a sapper shovel (3191), both left in the pit. The skulls and the maps pair by their numbers, and the map's coordinates are the skull's place. The texts promise «и зототые чаши и оружие» and Мортимер's «отрытые где-то в песках слитки» (41531): one draw, OWNER 2026-12-04: keep the 0.20 G map fee, 5% one-ounce ingot and 70% Samospas kit; the 25% ammunition category now awards ten 9mm NATO gold rounds, equally split between EK (12.5%) and BB (12.5%). The shovel and map are consumed as before; no Zuberi rewards or unavailable sites change. Repeatable. SWITCHED ON 2026-10-12 with Абри (the owner's «Делаем Абри», 2026-10-12): the skull 2102 stands in 189 on 5862,1846 (data/settlements_verified.json, the WORLD package) and gives and takes it, and the map is sold by «Карты сокровищ» (250)."
     },
     {
       "type": 267,

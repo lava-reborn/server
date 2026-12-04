@@ -461,5 +461,90 @@ class ZuberiMaintenance(unittest.TestCase):
             self.assertEqual(self.store.money(self.cid),before)
 
 
+
+class OldTreasureMaps(unittest.IsolatedAsyncioTestCase):
+    asyncSetUp=QuestFollowup.asyncSetUp
+    asyncTearDown=QuestFollowup.asyncTearDown
+    at=QuestFollowup.at
+    take=QuestFollowup.take
+    finish=QuestFollowup.finish
+    acks=QuestFollowup.acks
+    purse=ZuberiPlaythrough.purse
+    hand_in=ZuberiPlaythrough.hand_in
+    POINTS=((260,68,2096,5504),(261,146,2097,5505),(263,139,2099,5507),
+            (265,262,2101,5509),(266,189,2102,5510))
+
+    def test_exact_old_pool_keeps_category_chances_and_hidden_maps_closed(self):
+        expected={7620:(1,Fraction(1,20)),6152:(10,Fraction(1,8)),
+                  6164:(10,Fraction(1,8)),6905:(1,Fraction(7,10))}
+        for qt,loc,npc,map_id in self.POINTS:
+            q=quests.get(qt);total=sum(w for t,n,w in q.rew_random)
+            self.assertEqual({t:(n,Fraction(w,total))for t,n,w in q.rew_random},expected)
+            self.assertEqual(q.wants(),[(map_id,1),(3191,1)])
+            for value,prize in ((.025,(7620,1)),(.1125,(6152,10)),
+                                (.2375,(6164,10)),(.65,(6905,1))):
+                self.assertEqual(q.draw(Roll(value)),prize)
+        self.assertEqual(set(quests.get(250).rew_obj),{row[3] for row in self.POINTS})
+        self.assertEqual(quests.get(250).cost_gold,20)
+        for qt in (262,264):
+            self.assertFalse(quests.get(qt).give)
+            self.assertFalse(quests.get(qt).take)
+        for t in (6152,6164):
+            self.assertEqual(items.root_of(t),items.AMMO)
+            self.assertIsNone(items.ammunition_use_error(t))
+
+    async def test_native_purchase_all_five_maps_awards_ten_ek_or_bb_once_and_consumes_tools(self):
+        self.purse(200)
+        for qt,loc,npc,map_id in self.POINTS:
+            for roll,ammo in ((.1125,6152),(.2375,6164)):
+                self.at(255,6511)
+                before=self.store.money(self.s.char_id)
+                purchase=self.take(250)
+                choice=quests.get(250).rew_obj.index(map_id)
+                self.assertEqual(self.hand_in(purchase,choice),[0])
+                self.assertEqual(self.store.money(self.s.char_id),(before[0],before[1]-20))
+                self.at(loc,npc);dig=self.take(qt)
+                counts=dict(self.s.inv.bag_pieces())
+                with patch.object(quests,'RNG',Roll(roll)):
+                    self.assertEqual(self.finish(dig),[0])
+                after=self.s.inv.bag_pieces()
+                self.assertEqual(after.get(ammo,0)-counts.get(ammo,0),10)
+                other=6164 if ammo==6152 else 6152
+                self.assertEqual(after.get(other,0),counts.get(other,0))
+                self.assertNotIn(map_id,after);self.assertNotIn(3191,after)
+                self.assertNotEqual(self.finish(dig),[0])
+                self.assertEqual(self.s.inv.bag_pieces(),after)
+        self.assertEqual(self.s.inv.bag_pieces().get(6152),50)
+        self.assertEqual(self.s.inv.bag_pieces().get(6164),50)
+        self.assertEqual(self.store.money(self.s.char_id)[1],0)
+        self.assertEqual(self.s.daily_available(),0)
+        # The global cap applies to hand-in; accepting the next task remains
+        # possible. A capped hand-in must not consume its map or shovel.
+        self.s.inv.give_pieces(5504,1);self.s.inv.give_pieces(3191,1)
+        self.at(68,2096);capped=self.take(260)
+        before=copy.deepcopy(self.s.inv.rows())
+        self.assertNotEqual(self.finish(capped),[0])
+        self.assertEqual(self.s.inv.rows(),before)
+        self.assertIsNotNone(self.store.quest(capped))
+
+    async def test_failed_ammo_grant_rolls_back_map_shovel_and_history_then_retries_once(self):
+        self.purse(20);self.at(255,6511)
+        purchase=self.take(250)
+        self.assertEqual(self.hand_in(purchase,quests.get(250).rew_obj.index(5504)),[0])
+        self.at(68,2096);dig=self.take(260)
+        before=copy.deepcopy(self.s.inv.rows())
+        with patch.object(quests,'RNG',Roll(.2375)),patch.object(
+                self.s.inv,'give_pieces',side_effect=RuntimeError('ammo reward failed')):
+            self.assertNotEqual(self.finish(dig),[0])
+        self.assertEqual(self.s.inv.rows(),before)
+        self.assertFalse(self.store.quest_done(self.s.char_id,260))
+        self.assertIsNotNone(self.store.quest(dig))
+        with patch.object(quests,'RNG',Roll(.2375)):
+            self.assertEqual(self.finish(dig),[0])
+        self.assertEqual(self.s.inv.bag_pieces().get(6164),10)
+        self.assertNotIn(5504,self.s.inv.bag_pieces())
+        self.assertNotIn(3191,self.s.inv.bag_pieces())
+        self.assertNotEqual(self.finish(dig),[0])
+
 if __name__=='__main__':
-    run_cases(ZuberiProfiles,ZuberiPlaythrough,ZuberiMaintenance)
+    run_cases(ZuberiProfiles,ZuberiPlaythrough,ZuberiMaintenance,OldTreasureMaps)

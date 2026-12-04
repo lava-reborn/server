@@ -366,7 +366,7 @@ try:
            sorted({o for t in SKULLS for o, _n, _w in rows[t].rew_random}),
            [o for t in SKULLS for o, _n, _w in rows[t].rew_random
             if not items.params_of(o).get("g_cost") and o not in items.GOLD_INGOTS]),
-          ([], 20, [5507, 5509, 5510, 5504, 5505], [6152, 6905, 7620], []))
+          ([], 20, [5507, 5509, 5510, 5504, 5505], [6152, 6164, 6905, 7620], []))
     def zuberi_shares(q):
         total=sum(w for _obj,_num,w in q.rew_random)
         return {obj:Fraction(w,total) for obj,_num,w in q.rew_random}
@@ -388,7 +388,7 @@ try:
             return items.GOLD_INGOTS[obj] * num
         return inventory.buy_price(items.params_of(obj), items.root_of(obj), num, True)
 
-    # Keep the existing gold-valued expectation for the unchanged Conductor
+    # Keep the existing gold-valued expectation for the owner-approved Conductor
     # lottery; Zuberi G rewards have their separately approved chance and fee.
     worth = {t: round(sum(gold_worth(o, n) * w for o, n, w in rows[t].rew_random)
                       / float(sum(w for _o, _n, w in rows[t].rew_random)), 1)
@@ -396,7 +396,7 @@ try:
     check("Conductor's gold-valued prizes remain below its 0.20 G map fee",
           ({t: v < rows[250].cost_gold for t, v in worth.items()}, worth[263],
            gold_worth(6156, 20), gold_worth(6905, 1)),
-          ({t: True for t in worth}, 10.2, 40, 6))
+          ({t: True for t in worth}, 14.2, 40, 6))
     shares = {}
     for o, _n, w in rows[270].rew_random:
         kind = "teacher" if 4312 <= o <= 4322 else "journal" if 416 <= o <= 419 else o

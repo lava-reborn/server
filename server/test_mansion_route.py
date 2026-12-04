@@ -267,7 +267,7 @@ class MansionRoute(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(self.finish(work, npc), [0])
             self.assertNotIn(map_id, self.s.inv.bag_pieces())
             self.assertNotIn(3191, self.s.inv.bag_pieces())
-            self.assertEqual(self.s.inv.bag_pieces().get(6152, 0), before+2)
+            self.assertEqual(self.s.inv.bag_pieces().get(6152, 0), before+10)
             paid = self.store.money(self.s.char_id)
             self.assertNotEqual(self.finish(work, npc), [0])
             self.assertEqual(self.store.money(self.s.char_id), paid)
