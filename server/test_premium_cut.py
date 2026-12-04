@@ -158,17 +158,17 @@ try:
         if stand_in is not None:
             put.setdefault(stand_in, set()).add("stand-in for %d" % t)
     found = {t for t in put if t in MT and premium_creature(t)}
-    check("every premium creature the world could put down is in data/retired.json",
-          sorted((t, MT[t][1], sorted(put[t])) for t in found - set(CREATURES)), [])
+    check("only the approved bar, Ramires and Cobra actors return from the premium cut",
+          sorted(found - set(CREATURES)), [800, 801, 802, 804, 805, 806, 807, 808])
     check("  ..and every creature there is one, with its why",
           ([t for t in CREATURES if t not in MT or not premium_creature(t)],
            [t for t, why in CREATURES.items() if not why.strip()]), ([], []))
     check("  ..the ones the cut names among them: the camps' masters, 2012 in 94, the fifteen"
-          " apprentices [P], the bouncer 804 and the customs officer 812",
-          sorted({702, 704, 705, 706, 708, 709, 710, 743, 745, 746, 747, 4582, 2012, 804, 812}
+          " apprentices [P] and the customs officer 812; the bar bouncer is restored",
+          sorted({702, 704, 705, 706, 708, 709, 710, 743, 745, 746, 747, 4582, 2012, 812}
                  | set(range(5784, 5797, 3)) | set(range(5829, 5842, 3))
                  | set(range(5874, 5887, 3))) == sorted(
-              t for t in CREATURES if t < 800 or t > 813 or t in (804, 812)), True)
+              t for t in CREATURES if t < 800 or t > 813 or t == 812), True)
     check("  ..where each stood", {t: sorted(put[t]) for t in (2012, 804, 812, 704, 5784, 5886)},
           {2012: ["file 94"], 804: ["file 79"], 812: ["file 445"], 704: ["file 124"],
            5784: ["file 452"], 5886: ["file 457"]})
@@ -176,12 +176,12 @@ try:
     rooms_of = sorted({int(w.split()[1]) for t in CREATURES for w in put.get(t, ())
                        if w.startswith(("file", "fill", "placed"))})
     stood = {}
-    for lid in rooms_of:
+    for lid in sorted(set(rooms_of) | {79}):
         room = rooms.Room(world.location(lid), rooms.IdAllocator(), MT)
         stood[lid] = sorted(npc.type_id for npc in room.npcs.values())
     check("no room stands one, wherever the file puts it",
           {lid: [t for t in ts if t in CREATURES] for lid, ts in stood.items()},
-          {lid: [] for lid in rooms_of})
+          {lid: [] for lid in sorted(set(rooms_of) | {79})})
     check("  ..the camps 124, 125, 130 open empty; 94, 79, 445 and the quarters keep their other"
           " people",
           ([stood[i] for i in (124, 125)], 2020 in stood[130],
@@ -189,23 +189,23 @@ try:
           ([[], []], True, True))
     check("  ..world.belongs_here refuses one in any place, at war or at peace",
           {t: [world.belongs_here(t, MT[t][1], MT[t][0], war, lid)
-               for war, lid in ((0, 124), (1, 94), (0, None))] for t in (704, 2012, 804)},
-          {t: [False] * 3 for t in (704, 2012, 804)})
+               for war, lid in ((0, 124), (1, 94), (0, None))] for t in (704, 2012, 812)},
+          {t: [False] * 3 for t in (704, 2012, 812)})
 
     loc79 = world.location(79)
     free = next(c for c in range(loc79.width * loc79.height)
                 if c not in loc79.obstacles and c not in {s for s, _t in loc79.spawns})
-    row = {"type": 804, "cell": [free % loc79.width, free // loc79.width], "why": "t"}
+    row = {"type": 704, "cell": [free % loc79.width, free // loc79.width], "why": "t"}
     check("a hand-kept row naming one is refused (rooms.placement_problems)",
           [p for p in rooms.placement_problems(MT, {79: [row]}) if "out of the game" in p],
-          ["loc 79: 804 on %d,%d: a creature out of the game (data/retired.json)"
+          ["loc 79: 704 on %d,%d: a creature out of the game (data/retired.json)"
            % tuple(row["cell"])])
     probe = events.Schedule({"windows": {"w": {"daily": ["12:00"], "minutes": 5, "why": "t"}},
-                             "spawns": [{"window": "w", "loc": 79, "types": [804],
+                             "spawns": [{"window": "w", "loc": 124, "types": [704],
                                          "why": "t"}]})
     check("  ..and so is a window that would stand one (events.Schedule.problems)",
           [p for p in probe.problems(MT) if "out of the game" in p],
-          ["spawns 79 [804]: 804 is a creature out of the game (data/retired.json)"])
+          ["spawns 124 [704]: 704 is a creature out of the game (data/retired.json)"])
     check("  ..while the real tables have none", (rooms.placement_problems(MT),
                                                   events.table().problems(MT)), ([], []))
     check("  ..and the names stay in the string table: an unknown id sends the client to"
@@ -306,9 +306,9 @@ try:
                CASH_WAS in o, q.texts[quests.START] == o.replace(CASH_WAS, "Будет"),
                q.rew_gold),
               (frozenset({"start"}), True, True, True, ounces))
-    check("only the two paid residence quests mention permits; legacy premium quests stay cut",
+    check("only paid statuses and restored bar/residence passages mention permits",
           sorted(t for t, q in quests.QUESTS.items()
-                 if any(s and PERMIT_RE.search(s) for s in q.texts)), [2129, 2130])
+                 if any(s and PERMIT_RE.search(s) for s in q.texts)), [2129, 2130, 18401, 18404, 18405])
     try:
         quests.Quest({"type": 1, "kind": "del_obj", "name": "x", "own_texts": ["title"]})
         bad = None

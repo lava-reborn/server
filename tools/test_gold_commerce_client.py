@@ -15,6 +15,28 @@ from testkit import run_cases
 
 
 class GoldCommerceClient(unittest.TestCase):
+    def test_auction_only_permission_does_not_enable_direct_exchange(self):
+        alerts = []
+        props = dict(g_transfer=0, g_auction=1, g_auction_base=15, max_break_cur=0)
+        item = dict(getProp=lambda key: props.get(key))
+        panel = dict(currDDOperation=dict(fromItem=item), createAlert=alerts.append,
+                     __gcAuctionCheckOrig=lambda: 'native')
+        self.assertTrue(self.methods['checkDragItem'].invoke(panel, []))
+        self.assertEqual(props['g_transfer'], 0)
+        props['g_auction'] = 0
+        self.assertFalse(self.methods['checkDragItem'].invoke(panel, []))
+        self.assertEqual(len(alerts), 1)
+        del props['g_auction']
+        props['g_transfer'] = 1
+        self.assertTrue(self.methods['checkDragItem'].invoke(panel, []))
+        del props['g_transfer']
+        self.assertEqual(self.methods['checkDragItem'].invoke(panel, []), 'native')
+
+    def test_item_initialization_copies_the_separate_auction_permission(self):
+        item = dict(__gcInitializeOrig=lambda obj: None)
+        self.methods['initialize'].invoke(item, [dict(g_transfer=0, g_auction=1)])
+        self.assertEqual((item['g_transfer'], item['g_auction']), (0, 1))
+
     def setUp(self):
         self.calls, self.sent, self.transfers = [], [], []
         self.pan = {}

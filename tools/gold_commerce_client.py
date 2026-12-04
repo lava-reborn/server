@@ -51,6 +51,7 @@ def __gcTradeInit():
 def __gcInitialize(obj):
     this.__gcInitializeOrig(obj)
     this.g_restore_base = obj.g_restore_base
+    this.a_restore_base = obj.a_restore_base
     this.a_sale_unit = obj.a_sale_unit
     this.g_sale_unit = obj.g_sale_unit
     this.a_base_sale_unit = obj.a_base_sale_unit
@@ -59,6 +60,7 @@ def __gcInitialize(obj):
     this.bp_sell = obj.bp_sell
     this.a_sale_cap = obj.a_sale_cap
     this.g_transfer = obj.g_transfer
+    this.g_auction = obj.g_auction
     this.g_auction_base = obj.g_auction_base
     this.eden_sale_unit = obj.eden_sale_unit
     this.eden_sale_gold = obj.eden_sale_gold
@@ -285,7 +287,9 @@ def __gcCountMoney():
 
 def __gcAuctionCheck():
     item = this.currDDOperation.fromItem
-    transfer = item.getProp("g_transfer")
+    transfer = item.getProp("g_auction")
+    if transfer == None:
+        transfer = item.getProp("g_transfer")
     if transfer == None:
         return this.__gcAuctionCheckOrig()
     if not transfer:
@@ -301,7 +305,11 @@ def __gcAuctionCheck():
 
 def __gcCommission():
     item = this.lotSlot.item
-    if not item or not item.getProp("g_sale_unit") or not (this.rateA_txt.text or this.buyoutA_txt.text):
+    if not item:
+        return this.__gcCommissionOrig()
+    if not item.getProp("g_sale_unit") and (item.getProp("cost") or not item.getProp("g_auction_base")):
+        return this.__gcCommissionOrig()
+    if not (this.rateA_txt.text or this.buyoutA_txt.text):
         return this.__gcCommissionOrig()
     n = item.getProp("size")
     if not n:

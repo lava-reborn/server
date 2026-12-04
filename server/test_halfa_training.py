@@ -96,6 +96,8 @@ ALL = LESSONS + ABORTS + [AMMO_Q, AUTOMATCHIK, SELF_TEACHERS] + ASSEMBLE + EXAMS
 # Who gives them.
 BERT, BERT_TI = 2088, [2089, 2090, 2091, 2092, 2093, 2094, 2095]
 TIL, WATCHER, ASSEMBLER = 5, 72, 6764
+ACADEMY_TEACHERS = [1425, 1426, 1427, 1428]
+ACADEMY_ASSEMBLERS = [1425, 1425, 1426, 1426, 1426, 1426, 1426, 1426, 1427, 1427, 1428]
 KASIM, SEYID, UMAR, RAIS = 718, 719, 858, 859
 RAVSHAN, SAM = 978, 979
 ONEILL, DOBERMAN = 5685, 5694
@@ -194,10 +196,11 @@ try:
     orig = orig_texts.quests()
     check("the texts are the original's (data/orig_misc.json), but the ore mines' gates",
           sorted(t for t in ALL + [COURSE] + TRAININGS if t not in pinned), DESIGNED_TEXTS)
-    check("  ..laid over the table's",
-          [t for t in pinned if t in ALL + [COURSE] for k, key in
-           enumerate(("name", "start", "notfinish", "finish"))
-           if orig.get(t, {}).get(key) and quests.get(t).texts[k] != quests.served(quests.get(t), k, orig[t][key])], [])
+    check("  ..only the restored self-teacher hint and normalized exam names override original texts",
+          sorted((t, key) for t in pinned if t in ALL + [COURSE] for k, key in
+                 enumerate(("name", "start", "notfinish", "finish"))
+                 if orig.get(t, {}).get(key) and quests.get(t).texts[k] != quests.served(quests.get(t), k, orig[t][key])),
+          [(SELF_TEACHERS, "start")] + [(t, "name") for t in EXAMS_A + EXAMS_G])
     check("  ..the course the newest edition's: free, for levels 0-5, no letter",
           (pinned[COURSE], "0- 5 Уровня" in quests.get(COURSE).texts[1],
            "письма" in "".join(quests.get(COURSE).texts), quests.get(COURSE).texts[2]),
@@ -302,15 +305,15 @@ try:
 
     # The base of Magrib.
     st = quests.get(SELF_TEACHERS)
-    check("«Самоучители»: Часовой, a talk, one-off",
+    check("«Самоучители»: Часовой and Abu's teachers, the same one-off talk",
           (st.give, st.kind, st.repeatable, st.is_complete(st.fresh_progress())),
-          ([WATCHER], quests.DEL_OBJ, 0, True))
+          ([WATCHER] + ACADEMY_TEACHERS, quests.DEL_OBJ, 0, True))
     for t in ASSEMBLE:
         q = quests.get(t)
         check("assembly %d: six parts at Бюльбюль-Оглы for a self-teacher, 25 000 afro, a service"
               % t, (q.give, len(q.objs), sorted({n for _o, n, _m in q.objs}), q.cost_afro,
                     q.service, q.repeatable, [items.root_of(b) for b in q.rew_obj]),
-              ([ASSEMBLER], 6, [1], 25000, True, 1, [items.TRASH]))
+              ([ASSEMBLER, ACADEMY_ASSEMBLERS[t - ASSEMBLE[0]]], 6, [1], 25000, True, 1, [items.TRASH]))
     for t in EXAMS_A + EXAMS_G:
         q = quests.get(t)
         gold = t in EXAMS_G
@@ -389,6 +392,12 @@ try:
         for side, rec in sorted(doors.items()):
             if rec.get("source") == "designed":
                 continue            # no sign to follow: test_halfa_production holds those
+            if (key, side) == ("716", "a"):
+                check("the restored tomb uses its native outzone, without a drawn sign",
+                      (rec["source"], rec["target_loc_id"], bool(rec.get("why")),
+                       travel.plan_exit(loc, min(travel.exit_sides(loc)), 6037, 2068).loc_id),
+                      ("native tomb outzone and restored reciprocal entrance", 277, True, 277))
+                continue
             if rec.get("source") == "editor":
                 continue            # a place of ours, the owner's: tools/test_location_editor.py holds those
             cells = [c for c, s in travel.exit_sides(loc).items() if s == side]
@@ -644,6 +653,7 @@ def status(c, qtype):
 def take(c, here, npc_type, qtype):
     npc = here.get(npc_type, [0])[0]
     offered = quests.given_by(npc_type)
+    testkit.contact_npc(c, npc)
     c.send("q_st;mob=%d;q_idx=%d;" % (npc, offered.index(qtype) if qtype in offered else 99))
     got = c.sync()
     ids = [p["q_id"] for n, p in got if n.startswith("q_di_")]
@@ -652,6 +662,7 @@ def take(c, here, npc_type, qtype):
 
 def hand_in(c, here, npc_type, q_id, obj_idx=0):
     npc = here.get(npc_type, [0])[0]
+    testkit.contact_npc(c, npc)
     c.send("q_co;obj_idx=%d;mob=%d;q_id=%d;" % (obj_idx, npc, q_id))
     return c.sync()
 
@@ -1053,8 +1064,9 @@ try:
         loc = world.location(loc_id)
         cells = sorted(cc for cc, s in travel.exit_sides(loc).items() if s == side
                        and cc not in loc.obstacles)
-        testkit.walk_to(c, cells[len(cells) // 2])
-        c.frames(0.5)
+        # A live actor may interrupt a long walk. Re-read the authoritative
+        # stop and route again; only the exact door cell proves this crossing.
+        testkit.walk_frames(c, cells[len(cells) // 2], exact=True)
         c.send("chWorld;to=1;")
         got = c.frames(0.8)
         call = first(got, "lcall")
@@ -1150,11 +1162,15 @@ try:
     blows = []
     for _ in range(15):
         c.send("ss_use;type=16;obj=x%s;target=%s;" % (pick, entity(stone)))
-        blows += c.until(lambda f: f[0] in ("caHit", "caMiss") or (f[0] == "cmdAck"
-                                                                   and f[1]["res"]), 3)
-        blows += c.sync()
+        attempt = c.until(lambda f: f[0] in ("caHit", "caMiss") or (f[0] == "cmdAck"
+                                                                    and f[1]["res"]), 3)
+        blows += attempt + c.sync()
         if any(n == "lch" and p.get("dead") == stone for n, p in blows):
             break
+        # A miss still has the native melee recovery. Do not spend the remaining
+        # attempts flooding res=17 before another swing can begin.
+        recovery = max((p.get("recovery_ms", 0) for _n, p in attempt), default=0) / 1000
+        blows += c.frames(max(.25, recovery) + .02)
     check("  ..a stone of the pit it breaks in one blow that lands, for 8 action points (the"
           " article's 0 was a free swing without end)",
           (len(named(blows, "caHit")), any(n == "lch" and p.get("dead") == stone
@@ -1240,7 +1256,7 @@ try:
     check("«Самоучители» at the Часовой: taken and handed in", acks(got), [0])
     check("the pistols exams are offered now, the blades' (no specialisation) not",
           [status(c, t) for t in (EXAMS_A[2], EXAMS_G[2], EXAMS_A[1], EXAMS_G[1])], [1, 1, 0, 0])
-    got, q = take(c, here, SEYID, EXAMS_A[1])
+    got, q = take(c, here, KASIM, EXAMS_A[1])
     check("  ..and taking the blades' is refused", acks(got), [4])
     give(c, PISTOLS_BOOK)
     got, q = take(c, here, SEYID, EXAMS_A[2])
@@ -1270,8 +1286,8 @@ try:
     c.sync()
     ch0 = ch1
     ch0.gain_spec_xp(quests.SPEC_KEYS["pistols"], 80000)
-    got, q = take(c, here, KASIM, EXAMS_G[2])
-    got += hand_in(c, here, KASIM, q)
+    got, q = take(c, here, SEYID, EXAMS_G[2])
+    got += hand_in(c, here, SEYID, q)
     st_ = accounts.Store(DB)
     ch1 = progression.Character.load(st_, SCHOLAR)
     st_.close()

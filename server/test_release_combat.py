@@ -750,7 +750,7 @@ class ReleaseCatalogue(unittest.TestCase):
         self.assertFalse(manager.today)
         self.assertFalse(manager.rooms.rooms)
 
-    def test_collectible_svd_damage_is_capped_at_five_percent_over_matching_gold_rifle(self):
+    def test_collectible_svd_damage_matches_approved_five_percent_rounding(self):
         references = {7065: 25756, 7066: 25785, 7067: 25804, 7068: 25820, 7069: 25836}
         sources = {t for t, (root, name) in items.catalogue().items()
                    if root == items.FIRE_ARM and name.startswith('lamantin_rifle_')}
@@ -762,9 +762,18 @@ class ReleaseCatalogue(unittest.TestCase):
                 self.assertGreater(gold['g_cost'], 0)
                 self.assertEqual(current['fire_mods'], gold['fire_mods'])
                 for field in ('h_damage_min', 'h_damage_max', 'st_damage_min', 'st_damage_max'):
-                    self.assertEqual(current[field], [value * 105 // 100 for value in gold[field]])
+                    released = source in (7065, 7066, 7067)
+                    # The archived-weapon restoration gives released SVDs
+                    # exactly +5% over plain G, rounded half up. Older raw
+                    # wiki values are not an additional cap on that approval.
+                    expected = [(value * 105 + (50 if released else 0)) // 100
+                                for value in gold[field]]
+                    self.assertEqual(current[field], expected)
                     for actual, base in zip(current[field], gold[field]):
-                        self.assertLessEqual(actual * 100, base * 105)
+                        if released:
+                            self.assertLessEqual(abs(actual * 100 - base * 105), 50)
+                        else:
+                            self.assertLessEqual(actual * 100, base * 105)
                         self.assertGreaterEqual(actual, base)
 
     def test_collectible_svd_handling_and_original_range_frames_are_preserved(self):
@@ -1004,7 +1013,7 @@ class ReleaseCatalogue(unittest.TestCase):
             self.assertEqual(combat.RoomCombat.loot_multiplier(None, mob, fighter), .75)
             mob.stats.role = 'object'
             self.assertEqual(combat.RoomCombat.loot_multiplier(None, mob, fighter), 1)
-        st = NS(role='mob', level=10)
+        st = NS(role='mob', level=10, type_id=82)
         with patch.object(mobs, 'carried') as carried:
             self.assertEqual(mobs.loot_for(st, None, killer_level=15, multiplier=3), [])
             carried.assert_not_called()
@@ -1107,8 +1116,12 @@ class ReleaseCatalogue(unittest.TestCase):
                     self.assertGreater(current.hp_max, max(ordinary))
             p = items.params_of(current.weapon_type_id)
             ammo = items.params_of(current.loot_ammo_type)
-            for mode, index in zip(current.balanced_modes, (i for i, n in enumerate(p['fire_mods']) if n)):
-                base = p['h_damage_max'][index]
+            profile = battle_balance.mob_weapon_damage_overrides().get(current.weapon_type_id, p)
+            allowed = profile.get('fire_modes', range(len(p['fire_mods'])))
+            active = [i for i, count in enumerate(p['fire_mods']) if count and i in allowed]
+            self.assertEqual(len(current.balanced_modes), len(active))
+            for mode, index in zip(current.balanced_modes, active):
+                base = profile['h_damage_max'][index]
                 self.assertLessEqual(mode['dmax'], max(1, round(base * min(1, adjustment['damage_scale'] / 1.5) * ammo['dam_mod'])))
         self.assertEqual(battle_balance.data()['mob_records'], frozen)
 
@@ -1527,9 +1540,20 @@ class ReleaseCatalogue(unittest.TestCase):
             with self.subTest(type=t):
                 relaxed = (root in (items.FIRE_ARM, items.COLD_ARM)
                            or root == items.WEAR and bool(sets.set_of(setcraft.base_of(t))))
-                minimum = level - (3 if relaxed and t not in items.STRICT_LEVEL_GEAR else 0)
-                self.assertTrue(inventory.wearable(row, minimum))
-                self.assertFalse(inventory.wearable(row, minimum - 1))
+                minimum = level - (3 if relaxed and t not in (*items.STRICT_LEVEL_GEAR, items.PROTOTYPE) else 0)
+                if items.premium(t):
+                    character = progression.Character()
+                    character.premium, character.premium_until = 1, 10 ** 12
+                    character.set_skill(progression.SHOOTING, minimum)
+                    for spec in character.spec:
+                        spec[0] = 5
+                    self.assertTrue(inventory.wearable(row, minimum, character))
+                    character.set_skill(progression.SHOOTING, minimum - 1)
+                    self.assertFalse(inventory.wearable(row, minimum - 1, character))
+                    self.assertFalse(inventory.wearable(row, minimum))
+                else:
+                    self.assertTrue(inventory.wearable(row, minimum))
+                    self.assertFalse(inventory.wearable(row, minimum - 1))
 
 
 if __name__ == '__main__':

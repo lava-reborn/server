@@ -731,6 +731,14 @@
     "target_loc_id": 1036,
     "why": "RECOVERED. AH_Plumbum_Mine_lvl2, the bottom of the mine (the client has no third tier for Абу-Хамед): its one door, a, 13 cells in two galleries (9-52, 20-112), has W_Pointer_Up beside each gallery (11,108) and (50,19): up, to the first tier 1036. exits.json guessed the same by file name, at low. The owner's Абу-Хамед, 2026-10-14 («сделай потом абу хамед в таком же формате»): the mines' tiers open, as Донгола's (decision 28 of its plan)."
    }
+  },
+  "716": {
+   "a": {
+    "confidence": "high",
+    "source": "native tomb outzone and restored reciprocal entrance",
+    "target_loc_id": 277,
+    "why": "Native tomb716 door a returns to its Necropolis277. The recovered entrance quest places the tomb at6037:2068; entry after permanent Eye activation uses the same scene."
+   }
   }
  },
  "sides": {
@@ -2396,6 +2404,15 @@
   },
   "766": {
    "why": "Issue #37: underground room; leave by its verified native door chain, not chWorld or /home. The chain reaches a surface location or a first/control tier with a usable map escape."
+  },
+  "1010": {
+   "why": "Native interior: leave through Johnny to the Dongola street; no direct global-map exit."
+  },
+  "716": {
+   "why": "Native tomb interior: leave through its restored door to the Necropolis; no direct map escape."
+  },
+  "1445": {
+   "why": "DESIGNED restored clan-base interior: leave by native passage to the base entrance; no direct global-map shortcut from the bunker or inner yard."
   }
  },
  "walk_in": {},
@@ -3348,7 +3365,7 @@
   ],
   "188": [
    {
-    "quest": 452,
+    "quest": 451,
     "cells": [
      [
       18,
@@ -3368,10 +3385,12 @@
      ]
     ],
     "target_loc_id": 671,
-    "why": "DESIGNED way, RECOVERED place. 188 «Абри: Жилой квартал»: the house's door «Дверь» (1394, ow_AbriDoor2) stands at (19,87) in the quarter's wall; «Вскрыть дверь» (texts.xml 46878-46881), handed in to it with the lockpicks, leads into the house, 671 «Особняк Барона», by its door 1262. The cells are the ground beside the door, where a player coming the other way arrives (travel.door_arrival)."
+    "why": "Original wiki revision14763: «В чем дело» is the main door entrance188→671, no lockpick gate. Native door1394; existing arrival cells retained, paired with the main exit465.",
+    "return_quest": 465
    },
    {
     "quest": 456,
+    "return_quest": 458,
     "cells": [
      [
       32,
@@ -3437,7 +3456,55 @@
      ]
     ],
     "target_loc_id": 671,
-    "why": "DESIGNED way, RECOVERED place. 188: «Войти в дом» (46920-46922) at the house's door (1394, 19,87), the way in for the storm of the house (463). The cells are the ground beside the door, where a player coming the other way arrives (travel.door_arrival)."
+    "why": "DESIGNED way, RECOVERED place. 188: «Войти в дом» (46920-46922) at the house's door (1394, 19,87), the way in for the storm of the house (463). The cells are the ground beside the door, where a player coming the other way arrives (travel.door_arrival).",
+    "return_quest": 465
+   },
+   {
+    "quest": 18446,
+    "return_quest": 18447,
+    "cells": [
+     [
+      32,
+      119
+     ],
+     [
+      32,
+      120
+     ],
+     [
+      33,
+      120
+     ],
+     [
+      32,
+      118
+     ]
+    ],
+    "target_loc_id": 671,
+    "why": "Recovery-only repeatable passage; identical native geometry to story passage 456. No reward or replay of the original story step."
+   },
+   {
+    "quest": 18448,
+    "cells": [
+     [
+      6,
+      65
+     ],
+     [
+      5,
+      66
+     ],
+     [
+      6,
+      66
+     ],
+     [
+      7,
+      65
+     ]
+    ],
+    "target_loc_id": 672,
+    "why": "Recovery-only repeatable passage; identical native geometry to story passage 460. No reward or replay of the original story step."
    }
   ],
   "671": [
@@ -3466,6 +3533,7 @@
    },
    {
     "quest": 458,
+    "return_quest": 456,
     "cells": [
      [
       35,
@@ -3509,6 +3577,53 @@
     ],
     "target_loc_id": 188,
     "why": "DESIGNED way, RECOVERED place. 671: «Покинуть дом» (46923-46925) at the door 1262 (19,89), out to the quarter at any time: the house has no side out, and its door b goes upstairs."
+   },
+   {
+    "quest": 452,
+    "cells": [
+     [
+      21,
+      89
+     ],
+     [
+      21,
+      90
+     ],
+     [
+      22,
+      88
+     ],
+     [
+      21,
+      91
+     ]
+    ],
+    "target_loc_id": 188,
+    "why": "Original wiki revision15498: optional repeatable lockpick exit671→188 at inner door1262. Main story uses451/453; free ordinary exit465 remains available. Existing main-door arrival cells retained."
+   },
+   {
+    "quest": 18447,
+    "return_quest": 18446,
+    "cells": [
+     [
+      35,
+      119
+     ],
+     [
+      35,
+      120
+     ],
+     [
+      36,
+      118
+     ],
+     [
+      36,
+      119
+     ]
+    ],
+    "target_loc_id": 188,
+    "why": "Recovery-only repeatable passage; identical native geometry to story passage 458. No reward or replay of the original story step."
    }
   ],
   "672": [
@@ -3534,6 +3649,29 @@
     ],
     "target_loc_id": 219,
     "why": "DESIGNED way, RECOVERED place. 672 «Дорога в Абри» (the quest copy, war 0, no way out of its own): «Небольшая ямка» (1417, Abri_BombPlace) at (16,107); «Заминировать дорогу» (46908-46911), the mine laid and the blast heard, leads to the road on the map, 219 (5876,1850), where the car stands among the survivors. The cells are the ground beside the pit, where a player coming the other way arrives (travel.door_arrival)."
+   },
+   {
+    "quest": 18449,
+    "cells": [
+     [
+      15,
+      107
+     ],
+     [
+      17,
+      107
+     ],
+     [
+      16,
+      108
+     ],
+     [
+      16,
+      106
+     ]
+    ],
+    "target_loc_id": 219,
+    "why": "Recovery-only repeatable passage; identical native geometry to story passage 461. No reward or replay of the original story step."
    }
   ],
   "219": [
@@ -4392,6 +4530,33 @@
     ],
     "target_loc_id": 607,
     "why": "DESIGNED way, RECOVERED place (the owner's «и потом сделай донголу тоже», 2026-10-13). 79: Тариф's «Снова вниз» (706), the same way down as 697 for whoever went down once."
+   },
+   {
+    "quest": 18401,
+    "cells": [
+     [
+      5,
+      59
+     ],
+     [
+      7,
+      59
+     ],
+     [
+      7,
+      58
+     ],
+     [
+      6,
+      60
+     ],
+     [
+      7,
+      60
+     ]
+    ],
+    "target_loc_id": 1010,
+    "why": "Restored native bar 1010 and Dongola street 79; quest passage beside Johnny's native cell (6,59). DESIGNED adjacent open cells, no new scene or artwork. Server checks live status on entrance only."
    }
   ],
   "607": [
@@ -5757,6 +5922,146 @@
     ],
     "target_loc_id": 1442,
     "why": "DESIGNED same native lift geometry as original 118/609; returns only to this base."
+   }
+  ],
+  "1010": [
+   {
+    "quest": 18402,
+    "cells": [
+     [
+      5,
+      59
+     ],
+     [
+      7,
+      59
+     ],
+     [
+      7,
+      58
+     ],
+     [
+      6,
+      60
+     ],
+     [
+      7,
+      60
+     ]
+    ],
+    "target_loc_id": 79,
+    "why": "Restored native bar 1010 and Dongola street 79; quest passage beside Johnny's native cell (6,59). DESIGNED adjacent open cells, no new scene or artwork. Server checks live status on entrance only."
+   }
+  ],
+  "277": [
+   {
+    "quest": 18462,
+    "cells": [
+     [
+      34,
+      68
+     ],
+     [
+      35,
+      67
+     ],
+     [
+      36,
+      68
+     ]
+    ],
+    "target_loc_id": 716,
+    "why": "RECOVERED native Necropolis277 priest2041 at35,68 and tomb716. Owner approved2026-12-04: one-time Eye activation permanently unlocks entry, with no level minimum. The quest's need_quest gate is checked at take and hand-in. Adjacent unblocked passage cells are designed."
+   }
+  ],
+  "1444": [
+   {
+    "quest": 18205,
+    "cells": [
+     [
+      8,
+      28
+     ],
+     [
+      6,
+      29
+     ],
+     [
+      8,
+      29
+     ],
+     [
+      50,
+      35
+     ],
+     [
+      50,
+      36
+     ],
+     [
+      50,
+      37
+     ],
+     [
+      33,
+      70
+     ],
+     [
+      29,
+      72
+     ],
+     [
+      33,
+      72
+     ]
+    ],
+    "target_loc_id": 1445,
+    "why": "Owner-approved Wadi Halfa base: native lift geometry, only this base yard and bunker."
+   }
+  ],
+  "1445": [
+   {
+    "quest": 18206,
+    "cells": [
+     [
+      6,
+      35
+     ],
+     [
+      7,
+      35
+     ],
+     [
+      8,
+      36
+     ],
+     [
+      44,
+      37
+     ],
+     [
+      49,
+      37
+     ],
+     [
+      45,
+      38
+     ],
+     [
+      36,
+      70
+     ],
+     [
+      31,
+      75
+     ],
+     [
+      33,
+      76
+     ]
+    ],
+    "target_loc_id": 1444,
+    "why": "Owner-approved Wadi Halfa base: native lift geometry, only this base yard and bunker."
    }
   ]
  }

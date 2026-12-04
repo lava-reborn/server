@@ -1,0 +1,179 @@
+{
+  "_note": "Confirmed native daily/activation route plus owner-approved shared caravan excavation. No invented guarded daily, level tiers or golden khopesh payout is enabled.",
+  "quests": [
+    {
+      "type": 18460,
+      "kind": "bring_l_obj",
+      "name": "Трансмутация",
+      "start": "<i>Камень уже установлен в пирамиду, но жреца нигде не видно.<Br>Вы внимательно осматриваете пирамиду со всех сторон и находите на ее гранях четыре углубления в форме Краба, Скарабея, Скорпиона, Феникса. Пятое отверстие расположено на вершине пирамиды и, скорее всего, предназначено для некоего стержня.<Br><Br>Если катализатором служит Глаз Гора, то, наверно, и металл для трансмутации нужен неземного происхождения. Необходимо запастись осколками метеорита!</i><Br><Br><b>Задача: Найти Фигурки Краба, Скарабея, Скорпиона, Феникса и Пурбу, а также Осколки метеорита(10шт.) для успешного запуска древнего устройства.</b>",
+      "notfinish": "<i>На гранях и вершине пирамиды видны отверстия, в которые нужно поместить Фигурки Краба, Скарабея, Скорпиона, Феникса и Пурбу, а в приемник положить Осколки Метеорита(10шт.).</i>",
+      "finish": "<i> Разместив необходимые предметы в ячейках, вы складываете Осколки Метеорита в камеру и дотрагиваетесь до Глаза Гора.<Br> С виду ничего не происходит, но заглянув в приемник, вы обнаруживаете в нем небольшой слиток золота. Схватив его вы бросаетесь на выход!</i>",
+      "own_texts": [
+        "name",
+        "start",
+        "notfinish",
+        "finish"
+      ],
+      "give": [
+        2042
+      ],
+      "take": [
+        2042
+      ],
+      "objs": [
+        {
+          "obj": 4167,
+          "num": 1,
+          "mobs": []
+        },
+        {
+          "obj": 4302,
+          "num": 1,
+          "mobs": []
+        },
+        {
+          "obj": 4790,
+          "num": 1,
+          "mobs": []
+        },
+        {
+          "obj": 4791,
+          "num": 1,
+          "mobs": []
+        },
+        {
+          "obj": 4792,
+          "num": 1,
+          "mobs": []
+        },
+        {
+          "obj": 5268,
+          "num": 10,
+          "mobs": []
+        }
+      ],
+      "repeatable": 1,
+      "service": true,
+      "per_day": 1,
+      "level": 15,
+      "rew_afro": 0,
+      "rew_gold": 300,
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "loc": 49457172,
+      "finish_loc": 49457172,
+      "why": "Original Transmutation22877: five DISTINCT native figures+10fragments for3ounces once daily. Permanent Eye activation unlocks physical entry. No kill requirement, Tefnut prayer or2186identity change. Owner recalls combat quest15+. Active Transmutation activates native guards; no added kill requirement or separate combat reward. Entry has no level minimum after activation.",
+      "need_quest": 18461
+    },
+    {
+      "type": 18463,
+      "kind": "del_obj",
+      "obj": 0,
+      "name": "Раскопки",
+      "start": "Вы нашли Астроблему.<Br>Нужно попытаться её раскопать и посмотреть, возможно в ней есть нечто ценное.<Br><Br><b>Задача:</b> Раскопать астроблему.",
+      "notfinish": "Астроблема уже исследована или недоступна.",
+      "finish": "Проведя раскопки, вы складываете всё найденное себе в рюкзак.<Br> А вдруг пригодится?",
+      "own_texts": [
+        "name",
+        "start",
+        "notfinish",
+        "finish"
+      ],
+      "give": [
+        2457
+      ],
+      "take": [
+        2457
+      ],
+      "repeatable": 1,
+      "service": true,
+      "level": 0,
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_random": [
+        {
+          "obj": 5268,
+          "num": 1,
+          "w": 1
+        },
+        {
+          "obj": 5268,
+          "num": 2,
+          "w": 1
+        }
+      ],
+      "why": "Owner approved2026-12-02 adaptation: one shared claim per caravan generation,1-2shards total. Native Commoner2457. Optional personal Eye only for the operator with active entrance quest, no owned Eye and no completed unlock; all storage checked. CAS and rewards share quest_write transaction; room actors refresh only after confirmed COMMIT."
+    },
+    {
+      "type": 18461,
+      "kind": "bring_l_obj",
+      "name": "Активация алтаря",
+      "start": "А, путешественник... Здесь стоит древнее устройство, способное превращать металл в золото. Принеси мне Глаз Гора — тогда я открою тебе вход в гробницу и активирую алтарь. Камень потребуется только один раз. Трансмутацией можно заняться у алтаря с 15-го уровня.<Br><Br>Поищи Глаз Гора в астроблеме у каравана. К раскопкам можно приступать после гибели его главаря.",
+      "notfinish": "Без Глаза Гора алтарь не запустить. Найди камень в астроблеме у каравана и принеси его мне — тогда я проведу тебя в гробницу.",
+      "finish": "Глаз Гора! Неужели это он?<Br><i>Жрец бережно устанавливает камень в алтарь.</i><Br>Готово. Вход в гробницу теперь открыт. Камень останется здесь — в следующий раз искать его уже не придётся. За «Трансмутацией» обращайся к алтарю с 15-го уровня.",
+      "own_texts": [
+        "name",
+        "start",
+        "notfinish",
+        "finish"
+      ],
+      "give": [
+        2041
+      ],
+      "take": [
+        2041
+      ],
+      "objs": [
+        {
+          "obj": 5267,
+          "num": 1,
+          "mobs": []
+        }
+      ],
+      "repeatable": 0,
+      "service": true,
+      "level": 0,
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "loc": 49457172,
+      "finish_loc": 49457172,
+      "why": "Native texts49751-49754, priest2041 and wiki Entrance14306: the priest promises entry after receiving the Eye. Owner approved2026-12-04 activation before physical entry. Eye5267 is consumed once; completion permanently unlocks entry and Transmutation. No daily Eye requirement or invented combat quest."
+    },
+    {
+      "type": 18462,
+      "kind": "del_obj",
+      "obj": 0,
+      "name": "Войти в гробницу",
+      "start": "Глаз Гора уже установлен в алтарь. Проходи в гробницу, путешественник. Алтарь предложит «Трансмутацию» с 15-го уровня.",
+      "notfinish": "Подойди ближе, и я покажу дорогу в гробницу.",
+      "finish": "<i>Жрец указывает на тёмный проход.</i><Br>Вы спускаетесь в гробницу.",
+      "own_texts": [
+        "name",
+        "start",
+        "notfinish",
+        "finish"
+      ],
+      "give": [
+        2041
+      ],
+      "take": [
+        2041
+      ],
+      "repeatable": 1,
+      "service": true,
+      "level": 0,
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "loc": 49457172,
+      "finish_loc": 49457172,
+      "why": "Owner approved2026-12-04: entry requires completed one-time Eye activation, matching the priest's promise in wiki Entrance14306. Native priest and716 reused; adjacent passage cells designed. No level minimum, fee, daily entry limit or reward.",
+      "need_quest": 18461
+    }
+  ]
+}

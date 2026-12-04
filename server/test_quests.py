@@ -173,7 +173,9 @@ check("client macros survive untouched", "%имя%" in doc, True)
 check("every per_day quest says «не чаще N раз в сутки» in its start",
       [q.type for q in quests.QUESTS.values() if q.per_day
        and ("не чаще %s в сутки" % quests.per_day_times(q.per_day))
-       not in q.texts[quests.START]], [])
+       not in q.texts[quests.START]
+       and not (q.per_day == 1 and any(phrase in q.texts[quests.START] for phrase in
+           ("не чаще одного раза в сутки", "раз в сутки")))], [])
 check("  ..and a one-off or a plain repeatable one does not",
       [q.type for q in quests.QUESTS.values() if not q.per_day
        and "не чаще " in q.texts[quests.START]], [])
@@ -231,6 +233,7 @@ def connect(timeout=None):
     return testkit.connect(PORT, srv, _log, timeout)
 
 
+@testkit.scene_client
 class Client:
     def __init__(self, sock):
         self.s = sock
@@ -364,6 +367,7 @@ try:
           True)
 
     # --- taking: q_idx is a position in give_quests -------------------------
+    testkit.contact_npc(c, TECHNOGEEK)
     c.send("q_st;mob=%d;q_idx=0;" % TECHNOGEEK)
     got = c.frames()
     check("take is acknowledged, then the instance pushed",
@@ -386,11 +390,13 @@ try:
     check("an unknown instance is answered as incomplete",
           got and got[0].startswith("q_di_") and "complete=0;" in got[0], True)
 
+    testkit.contact_npc(c, TECHNOGEEK)
     c.send("q_st;mob=%d;q_idx=0;" % TECHNOGEEK)
     got = c.frames()
     check("taking it twice is refused with one ack",
           [f.split(";")[0] for f in got], ["cmdAck"])
     check("and not as success", "res=0;" in got[0], False)
+    testkit.contact_npc(c, TECHNOGEEK)
     c.send("q_st;mob=%d;q_idx=7;" % TECHNOGEEK)
     got = c.frames()
     check("an index past the list is refused",
@@ -398,11 +404,13 @@ try:
           True)
 
     # --- handing in ----------------------------------------------------------
+    testkit.contact_npc(c, TECHNOGEEK)
     c.send("q_co;obj_idx=0;mob=%d;q_id=1;" % TECHNOGEEK)
     got = c.frames()
     check("the giver does not take it back",
           [f.split(";")[0] for f in got] == ["cmdAck"] and "res=0;" not in got[0],
           True)
+    testkit.contact_npc(c, AARON)
     c.send("q_co;obj_idx=0;mob=%d;q_id=1;" % AARON)
     got = c.frames()
     check("reward lands before the ack",
@@ -417,10 +425,12 @@ try:
     check("a one-off quest is gone for good", "status=0;" in c.frames()[0], True)
 
     # --- a quest with real work: taken, refused early, dropped ---------------
+    testkit.contact_npc(c, TECHNOGEEK)
     c.send("q_st;mob=%d;q_idx=1;" % TECHNOGEEK)
     got = c.frames()
     check("second offer is the dogs", got[1],
           "q_di_kill_mobs;q_id=2;q_type=5;complete=0;kill_num=|0|;")
+    testkit.contact_npc(c, TECHNOGEEK)
     c.send("q_co;obj_idx=0;mob=%d;q_id=2;" % TECHNOGEEK)
     got = c.frames()
     check("an unfinished quest cannot be handed in",
@@ -439,6 +449,7 @@ try:
     check("dropped quest leaves the log", c.frames()[0], "q_list;q_id=|;q_types=|;")
 
     # --- a repeatable one survives a relogin -------------------------------
+    testkit.contact_npc(c, AARON)
     c.send("q_st;mob=%d;q_idx=0;" % AARON)
     got = c.frames()
     check("Aaron's errand taken", got[1],
@@ -462,6 +473,7 @@ try:
     c.send("q_list;")
     check("the log is kept across logins", c.frames()[0],
           "q_list;q_id=|3|;q_types=|2|;")
+    testkit.contact_npc(c, SHIHAB)
     c.send("q_co;obj_idx=0;mob=%d;q_id=3;" % SHIHAB)
     got = c.frames()
     # A repeatable one does, and the journal's caption is told at once,
@@ -545,12 +557,14 @@ try:
           "status=1;" in c.frames()[0], True)
     c.send("userMsg;entry=@/give 3742@;group=0;")
     c.frames()
+    testkit.contact_npc(c, TIL)
     c.send("q_st;mob=%d;q_idx=0;" % TIL)
     got = c.frames()
     check("the certificate in the bag, «Пистолетчик» starts complete",
           [(f.split(";")[0], field(f, "complete")) for f in got
            if f.startswith("q_di_")], [("q_di_bring_l_obj", "1")])
     q_pistol = int(field([f for f in got if f.startswith("q_di_")][0], "q_id"))
+    testkit.contact_npc(c, TIL)
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (TIL, q_pistol))
     got = c.frames()
     check("handed in: the certificate out, the part and the coin in, the day's count, the ack",

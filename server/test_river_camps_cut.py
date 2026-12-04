@@ -269,10 +269,12 @@ try:
                    | {int(r["type"]) for r in rows if isinstance(r.get("way"), dict)
                       and int(r["way"].get("target_loc_id") or 0) in CAMPS})
     check("no quest row rides anybody there, sends him there, marks one of the cells, waits or pays"
-          " there", named, [])
+          " there, except the restored medical quest pointing to the current pirate camp", named, [18421])
+    check("the medical marker resolves to the current pirate camp, not the removed river camp",
+          world.location_at(*world.unpack(quests.get(18421).loc)), 132)
     check("  ..nor does any quest as the server reads it",
           sorted(t for t, q in quests.QUESTS.items()
-                 if {q.loc, q.finish_loc, q.rew_loc} & GEO or set(q.stay_in) & set(CAMPS)), [])
+                 if {q.loc, q.finish_loc, q.rew_loc} & GEO or set(q.stay_in) & set(CAMPS)), [18421])
     check("  ..and none of them has a quest way out", [i for i in CAMPS if travel.quest_ways(world.location(i))],
           [])
 except Exception:

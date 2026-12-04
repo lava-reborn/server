@@ -97,8 +97,12 @@ class BossBlueprints(unittest.TestCase):
                     patch.object(mobs, 'roll_table', return_value=[]):
                 for mob in world.mob_types():
                     if mobs.stats(mob).role != 'boss':
-                        self.assertEqual(mobs.loot_for(mobs.stats(mob), FixedRandom(0),
-                                         wanted, loc_id=82, killer_level=1), [], mob)
+                        with_quest = mobs.loot_for(mobs.stats(mob), FixedRandom(0),
+                                         wanted, loc_id=82, killer_level=1)
+                        without_quest = mobs.loot_for(mobs.stats(mob), FixedRandom(0),
+                                         (), loc_id=82, killer_level=1)
+                        self.assertEqual(with_quest, without_quest, mob)
+                        self.assertFalse(any(t in wanted for t, _n in with_quest), mob)
         finally:
             store.close()
 
@@ -234,7 +238,8 @@ class BossBlueprints(unittest.TestCase):
             blocked = mobs.loot_for(st, FixedRandom(0.10), wanted, loc_id=82,
                                     killer_level=6)  # boss level 1, difference +5
             self.assertNotIn((encrypted, 1), blocked)
-            self.assertEqual(blocked, [])  # Tradeable loot is blocked at five levels below.
+            self.assertEqual(blocked, [(3742, 1)])  # Personal quest material survives the cutoff.
+            self.assertTrue(mobs.quest_drop_survives_cutoff(3742))
             # Wrong locations cannot fall back to legacy quest sources.
             self.assertEqual(mobs.loot_for(st, FixedRandom(0), wanted,
                                           loc_id=999, killer_level=st.level).count((encrypted, 1)), 0)
@@ -289,10 +294,10 @@ class BossBlueprints(unittest.TestCase):
         async def exercise():
             killer = SimpleNamespace(is_player=True, level=4, eid=1, sess=SimpleNamespace(),
                                      count_kill=lambda t: None, release_stats=lambda: None)
-            mob = SimpleNamespace(is_player=False, eid=2, type_id=269,
-                                  stats=SimpleNamespace(name='test', role='boss', level=1), aim=None, xp_ledger={})
+            mob = SimpleNamespace(is_player=False, alive=True, eid=2, type_id=269,
+                                  stats=SimpleNamespace(name='test', role='boss', level=1), aim=None, slot=None, xp_ledger={})
             rc = SimpleNamespace(room=SimpleNamespace(broadcast=lambda f: None,
-                npcs={2: mob}, players=[], loc=SimpleNamespace(title='test')),
+                npcs={2: mob}, players=[], loc=SimpleNamespace(id=82, title='test')),
                 quest_wants=lambda m, k: frozenset(),
                 settle_xp=lambda m: setattr(killer, 'level', 5),
                 corpse_gone=lambda *a: None, calm=lambda: None)
@@ -331,6 +336,7 @@ class BossBlueprints(unittest.TestCase):
 
     def test_real_decoding_transactions_in_memory(self):
         import accounts
+        import progression
         import server
         from protocol import decode
 
@@ -358,6 +364,10 @@ class BossBlueprints(unittest.TestCase):
             cmd('actPlayer', {}); cmd('lenter', {'accept': 1})
             s.admin_goto(103); cmd('lenter', {'accept': 1})
             npc = next(e for e, n in s.room.npcs.items() if n.type_id == 651)
+            # This fixture changes only decoding rights; stand in valid NPC contact.
+            occupied = s.loc.obstacles | {n.cell for n in s.room.npcs.values()}
+            s.pos = next(cell for cell in progression.hex_neighbours(
+                s.room.npc(npc).cell, s.loc.width, s.loc.height) if cell not in occupied)
             offered = quests.given_by(651)
             added = [t for t in offered if t in (10717, 10718, 10719)]
             self.assertEqual(len(added), 3)

@@ -46,6 +46,12 @@ def records():
                 for key, value in bonus.items():
                     bonus[key] = balance.scaled(value, balance.RATIOS[line])
             result[FIRST + len(result)] = record
+    # Quest sets retain their own membership/bonuses in the sandbox. Never
+    # leave copies linked to the ordinary set id or merge them into G gear.
+    # Append after A/P/G records so published preset ids stay stable.
+    for _original_id, base in sorted(sets.SETS.items()):
+        if base['variant'] == 'Q':
+            result[FIRST + len(result)] = copy.deepcopy(base)
     # Separate ids prevent another participant/profile from changing a cached
     # set tooltip. P retains the sandbox model: the source has no usable P sets.
     from training import formulas as training_formulas

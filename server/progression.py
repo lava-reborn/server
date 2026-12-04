@@ -75,7 +75,8 @@ SPEC_TITLES = ("Рукопашный бой", "Режущее оружие", "П
 # offer them and the server does not hand them out.
 LEARNABLE = frozenset(range(12))
 
-SKILL_MAX = 20
+SKILL_MAX = 20                 # Stored/admin range; never lower legacy levels.
+SKILL_XP_CAP = 17              # New natural skill XP stops here.
 SPEC_MAX = 5
 ATTRIB_MAX = 20                 # wiki: an attribute without gear stays <= 20
 START_ATTRIB = 5
@@ -162,6 +163,7 @@ MOB_AP_REGEN = float(os.environ.get("LAVA_MOB_AP_REGEN", os.environ.get("LAVA_AP
 
 # FireArm.as weapon types, the key the card's crit formula switches on.
 PISTOL, SHOTGUN, ASSAULT, RIFLE, MACHINEGUN, SMG = range(6)
+OTHER_FIREARM = 6
 
 
 def skill_xp_max(level):
@@ -602,6 +604,8 @@ class Character:
 
     def carry_spec_xp(self, spec_idx, xp):
         """Keep fractional combat XP separate for each specialisation."""
+        if self.spec[spec_idx][0] >= SPEC_MAX:
+            return 0
         return self.carry_xp(("spec", spec_idx), xp)
 
     def gain_xp(self, skill_idx, base, spec_idx=None, spec_on_top=False, skill_cap=None, *, premium=True):
@@ -617,9 +621,10 @@ class Character:
         spec_on_top: the skill takes the whole total and a learned
         specialisation the same again. Mob kills use it, so that opening a
         specialisation does not halve the pace mob_xp is built around;
-        healing keeps the wiki's halves. An optional skill_cap limits only
-        the skill's award, discarding overflow when it reaches that level;
-        the specialisation keeps its award. Other sources pass no cap.
+        healing keeps the wiki's halves. All natural awards stop the skill
+        at SKILL_XP_CAP; an optional skill_cap can only lower this limit.
+        The specialisation keeps its award. Existing levels and XP above
+        the limit are preserved, without adding or clearing any skill XP.
         Combat passes premium=False after applying it before fractional carry.
         """
         total = int(base + base * PREMIUM_XP_BONUS[self.premium_level()]) if premium else int(base)
@@ -633,10 +638,10 @@ class Character:
             to_spec = total // 2 if spec_on else 0
             to_skill = total - to_spec
         old_level = self.level
-        if skill_cap is not None:
-            s = self.skill[skill_idx]
-            remaining = sum(skill_xp_max(level) for level in range(s[0], skill_cap)) - s[1]
-            to_skill = min(to_skill, max(0, remaining))
+        cap = SKILL_XP_CAP if skill_cap is None else min(SKILL_XP_CAP, skill_cap)
+        s = self.skill[skill_idx]
+        remaining = sum(skill_xp_max(level) for level in range(s[0], cap)) - s[1]
+        to_skill = min(to_skill, max(0, remaining))
         if to_skill:
             self._skill_up(skill_idx, to_skill, changed)
         if to_spec:
@@ -740,6 +745,10 @@ class Character:
     def _spec_up(self, spec_idx, xp, changed):
         """xp into a learned specialisation, its levels and its attribute."""
         sp = self.spec[spec_idx]
+        # Freeze existing progress at the learned cap, including legacy XP
+        # and levels. Effective gear bonuses do not change this boundary.
+        if sp[0] >= SPEC_MAX:
+            return
         old_level = sp[0]
         sp[1] += xp
         while sp[0] < SPEC_MAX and sp[1] >= sp[2]:
@@ -747,7 +756,9 @@ class Character:
             sp[0] += 1
             sp[2] = spec_xp_max(sp[0])
         if sp[0] >= SPEC_MAX:
-            sp[1] = min(sp[1], sp[2])
+            # Only the XP needed to reach V is awarded; no new overflow
+            # starts the next bar. Previously saved XP is never cleared.
+            sp[1] = 0
         a = self._spec_attribute_change(spec_idx, old_level)
         if a is not None:
             changed["attribs"].add(a)
@@ -863,6 +874,8 @@ _CRIT = {
     RIFLE: (AGILITY, 6, PERCEPTION, 6, 5),
     MACHINEGUN: (STRENGTH, 8, PERCEPTION, 4, 6),
     SMG: (AGILITY, 6, PERCEPTION, 4, 7),
+    # Restored Prototype: rifle attribute weights, no specialization term.
+    OTHER_FIREARM: (AGILITY, 6, PERCEPTION, 6, None),
 }
 
 
@@ -881,7 +894,7 @@ def crit_chance(ch, weapon_type, card=True):
         return None
     a, wa, b, wb, spec = row
     shooting = ch.skill_level(SHOOTING)
-    sp = ch.spec_level(spec)
+    sp = ch.spec_level(spec) if spec is not None else 0
     cp = (ch.attr(a) * wa + ch.attr(b) * wb) / 4 + shooting / 4 + sp
     ce = (ch.attr(AGILITY) + ch.attr(PERCEPTION)) / 2 + shooting / 2 + sp
     if card:
@@ -935,7 +948,7 @@ def level_gap(a, b):
 # to twenty is some 33 000 kills of mobs above, 88 000 at one's own level.
 # A growth of 2 instead would have made every mob worth the same 20 and the
 # last level cost millions; 1.5 was chosen with the owner for that reason.
-COMBAT_SKILL_CAP = 17
+COMBAT_SKILL_CAP = SKILL_XP_CAP  # Compatibility name for the combat curve.
 KILLS_START = 5
 KILLS_GROWTH = 1.5
 GAP_SHARE = {0: 0.5, -1: 0.25}

@@ -122,7 +122,7 @@ def item_catalogue():
         root, name = items.catalogue()[type_id]
         if root not in (items.FIRE_ARM, items.COLD_ARM, items.WEAR, items.HEAL, items.AMMO):
             continue
-        if (items.retired(type_id) or type_id in items.ADMIN_OVERRIDES):
+        if (items.retired(type_id) or items.ammunition_use_error(type_id) or type_id in items.ADMIN_OVERRIDES):
             continue
         p = items.params_of(type_id) or {}
         if not p:

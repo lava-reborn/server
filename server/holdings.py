@@ -81,7 +81,8 @@ What the holders get, in the site's room only:
             flags of the other cities' warehouses mend for anybody, as
             before;
   the box   the shared daily ingots (data/quests.json, gold_quest), at the
-            box from 19:00 to 20:00 (data/schedule.json wh_box): to a member
+            box from 19:00 to 20:00 in Halfa, 19:00 to 19:15 in Dongola
+            and Abu-Hamed (data/schedule.json): to a member
             of the holding clan of a day's standing with treasury rights.
             The site/day claim is atomic with the grant. The former
             personal ammo/afro quests 765-771 remain closed even in old journals.
@@ -134,7 +135,8 @@ class Site(object):
                  "kind", "rooms", "traders", "rent_quest", "rent", "battle", "payment",
                  "gold_quest", "health_scale", "guards", "guard_health_scale",
                  "damage_scale", "guard_damage_scale", "troops", "troop_health_scale",
-                 "troop_damage_scale")
+                 "troop_damage_scale", "max_level", "level_offset",
+                 "health_multiplier", "damage_multiplier")
 
     def __init__(self, key, rec):
         self.key = str(key)
@@ -144,6 +146,18 @@ class Site(object):
         self.box = int(rec.get("box", 0))
         self.quest = int(rec.get("quest", 0))
         self.min_level = int(rec["min_level"])
+        self.max_level = int(rec["max_level"]) if rec.get("max_level") is not None else None
+        self.level_offset = int(rec.get("level_offset", 0))
+        self.health_multiplier = float(rec.get("health_multiplier", 1))
+        self.damage_multiplier = float(rec.get("damage_multiplier", 1))
+        if self.max_level is not None and self.max_level < self.min_level:
+            raise ValueError("data/holdings.json: invalid capture level band")
+        if not -20 <= self.level_offset <= 0:
+            raise ValueError("data/holdings.json: invalid local defender level offset")
+        for field in ('health_multiplier', 'damage_multiplier'):
+            value = getattr(self, field)
+            if not math.isfinite(value) or not 0 < value <= 1:
+                raise ValueError("data/holdings.json: invalid local defender multiplier")
         self.title = str(rec["title"])
         self.kind = str(rec.get("kind", "warehouse"))
         self.rooms = tuple(int(x) for x in rec.get("rooms", [self.loc]))
@@ -250,6 +264,18 @@ def prepare_room(rc):
         source = s.guards[0] if s.kind == 'base' and target.type_id in s.troops else target.type_id
         target.stats = mobs.MobStats(source, balanced=False)
         battle_balance.configure_mob(target.stats, health_scale=scale, damage_scale=damage, site=True)
+        # Apply the approved reduction to the already configured Dongola
+        # profile. Lowering its level before configure_mob would apply the
+        # level curves a second time and weaken armour/AP/accuracy as well.
+        target.stats.level = max(1, target.stats.level + s.level_offset)
+        target.stats.hp_max = max(1, round(target.stats.hp_max * s.health_multiplier))
+        for field in ('dmg_min', 'dmg_max'):
+            setattr(target.stats, field, max(0, round(getattr(target.stats, field) * s.damage_multiplier)))
+        if s.damage_multiplier != 1 and hasattr(target.stats, 'balanced_modes'):
+            target.stats.balanced_modes = tuple(dict(mode, **{
+                field: max(0, round(mode[field] * s.damage_multiplier))
+                for field in ('dmin', 'dmax', 'sdmin', 'sdmax') if field in mode})
+                for mode in getattr(target.stats, 'balanced_modes', ()))
         target.stats.type_id = target.type_id
         target.hp, target.sp = target.stats.hp_max, target.stats.sp_max
         target._holding_prepared = True
@@ -342,6 +368,18 @@ def gold_site(quest_type):
                  if s.kind == "warehouse" and s.gold_quest == int(quest_type)), None)
 
 
+def box_site(loc_id, npc_type):
+    """Only a capturable warehouse's own reward box uses shared visibility."""
+    s = site_at(loc_id)
+    return s if (s is not None and s.kind == "warehouse" and s.loc == int(loc_id)
+                 and s.box == int(npc_type) and s.gold_quest) else None
+
+
+def box_available(store, s, day, now=None):
+    """Room-wide state only; personal rights/level/tenure stay in hand-in gates."""
+    return holder(store, s, now) is not None and not store.holding_gold_claimed(s.key, day)
+
+
 def gold_refusal(store, s, char_id, day):
     """The gold-specific part of a warehouse box's existing holders gate."""
     member = store.clan_member(char_id) if char_id else None
@@ -354,6 +392,36 @@ def gold_refusal(store, s, char_id, day):
 
 def battle_slot(s, now=None):
     return events.table().window(s.battle).slot(bosses.clock() if now is None else now)
+
+
+def capture_entry_limit(store, loc_id, now=None):
+    """Live upper-level gate during this base's weekly capture window only.
+
+    A missing actor/empty room is not evidence that the master was killed.
+    Reuse the same durable boss key and schedule slot as RoomCombat; no
+    ownership/payment row, actor id, despawn or process-local flag opens it.
+    """
+    s = base_for(loc_id)
+    if s is None or s.max_level is None:
+        return None
+    slot = battle_slot(s, now)
+    if slot is None:
+        return None
+    loc = world.location(s.loc)
+    row = next(r for r in world.placed_in(s.loc) if r['type'] == s.boss)
+    home = row['cell'][1] * loc.width + row['cell'][0]
+    spot = "%d:-:-:%d:%d" % (s.loc, home, s.boss)
+    return None if store.boss_kills([spot]).get(spot) == slot else s.max_level
+
+
+def evict_capture_visitors(rc):
+    """Remove high-level visitors before the master is published or attacks."""
+    limit = capture_entry_limit(rc.store, rc.room.loc.id)
+    if limit is None:
+        return
+    for sess in list(rc.room.players):
+        if sess.skill_level() > limit:
+            sess.leave_base_capture()
 
 
 def _paid_at(held, now):
@@ -662,7 +730,7 @@ def box_refusal(store, quest, char_id, account_id, since, now=None):
     quests.json holders) now, else why not, for the log. Asked by server.
     Session.quest_available -- before a carried quest is let through, since
     the holding may have changed hands after the take -- and by cmd_q_co,
-    which asks nothing else of a carried quest. The window (19:00-20:00) is
+    which asks nothing else of a carried quest. The city's reward window is
     events.quest_open's and the level the row's own.
 
       the holder   a member of the clan that holds the site now;
@@ -759,7 +827,7 @@ def snapshot(rc, mob, killer):
             "killer_actor": killer_actor}
 
 
-def winner(snap, squad, min_level, excluded=()):
+def winner(snap, squad, min_level, excluded=(), max_level=None):
     """The finishing clan qualifies only with an eligible finisher and helpers.
 
     There is no damage-ranking fallback. Damage is still capped for the log;
@@ -770,7 +838,8 @@ def winner(snap, squad, min_level, excluded=()):
         return None
     members = {f['char']: f for f in snap['fighters'] if f['clan'] == clan and f['here']}
     qualified = {f['char']: f for f in members.values()
-                 if f['alive'] and f['level'] >= min_level and f['harm'] > 0}
+                 if f['alive'] and min_level <= f['level']
+                 and (max_level is None or f['level'] <= max_level) and f['harm'] > 0}
     finisher = qualified.get(snap.get('killer_actor', snap['killer']))
     if len(qualified) < squad or finisher is None:
         return None
@@ -812,13 +881,16 @@ def _base_capture_message(s, snap, won, member, excluded, status):
             return ("База не захвачена вашим кланом: право захвата получает только клан "
                     "добившего хозяина, если минимум три его живых участника нужного уровня нанесли урон.")
         qualified = [f for f in snap['fighters'] if f['clan'] == clan
-                     and f['here'] and f['alive'] and f['level'] >= s.min_level and f['harm'] > 0]
+                     and f['here'] and f['alive'] and f['level'] >= s.min_level
+                     and (s.max_level is None or f['level'] <= s.max_level) and f['harm'] > 0]
+        band = ('%d+' % s.min_level if s.max_level is None
+                else '%d–%d' % (s.min_level, s.max_level))
         if not any(f['char'] == snap.get('killer_actor', snap['killer']) for f in qualified):
             return ("База не захвачена: добивший хозяина должен быть живым участником вашего клана "
-                    "уровня %d+ на этой локации и нанести хозяину урон." % s.min_level)
-        return ("База не захвачена: нужны %d живых соклановца уровня %d+ на этой локации, "
+                    "уровня %s на этой локации и нанести хозяину урон." % band)
+        return ("База не захвачена: нужны %d живых соклановца уровня %s на этой локации, "
                 "каждый должен нанести урон хозяину. У вашего клана выполнили условия: %d из %d."
-                % (BASE_SQUAD, s.min_level, len(qualified), BASE_SQUAD))
+                % (BASE_SQUAD, band, len(qualified), BASE_SQUAD))
     if status == 'same':
         return "Результат этого захвата уже учтён. Проверьте владельца и задание аренды у флага."
     return "Захват базы не подтверждён: клан больше не существует или право на базу изменилось."
@@ -839,7 +911,7 @@ def settle(rc, mob):
     if s.kind == "base":
         excluded = {f["clan"] for f in snap["fighters"] if f["clan"] is not None
                     and store.base_reserved(f["clan"], base_keys(), snap["at"], s.key)}
-        won = winner(snap, BASE_SQUAD, s.min_level, excluded)
+        won = winner(snap, BASE_SQUAD, s.min_level, excluded, s.max_level)
         # A base's capture and the boss's weekly death survive together,
         # before the corpse timer. Warehouses keep their established path.
         with storage.atomic(store.db):
@@ -939,10 +1011,11 @@ def _touch_quests(s):
 
 
 def _resend_flag(room, s):
+    import rooms
     for eid, npc in list(room.npcs.items()):
         if npc.type_id == s.flag or (s.kind == 'base' and npc.type_id in (s.boss,) + s.guards + s.troops):
             for sess in list(room.players):
-                sess.send_npc_info(eid)
+                rooms.send_npc_info_to(sess, eid)
 
 
 def changed(sessions, s):

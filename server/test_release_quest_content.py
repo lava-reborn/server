@@ -16,11 +16,32 @@ import rooms
 import server
 import travel
 import world
-from test_quest_state import session
+from test_quest_state import contact, session
 from testkit import run_cases
 
 
 class ReleaseQuests(unittest.TestCase):
+    def test_garden_entrance_reaches_fridge_without_using_the_main_house_component(self):
+        house = world.location(671)
+        fridge = next(c for c,t in house.spawns if t == 1264)
+        corpse = next(c for c,t in house.spawns if t == 1416)
+        garden = travel.plan_quest_way(world.location(188), 456, 5862, 1836)
+        main = travel.plan_quest_way(world.location(188), 451, 5862, 1836)
+        reaches = lambda start,target: mobs.find_path(house, start,
+            lambda c: progression.within_reach(c,target,house.width,house.height),
+            {c for c,t in house.spawns}, limit=house.width*house.height)
+        path = reaches(garden.pos, fridge)
+        self.assertTrue(path and progression.within_reach(path[-1],fridge,house.width,house.height))
+        path = reaches(main.pos, corpse)
+        self.assertTrue(path and progression.within_reach(path[-1],corpse,house.width,house.height))
+        self.assertNotEqual(garden.pos, main.pos)
+        back = travel.plan_quest_way(house, 458, 5862, 1836)
+        self.assertEqual(back.loc_id, 188)
+
+    def test_bad_explicit_return_pair_is_refused_instead_of_using_another_door(self):
+        with self.assertRaises(travel.Refused):
+            travel.door_arrival(world.location(671), 188, return_quest=999999)
+
     def setUp(self):
         self.store = accounts.Store(':memory:')
         self.enterContext(patch.object(server, 'STORE', self.store))
@@ -45,7 +66,7 @@ class ReleaseQuests(unittest.TestCase):
 
     def at(self, loc, npc):
         self.s.loc = world.location(loc)
-        self.s.npc_type = lambda _eid:npc
+        contact(self.s, npc)
 
     def give(self, type_id, count=1, slot=inventory.BAG):
         fields = inventory.new_fields(type_id, count)
@@ -83,11 +104,16 @@ class ReleaseQuests(unittest.TestCase):
         self.assertEqual(self.hand_in(qid),[server.RES_NO_SUCH])
         self.assertEqual(self.s.inv.bag_pieces().get(3191),1)
 
-    def test_door_requires_prior_quest_and_lockpick_and_commits_before_way(self):
-        self.at(188,1394)
-        self.assertFalse(self.s.quest_available(quests.get(452)))
+    def test_lockpicks_are_optional_repeatable_exit_and_commit_before_way(self):
+        self.at(671,1262)
+        quest=quests.get(452)
+        self.assertFalse(self.s.quest_available(quest))
+        # A saved premature journal cannot bypass the admission receipt.
+        qid=self.store.take_quest(self.cid,452,quest.fresh_progress(),False)
+        self.assertEqual(self.hand_in(qid),[server.RES_NOT_AVAILABLE])
+        self.assertIsNotNone(self.store.quest(qid))
         self.done(451)
-        qid=self.take(452,1394)
+        self.assertTrue(self.s.quest_available(quest))
         self.assertEqual(self.hand_in(qid),[server.RES_NOT_READY])
         self.assertEqual(self.moves,[])
         self.give(3770)
@@ -95,9 +121,11 @@ class ReleaseQuests(unittest.TestCase):
         self.assertIsNone(self.store.quest(qid))
         self.assertNotIn(3770,self.s.inv.bag_pieces())
         self.assertEqual(len(self.moves),1)
+        self.assertEqual(travel.quest_way(self.s.loc,452)['target_loc_id'],188)
         self.assertEqual(self.hand_in(qid),[server.RES_NO_SUCH])
+        self.assertIsNotNone(self.take(452,1262))
 
-    def test_door_chain_obtains_lockpick_from_an_actual_manticore_spawn(self):
+    def test_main_door_needs_no_lockpicks_and_old_progress_allows_reentry(self):
         self.at(188,1415)
         self.give(25485)
         first=self.take(450,1415)
@@ -105,24 +133,15 @@ class ReleaseQuests(unittest.TestCase):
         second=self.take(451,1415)
         self.at(188,1394)
         self.assertEqual(self.hand_in(second),[0])
-        third=self.take(452,1394)
-        base=rooms.Room(world.location(220), rooms.IdAllocator(), server.MOB_TYPES)
-        self.assertTrue(any(npc.type_id==1411 and npc.root==world.MOB for npc in base.npcs.values()))
-        rng=random.Random(7)
-        for _ in range(20):
-            wanted=quests.wanted_things(self.store,self.cid,self.s.inv.bag_pieces())
-            for t,n in mobs.loot_for(mobs.stats(1411),rng,wanted,loc_id=220,killer_level=20):
-                if t==3770:
-                    self.s.inv.give_pieces(t,n)
-            if self.s.inv.bag_pieces().get(3770):
-                break
-        self.assertEqual(self.s.inv.bag_pieces().get(3770),1)
-        self.assertNotIn(3770,quests.wanted_things(self.store,self.cid,self.s.inv.bag_pieces()))
-        self.assertEqual(self.hand_in(third),[0])
         self.assertEqual(len(self.moves),1)
-        self.assertEqual(travel.quest_way(self.s.loc,452)['target_loc_id'],671)
-        self.assertEqual(self.hand_in(third),[server.RES_NO_SUCH])
-        self.assertEqual(len(self.moves),1)
+        self.assertEqual(travel.quest_way(self.s.loc,451)['target_loc_id'],671)
+        self.assertNotIn(3770,self.s.inv.bag_pieces())
+        self.assertTrue(self.s.quest_available(quests.get(464)))
+        self.at(671,1416)
+        body=self.take(453,1416)
+        self.at(671,1262)
+        self.assertEqual(self.hand_in(body),[0])
+        self.assertEqual(len(self.moves),2)
 
     def test_sorcerer_note_really_opens_the_wifes_shovel_exchange(self):
         self.at(105,2010)

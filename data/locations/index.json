@@ -466,6 +466,20 @@
     "author": "Lava Reborn",
     "created": "2026-11-22",
     "why": "DESIGNED reuse of original 118/609 yard and bunker art on existing location ids. One global marker on the former NeutralClan cell, approved 2026-11-22; no invented original mapping."
+  },
+  "1444": {
+   "title": "Клановая база Вади-Хальфы",
+   "from": 118,
+   "author": "Lava Reborn",
+   "created": "2026-12-03",
+   "why": "Owner-approved Wadi Halfa base at 6041,1764. Reuses the current Dongola base native artwork, geometry and staff; independent ownership and local defender stats."
+  },
+  "1445": {
+   "title": "Клановая база Вади-Хальфы: бункер",
+   "from": 609,
+   "author": "Lava Reborn",
+   "created": "2026-12-03",
+   "why": "Owner-approved Wadi Halfa base at 6041,1764. Reuses the current Dongola base native artwork, geometry and staff; independent ownership and local defender stats."
   }
  }
 }

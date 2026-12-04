@@ -236,6 +236,7 @@ def connect(timeout=None):
     return testkit.connect(PORT, srv, _log, timeout)
 
 
+@testkit.scene_client
 class Client:
     def __init__(self, sock):
         self.s = sock
@@ -428,6 +429,7 @@ try:
     si = named(c.until("ss_si_ammo"), "ss_si_ammo")[0]
     check("ss_si_ammo: a stack of 5000, a pack of 20 at 20 afro",
           (si["max_count"], si["sell_num"], si["cost"]), (5000, 20, 20))
+    testkit.contact_npc(c, npc)
     c.send("ss_create;s_type=1;target=%d;" % npc)
     check("the stall opens", named(c.frames(), "cmdAck"), [{"res": 0}])
     c.send("ss_get;slot=8;")

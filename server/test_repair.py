@@ -314,10 +314,10 @@ check("broken and mended over and over: 450, 405, 364 ... the ceiling never reac
       " 1 the gun is past mending: «Предмет сломан»",
       (tops[:3], tops[-1], acks, rstore.item(dead["uniq"])["max_break_cur"]),
       ([450, 405, 364], 1, [BROKEN], 1))
-check("  ..which the chat says, with no restore to offer for a thing with no gold price",
-      [("исчерпана" in t, "золото" in t) for t in said()], [(True, False)])
-check("  ..and its restore is refused: the window offers none", press(dead, RESTORE)[0],
-      [inventory.RES_REFUSED])
+check("  ..which the chat says, offering restoration for afro",
+      [("исчерпана" in t, "за афро" in t) for t in said()], [(True, True)])
+check("  ..and A restoration pays x2.5 for the 499/500 lost ceiling", press(dead, RESTORE),
+      ([OK], ["ss_di_firearm", "userInfo_Player"], (W_ABS, W_ABS), (6986, 0)))
 check("short of the price, 839 for 840: 21, nothing moves",
       short(thing(WALTHER, 0, W_ABS), REP, afro=839),
       ([inventory.RES_NO_MONEY], [], (0, W_ABS), (0, 0)))
@@ -363,7 +363,7 @@ check("the ledger: every repair and restore paid for, under «repair» and the t
       (book[:3], len(book), sorted(set(b[0] for b in book)), [b for b in book if b[1] == GVEST]),
       ([("repair", WALTHER, -420, 0), ("repair", WALTHER, 0, -want_gold),
         ("repair", WALTHER, -51, 0)],
-       3 + len(tops) + 1 + 4, ["repair"],
+       3 + len(tops) + 1 + 1 + 4, ["repair"],
        [("repair", GVEST, -9000, 0), ("repair", GVEST, 0, -33)]
        + [("repair", GVEST, 0, -57), ("repair", GVEST, 0, -300)]))
 rstore.close()
@@ -496,6 +496,7 @@ def connect(timeout=None):
     return testkit.connect(PORT, srv, _log, timeout)
 
 
+@testkit.scene_client
 class Client:
     def __init__(self, sock):
         self.s = sock
@@ -631,6 +632,7 @@ try:
         cmd = SI_OF[items.root_of(t)]
         c.send("ss_get_si;type=%d;" % t)
         si[t] = (named(c.until(cmd), cmd) or [{}])[0]
+    testkit.contact_npc(c, shop.get("id", 0))
     c.send("ss_create;s_type=1;target=%d;" % shop.get("id", 0))
     check("the stall opens", named(c.frames(), "cmdAck"), [{"res": 0}])
 

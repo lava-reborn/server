@@ -247,7 +247,7 @@ async def _bags():
         shapes = set()
         for i in range(100):
             mob = mobs.Mob(i + 1, t, 10 + 3 * i)
-            rc.corpse_gone(mob, [])
+            testkit.kill_and_fade(rc, mob)
             rows = [store.item(u) for u in rc.loot[mob.cell].uniqs]
             shapes.add(tuple(sorted((r["type_id"], r["count"], r["root"]) for r in rows
                                     if r["type_id"] in INGOTS)))
@@ -266,7 +266,7 @@ async def _rule_off():
         for t, (_f, where, _b) in sorted(BOSSES.items()):
             rc = combat.RoomCombat(_Room(where), store)
             mob = mobs.Mob(1, t, 10)
-            rc.corpse_gone(mob, [])
+            testkit.kill_and_fade(rc, mob)
             rows = [store.item(u) for u in rc.loot[mob.cell].uniqs] if mob.cell in rc.loot else []
             out[t] = (bosses.keeps_hours(t), len(rows) > 0,
                       sorted(r["type_id"] for r in rows if r["type_id"] in INGOTS))
@@ -636,9 +636,11 @@ try:
     cashed = []
     for t in (I1,) * 4:
         before = money(CHAR)
+        testkit.contact_npc(c, mid)
         c.send("q_st;mob=%d;q_idx=%d;" % (mid, quests.given_by(MORTIMER).index(CASH[t])))
         got = c.frames(0.8)
         q_id = [p["q_id"] for n, p in got if n.startswith("q_di_")][:1]
+        testkit.contact_npc(c, mid)
         c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (mid, (q_id or [0])[0]))
         got = c.frames(0.8)
         after = money(CHAR)

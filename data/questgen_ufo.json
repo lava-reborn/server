@@ -1,0 +1,150 @@
+{
+  "_note": "Approved UFO route and single lifetime conversion; native texts with current reachable route hints. Existing kit service18445 and all emitter profiles remain unchanged.",
+  "quests": [
+    {
+      "type": 18470,
+      "kind": "del_obj",
+      "obj": 0,
+      "name": "Неопознанный",
+      "start": "Месяц назад я встретил в пустыне человека. Он был сильно вымотан, но всё время старался мне что-то объяснить. Две недели назад он умер от лихорадки, но успел нарисовать место, откуда пришёл. Знаешь, там никто не живёт, это долина в центре Нубийской пустыни. Может, тебе будет любопытно разведать, что там произошло? Поищи в точке 6102:1848.",
+      "notfinish": "Поищи в долине Нубийской пустыни, в точке 6102:1848.",
+      "finish": "Действительно что-то интересное. Стоит заглянуть в этот ящик.",
+      "own_texts": [
+        "name",
+        "start",
+        "notfinish",
+        "finish"
+      ],
+      "give": [
+        6520
+      ],
+      "take": [
+        6521
+      ],
+      "repeatable": 0,
+      "service": true,
+      "level": 10,
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "loc": 48899775,
+      "finish_loc": 49989432,
+      "why": "Native texts26062-26065, Barry6520 from archived page revision22855. Owner-approved level10 and current UFO123 at6102:1848 replace the contradictory old spoken6102:1884. No kill prerequisite, fee or extra reward."
+    },
+    {
+      "type": 18471,
+      "kind": "del_obj",
+      "obj": 0,
+      "name": "Неопознанный ящик",
+      "start": "Заглянуть в ящик.",
+      "notfinish": "Стоит осмотреть ящик поближе.",
+      "finish": "Надо найти того, кто с этим может разобраться. Техномастер на рынке Донголы, пожалуй, сумеет помочь.",
+      "own_texts": [
+        "name",
+        "start",
+        "notfinish",
+        "finish"
+      ],
+      "give": [
+        6521
+      ],
+      "take": [
+        6521
+      ],
+      "repeatable": 0,
+      "service": true,
+      "level": 10,
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "rew_obj": [
+        1547
+      ],
+      "num_rew_obj": [
+        1
+      ],
+      "need_quest": 18470,
+      "why": "Native texts26066-26068, native crate6521 in123. Owner: one initial knife1547 per character lifetime, including retained legacy forms/history; no replacement/refill. Native patrols remain, no killgate. Master646 Dongola market50 is an explicit approved adaptation, not a claimed historical giver."
+    },
+    {
+      "type": 18472,
+      "kind": "bring_l_obj",
+      "obj": 0,
+      "name": "Изучение излучателя",
+      "start": "Говорят, кто-то смог прорваться в зону повышенного внимания. <i>Заговорчески подмигивает.</i><Br>Я бы много дал за возможность разобраться с этим излучателем. Мне кажется, я даже смогу его перенастроить. Только помимо него мне потребуются инструменты и реагенты. Набор исследователя спроси у «Самореза» Мауризио на старой бензоколонке у Вади-Хальфы, 5978:1735. Он просит 250 000 афро.<Br><Br>Принеси излучатель-нож, набор исследователя и 10 унций золота. Выбирай пистолет, дробовик или лечилку: перенастроить излучатель можно лишь однажды, прежнюю форму вернуть не получится.",
+      "notfinish": "Принеси излучатель-нож, набор исследователя от Мауризио и 10 унций золота. Хорошо подумай, какую форму выбрать: вернуть прежнюю настройку нельзя.",
+      "finish": "Готово. Теперь излучатель работает по-другому. Береги его.",
+      "own_texts": [
+        "name",
+        "start",
+        "notfinish",
+        "finish"
+      ],
+      "give": [
+        646
+      ],
+      "take": [
+        646
+      ],
+      "repeatable": 0,
+      "service": true,
+      "level": 10,
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "rew_obj": [
+        1569,
+        1570,
+        1572
+      ],
+      "num_rew_obj": [
+        1,
+        1,
+        1
+      ],
+      "objs": [
+        {
+          "obj": 1547,
+          "num": 1,
+          "mobs": []
+        },
+        {
+          "obj": 1573,
+          "num": 1,
+          "mobs": []
+        }
+      ],
+      "cost_gold": 1000,
+      "why": "Native study602 texts26069-26071 and reconfiguration604-608 texts26075-26089; first10G conversion and irreversible single lifetime choice are approved adaptations. Exactly one choice among1569/1570/1572; never1571. Old physical knives may be converted once without a new find entitlement; all-storage converted-form ownership and history of every known emitter-form reward are rechecked under the character lock at hand-in."
+    },
+    {
+      "type": 18473,
+      "kind": "del_obj",
+      "obj": 0,
+      "name": "Купить блок питания ЭК",
+      "start": "Блоки питания ЭК есть у меня в продаже.",
+      "notfinish": "Блоки питания ЭК есть у меня в продаже.",
+      "finish": "Держи блок питания.",
+      "own_texts": [
+        "name",
+        "start",
+        "notfinish",
+        "finish"
+      ],
+      "give": [],
+      "take": [],
+      "repeatable": 1,
+      "service": true,
+      "level": 0,
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "rew_obj": [
+        6190
+      ],
+      "num_rew_obj": [
+        1
+      ],
+      "cost_afro": 10000,
+      "why": "Legacy purchase service retained for old quest instances only. Owner2026-12-03: batteries are bought in Technomaster646 native Trader window; stock6190 uses unchanged200000A/20pack =10000A per piece. No new quest purchase or stale service hand-in is permitted."
+    }
+  ]
+}

@@ -445,6 +445,7 @@ def take(c, here, qtype):
     """q_st of a type from the first NPC of its giver's type here."""
     npc_type = GIVE_TAKE[qtype][0]
     npc = here.get(npc_type, [0])[0]
+    testkit.contact_npc(c, npc)
     c.send("q_st;mob=%d;q_idx=%d;" % (npc, quests.given_by(npc_type).index(qtype)))
     got = c.frames(0.8)
     ids = [p["q_id"] for n, p in got if n.startswith("q_di_")]
@@ -453,6 +454,7 @@ def take(c, here, qtype):
 
 def hand_in(c, here, qtype, q_id, obj_idx=0, wait=0.9):
     npc = here.get(GIVE_TAKE[qtype][1], [0])[0]
+    testkit.contact_npc(c, npc)
     c.send("q_co;obj_idx=%d;mob=%d;q_id=%d;" % (obj_idx, npc, q_id))
     return c.frames(wait)
 
@@ -958,15 +960,22 @@ try:
     check("  ..not posted to a friend (no exchange: the client's own window refuses"
           " them too): refused, no ctml, the notes still in the bag",
           (order(got), acks(got), owned(CID).get(NOTES)), (["cmdAck"], [3], 1))
-    c.send("ss_create;s_type=0;target=%d;" % cell)
+    # Native quest contact moved us away from the original entry cell.
+    c.send("ss_create;s_type=0;target=%d;" % c.scene_pos)
     opened = acks(c.frames())
     c.send("ss_upd;s_status=2;obj=x%s;param=1;" % notes[0])
     got = c.frames()
     c.send("ss_upd;s_status=0;obj=x0;param=1;")
     c.frames(0.3)
+    st = store()
+    ground_notes = st.db.execute(
+        "SELECT COUNT(*) AS n FROM items i JOIN ground g ON g.uniq = i.uniq"
+        " WHERE i.char_id = ? AND i.type_id = ?", (combat.LOOT_OWNER, NOTES)).fetchone()["n"]
+    st.close()
     check("  ..nor thrown on the ground for anybody to pick up: the session opens,"
           " the drop is refused, no bag goes down, the notes still in the bag",
-          (opened, order(got), acks(got), owned(CID).get(NOTES)), ([0], ["cmdAck"], [3], 1))
+          (opened, order(got), acks(got), owned(CID).get(NOTES), ground_notes),
+          ([0], ["cmdAck"], [3], 1, 0))
     c.send("q_ca;q_id=%d;" % q)
     got = c.frames(0.8)
     check("  ..dropped: the notes go back to Аюб, before the ack",

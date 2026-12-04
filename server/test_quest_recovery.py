@@ -1,0 +1,200 @@
+"""Real corpse/pickup and hand-in paths for festival tokens and all magazine parts."""
+import json
+import random
+import unittest
+from unittest.mock import patch
+
+import accounts
+import barter
+import combat
+import gold_trade
+import inventory
+import items
+import maghrib_tokens as tokens
+import mail
+import mobs
+import natty_pages
+import quests
+import rooms
+import server
+import test_release_battle as battle
+from testkit import run_cases
+from test_scanner_loot import FixedRandom
+
+
+class QuestRecovery(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.case = battle.BattleFixes()
+        await self.case.asyncSetUp()
+        self.store, self.rc = self.case.store, self.case.rc
+        self.s = self.case.players[0]
+        self.cid = self.s.char_id
+        self.frames = self.s.writer.frames
+        self.s.over_weight = lambda *_: False
+
+    async def asyncTearDown(self):
+        for bag in self.rc.loot.values():
+            if bag.expiry:
+                bag.expiry.cancel()
+        await self.case.asyncTearDown()
+
+    def at(self, loc, npc):
+        self.case.loc.id = loc
+        self.case.room.npcs[500] = rooms.NPC(self.s.pos, npc, server.world.COMMONER)
+
+    def done(self, kind):
+        self.store.db.execute('INSERT INTO char_quests_done (char_id,type,done_at) VALUES (?,?,?)',
+                              (self.cid, kind, 1))
+        self.store.db.commit()
+
+    def take(self, kind):
+        self.frames.clear()
+        npc = self.s.npc_type(500)
+        self.s.cmd_q_st(dict(mob=500, q_idx=quests.given_by(npc).index(kind)))
+        self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'], [0])
+        return next(r['q_id'] for r in self.store.quests(self.cid) if r['type'] == kind)
+
+    def finish(self, qid):
+        self.frames.clear()
+        self.s.cmd_q_co(dict(mob=500, q_id=qid, obj_idx=0))
+        return [p['res'] for c, p in self.frames if c == 'cmdAck']
+
+    def corpse(self, kind, scanner=1, restricted=True):
+        wanted = quests.wanted_things(self.store, self.cid, self.s.inv.bag_pieces())
+        target = mobs.Mob(999, kind, self.s.pos)
+        target.quest_wants = wanted
+        target.loot_level = 20 if restricted else target.stats.level
+        target.loot_multiplier = 0 if restricted else scanner
+        target.scanner_multiplier = scanner
+        with patch.object(combat, 'RNG', FixedRandom()):
+            rows = self.rc.drop_loot(target)
+        if rows:
+            self.rc.add_to_bag(self.s.pos, rows)
+            self.s.combat.open_loot(dict(target=self.s.pos))
+            self.frames.clear()
+            self.s.cmd_ss_upd(dict(s_status=3))
+            self.s.count_bag()  # Run the recount normally queued by BAG_COMMANDS.
+            self.assertIn(0, [p['res'] for c, p in self.frames if c == 'cmdAck'])
+        return rows
+
+    async def test_all_sixteen_pages_four_assemblies_and_final_reward(self):
+        self.at(37, 106)
+        intro = self.take(231)
+        self.assertEqual(self.finish(intro), [0])
+        final = self.take(232)
+        for kind, first, part, sources in ((233, 420, 416, (259, 271)),
+                                          (234, 424, 417, (301, 315)),
+                                          (235, 428, 418, (348, 362)),
+                                          (236, 432, 419, (395, 399))):
+            qid = self.take(kind)
+            self.assertNotEqual(self.finish(qid), [0])
+            self.case.loc.id = 84
+            rows = []
+            for source in sources:
+                self.assertTrue(set(natty_pages.SOURCES[source][0]) <= set(range(first, first + 4)))
+                rows += self.corpse(source, scanner=3)
+            self.assertEqual(sorted(r['type_id'] for r in rows), list(range(first, first + 4)))
+            self.assertTrue(self.store.quest(qid)['complete'])
+            self.assertTrue(any(c == 'q_di_bring_l_obj' and p['complete'] for c, p in self.frames))
+            self.at(37, 106)
+            self.assertEqual(self.finish(qid), [0])
+            self.assertTrue(all(t not in self.s.inv.bag_pieces() for t in range(first, first + 4)))
+            self.assertEqual(self.s.inv.bag_pieces().get(part), 1)
+            self.assertNotEqual(self.finish(qid), [0])
+        before = self.store.money(self.cid)
+        self.assertEqual(self.finish(final), [0])
+        self.assertEqual(self.store.money(self.cid), (before[0] + 75000, before[1]))
+        self.assertFalse(any(t in self.s.inv.bag_pieces() for t in range(416, 420)))
+        self.assertNotEqual(self.finish(final), [0])
+
+    async def test_personal_camp_token_cannot_be_replaced_by_ordinary_tokens(self):
+        self.at(62, 103)
+        self.done(222)
+        intro = self.take(223)
+        self.assertEqual(self.finish(intro), [0])
+        qid = self.take(224)
+        self.s.inv.give_pieces(tokens.ORDINARY, 30)
+        self.assertNotEqual(self.finish(qid), [0])
+        self.case.loc.id = 85
+        for i in range(30):
+            rows = self.corpse(305, scanner=3)
+            self.assertEqual([(r['type_id'], r['count']) for r in rows], [(tokens.FESTIVAL, 1)])
+        self.assertEqual(self.corpse(305), [])
+        self.at(62, 103)
+        self.assertEqual(self.finish(qid), [0])
+        self.assertEqual(self.s.inv.bag_pieces().get(tokens.ORDINARY), 30)
+        self.assertNotIn(tokens.FESTIVAL, self.s.inv.bag_pieces())
+        self.assertEqual(self.s.inv.bag_pieces().get(25666), 1)
+        self.assertNotEqual(self.finish(qid), [0])
+
+    async def test_personal_token_blocks_ground_mail_barter_and_sale(self):
+        row = self.s.inv.give_pieces(tokens.FESTIVAL, 1)[0]
+        self.assertTrue(items.params_of(tokens.FESTIVAL)['quest'])
+        self.assertFalse(barter.tradable(tokens.FESTIVAL))
+        self.assertFalse(mail.postable(tokens.FESTIVAL))
+        self.assertFalse(gold_trade.transferable(tokens.FESTIVAL))
+        self.assertEqual(gold_trade.afro_sale_unit(tokens.FESTIVAL, items.params_of(tokens.FESTIVAL)), 0)
+        self.assertFalse(combat.drops_on_death(tokens.FESTIVAL))
+        self.s.combat.open_loot(dict(target=self.s.pos))
+        self.frames.clear()
+        self.s.cmd_ss_upd(dict(s_status=2, obj=inventory.oid_of(row)))
+        self.assertNotIn(0, [p['res'] for c, p in self.frames if c == 'cmdAck'])
+        self.assertEqual(self.store.item(row['uniq'])['char_id'], self.cid)
+
+    async def test_legacy_migration_preserves_items_progress_and_single_reward(self):
+        self.at(62, 103)
+        self.done(223)
+        self.s.inv.give_pieces(tokens.ORDINARY, 17)
+        qid = self.store.take_quest(self.cid, 224, {'obj_num': [17]}, False)
+        before = self.store.items_of(self.cid)
+        self.store.db.execute('DELETE FROM migrations WHERE name=?',
+                              ('maghrib-festival-personal-token-2026-11-30',))
+        self.store.db.commit()
+        accounts.migrate(self.store.db)
+        accounts.migrate(self.store.db)
+        row = self.store.quest(qid)
+        self.assertEqual(row['type'], tokens.LEGACY_QUEST)
+        self.assertEqual(json.loads(row['progress_json']), {'obj_num': [17]})
+        self.assertEqual(self.store.items_of(self.cid), before)
+        self.assertNotIn(tokens.LEGACY_QUEST, quests.given_by(103))
+        self.assertFalse(self.s.quest_available(quests.get(224)))
+        self.case.loc.id = 85
+        for _ in range(13):
+            rows = self.corpse(305, scanner=3)
+            self.assertEqual([(r['type_id'], r['count']) for r in rows], [(tokens.ORDINARY, 1)])
+        self.at(62, 103)
+        self.assertEqual(self.finish(qid), [0])
+        self.assertNotEqual(self.finish(qid), [0])
+        self.assertFalse(self.s.quest_available(quests.get(224)))
+        # The generic exclusion's feeds() exception must not reopen a one-off.
+        dependent = quests.Quest(dict(type=900098, kind='bring_l_obj', name='reward consumer',
+                                      objs=[dict(obj=25666, num=1)], give=[106], take=[106]))
+        self.store.take_quest(self.cid, dependent.type, dependent.fresh_progress(), False)
+        with patch.dict(quests.QUESTS, {dependent.type: dependent}):
+            self.assertTrue(quests.get(224).feeds(dependent))
+            self.assertFalse(self.s.quest_available(quests.get(224)))
+            self.assertFalse(self.s.quest_available(quests.get(224), self.s.quest_status_state(224)))
+        self.assertEqual(self.s.inv.bag_pieces().get(25666), 1)
+
+
+class TokenSources(unittest.TestCase):
+    def test_actual_patrol_sources_and_quantity_ignore_scanners(self):
+        sources = tokens.patrol_sources()
+        self.assertEqual(len({loc for loc, _ in sources}), 7)
+        for loc, kind in sources:
+            for scanner in (1, 3):
+                drops = mobs.loot_for(mobs.stats(kind), random.Random(17), {tokens.FESTIVAL, tokens.ORDINARY},
+                                     loc_id=loc, killer_level=mobs.stats(kind).level,
+                                     multiplier=scanner, scanner_multiplier=scanner)
+                self.assertEqual([(t, n) for t, n in drops if t in (tokens.FESTIVAL, tokens.ORDINARY)],
+                                 [(tokens.ORDINARY, 1)])
+        for loc in (85, 87, 84):
+            drops = mobs.loot_for(mobs.stats(305), random.Random(17), (), loc_id=loc, killer_level=7)
+            self.assertFalse(any(t in (tokens.ORDINARY, tokens.FESTIVAL) for t, _ in drops))
+        loc, kind = next(iter(sources))
+        self.assertEqual(mobs.loot_for(mobs.stats(kind), random.Random(17), (),
+                                      loc_id=loc, killer_level=20), [])
+
+
+if __name__ == '__main__':
+    run_cases(QuestRecovery, TokenSources)

@@ -292,7 +292,11 @@
     "h_damage_min",
     "h_damage_max"
    ],
-   "why": " Owner 2026-11-02: use corrected M24 A damage, preserving the existing modification effect and all other fields."
+   "why": " Owner 2026-11-02: use corrected M24 A damage, preserving the existing modification effect and all other fields. Honour the advertised double durability from the current base weapon; preserve every other modification field.",
+   "from_effect": [
+    "max_break_abs"
+   ],
+   "durability_migration": "weapon-durability-effects-2026-12-02"
   },
   "41952": {
    "from_base": [
@@ -512,6 +516,55 @@
     "h_damage_max"
    ],
    "why": " Owner 2026-11-02: honour the declared +10% double-blueprint damage with standard craft rounding. Preserve the existing magazine and all other fields."
+  },
+  "25274": {
+   "from_effect": [
+    "max_break_abs"
+   ],
+   "why": "Honour the advertised double durability from the current base weapon; preserve every other modification field.",
+   "durability_migration": "weapon-durability-effects-2026-12-02"
+  },
+  "25275": {
+   "from_effect": [
+    "max_break_abs"
+   ],
+   "why": "Honour the advertised double durability from the current base weapon; preserve every other modification field.",
+   "durability_migration": "weapon-durability-effects-2026-12-02"
+  },
+  "25296": {
+   "from_effect": [
+    "max_break_abs"
+   ],
+   "why": "Honour the advertised double durability from the current base weapon; preserve every other modification field.",
+   "durability_migration": "weapon-durability-effects-2026-12-02"
+  },
+  "25297": {
+   "from_effect": [
+    "max_break_abs"
+   ],
+   "why": "Honour the advertised double durability from the current base weapon; preserve every other modification field.",
+   "durability_migration": "weapon-durability-effects-2026-12-02"
+  },
+  "25430": {
+   "from_effect": [
+    "max_break_abs"
+   ],
+   "why": "Honour the advertised double durability from the current base weapon; preserve every other modification field.",
+   "durability_migration": "weapon-durability-effects-2026-12-02"
+  },
+  "25431": {
+   "from_effect": [
+    "max_break_abs"
+   ],
+   "why": "Honour the advertised double durability from the current base weapon; preserve every other modification field.",
+   "durability_migration": "weapon-durability-effects-2026-12-02"
+  },
+  "25813": {
+   "from_effect": [
+    "max_break_abs"
+   ],
+   "why": "Honour the advertised double durability from the current base weapon; preserve every other modification field.",
+   "durability_migration": "weapon-durability-effects-2026-12-02"
   }
  }
 }

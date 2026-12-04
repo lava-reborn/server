@@ -351,6 +351,8 @@ try:
     stall = next(int(param(f, "id")) for f in got_a if f.startswith("userInfo_Trader"))
     a.send("ss_create;s_type=0;target=%d;" % here)
     check("Alice opens the bag on her cell", a.frames(), ["cmdAck;res=0;"])
+    testkit.contact_npc(a, stall)
+    b.frames(0.3)  # Observe the approach before checking the stall protocol.
     a.send("ss_create;s_type=1;target=%d;" % stall)
     check("then a stall, the bag's close never sent", a.frames(), ["cmdAck;res=0;"])
     a.send("ss_upd;s_status=3;obj=%s;param=1;" % pistol)
@@ -369,6 +371,9 @@ try:
     check("not in Alice's bag", guns[1] in a.frames()[0], False)
 
     # --- leaving for the map ------------------------------------------------
+    # Restore the pre-stall scene position used by the map pursuit fixture.
+    testkit.walk_frames(a, here, exact=True)
+    b.frames(0.3)
     a.send("chWorld;")
     got = a.frames()
     check("Alice leaves for the map",

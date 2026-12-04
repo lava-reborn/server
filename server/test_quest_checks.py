@@ -113,7 +113,8 @@ check("check_items raises the first of them", raised, told[0])
 differ = []
 for r in ROWS:
     want = quests.QUESTS[int(r["type"])].texts
-    got = tuple(quests.player_texts(r)[k] for k in quests.TEXT_KEYS)
+    preview = quests.player_texts(r)
+    got = tuple(preview[k] for k in quests.TEXT_KEYS)
     if got != want:
         differ.append(int(r["type"]))
 check("player_texts is what the server serves, for all %d rows" % len(ROWS), differ, [])

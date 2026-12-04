@@ -22,6 +22,7 @@ import logging
 from collections import namedtuple
 
 import camp_elites
+import disconnected
 import eden
 
 import names
@@ -86,6 +87,15 @@ def viewer_frame(cmd, params):
 
 def send_to(sess, command, params):
     """Fanout delivery: a stale recipient cannot abort another player's action."""
+    return _deliver_to(sess, lambda: sess.send(command, **params))
+
+
+def send_npc_info_to(sess, npc_id):
+    """NPC details use the same per-recipient transport guard as other frames."""
+    return _deliver_to(sess, lambda: sess.send_npc_info(npc_id))
+
+
+def _deliver_to(sess, deliver):
     writer = sess.writer
     failed = getattr(sess, '_failed_fanout_writer', None)
     if failed is writer:
@@ -97,7 +107,7 @@ def send_to(sess, command, params):
         sess._failed_fanout_writer = writer
         return False
     try:
-        sess.send(command, **params)
+        deliver()
     except OSError as exc:
         # Let the connection's finally clean up outside the current fanout.
         # Session.close here would recursively broadcast presence/departure.
@@ -341,12 +351,17 @@ class Rooms:
         self.ids = ids or IdAllocator()
         self.rooms = {}
 
-    def get(self, key):
+    def get(self, key, *, restore_caravan=True):
         room = self.rooms.get(key)
         if room is None:
             loc_id = key[0] if isinstance(key, tuple) else key
             room = self.rooms[key] = Room(world.location(loc_id), self.ids,
                                           self.mob_types, key)
+            import transmutation
+            transmutation.prepare_room(room, self.ids)
+        manager = getattr(self, 'caravans', None)
+        if manager is not None and restore_caravan:
+            manager.restore_room(room)
         return room
 
 
@@ -474,9 +489,9 @@ class GlobalMapRoom:
         self.legs = {}
         self._timer = None
 
-    def enter(self, sess):
+    def enter(self, sess, *, resumed=False):
         """After gmap: the newcomer and its neighbours learn of each other."""
-        if sess in self.seen:
+        if sess in self.seen and not resumed:
             return
         self.seen[sess] = set()
         # A gmap is a new GlobalMap on the client (Master.gmap), holding
@@ -501,10 +516,14 @@ class GlobalMapRoom:
         stop = None
         leg = self.legs.pop(sess, None)
         if leg is not None:
-            started, sx, sy, vx, vy = leg
-            dt = asyncio.get_running_loop().time() - started
-            stop = dict(id=sess.pid, dx=sx + vx * dt, dy=sy + vy * dt,
-                        vx=0, vy=0, t=0)
+            started, sx, sy, vx, vy = leg[:5]
+            dt = max(0, asyncio.get_running_loop().time() - started)
+            x, y = sx + vx * dt, sy + vy * dt
+            end = leg[5] if len(leg) > 5 else None
+            speed2 = vx * vx + vy * vy
+            if end is not None and (not speed2 or dt * speed2 >= (end[0] - sx) * vx + (end[1] - sy) * vy):
+                x, y = end
+            stop = dict(id=sess.pid, dx=x, dy=y, vx=0, vy=0, t=0)
         for other, shown in self.seen.items():
             if sess in shown:
                 shown.discard(sess)
@@ -525,7 +544,7 @@ class GlobalMapRoom:
         does."""
         if sess in self.seen:
             if sess.leg:
-                self.legs[sess] = sess.leg
+                self.legs[sess] = sess.leg + (getattr(sess, '_map_leg_end', None),)
             else:
                 self.legs.pop(sess, None)
         for other, shown in self.seen.items():
@@ -551,7 +570,8 @@ class GlobalMapRoom:
     def visible_positions(self, viewer, other):
         """Sample and authorize one pair; outgoing coordinates use this same sample."""
         if (viewer is other or viewer not in self.seen or other not in self.seen
-                or viewer.closed or other.closed or not viewer.on_map or not other.on_map):
+                or viewer.closed or not viewer.on_map or not other.on_map
+                or other.closed and not disconnected.retained_on_map(other)):
             return None
         ax, ay = viewer.current_pos()
         bx, by = other.current_pos()
@@ -577,7 +597,8 @@ class GlobalMapRoom:
         # Closed, or off the map by now, and still here: a way out that did
         # not call leave(). Beaten on, he would stand on every viewer's map
         # where he left it for as long as they looked.
-        for gone in [s for s in self.seen if s.closed or not s.on_map]:
+        for gone in [s for s in self.seen if not s.on_map
+                     or s.closed and not disconnected.retained_on_map(s)]:
             self.leave(gone)
         for viewer, shown in self.seen.items():
             visible = {o for o in self.seen if self.can_see(viewer, o)}
@@ -624,8 +645,14 @@ class GlobalMapRoom:
             return False
         _vx, _vy, x, y = positions
         speed_x, speed_y = (other.leg[3], other.leg[4]) if other.leg else (0, 0)
-        return send_to(viewer, "userMove", dict(id=other.pid, dx=x, dy=y,
-                    vx=speed_x, vy=speed_y, t=0))
+        fields = dict(id=other.pid, dx=x, dy=y, vx=speed_x, vy=speed_y, t=0)
+        end = getattr(other, '_map_leg_end', None) if other.leg else None
+        if end is not None:
+            if (x, y) == end:
+                fields.update(vx=0, vy=0)
+            else:
+                fields.update(end_x=end[0], end_y=end[1])
+        return send_to(viewer, "userMove", fields)
 
     def _arm(self):
         self._timer = asyncio.get_running_loop().call_later(

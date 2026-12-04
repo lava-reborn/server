@@ -318,12 +318,16 @@ class CombatXpCap(unittest.TestCase):
         self.assertEqual(ch.attrib[attribute], before + 1)
         self.assertEqual(ch.skill[p.SHOOTING][1], 0)
 
-    def test_noncombat_and_administrative_sources_are_unchanged(self):
+    def test_natural_sources_share_17_cap_but_administrative_override_remains(self):
         self.assertEqual(p.mob_xp(18, 17), p.mob_price(18))
         for skill in (p.MEDICINE, p.INDUSTRY, p.SHOOTING):
             ch = p.Character()
             ch.set_skill(skill, 17)
             ch.gain_xp(skill, 100)
+            self.assertEqual(ch.skill[skill][1], 0)
+            ch.add_skill_xp(skill, 100)
+            ch.gain_xp(skill, 100)
+            self.assertEqual(ch.skill[skill][0], 17)
             self.assertEqual(ch.skill[skill][1], 100)
 
 

@@ -20,6 +20,10 @@ import progression  # noqa: E402
 from testkit import run_cases, healing_fixture, start_healing  # noqa: E402
 
 
+class PatientSession:
+    pass
+
+
 class HealingCompletion(unittest.IsolatedAsyncioTestCase):
 
     def fixture(self, type_id=6043):
@@ -27,6 +31,29 @@ class HealingCompletion(unittest.IsolatedAsyncioTestCase):
 
     def start(self, f):
         return start_healing(f)
+
+    def other_patient(self, f, hp=25):
+        patient = progression.Character()
+        patient.hp = hp
+        room = f.sess.room
+        room.loc = f.sess.loc = NS(width=20, height=20)
+        f.cell = 0
+        sess = PatientSession()
+        sess.room, sess.pos, sess.pid = room, 1, 2
+        sess.character = lambda: patient
+        target = combat.Fighter(sess)
+        room.players = [f.sess, sess]
+        f.rc.actor = lambda eid: target if eid == target.eid else None
+        return target, patient
+
+    def start_other(self, f, target):
+        combat.Fighter.use_heal(f, dict(obj='1', target=str(100000000 + target.eid)),
+                                inventory.USE_TARGET)
+        self.assertIsNotNone(f.healing)
+        timer = f.healing
+        callback, args = timer._callback, timer._args
+        timer.cancel()
+        return lambda: callback(*args)
 
     async def test_battle_medicine_costs_scale_once_and_peace_costs_stay_unchanged(self):
         battle_count=0
@@ -148,9 +175,8 @@ class HealingCompletion(unittest.IsolatedAsyncioTestCase):
     async def test_other_patient_dies_or_has_zero_hp(self):
         for dead in (False, True):
             f, ch, room, used = self.fixture(6055)
-            patient = progression.Character()
-            patient.hp = 0
-            target = NS(dead=dead, character=lambda: patient, eid=2)
+            target, patient = self.other_patient(f, hp=0)
+            target.dead = dead
             f.heal_now(1, target)
             self.assertEqual(patient.hp, 0)
             self.assertEqual(used, [])
@@ -158,12 +184,70 @@ class HealingCompletion(unittest.IsolatedAsyncioTestCase):
 
     async def test_other_patient_damage_interrupts_peace_healing(self):
         f, ch, room, used = self.fixture()
-        patient = progression.Character()
-        patient.hp = 25
-        target = NS(dead=False, damage_revision=1, character=lambda: patient, eid=2)
+        target, patient = self.other_patient(f)
+        target.damage_revision = 1
         f.heal_now(1, target, (0, 0))
         self.assertEqual(patient.hp, 25)
         self.assertEqual(used, [])
+
+    async def test_other_patient_must_remain_present_and_in_reach_until_completion(self):
+        for reason in ('distance', 'left', 'other_room', 'old_session', 'healer_global'):
+            with self.subTest(reason=reason):
+                f, ch, room, used = self.fixture(6055)
+                target, patient = self.other_patient(f)
+                room.ws = True
+                finish = self.start_other(f, target)
+                before = (patient.hp, patient.sp, f.ap)
+                if reason == 'distance':
+                    # The walk endpoint is still near; the current cell is not.
+                    target.sess.live_cell = lambda: 200
+                elif reason == 'left':
+                    room.players.remove(target.sess)
+                    target.sess.room = None
+                elif reason == 'other_room':
+                    target.sess.room = NS(players=[target.sess], loc=room.loc)
+                elif reason == 'old_session':
+                    replacement = PatientSession()
+                    replacement.__dict__.update(target.sess.__dict__)
+                    room.players = [f.sess, replacement]
+                else:
+                    f.sess.room = None
+                    f.rc = None
+                f.frames.clear()
+                finish()
+                finish()
+                self.assertEqual((patient.hp, patient.sp, f.ap), before)
+                self.assertEqual(used, [])
+                self.assertEqual(f.frames, [('actionCancel', dict(release=1))])
+                self.assertFalse(getattr(f.store, '_battle_medicine_deadlines', {}))
+
+    async def test_other_patient_uses_live_cell_and_retained_body_can_be_healed_once(self):
+        f, ch, room, used = self.fixture(6055)
+        target, patient = self.other_patient(f)
+        room.ws = True
+        finish = self.start_other(f, target)
+        # A distant endpoint and a closed transport do not remove the body here.
+        target.sess.pos = 200
+        target.sess.live_cell = lambda: 1
+        target.sess.closed = True
+        finish()
+        healed = patient.hp
+        finish()
+        self.assertGreater(healed, 25)
+        self.assertEqual(patient.hp, healed)
+        self.assertEqual(used, [1])
+        self.assertEqual(f.ap, 100 - items.params_of(6055)['heal_cost'])
+
+    async def test_self_healing_can_complete_on_global(self):
+        f, ch, room, used = self.fixture()
+        f.sess.room = None
+        f.sess.on_map = True
+        f.rc = None
+        args = self.start(f)
+        f.heal_now(*args)
+        self.assertGreater(ch.hp, 30)
+        self.assertEqual((f.ap, used), (100, [1]))
+        self.assertNotIn(('actionCancel', dict(release=1)), f.frames)
 
     async def test_combat_medicine_completes_after_damage(self):
         f, ch, room, used = self.fixture(6055)
@@ -259,20 +343,11 @@ class HealingCompletion(unittest.IsolatedAsyncioTestCase):
 
     async def test_patient_recent_hit_does_not_block_ordinary_healing_in_peace(self):
         f, ch, room, used = self.fixture(6043)
-        patient = progression.Character()
-        patient.hp = 25
-        target = NS(is_player=True, dead=False, last_hit=99, cell=1,
-                    character=lambda: patient, eid=2)
-        f.cell = 0
-        f.sess.loc = NS(width=20, height=20)
-        f.rc.actor = lambda _: target
+        target, patient = self.other_patient(f)
+        target.last_hit = 99
         with patch.object(combat, 'now', return_value=100):
-            combat.Fighter.use_heal(f, dict(obj='1', target='100000002'), inventory.USE_TARGET)
-            self.assertIsNotNone(f.healing)
-            timer = f.healing
-            args = timer._args[-1]
-            timer.cancel()
-            f.heal_now(*args)
+            finish = self.start_other(f, target)
+            finish()
         self.assertEqual(used, [1])
         self.assertGreater(patient.hp, 25)
 
@@ -293,9 +368,8 @@ class HealingCompletion(unittest.IsolatedAsyncioTestCase):
 
     async def test_battle_medicine_heals_patient_during_room_war(self):
         f, ch, room, used = self.fixture(6055)
-        patient = progression.Character()
-        patient.hp = 25
-        target = NS(dead=False, last_hit=99, character=lambda: patient, eid=2)
+        target, patient = self.other_patient(f)
+        target.last_hit = 99
         room.ws = True
         with patch.object(combat, 'now', return_value=100):
             f.heal_now(1, target, None, 8)

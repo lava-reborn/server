@@ -420,7 +420,10 @@ def owns(loc_id, type_id):
     and not the room's (world.belongs_here)."""
     if loc_id is None:
         return False
+    import holdings                     # late: the room never builds a timed reward box
     import quests                       # late: world and quests import each other
+    if holdings.box_site(loc_id, type_id) is not None:
+        return True
     if (int(loc_id), int(type_id)) == (quests.LABORANT_LOC, quests.LABORANT_NPC):
         return True
     return (int(loc_id), int(type_id)) in table().owned
@@ -463,13 +466,17 @@ def _entries(room):
     each for the life of the process."""
     got = _ROOMS.get(room)
     if got is None:
+        import holdings                 # reward boxes share the native timed-NPC lifecycle
         import names                    # late: see the imports
-        import quests                   # the lab keeps the native reset, not boss hours
+        import quests                   # the lab uses the warehouse ownership cycle
         got = []
         sched = table()
         mt = _mob_types()
         for cell, t in room.loc.spawns:
             w = sched.owned.get((room.loc.id, t))
+            box = holdings.box_site(room.loc.id, t)
+            if box is not None:
+                w = sched.gates[box.gold_quest][0]
             daily_lab = (room.loc.id, t) == (quests.LABORANT_LOC, quests.LABORANT_NPC)
             # Held out, or none of the schedule's; one the client cannot draw
             # or name is left out, as the room leaves it (rooms.Room).
@@ -508,17 +515,31 @@ def keep(rc):
             if wall_now >= deadline:
                 del _LOCAL_QUEST_WINDOWS[quest_type]
                 touch(npc_type)
+    import holdings
     t = bosses.clock()
     slots = {}
     for e in _entries(rc.room):
         if e.window is None:
             import quests
-            reset = day_start(time.time())
-            _keep_npc(rc.room, e, reset if quests.laborant_available(rc.store, reset) else None)
+            reset = quests.laborant_cycle(t)
+            due = reset if quests.laborant_available(rc.store, reset, now=t) else None
+            _keep_npc(rc.room, e, due)
             continue
         if e.window.name not in slots:
             slots[e.window.name] = e.window.slot(t)
         due = slots[e.window.name]
+        box = holdings.box_site(rc.room.loc.id, e.type_id)
+        if box is not None:
+            local = _LOCAL_QUEST_WINDOWS.get(box.gold_quest)
+            if local is not None and time.time() < local[1]:
+                due = local[1]
+            # The journal/claim day uses wall time, exactly like Session.day_start;
+            # only the event window/ownership clock may be moved for a local test.
+            if due is not None and not holdings.box_available(
+                    rc.store, box, day_start(time.time()), now=t):
+                due = None
+            _keep_npc(rc.room, e, due)
+            continue
         if e.root == world.MOB:
             # Prison reinforcements stop at 30 minutes. Existing survivors
             # remain available during settlement, without spawning a new wave.
@@ -585,8 +606,8 @@ def _keep_npc(room, e, due):
         e.eid = _new_id()
         room.npcs[e.eid] = rooms.NPC(e.cell, e.type_id, e.root)
         for sess in list(room.players):
-            sess.send("lch", newUser=e.eid, pos=e.cell, rtype=e.root)
-            sess.send_npc_info(e.eid)
+            if rooms.send_to(sess, "lch", dict(newUser=e.eid, pos=e.cell, rtype=e.root)):
+                rooms.send_npc_info_to(sess, e.eid)
         log.info("  ..    %d (type %d) comes to %s for window %s", e.eid, e.type_id,
                  room.loc.title, window_name)
     elif due is None and here:
@@ -620,6 +641,7 @@ def _remark(room, t):
     (touch): a warehouse's box when its holders change.
     """
     import quests                       # the lab's daily offer uses the same refresh
+    import rooms
     marked = table().marked()
     if not marked and room.loc.id != quests.LABORANT_LOC:
         return
@@ -630,7 +652,7 @@ def _remark(room, t):
         if (not windows and not daily_lab) or npc.root == world.MOB:
             continue
         now = (tuple(w.slot(t) for w in windows)
-               + ((day_start(time.time()),) if daily_lab else ())
+               + ((quests.laborant_cycle(),) if daily_lab else ())
                + (_TAKEN.get(npc.type_id, 0), _TOUCHED.get(npc.type_id, 0)))
         if shown.setdefault(eid, now) == now:
             continue
@@ -643,8 +665,8 @@ def _remark(room, t):
                 e.eid = new
         room.broadcast(("lch", dict(lostUser=eid)))
         for sess in list(room.players):
-            sess.send("lch", newUser=new, pos=npc.cell, rtype=npc.root)
-            sess.send_npc_info(new)
+            if rooms.send_to(sess, "lch", dict(newUser=new, pos=npc.cell, rtype=npc.root)):
+                rooms.send_npc_info_to(sess, new)
         log.info("  ..    %d (type %d) in %s shown again as %d: its rows' window moved",
                  eid, npc.type_id, room.loc.title, new)
 

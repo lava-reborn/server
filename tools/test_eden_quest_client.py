@@ -1,4 +1,4 @@
-"""Replay native status caching for Eden, lifts and warehouse gold rewards."""
+"""Replay native status caching for Eden, lifts, base rent and warehouse gold."""
 import struct
 import sys
 from pathlib import Path
@@ -153,11 +153,11 @@ class EdenQuestClient(unittest.TestCase):
         self.assertEqual(self.reads, [18114, 18120, 18121, 18122])
 
     def test_ordinary_npcs_keep_the_original_cache_and_requests(self):
-        for npc_type in (883, 1783, 1790, 6823, 6831, 60020, None):
+        for npc_type in (883, 1783, 1790, 4426, 4429, 6823, 6831, 60020, None):
             target, frame = self.npc(npc_type)
             self.wrapper.invoke(target, [frame])
         self.assertEqual(self.reads, [])
-        self.assertEqual(len(self.original_calls), 7)
+        self.assertEqual(len(self.original_calls), 9)
 
     def warehouse(self, npc_type, entity_id):
         self.catalogue[npc_type] = (quests.given_by(npc_type), quests.taken_by(npc_type))
@@ -204,14 +204,48 @@ class EdenQuestClient(unittest.TestCase):
 
     def test_bunker_lifts_revalidate_both_locations_without_reindexing_quests(self):
         self.catalogue[689] = (quests.given_by(689), quests.taken_by(689))
-        self.inspector['checkedQuests'].update({18202: True, 18204: True})
+        self.inspector['checkedQuests'].update({18202: True, 18204: True, 18206: True})
         for entity in (50, 60, 50):
             self.reads.clear()
             target, frame = self.npc(689, entity)
             self.wrapper.invoke(target, [frame])
-            self.assertEqual(self.reads, [18202, 18204])
-            self.assertEqual(list(frame['param']['give_quests']), [18202, 18204])
+            self.assertEqual(self.reads, [18202, 18204, 18206])
+            self.assertEqual(list(frame['param']['give_quests']), [18202, 18204, 18206])
             self.assertEqual(self.inspector['callCount'], 1)
+
+    def test_native_cache_reproduces_hidden_halfa_rent_after_flag_refresh(self):
+        self.catalogue[4428] = (quests.given_by(4428), quests.taken_by(4428))
+        self.assertEqual(self.catalogue[4428], ([18211, 18212], [18211, 18212]))
+        for entity, expected in ((100, []), (800428, [18211])):
+            with self.subTest(entity=entity):
+                self.reads.clear()
+                self.inspector['checkedQuests'].update({18211: True, 18212: True})
+                target, frame = self.npc(4428, entity)
+                target['__qwEdenNPCOrig'](frame)
+                self.assertEqual(self.reads, expected)
+                self.assertNotIn(18212, self.reads)
+
+    def test_base_flags_revalidate_rent_without_reindexing_or_losing_pending_reads(self):
+        pending_head = self.pending[0]
+        checked_npcs = self.inspector['checkedNPC']
+        for npc_type, expected in ((4427, [18210]), (4428, [18211, 18212])):
+            self.catalogue[npc_type] = (quests.given_by(npc_type), quests.taken_by(npc_type))
+            for entity in (100, 800428, 100):
+                with self.subTest(npc=npc_type, entity=entity):
+                    self.reads.clear()
+                    self.inspector['checkedQuests'].update(dict.fromkeys(expected, True))
+                    target, frame = self.npc(npc_type, entity)
+                    self.wrapper.invoke(target, [frame])
+                    self.assertEqual(self.reads, expected)
+                    self.assertEqual(list(frame['param']['give_quests']), expected)
+                    self.assertEqual(list(frame['param']['take_quests']), expected)
+                    self.assertIs(self.original_calls[-1], frame)
+                    self.assertIs(self.pending[0], pending_head)
+                    self.assertEqual(self.inspector['callCount'], 1)
+                    self.assertIs(self.inspector['currentQuests'], self.active)
+                    self.assertIs(self.inspector['checkedNPC'], checked_npcs)
+                    self.assertTrue(self.inspector['checkedQuests'][777])
+                    self.assertEqual(self.inspector['closedQuest'], 18117)
 
     def test_subsequent_eden_contact_revalidates_but_does_not_duplicate_take_list(self):
         target, frame = self.npc(1789)

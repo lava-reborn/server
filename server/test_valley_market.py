@@ -518,6 +518,7 @@ def take(c, here, qtype):
     """q_st of a type from the first NPC of its giver's type here."""
     npc_type = GIVE_TAKE[qtype][0]
     npc = here.get(npc_type, [0])[0]
+    testkit.contact_npc(c, npc)
     c.send("q_st;mob=%d;q_idx=%d;" % (npc, quests.given_by(npc_type).index(qtype)))
     got = c.frames(0.8)
     ids = [p["q_id"] for n, p in got if n.startswith("q_di_")]
@@ -526,6 +527,7 @@ def take(c, here, qtype):
 
 def hand_in(c, here, qtype, q_id, obj_idx=0, wait=0.9):
     npc = here.get(GIVE_TAKE[qtype][1], [0])[0]
+    testkit.contact_npc(c, npc)
     c.send("q_co;obj_idx=%d;mob=%d;q_id=%d;" % (obj_idx, npc, q_id))
     return c.frames(wait)
 
@@ -848,6 +850,7 @@ try:
     check("«Старые штольни» taken from Шульц, complete at once",
           (order(got), first(got, "q_di_del_obj").get("complete")),
           (["cmdAck", "q_di_del_obj"], 1))
+    testkit.contact_npc(c, here[SCHULZ][0])
     c.send("q_st;mob=%d;q_idx=%d;" %
            (here[SCHULZ][0], quests.given_by(SCHULZ).index(PREPARATION)))
     got = c.frames()
@@ -859,6 +862,7 @@ try:
     check("base Shooting 3 updates the carried preparation without a journal request",
           [(p["q_id"], p["complete"]) for p in named(got, "q_di_del_obj")],
           [(prep["q_id"], 1)])
+    testkit.contact_npc(c, here[SCHULZ][0])
     c.send("q_co;mob=%d;q_id=%d;obj_idx=0;" % (here[SCHULZ][0], prep["q_id"]))
     got = c.frames()
     check("handing the preparation in pays nothing and opens the boss quest",
@@ -1097,7 +1101,7 @@ try:
           counts(got, quests.BRING_L_OBJ), [([0], 0), ([1], 1)])
     here = inhabitants(goto(c, QUARTER))
     check("the quarter of Вади-Хальфа: Эддай stands there, and takes it",
-          (len(here.get(EDDAI, [])), quest_lists(c, here, EDDAI)), (1, ([], [ELIXIR])))
+          (len(here.get(EDDAI, [])), quest_lists(c, here, EDDAI)), (1, ([18406, 18407, 18408, 18409], [ELIXIR, 18406, 18407, 18408, 18409])))
     got = hand_in(c, here, ELIXIR, q)
     AFRO += 500
     check("  ..handed in to Эддай: the king out, five hundred afro, the ack",
@@ -1140,8 +1144,11 @@ try:
           (no_level(upto_ack(got)), acks(got), skill_seen(c, MEDICINE) - med0),
           (["rp_info", "cmdAck"], [0], 20))
     got, q = take(c, here, ANTELOPE2)
+    # Combat and movement can interleave with quest replies after approach;
+    # keep the full inventory/quest/skill/purse/ACK subprotocol strict.
     check("part 2 taken from the carcass: the meat into the bag, the ack, found and complete",
-          (order(got), first(got, "q_di_del_obj").get("obj"),
+          (order(f for f in got if f[0] == "cmdAck"
+                 or f[0].startswith(("ss_", "q_", "rp_", "userInfo_Player"))), first(got, "q_di_del_obj").get("obj"),
            first(got, "q_di_del_obj").get("complete"), owned(CID).get(MEAT)),
           (["ss_obj_status", "ss_di_heap", "cmdAck", "q_di_del_obj"], 1, 1, 1))
     # «Еда» asks for that meat: thrown down, dropped from the journal (which
@@ -1149,7 +1156,8 @@ try:
     # of part 2 would be one more piece for the village without a hunt.
     meat = [str(p["obj"]).lstrip("x") for p in named(got, "ss_obj_status")
             if (inventory.parse_oid(str(p["obj"]).lstrip("x")) or (0, 0))[1] == MEAT]
-    c.send("ss_create;s_type=0;target=%d;" % cell)
+    # Quest contact moved us from the entry cell to the carcass.
+    c.send("ss_create;s_type=0;target=%d;" % c.scene_pos)
     opened = acks(c.frames())
     c.send("ss_upd;s_status=2;obj=x%s;param=1;" % meat[0])
     thrown = c.frames()
@@ -1157,8 +1165,10 @@ try:
     c.frames(0.3)
     check("  ..and not thrown on the ground: the session opens, the drop is refused, no"
           " bag goes down, the meat still in the bag",
-          (opened, order(thrown), acks(thrown), owned(CID).get(MEAT)),
-          ([0], ["cmdAck"], [3], 1))
+          (opened, order(f for f in thrown if f[0] == "cmdAck"
+                          or f[0].startswith(("ss_", "q_", "rp_", "userInfo_Player"))),
+           acks(thrown), owned(CID).get(MEAT), ground_cells(MEAT)),
+          ([0], ["cmdAck"], [3], 1, []))
     here = inhabitants(goto(c, NORTH))
     med0 = skill_seen(c, MEDICINE)
     got = hand_in(c, here, ANTELOPE2, q)

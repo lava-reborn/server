@@ -74,6 +74,7 @@ import time
 import inventory
 import items
 import progression
+import storage
 from protocol import BigUInt
 
 log = logging.getLogger("lava")
@@ -802,6 +803,21 @@ def settle(deal, me, them):
         try:
             stale = store.barter_swap(
                 moves, [(a.sess.char_id,) + purse_a, (b.sess.char_id,) + purse_b])
+        except storage.CommitError:
+            # COMMIT may already have succeeded. Neither stale Character may
+            # save its old purse on logout, and the exchange must not retry.
+            log.exception("  !!    could not confirm barter commit between %s and %s",
+                          a.sess.nick, b.sess.nick)
+            for side in deal.sides():
+                side.sess.barter.deal = None
+                side.sess.inv.locked.difference_update(side.items)
+            for side in deal.sides():
+                try:
+                    side.sess.inv.close_after_uncertain_commit()
+                except Exception:                           # noqa: BLE001
+                    log.exception("  !!    closing %s after uncertain barter commit failed",
+                                  side.sess.nick)
+            return
         except Exception:                                   # noqa: BLE001
             # Rolled back with the transaction; the purses in memory are
             # untouched as well, so this is a refusal like any other.
@@ -828,10 +844,18 @@ def settle(deal, me, them):
              " %s gives %d item(s), %d afro, %d gold",
              a.sess.nick, len(a.items), a.afro, a.gold,
              b.sess.nick, len(b.items), b.afro, b.gold)
-    them.sess.barter.relay(UPD_APPLY)
     for side in deal.sides():
         side.sess.barter.deal = None
         side.sess.inv.locked.difference_update(side.items)
+        for row in side.items.values():
+            log.info("  ..    barter item uniq=%s type=%s count=%s from_char=%s to_char=%s",
+                     row['uniq'], row['type_id'], row['count'], side.sess.char_id,
+                     deal.other(side.sess).sess.char_id)
+    try:
+        them.sess.barter.relay(UPD_APPLY)
+    except Exception:                                       # noqa: BLE001
+        log.exception("  !!    telling %s the final barter confirmation failed",
+                      them.sess.nick)
     for side in deal.sides():
         # One side at a time, as in finish(): the exchange stands whatever
         # goes wrong telling one of them about it.

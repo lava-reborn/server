@@ -76,6 +76,7 @@ class CampLootIntegration(unittest.TestCase):
                             patch.object(mobs, 'carried', return_value=[]), \
                             patch.object(mobs, 'roll_table', return_value=[]), \
                             patch.object(mobs, 'quest_roll', return_value=[]), \
+                            patch.object(mobs.natty_pages, 'loot', return_value=[]), \
                             patch.object(bosses, 'blueprint_for', return_value=None):
                         drops = mobs.loot_for(stats, FixedRandom(value), loc_id=loc_id,
                                               ambush_camp=ambush_camp, killer_level=stats.level,
@@ -136,7 +137,7 @@ class CampLootIntegration(unittest.TestCase):
     def test_repeated_materialization_does_not_repeat_a_drop_or_roll(self):
         loot = [dict(uniq=987, type_id=self.a)]
         rc = NS(store=NS(db=None, lay_down=Mock()), drop_loot=Mock(return_value=loot),
-                place=80, add_to_bag=Mock())
+                place=80, room=NS(loc=NS(id=80)), add_to_bag=Mock())
         mob = NS(cell=123)
         with patch.object(combat.storage, 'atomic', return_value=nullcontext()):
             combat.RoomCombat.materialize_loot(rc, mob)

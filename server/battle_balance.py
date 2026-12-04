@@ -415,7 +415,7 @@ def weapon_hit_caps():
             for key, value in raw.get('weapon_hit_caps', {}).items()}
     def valid(value):
         return (not isinstance(value, bool) and isinstance(value, (int, float))
-                and math.isfinite(value) and 0 < value <= PLAYER_HIT_CAP)
+                and math.isfinite(value) and 0 < value <= 1)
     if (raw['source_commit'] != data()['source_commit']
             or any((len(value) != 3 or not all(map(valid, value))) if isinstance(value, tuple)
                    else not valid(value) for value in caps.values())):
@@ -470,12 +470,37 @@ def weapon(weapon, character, row, ammo):
             spread *= RIFLE_SPREAD
     power = attribute_multiplier(character, DAMAGE_PER_INTELLECT)
     damage, stamina, reach = (ammo.get(key, 1) for key in ('dam_mod', 'st_mod', 'range_mod'))
-    return weapon._replace(dmin=max(1, round(weapon.dmin * power * damage)),
+    prepared = weapon._replace(dmin=max(1, round(weapon.dmin * power * damage)),
         dmax=max(1, round(weapon.dmax * power * damage)),
         sdmin=round(weapon.sdmin * power * stamina), sdmax=round(weapon.sdmax * power * stamina),
         max_range=math.floor(weapon.max_range * reach + 1e-9),
         cone=0 if ammo.get('acc_mod', 1) == 0 else weapon.cone * spread / accuracy,
         hit_cap=hit_cap * accuracy, base_crit=base_crit)
+    if row:
+        import weapon_accuracy
+        import craft
+        modification = craft.mod_of(row['type_id'])
+        base_params = items.params_of(modification[0]) if modification else None
+        curve = weapon_accuracy.build(prepared, character, params,
+                                      inventory.item_level(row['type_id']), mode,
+                                      neutral_params=base_params)
+        if curve is not None:
+            prepared = prepared._replace(accuracy_curve=curve, hit_cap=.995 * accuracy)
+            if base_params:
+                # Changing distant interpolation knots must not weaken a paid
+                # blueprint at a distance where its own base still reaches.
+                base_spread = base_params['target_size'][mode] / base_params['max_range'][mode]
+                mod_spread = params['target_size'][mode] / params['max_range'][mode]
+                base_weapon = prepared._replace(
+                    cone=prepared.cone * base_spread / mod_spread,
+                    opt_lo=base_params['opt_range'][mode],
+                    opt_hi=base_params['end_opt_range'][mode],
+                    max_range=math.floor(base_params['max_range'][mode] * reach + 1e-9))
+                base_curve = weapon_accuracy.build(base_weapon, character, base_params,
+                    inventory.item_level(modification[0]), mode)
+                if base_curve is not None:
+                    prepared = prepared._replace(accuracy_floor=(base_curve, base_weapon.max_range))
+    return prepared
 
 
 def melee(bounds, character, row):
@@ -842,7 +867,10 @@ def configure_mob(stats, *, health_scale=1, damage_scale=1, site=False):
     references, fallbacks, damage_scales = ordinary_mob_reference()
     if stats.can_attack and stats.role in ('mob', 'animal', 'turret') and not site:
         damage_scale *= damage_scales.get(stats.type_id, 1)
-    index = data()['mobs'].get(str(stats.type_id))
+    import caravan_cargo
+    # Restored chiefs use the approved level's normal curve, not obsolete 22/30/32 profiles.
+    index = (None if stats.type_id in caravan_cargo.CHIEF_LEVELS
+             else data()['mobs'].get(str(stats.type_id)))
     if index is None and stats.role == 'mob' and stats.can_attack and not site:
         index = fallbacks.get((stats.level, stats.weapon_class))
     row = data()['mob_records'][index] if index is not None else None
@@ -872,6 +900,10 @@ def configure_mob(stats, *, health_scale=1, damage_scale=1, site=False):
         stats.hp_max = max(stats.hp_max, defence.get('hp_max', stats.hp_max))
         stats.world_boss_reference_armor = stats.armor
         stats.armor = round(stats.armor * defence.get('armor_mult', 1), 6)
+    pools = caravan_cargo.CAMEL_VITALS.get(stats.type_id)
+    if pools is not None:
+        # Apply the site scale once, after generic/simulator pool calibration.
+        stats.hp_max, stats.sp_max = (max(1, round(n * health_scale)) for n in pools)
     # A calibrated profile must not turn a native melee fighter into a gunner.
     if getattr(stats, 'melee_only', False):
         stats.weapon_class, stats.ranged = 'knife', False

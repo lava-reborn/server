@@ -86,6 +86,7 @@ import item_templates
 import pace
 import progression
 import restore_policy
+import repair_policy
 import quests
 import sets
 import setcraft
@@ -365,6 +366,14 @@ def di_params(row, store=None):
     else:
         p["break"] = row["brk"]
         p["max_break_cur"] = row["max_break_cur"]
+        # Only the scarce source families publish a per-instance quote.
+        # A private range template keeps its source's tariff; ordinary DI
+        # updates must not rebuild the full static item card after each shot.
+        if item_templates.source_type(row["type_id"]) in repair_policy.SCARCE_EQUIPMENT:
+            si = items.params_of(row["type_id"]) or {}
+            if si.get("repair_factory_scale"):
+                # Native updateProperties retains per-instance repair_cost.
+                p["repair_cost"] = repair_base_price(si, row["max_break_cur"])
         if root == items.FIRE_ARM:
             p["ammo_count"] = row["ammo_count"]
             p["ammo_type"] = row["ammo_type"]
@@ -485,7 +494,9 @@ def unfilled(row):
                 and not (0 <= row["cur_mode"] < len(mods) and mods[row["cur_mode"]]):
             fix["cur_mode"] = fresh["cur_mode"]
         return fix
-    if row["root"] == items.HEAL and row["use_count"] <= 0 < fresh["use_count"]:
+    # No evidence that an exhausted classic emitter is an unfilled gift.
+    if (row["root"] == items.HEAL and row["type_id"] != items.EMITTER_HEALER
+            and row["use_count"] <= 0 < fresh["use_count"]):
         return dict(use_count=fresh["use_count"])
     return {}
 
@@ -638,6 +649,9 @@ def gear_bonus(rows, character=None):
     character, return declared item/set bonuses for catalogue calculations.
     """
     on = _on_body(rows)
+    if character is not None:
+        on = {slot: row for slot, row in on.items()
+              if not items.residence_gear_use_error(row["type_id"], character)}
     total = sets.zero()
     for row in on.values():
         if row["root"] in GEAR_ROOTS:
@@ -652,7 +666,7 @@ def gear_bonus(rows, character=None):
     return total
 
 
-def card_repeat(rows):
+def card_repeat(rows, character=None):
     """(crit, anti-crit) the card counts a second time, for these rows.
 
     showKrit's belt step compares the belt's set with the head, shirt and
@@ -666,6 +680,9 @@ def card_repeat(rows):
     so a blade and a bare-handed target get each set once, as it is.
     """
     on = _on_body(rows)
+    if character is not None:
+        on = {slot: row for slot, row in on.items()
+              if not items.residence_gear_use_error(row["type_id"], character)}
 
     def set_in(slot):
         # None for an empty slot, as the card's undefined: two empty slots
@@ -714,6 +731,9 @@ def weapon_requirement_error(row, character):
     """
     if row["root"] not in GEAR_ROOTS:
         return None
+    residence_error = items.residence_gear_use_error(row["type_id"], character)
+    if residence_error:
+        return residence_error
     # Reuse this frame for the tier and masks; rebuilding it for item_level
     # on every shot repeats all catalogue/craft/set overlays.
     si = items.params_of(row["type_id"]) or {}
@@ -729,7 +749,8 @@ def weapon_requirement_error(row, character):
         mask = si.get("need_" + field + "_m", 0) or 0
         levels = unpacked(mask, si.get("need_" + field), size)
         for i, needed in enumerate(levels):
-            if field == "skills" and i in (progression.MELEE, progression.SHOOTING):
+            if (field == "skills" and i in (progression.MELEE, progression.SHOOTING)
+                    and row["type_id"] != items.PROTOTYPE):
                 continue
             if not (mask >> i & 1):
                 continue
@@ -747,6 +768,8 @@ def wearable(row, level, character=None):
     """The same level allowance with or without a loaded character card."""
     if character is not None:
         return weapon_requirement_error(row, character) is None
+    if row["root"] in GEAR_ROOTS and items.residence_gear_use_error(row["type_id"], None):
+        return False
     if (row["root"] in GEAR_ROOTS and not item_templates.contains(row['type_id'])
             and item_level(row["type_id"]) > level + gear_level_allowance(row['type_id'])):
         return False
@@ -886,14 +909,20 @@ def repair_gold(afro):
     return max(1, int(js_round(afro / float(GOLD_REPAIR_MOD) * 100)))
 
 
-def repair_base_price(si):
+def repair_base_price(si, ceiling=None):
     """Afro valuation for repairs only; gold prices are hundredths of G.
 
     The client patch supplies this value from Item.getProp("cost") while
     the repair window is open. Trade prices and sale eligibility stay intact.
     """
     if si.get("repair_cost") is not None:
-        return as_sent(si["repair_cost"])
+        cost = as_sent(si["repair_cost"])
+        factory = si.get("max_break_abs", 0)
+        if si.get("repair_factory_scale") and ceiling is not None and factory > 0:
+            # Integer valuation is sent exactly (floats use six significant
+            # digits). Round upward here, before the native price floor.
+            cost = math.ceil(cost * max(0, min(ceiling, factory)) / factory)
+        return cost
     cost = as_sent(si.get("cost", 0) or 0)
     if not cost:
         cost = (as_sent(si.get("g_cost", 0) or 0)
@@ -926,10 +955,12 @@ def purchase_pmod(type_id, rates):
 
 
 def repair_window(si, brk, max_break_cur, rmod=RMOD):
-    """Every figure the repair window prints for one thing, the gold ones in
-    hundredths of an ounce: ((afro, gold, restore) in its slot, (afro, gold)
-    as its share of the two «Отремонтировать все» sums), restore None where
-    the window offers no restore. The same doubles in the client's order,
+    """Ordinary repair figures and the legacy G-only restore hint, in
+    hundredths of an ounce for gold. A/G restore quotes and eligibility are
+    supplied separately by restore_policy.quote and gold_trade.client_fields:
+    ((afro, gold, restore) in its slot, (afro, gold)
+    as its share of the two «Отремонтировать все» sums), restore None without
+    a gold valuation. The same doubles in the client's order,
     so a floor lands where the client's lands.
 
     The slot, RepairInterface.repairCostCount:
@@ -948,7 +979,7 @@ def repair_window(si, brk, max_break_cur, rmod=RMOD):
     their gold price converted at the repair rate, in the slot and sums.
     tools/widescreen.py supplies that valuation only in the repair UI.
     """
-    cost = repair_base_price(si)
+    cost = repair_base_price(si, max_break_cur)
     g_cost = as_sent(si.get("g_cost", 0) or 0)
     rmod = as_sent(rmod)
     repair_mod = as_sent(si.get("repair_mod", 1))
@@ -968,9 +999,9 @@ def repair_window(si, brk, max_break_cur, rmod=RMOD):
 
 
 def repair_prices(si, brk, max_break_cur, rmod=RMOD):
-    """(afro, gold, restore): what a repair and a restore of this thing
-    cost, gold in hundredths of an ounce, restore None where the window
-    offers none -- never more than the window showed, wherever it showed it.
+    """(afro repair, gold repair, legacy G restore hint), gold in hundredths.
+    Actual A/G restoration uses restore_policy.quote to choose its currency.
+    Ordinary repair never charges more than the window showed.
 
     The window shows a repair's price twice, in the slot and as a share of
     «Отремонтировать все», and both send the same ss_upd for each thing
@@ -1130,8 +1161,9 @@ class Inventory:
             return None
         return row
 
-    def banked(self):
-        return [r for r in self.rows() if r["slot"] == BANK]
+    def banked(self, type_id=None):
+        return self.store.items_of(self.char_id, type_id=type_id, slots=(BANK,)) \
+            if self.char_id else []
 
     def carried(self):
         return [r for r in self.rows() if r["slot"] != BANK]
@@ -1181,6 +1213,8 @@ class Inventory:
             raise ValueError("Private equipment cannot enter an ordinary inventory")
         if items.weapon_use_error(type_id):
             raise ValueError(items.WEAPON_UNAVAILABLE)
+        if items.ammunition_use_error(type_id):
+            raise ValueError(items.AMMUNITION_UNAVAILABLE)
         if items.acquisition_blocked(type_id):
             raise ValueError("Equipment above level %d is not released" % items.PLAYER_GEAR_MAX_LEVEL)
 
@@ -1222,7 +1256,9 @@ class Inventory:
         if type_id == prison_armbands.TYPE:
             return prison_armbands.take_pieces(self, n, slots)
         taken = 0
-        for row in self.rows():
+        if n <= 0 or not self.char_id:
+            return taken
+        for row in self.store.items_of(self.char_id, type_id=type_id, slots=slots):
             if taken >= n:
                 break
             if row["type_id"] != type_id or row["slot"] not in slots \
@@ -1325,7 +1361,7 @@ class Inventory:
         n = int(n)
         taken = self.take_pieces(type_id, n)
         taken += self.take_pieces(type_id, n - taken, slots=BODY_SLOTS)
-        for row in self.banked():
+        for row in self.banked(type_id):
             if taken >= n:
                 break
             if row["type_id"] != type_id:
@@ -1455,6 +1491,13 @@ class Inventory:
             return None
         return self.wear(RNG.choice(worn), points)
 
+    def normalize_transmutation_figures(self):
+        """Compact personal figures before the initial inventory is published."""
+        limit = min(items.params_of(t)['max_count'] for t in items.TRANSMUTATION_FIGURES)
+        bank_storage.consolidate(self.store, self.char_id, BAG,
+                                 type_ids=items.TRANSMUTATION_FIGURES,
+                                 limit=limit, locked=self.locked)
+
     def normalize_eden_tickets(self):
         """Compact legacy coupons before sending inventory IDs on login."""
         def candidates():
@@ -1568,6 +1611,30 @@ class Inventory:
                      len(moved), level, [r["uniq"] for r in moved])
         return [r["uniq"] for r in moved]
 
+    def residence_to_bag(self, notify=True):
+        """Preserve ineligible P gear on status expiry, changing its slot only.
+
+        The character lock serializes item movement with other inventory writes.
+        Notifications and action cancellation follow the confirmed commit.
+        """
+        ch = self.sess.character()
+        if ch.premium_level():
+            return []
+        with storage.atomic(self.store.db):
+            if not self.store.lock_quest_character(self.char_id):
+                raise ValueError("Residence equipment owner disappeared")
+            moved = [row for row in self.rows() if row["slot"] in BODY_SLOTS
+                     and row["root"] in GEAR_ROOTS
+                     and items.residence_gear_use_error(row["type_id"], ch)]
+            for row in moved:
+                self.store.update_item(row["uniq"], slot=BAG)
+        for row in moved:
+            self.forget_reload(row["uniq"])
+            if notify:
+                self.push_status(row, 0)
+                self.push_status(row, 1)
+        return [row["uniq"] for row in moved]
+
     def taken_off_lines(self):
         """The level_notes, once: what the caller is to say in chat."""
         out, self.level_notes = self.level_notes, []
@@ -1606,7 +1673,7 @@ class Inventory:
             return
         before = ch.vitals()
         rows = self.rows()
-        changed = ch.set_gear(gear_bonus(rows, ch), card_repeat(rows))
+        changed = ch.set_gear(gear_bonus(rows, ch), card_repeat(rows, ch))
         fighter = self.sess.combat
         if push and getattr(fighter, 'amax_sent', None) is not None:
             fighter.sync_ap_ceiling()
@@ -1809,6 +1876,10 @@ class Inventory:
             self.send("ss_di_heap", obj=BigUInt(str(text or "0")), size=0)
             return
         uniq, type_id, root = parsed
+        kept_di = trophies.registered_di(self.store, uniq, type_id, root)
+        if kept_di is not None:
+            self.send(DI_COMMAND.get(root, "ss_di_heap"), **kept_di)
+            return
         row = self.store.item(uniq)
         # Not "owned by me": a public trophy on another player is asked for
         # with target=<id>, and that is the one DI the client pulls for
@@ -1976,8 +2047,17 @@ class Inventory:
             self.ack(RES_REFUSED)
             self.sess.answer(items.WEAPON_UNAVAILABLE)
             return
+        residence_error = items.residence_gear_use_error(gun["type_id"], self.sess.character())
+        if residence_error:
+            self.ack(RES_REFUSED)
+            self.sess.answer(residence_error)
+            return
         if not stack or stack["root"] != items.AMMO:
             self.ack(RES_NO_AMMO)
+            return
+        if items.ammunition_use_error(stack['type_id']):
+            self.ack(RES_REFUSED)
+            self.sess.answer(items.AMMUNITION_UNAVAILABLE)
             return
         si = items.params_of(gun["type_id"]) or {}
         if stack["type_id"] not in si.get("comp_array", []):
@@ -2020,6 +2100,15 @@ class Inventory:
         if items.weapon_use_error(gun['type_id']):
             self.sess.send('actionCancel', release=1)
             self.sess.answer(items.WEAPON_UNAVAILABLE)
+            return
+        residence_error = items.residence_gear_use_error(gun["type_id"], self.sess.character())
+        if residence_error:
+            self.sess.send("actionCancel", release=1)
+            self.sess.answer(residence_error)
+            return
+        if stack is not None and items.ammunition_use_error(stack['type_id']):
+            self.sess.send('actionCancel', release=1)
+            self.sess.answer(items.AMMUNITION_UNAVAILABLE)
             return
         valid = (stack is not None
                  and gun["char_id"] == stack["char_id"] == self.char_id
@@ -2124,9 +2213,27 @@ class Inventory:
         then asks for its size itself."""
         if not gun["ammo_count"]:
             return None
-        stack = self.create(gun["ammo_type"], gun["ammo_count"])
-        gun["ammo_count"] = 0
-        self.store.update_item(gun["uniq"], ammo_count=0)
+        if items.ammunition_use_error(gun['ammo_type']):
+            # Conservation of an existing magazine, not new issuance. A fresh
+            # locked row prevents stale/replayed ejection from minting rounds.
+            with storage.atomic(self.store.db):
+                if not self.store.lock_quest_character(self.char_id):
+                    raise ValueError('Ammunition owner disappeared')
+                current = self.store.item(gun['uniq'])
+                if (current is None or current['char_id'] != self.char_id
+                        or current['root'] != items.FIRE_ARM
+                        or any(current[k] != gun[k] for k in ('type_id', 'ammo_type', 'ammo_count'))):
+                    raise ValueError('Magazine changed before ejection')
+                fields = new_fields(current['ammo_type'], current['ammo_count'])
+                fields['slot'] = BAG
+                root = fields.pop('root')
+                stack = self.store.create_item(self.char_id, current['ammo_type'], root, **fields)
+                self.store.update_item(gun['uniq'], ammo_count=0)
+            gun['ammo_count'] = 0
+        else:
+            stack = self.create(gun["ammo_type"], gun["ammo_count"])
+            gun["ammo_count"] = 0
+            self.store.update_item(gun["uniq"], ammo_count=0)
         self.push_status(stack, 1)
         self.push_di(stack)
         return stack
@@ -2242,6 +2349,14 @@ class Inventory:
         return RES_OK, [(None, row), (None if donor['count'] else 0, donor)]
 
     # --- the stall: ss_create s_type=1, ss_upd ------------------------------
+    def npc_reachable(self, npc_id):
+        """Use the completed local step for every NPC inventory mutation."""
+        room = self.sess.room
+        entry = room.npc(npc_id) if room is not None else None
+        loc = self.sess.loc
+        return bool(entry and not self.sess.on_map and progression.within_reach(
+            self.sess.live_cell(), entry[0], loc.width, loc.height))
+
     def open_trade(self, p):
         """ss_create;s_type=1;target=<npc> -> cmdAck.
 
@@ -2249,9 +2364,12 @@ class Inventory:
         can_trade, so a refusal here means a forged frame or a stale id.
         """
         target = int(p.get("target", 0) or 0)
-        entry = self.sess.room.npc(target)
+        entry = self.sess.room.npc(target) if self.sess.room is not None else None
         if not entry or entry[2] != world.TRADER or not self.char_id:
             self.ack(RES_REFUSED)
+            return
+        if not self.npc_reachable(target):
+            self.ack(progression.ERR_TOO_FAR)
             return
         if not holdings.may_serve(self.store, self.sess.room.loc.id, entry[1], self.char_id):
             self.trade = None
@@ -2302,6 +2420,8 @@ class Inventory:
             code = -1
         if code == UPD_CLOSE:
             self.trade = None
+        elif not self.npc_reachable(self.trade.npc_id):
+            self.ack(progression.ERR_TOO_FAR)
         elif code in (UPD_BUY, UPD_BUY_GOLD, UPD_BGPOINTS_BUY):
             self.buy(p, code)
         elif code == UPD_SELL:
@@ -2343,7 +2463,7 @@ class Inventory:
                 from a purse that holds its price, and in «Отремонтировать
                 все» the client's «Некоторые предметы не удалось
                 отремонтировать» says the truth.
-          7     a G-only restore: price times the share of factory ceiling
+          7     A/G restoration: server-selected price times the lost factory share
                 lost through repairs, rounded to hundredths (minimum 0.01 G
                 for positive loss). Durability and ceiling both become factory
                 fresh. With no lost ceiling, ordinary damage is not restored.
@@ -2385,16 +2505,16 @@ class Inventory:
                     self.ack(RES_REFUSED)
                     return
                 rate = rates['rmod']
-                price_afro, price_gold, price_restore = repair_prices(
+                price_afro, price_gold, _restore_hint = repair_prices(
                     si, row["brk"], row["max_break_cur"], rate)
                 new_top = max(int(math.floor(top * REPAIR_KEEPS)), min(row["brk"], top))
                 if new_top < 1:
                     self.ack(RES_BROKEN)
+                    restoration = restore_policy.quote(row["type_id"], si, top)
+                    note = (". Вернуть её можно восстановлением за "
+                            + ("золото" if restoration[0] == "gold" else "афро")) if restoration else ""
                     self.sess.say("Предмет больше не ремонтируется: максимальная"
-                                  " прочность исчерпана%s" % (
-                                      ". Вернуть её можно восстановлением за золото"
-                                      if price_restore is not None
-                                      and restore_policy.base_price(row["type_id"], si) else ""))
+                                  " прочность исчерпана" + note)
                     return
                 idle = (new_top, new_top) == (row["brk"], row["max_break_cur"])
                 paid = (0, 0) if idle else ((0, price_gold) if code == UPD_REPAIR_GOLD else (price_afro, 0))
@@ -2446,7 +2566,9 @@ class Inventory:
         if buyer and not eden_shop.available(self):
             self.ack(RES_REFUSED)
             return None
-        if trophies.is_registrar(trader) and not trophies.keeps_stall(trader):
+        import ufo_quests
+        if (trader == ufo_quests.MASTER
+                or (trophies.is_registrar(trader) and not trophies.keeps_stall(trader))):
             self.ack(RES_REFUSED)
             return None
         room = getattr(self.sess, "room", None)
@@ -2461,7 +2583,7 @@ class Inventory:
         return row
 
     def restore(self, p):
-        """Called after repair's NPC checks; item and G payment commit together."""
+        """Called after repair's NPC checks; item and server-selected payment commit together."""
         try:
             with storage.atomic(self.store.db):
                 if not self.store.lock_quest_character(self.char_id):
@@ -2486,24 +2608,29 @@ class Inventory:
                     self.ack(RES_REFUSED)
                     return
                 si = items.params_of(row["type_id"]) or {}
-                if not restore_policy.base_price(row["type_id"], si):
+                quote = restore_policy.quote(row["type_id"], si, row["max_break_cur"],
+                                             as_sent(GOLD_RESTORE_PRICE_MOD))
+                if quote is None:
                     self.ack(RES_REFUSED)
                     return
                 factory = si.get("max_break_abs", 0)
-                price = repair_prices(si, row["brk"], row["max_break_cur"])[2]
+                currency, price = quote
                 if (price is None or not 0 <= row["brk"] <= row["max_break_cur"]
                         or (not price and row["brk"] != factory)):
                     self.ack(RES_REFUSED)
                     return
                 owner = self.store.character(self.char_id)
                 afro, gold = owner["afro"], owner["gold"]
-                if gold < price:
+                if (gold if currency == "gold" else afro) < price:
                     ch = self.sess.character()
                     ch.afro, ch.gold = afro, gold
                     self.ack(RES_NO_MONEY)
                     return
                 if price:
-                    gold -= price
+                    if currency == "gold":
+                        gold -= price
+                    else:
+                        afro -= price
                     with self.booked("repair", row["type_id"]):
                         self.store.set_money(self.char_id, afro, gold)
                     self.store.update_item(row["uniq"], brk=factory, max_break_cur=factory)
@@ -2511,7 +2638,7 @@ class Inventory:
             self.close_after_uncertain_commit()
             return
         except Exception:
-            log.exception("Gold restoration failed for character %s", self.char_id)
+            log.exception("Restoration failed for character %s", self.char_id)
             self.ack(RES_REFUSED)
             return
         ch = self.sess.character()
@@ -2661,6 +2788,9 @@ class Inventory:
             return
         if buyer and (eden.restricted_item(row['type_id'])
                       or row['root'] != items.root_of(row['type_id'])):
+            self.ack(RES_REFUSED)
+            return
+        if row['type_id'] in items.PERSONAL_EQUIPMENT:
             self.ack(RES_REFUSED)
             return
         if buyer and eden_shop.nominal_item(row):
@@ -3063,19 +3193,9 @@ class Inventory:
         same NPC either, since the whole NPC window hangs off this answer.
         That is 2424 on the black markets, which gives and takes quests.
 
-        So nothing is refused here that the client would have let through.
-        In particular the distance is not checked. The rule is the same on
-        both sides -- the NPC's cell or one of its six neighbours
-        (Gamer.proposeContact, LocationGrid.getSiblings, and
-        progression.within_reach) -- but the cell it is applied to is not:
-        the client asks from where its walker stands at that moment, and a
-        walker animates a path one hex at a time, while the server moved
-        the player to the END of the path the moment it echoed it. A player
-        who clicks the bank on the way past is beside it on the client and
-        far off here, and a refusal would lock them out of a window their
-        own client just offered. What is checked is what only a forged frame
-        gets wrong: the target has to be a bank standing in the player's own
-        room. A distant open is logged, not refused.
+        The NPC must still be in the room and beside the completed local
+        step. live_cell follows the animated walk, not its stored endpoint,
+        so approaching and walking past use the same contact as the client.
 
         The two weights may follow at once: Bank keeps them until the window
         is drawn, and BankInterface.init reads them from there.
@@ -3095,12 +3215,9 @@ class Inventory:
                 or not self.char_id):
             self.ack(RES_NOT_FOUND)
             return
-        loc = self.sess.loc
-        if not progression.within_reach(self.sess.pos, entry[0], loc.width,
-                                        loc.height):
-            log.info("  ..    bank %d opened from cell %d, it stands on %d"
-                     " (a click on the way past, or a forged frame)",
-                     target, self.sess.pos, entry[0])
+        if not self.npc_reachable(target):
+            self.ack(progression.ERR_TOO_FAR)
+            return
         self.trade = None
         bank_storage.consolidate(self.store, self.char_id, BANK)
         self.bank = target
@@ -3177,6 +3294,9 @@ class Inventory:
             if token <= getattr(self, '_bank_last_request', 0):
                 self.ack(RES_REFUSED)
                 return
+            if not self.npc_reachable(self.bank):
+                self.ack(progression.ERR_TOO_FAR)
+                return
             result = bank_storage.transfer(self, p.get('obj'), count, expected, putting)
         except bank_storage.Refused as exc:
             self.sess.say(str(exc))
@@ -3221,6 +3341,9 @@ class Inventory:
 
     def bank_legacy_transfer(self, p, putting):
         """Old whole-row protocol: preserve its id and never predict a merge."""
+        if not self.npc_reachable(self.bank):
+            self.ack(progression.ERR_TOO_FAR)
+            return
         with storage.atomic(self.store.db):
             if not self.store.lock_quest_character(self.char_id):
                 self.ack(RES_REFUSED)
@@ -3260,6 +3383,9 @@ class Inventory:
         of its own, which Character.save does not touch, and is written
         with the purse in one transaction (Store.bank_expand).
         """
+        if not self.npc_reachable(self.bank):
+            self.ack(progression.ERR_TOO_FAR)
+            return
         afro, gold = self.money()
         if gold < BANK_STEP_GOLD:
             self.ack(RES_NO_MONEY)

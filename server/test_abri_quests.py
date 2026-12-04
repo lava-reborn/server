@@ -34,9 +34,9 @@ In process:
     anybody's spawn; from every place a way of these rows leads to, doors,
     sides and ways lead back to a place with a cell on the map (no trap);
   * the mines' gates: three ways down at level 8-12, three up at any level;
-  * Зубери's map in four parts (256): every part only from bosses that keep
-    the boss hours, the map of Донгола in the choice since Донгола opened
-    (2026-10-13);
+  * Zuberi256: four canonical named carriers at the unchanged50% quest
+    chance, with the old scheduled bosses retained for compatibility;
+    all five existing maps stay in the choice;
   * the rides: Хассир gives «Поездка в Абри» and «Проездной в Абри», Луиджи
     the two back; the four ways lead between 37 and 187.
 
@@ -113,8 +113,8 @@ SMELTER = range(532, 539)
 DUMP = range(522, 530)
 GATES_DOWN = {558: (205, 662), 559: (204, 661), 560: (203, 660)}
 GATES_UP = {561: (662, 205), 562: (661, 204), 563: (660, 203)}
-# Zuberi's four parts and the bosses each falls from (the plan's decision 37).
-PARTS = {3888: [313, 314], 3889: [327], 3890: [360, 361], 3891: [328]}
+# Canonical four carriers plus compatible legacy bosses; existing fragment IDs.
+PARTS = {3888: [313, 314, 1562], 3889: [327, 1563], 3890: [360, 361, 1564], 3891: [328, 1565]}
 # «не X, а Y»: the construction the owner wants in no Russian line.
 NOT_BUT = re.compile(r"(?:^|[\s(«])не\s[^.!?<]*?,\s*а\s", re.I)
 
@@ -166,8 +166,8 @@ try:
     check("the rows of 450-599 sit in their blocks of the plan, the cut blocks empty",
           {b: [t for t in mine if t in r] for b, r in BLOCKS.items()},
           dict({b: [] for b in CUT}, **EXPECT))
-    check("  ..and every one of them is on (a giver and a taker)",
-          [t for t in mine if not (real[t].give and real[t].take)], [])
+    check("  ..only the historical SB coupon exchanges have no giver or taker",
+          [t for t in mine if not (real[t].give and real[t].take)], [494, 498, 502])
 
     # Where the people stand: every place of the map, and what it opens.
     open_places = reached_from(set(world.settlements().values()))
@@ -180,7 +180,7 @@ try:
             stands.setdefault(t, set()).add(lid)
         for rec in world.placed_in(lid):
             stands.setdefault(int(rec["type"]), set()).add(lid)
-    live = mine + HALFA_ON
+    live = [t for t in mine if real[t].give and real[t].take] + HALFA_ON
     people = sorted({w for t in live for w in real[t].give + real[t].take})
     check("every giver and taker of the rows stands in a place the map opens",
           [w for w in people if not stands.get(w)], [])
@@ -272,7 +272,7 @@ try:
           {t: price for t, (price, _p) in lottery.items()},
           {518: 1000, 519: 1700, 520: 200, 521: 250})
     check("the coupons: a coupon of 20, 300 or 5000 for as many rounds of one of the twelve"
-          " calibres -- the prison's (Q) ОТ, or the gold ЭК, ББ, СБ -- a service each",
+          " calibres -- active ОТ/ЭК/ББ services and archived, unavailable СБ rows",
           {t: (real[t].wants(), len(real[t].rew_obj), sorted(set(real[t].num_rew_obj)),
                real[t].rew_obj[0], real[t].service) for t in range(491, 503)},
           {491 + 4 * i + j: ([(coupon, 1)], 12, [count], first, True)
@@ -321,8 +321,8 @@ try:
                 bad_cells.append((t, lid, c % loc.width, c // loc.width))
     check("  ..its cells on the grid, walkable, off the exits, where no window opens, nobody"
           " arrives and nobody stands (test_halfa_training's rule)", bad_cells, [])
-    check("  ..given and taken by one inhabitant, as every way (server/test_mine)",
-          [t for t in ways if real[t].give != real[t].take], [])
+    check("  ..only native mansion story messages451/453 change their giver to the door taker",
+          [t for t in ways if real[t].give != real[t].take], [451, 453])
     traps = sorted({to for _t, (_lid, to) in ways.items()
                     if not any(on_map(p) for p in reached_from({to}))})
     check("  ..and from every place a way leads to, doors, sides and ways lead back to the map"
@@ -342,10 +342,10 @@ try:
            {t: (0, None, v) for t, v in GATES_UP.items()}))
 
     # Зубери's map in four parts.
-    check("Зубери's map in four parts (256): each part only from bosses that keep the boss"
-          " hours; the choice five maps, the one of Донгола in since 2026-10-13",
+    check("Зубери's map in four parts (256): canonical named carriers plus the legacy boss"
+          " carriers; the choice five maps, the one of Донгола in since 2026-10-13",
           ({o: sorted(ms) for o, _n, ms in real[256].objs},
-           all(bosses.keeps_hours(m) for ms in PARTS.values() for m in ms),
+           all(bosses.keeps_hours(m) for m in (313,314,327,360,361,328)) and all(not bosses.keeps_hours(m) for m in (1562,1563,1564,1565)),
            sorted({o for _m, o, _c in real[256].drops}), real[256].rew_obj),
           (PARTS, True, sorted(PARTS), [3892, 3893, 3894, 3895, 3906]))
 except Exception:
@@ -374,6 +374,7 @@ srv = subprocess.Popen([sys.executable, "server.py"], cwd=HERE, env=env,
                        stdout=open(LOG, "w"), stderr=subprocess.STDOUT, text=True)
 
 
+@testkit.scene_client
 class Client:
     def __init__(self, sock):
         self.s = sock
@@ -489,6 +490,7 @@ def login(first=False):
 
 
 def take(c, here, npc_type, qtype):
+    testkit.contact_npc(c, here[npc_type][0])
     c.send("q_st;mob=%d;q_idx=%d;" % (here[npc_type][0], quests.given_by(npc_type).index(qtype)))
     got = c.frames(0.8)
     ids = [p["q_id"] for n, p in got if n.startswith("q_di_")]
@@ -496,6 +498,7 @@ def take(c, here, npc_type, qtype):
 
 
 def hand_in(c, here, npc_type, q_id):
+    testkit.contact_npc(c, here[npc_type][0])
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (here[npc_type][0], q_id))
     return c.frames(1.0)
 

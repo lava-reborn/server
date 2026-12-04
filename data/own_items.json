@@ -32,6 +32,47 @@
   "60024": {"name": "Ammo_40mmRPG_SHK_G", "like": 35237, "_what": "Граната (G) $ШК", "own_icon": true},
   "60025": {"name": "Ammo_68x43_SHK_G", "like": 41239, "_what": "6.8 mm Remington SPC (G) $ШК", "own_icon": true},
   "60026": {"name": "Ammo_16mm_SHK_G", "like": 6156, "_what": "16–й калибр (G) $ШК", "own_icon": true},
-  "60010": {"name": "eden_banana_cleaver", "like": 6240, "_what": "Тесак плантации: local tool; independent of character skills"}
+  "60027": {"name": "Magrib_festival_token", "like": 286, "_what": "Квестовый жетон лагерного Магриба для Весёлого праздника; исходная иконка жетона"},
+  "60010": {"name": "eden_banana_cleaver", "like": 6240, "_what": "Тесак плантации: local tool; independent of character skills"},
+  "60040": {
+   "name": "Academy_sterile_dressing",
+   "like": 437,
+   "_what": "Квестовый перевязочный пакет Академии; родная иконка qBandages"
+  },
+  "60041": {
+   "name": "Academy_penicillin",
+   "like": 2271,
+   "_what": "Квестовый пенициллин Академии; родная иконка qAntibiotic"
+  },
+  "60042": {
+   "name": "HuxleyCoupon_OT_20",
+   "like": 6294,
+   "_what": "Купон Хаксли: 20 патронов ОТ"
+  },
+  "60043": {
+   "name": "HuxleyCoupon_OT_300",
+   "like": 6295,
+   "_what": "Купон Хаксли: 300 патронов ОТ"
+  },
+  "60044": {
+   "name": "HuxleyCoupon_OT_5000",
+   "like": 6296,
+   "_what": "Купон Хаксли: 5000 патронов ОТ"
+  },
+  "60045": {
+   "name": "HuxleyCoupon_EK_BB_20",
+   "like": 6294,
+   "_what": "Купон Хаксли: 20 патронов ЭК/ББ"
+  },
+  "60046": {
+   "name": "HuxleyCoupon_EK_BB_300",
+   "like": 6295,
+   "_what": "Купон Хаксли: 300 патронов ЭК/ББ"
+  },
+  "60047": {
+   "name": "HuxleyCoupon_EK_BB_5000",
+   "like": 6296,
+   "_what": "Купон Хаксли: 5000 патронов ЭК/ББ"
+  }
  }
 }

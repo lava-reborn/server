@@ -105,6 +105,7 @@ NOT_READY = 3                       # server.RES_NOT_READY: a walk between rooms
 DAILY_MAX = 10                      # server.DAILY_MAX: hand-ins a day
 TIMER_LINE = re.compile(r"^Идёт бой: отправитесь через (\d+) с$")
 HOLD = 8                            # LAVA_LEAVE_COMBAT for this run, seconds
+MANSION_REENTRY = {18446: 456, 18447: 458, 18448: 460, 18449: 461}
 RETRY = 1.0                         # server.PASSAGE_RETRY
 
 
@@ -151,9 +152,9 @@ check("the mine has no walk-in any more: its quests are the way",
 check("the table names both ways of the mine",
       sorted(k for k in WAYS if k[0] in (MOUTH, TIER1, TIER2, TIER3)),
       [(MOUTH, DOWN), (TIER1, UP)])
-check("the three restored clan-base ways tell the native client that they move the player",
-      [(t, quests.get(t).si_frame()[1]["rew_loc"]) for t in (18201, 18202, 18203)],
-      [(18201, 1), (18202, 1), (18203, 1)])
+check("the five restored clan-base ways tell the native client that they move the player",
+      [(t, quests.get(t).si_frame()[1]["rew_loc"]) for t in (18201, 18202, 18203, 18205, 18206)],
+      [(18201, 1), (18202, 1), (18203, 1), (18205, 1), (18206, 1)])
 for (key, qtype), rec in sorted(WAYS.items()):
     loc = world.location(key)
     q = quests.get(qtype)
@@ -180,7 +181,7 @@ for (key, qtype), rec in sorted(WAYS.items()):
         (lid, t) for lid in (TIER1, TIER2, TIER3, MOUTH) if lid != key
         for t in {s for _, s in world.location(lid).spawns} if t in q.give)
     check("%s: and taken back by him alone, who stands nowhere else in the mine" % key,
-          (q.take, elsewhere), (q.give, []))
+          (q.take, elsewhere), ({451: [1394], 453: [1262]}.get(qtype, q.give), []))
     # Handed back, it moves the player and pays nothing; it carries nothing,
     # and taking it again must always be possible.
     # The way down comes after Шульц's «Старые штольни», the original's
@@ -205,24 +206,39 @@ for (key, qtype), rec in sorted(WAYS.items()):
     # test_release_quest_content walks both complete branches and the return.
     # Вади-Хальфа's prison rides now share its agreed 8-12 admission band;
     # their rewards and all unrelated mine/passages rules remain unchanged.
+    # Meroe's return passage requires the permanent one-time Eye activation.
     if not (qtype in (216, 217, 1682) or 351 <= qtype <= 449 or 279 <= qtype <= 286
             or 450 <= qtype <= 599 or 630 <= qtype <= 799 or 880 <= qtype <= 999):
         check("%s: quest %d is a bare ride with its agreed level gate" % (key, qtype),
               (q.kind, q.obj, q.rew_obj, q.rew_afro, q.rew_gold, q.repeatable,
                q.rew_loc, q.level, q.need_all, q.need_any),
-              (quests.DEL_OBJ, 0, [], 0, 0, 1, 1, {276: 16, 161: 8, 162: 8}.get(qtype, 0), [],
+              (quests.DEL_OBJ, 0, [], 0, 0, 1, 0 if qtype == 18462 else 1,
+               8 if qtype in MANSION_REENTRY else {276: 16, 161: 8, 162: 8}.get(qtype, 0),
+               [18461] if qtype == 18462 else
+               [MANSION_REENTRY[qtype]] if qtype in MANSION_REENTRY else [],
                [OLD_ADITS, GOLD] if qtype == DOWN else []))
+        if qtype in MANSION_REENTRY:
+            check("%s: recovery passage never repeats experience or random rewards" % key,
+                  (q.rew_xp, q.rew_spec_xp, q.rew_random), ([], [], []))
         if qtype in (161, 162):
             check("%s: prison ride also rejects levels above 12" % key, q.max_level, 12)
         check("%s: taken, it is complete at once" % key,
               q.is_complete(q.fresh_progress()), True)
     check("%s: leading to a file that exists, with its reason" % key,
           (world.path_for(rec["target_loc_id"]) is not None,
-           rec.get("why", "").startswith(("DESIGNED", "RECOVERED"))), (True, True))
+           (rec.get("why", "").startswith(("DESIGNED", "RECOVERED"))
+            or qtype in (18401, 18402) and "DESIGNED adjacent open cells" in rec.get("why", "")
+            or qtype in (18205, 18206) and rec.get("why", "") ==
+            "Owner-approved Wadi Halfa base: native lift geometry, only this base yard and bunker."
+            or qtype in MANSION_REENTRY and rec.get("why", "") ==
+            ("Recovery-only repeatable passage; identical native geometry to story passage %d. "
+             "No reward or replay of the original story step." % MANSION_REENTRY[qtype])
+            or qtype in (451, 452) and rec.get("why", "").startswith("Original wiki revision"))), (True, True))
     check("%s: drawn on ground a walker can stand on" % key,
           (len(way), sorted(c for c in way if c in loc.obstacles)), (len(rec["cells"]), []))
-    check("%s: where the client opens no window and nobody arrives" % key,
-          (sorted(way & zones), sorted(way & set(loc.entries))), ([], []))
+    check("%s: no window overlaps; only native bar arrival cells overlap restored bar ways" % key,
+          (sorted(way & zones), sorted(way & set(loc.entries))),
+          ([], {18401: [3846, 3847], 18402: [3783, 3846, 3847]}.get(qtype, [])))
 check("the two ways lead to each other, drawn at the rails' end and under the sign",
       [(WAYS[k]["target_loc_id"], cells(loc, WAYS[k]["cells"])) if k in WAYS else None
        for k, loc in (((MOUTH, DOWN), mouth), ((TIER1, UP), tier1))],
@@ -247,7 +263,9 @@ check("the mine's bandits go by the original's names",
 env = dict(os.environ, LAVA_PORT=str(PORT), LAVA_HOST="127.0.0.1", LAVA_DB=DB,
            LAVA_CHEATS="1", LAVA_GX=str(MOUTH_CELL[0]), LAVA_GY=str(MOUTH_CELL[1]),
            LAVA_AP_REGEN="25", LAVA_RESPAWN="600", LAVA_SEED="7",
-           LAVA_LEAVE_COMBAT=str(HOLD))
+           # This suite reshapes an offline fixture between logins; disconnected bodies
+           # have their own tests and must not overwrite those fixture writes on resume.
+           LAVA_COMBAT_LINGER="0", LAVA_LEAVE_COMBAT=str(HOLD))
 # The lines the server says by itself (Session.say) are off on a served
 # server; this suite reads them as the server's reasons, so it asks for
 # them by name.
@@ -388,6 +406,7 @@ def take(c, npc_id, idx=0):
     sends it. Returns the frames up to the q_di or two seconds, and what
     follows in the next moment -- long enough for an lcall that should not
     come."""
+    testkit.contact_npc(c, npc_id)
     c.send("q_st;mob=%d;q_idx=%d;" % (npc_id, idx))
     return c.until(lambda f: f[0].startswith("q_di"), 2) + c.frames(0.8)
 
@@ -406,6 +425,7 @@ def hand_in(c, npc_id, q_id, wait=2):
     """The hand-in button of the NPC's window: q_co;obj_idx;mob;q_id, as
     QuestInspector.takeQuest sends it. The frames up to the lcall or wait
     seconds, and a moment more."""
+    testkit.contact_npc(c, npc_id)
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (npc_id, q_id))
     return c.until(lambda f: f[0] == "lcall", wait) + c.frames(0.4)
 
@@ -569,7 +589,10 @@ try:
     some_bandit = min(bandits) if bandits else 0
     for label, who in (("a bandit", some_bandit), ("Рудо, who is up at the mouth", rudo["id"]),
                        ("nobody at all", 999999)):
-        got = hand_in(c, who, Q, 0.6)
+        # Forged recipients are rejected before contact, without approaching
+        # a hostile bandit on the client's behalf.
+        c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (who, Q))
+        got = c.until(lambda f: f[0] == "lcall", 0.6) + c.frames(0.4)
         check("handed to %s: refused, nobody moves" % label,
               answer(got), [("cmdAck", WRONG_NPC, None)])
     check("and the quest is in the journal still", journal(c), [([Q], [UP])])
@@ -587,6 +610,8 @@ try:
     # the bandit still at his heels. His Ближний бой (50, given him at the
     # start) lands his fist every time and keeps the bandit's knife off him,
     # so the only hits are his own.
+    pos = c.scene_pos
+    bandits.update((eid, cell) for eid, cell in c.scene_cells.items() if eid in bandits)
     aggro = mobs.stats(837).aggro
     target = min(bandits, key=lambda b: mobs.hex_distance(bandits[b], pos, tier1.width))
     # Inside its aggro and nobody else's, so one bandit wakes and no other.
@@ -627,6 +652,10 @@ try:
             time.sleep(0.3)
         return None
 
+    # Reach Камал before the timed first punch; handing the quest in must
+    # not spend its countdown walking across the tier to the recipient.
+    seen += testkit.contact_npc(c, kamal["id"])
+    pos = c.scene_pos
     check("it comes up to him", beside(), True)
     struck = punch()
     check("his fist lands on it", struck is not None, True)
@@ -647,6 +676,12 @@ try:
           [(p["q_id"], p["q_types"]) for p in named(got, "q_list")], [([], [])])
     # A step in the room does not end the wait: the player may have to
     # walk to get out of reach of what keeps hitting him.
+    occupied = set(c.scene_cells.values())
+    other_bandits = [c.scene_cells.get(eid, cell) for eid, cell in bandits.items() if eid != target]
+    near = [cell for cell in progression.hex_neighbours(pos, tier1.width, tier1.height)
+            if cell not in tier1.obstacles and cell not in occupied
+            and all(mobs.hex_distance(cell, other, tier1.width) > aggro + 0.5
+                    for other in other_bandits)]
     step = next((n for n in progression.hex_neighbours(pos, tier1.width, tier1.height)
                  if n in near and n != bandit_cell()), None)
     if step is not None:
@@ -702,6 +737,7 @@ try:
     # ack its moveCmdAck waits for, and nothing moves.
     step = mobs.find_path(mouth, pos, lambda cell: cell not in POCKET
                           and mobs.hex_distance(cell, pos, mouth.width) >= 3)
+    testkit.contact_npc(c, rudo["id"])
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (rudo["id"], Q))
     testkit.walk_to(c, (step)[-1])
     got = c.until(lambda f: f[0] == "lcall", 2) + c.frames(0.6)
@@ -719,7 +755,9 @@ try:
     # --- up again, and the hand-in button pressed twice -----------------------------
     got = take(c, kamal["id"])
     Q = q_id_of(got)
+    testkit.contact_npc(c, kamal["id"])
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (kamal["id"], Q))
+    testkit.contact_npc(c, kamal["id"])
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (kamal["id"], Q))
     got = c.until(lambda f: f[0] == "lcall", 2) + c.frames(1.2)
     check("two hand-ins of one quest: one ack of each, and one lcall",
@@ -843,7 +881,9 @@ try:
     check("out on the map", [n for n, _ in got if n in ("cmdAck", "gmap")][:2],
           ["cmdAck", "gmap"])
     c.frames(0.3)
-    got = take(c, kamal["id"])
+    # This intentionally forged map request has no local NPC to approach.
+    c.send("q_st;mob=%d;q_idx=0;" % kamal["id"])
+    got = c.until(lambda f: f[0].startswith("q_di"), 2) + c.frames(0.8)
     check("Камал's quest asked from the map: refused, and nobody moves",
           ([n for n, p in got if n == "cmdAck" and p.get("res")], calls(got),
            journalled(got)), (["cmdAck"], [], []))

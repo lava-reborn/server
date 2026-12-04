@@ -544,6 +544,7 @@ def goto(sess, loc_id):
 
 
 def take(sess, npc, qtype, npc_type=652):
+    sess.pos = sess.room.npcs[npc].cell
     return run(sess, "q_st;mob=%d;q_idx=%d;" % (npc, quests.given_by(npc_type).index(qtype)))
 
 
@@ -711,6 +712,7 @@ async def main():
     ware = [t for t in items.stock_for(sess.room.npcs[stall].type_id, here)
             if items.root_of(t) == items.AMMO][0]
     index = items.stock_for(sess.room.npcs[stall].type_id, here).index(ware)
+    sess.pos = sess.room.npcs[stall].cell
     run(sess, "ss_create;s_type=1;target=%d;" % stall)
     before = purse(sess)
     got = run(sess, "ss_upd;s_status=1;obj=x%x;param=20;" % index)

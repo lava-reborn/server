@@ -16,7 +16,7 @@ class LootTiming(unittest.IsolatedAsyncioTestCase):
         store=accounts.Store(':memory:')
         self.addCleanup(store.close)
         published=[]
-        mob=NS(is_player=False, walk=None, cell=42,eid=7,type_id=100,aim=None,slot=None,
+        mob=NS(is_player=False, alive=True, walk=None, cell=42,eid=7,type_id=100,aim=None,slot=None,
                stats=NS(name='fixture', role='mob'), xp_ledger={})
         room=NS(loc=NS(id=100),motion=None,npcs={7:mob},players=[],
                 broadcast=lambda e: published.append(e[0]))

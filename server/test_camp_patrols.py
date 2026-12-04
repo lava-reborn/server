@@ -152,6 +152,8 @@ for _lid, _cells in {
 }.items():
     HAND[_lid] = [(1790, list(cell), False) for cell in _cells]
 HAND[267] = [(60020, [20, 110], False)]
+# Restored Maghrib quest carrier, protected from elite replacement.
+HAND[85] = [(1562, [40, 36], False)]
 
 
 def ring(camp):
@@ -347,7 +349,7 @@ class _Seat(object):
         self.writer = object()  # Transport identity for the recording session.
         self.pos, self.walk = 0, None
         self.combat = type("F", (), {"aim": None, "strike": None, "duels": {},
-                                     "dead": False})()
+                                     "dead": False, "sess": self})()
 
     def send(self, cmd, **params):
         self.sent.append((cmd, params))

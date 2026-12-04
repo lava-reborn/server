@@ -11,6 +11,7 @@ import bank_storage
 import combat
 import inventory
 import items
+import world
 from testkit import run_cases
 
 
@@ -23,7 +24,12 @@ class BankStacks(unittest.TestCase):
         self.frames = []
         self.sess = NS(char_id=self.cid, send=lambda c, **p: self.frames.append((c,p)),
                        say=lambda text: None, character=lambda: NS(max_weight=lambda: 1_000_000))
+        self.sess.loc = NS(id=35, width=20, height=20)
+        self.sess.on_map, self.sess.live_cell = False, lambda: 0
+        self.sess.room = NS(loc=self.sess.loc, npc=lambda eid:
+                            (0, 729, world.COMMONER) if eid == 1 else None)
         self.inv = inventory.Inventory(self.sess, self.store)
+        self.inv.bank = 1
         self.inv.bank_max = lambda: 1_000_000
 
     def make(self, count, slot=inventory.BAG, type_id=2258, **state):
@@ -363,6 +369,87 @@ class BankStacks(unittest.TestCase):
         self.assertEqual(self.store.items_of(self.cid), before)
         self.assertEqual([p['res'] for cmd, p in self.frames if cmd == 'cmdAck'],
                          [inventory.RES_OK, inventory.RES_REFUSED, inventory.RES_REFUSED, inventory.RES_OK])
+
+    def test_login_figure_heaps_use_catalogue_cap_and_keep_surviving_ids(self):
+        expected = []
+        for type_id in sorted(items.TRANSMUTATION_FIGURES):
+            first = self.make(60, type_id=type_id)
+            self.make(20, type_id=type_id)
+            self.make(20, type_id=type_id)
+            tail = self.make(1, type_id=type_id)
+            expected.extend(((first['uniq'], 100), (tail['uniq'], 1)))
+        before_weight = self.inv.total_weight()
+        self.inv.normalize_transmutation_figures()
+        rows = self.store.items_of(self.cid)
+        self.assertEqual([(r['uniq'], r['count']) for r in rows], expected)
+        self.assertEqual(self.inv.total_weight(), before_weight)
+        self.assertEqual(self.frames, [])
+        self.inv.normalize_transmutation_figures()
+        self.assertEqual(self.store.items_of(self.cid), rows)
+        self.assertEqual(self.frames, [])
+
+    def test_login_figure_heaps_preserve_state_locks_owner_bank_and_legacy_overflow(self):
+        type_id = min(items.TRANSMUTATION_FIGURES)
+        first = self.make(1, type_id=type_id)
+        donor = self.make(2, type_id=type_id)
+        for field in bank_storage.STATE:
+            self.make(1, type_id=type_id, **{field: 1})
+        locked = self.make(4, type_id=type_id)
+        self.inv.locked.add(locked['uniq'])
+        self.make(101, type_id=type_id)
+        self.make(102, type_id=type_id)
+        self.make(3, inventory.BANK, type_id)
+        self.make(1)
+        self.make(1)
+        aid, _ = self.store.register('figure-' + uuid.uuid4().hex[:12], 'test-only')
+        other, _ = self.store.create_character(aid, 'Figure' + uuid.uuid4().hex[:10], 0, '1')
+        foreign = self.store.create_item(other, type_id, items.TRASH, slot=inventory.BAG, count=2)
+        before = {r['uniq']: r for r in self.store.items_of(self.cid)}
+        expected = dict(before)
+        expected[first['uniq']] = dict(first, count=3)
+        del expected[donor['uniq']]
+        self.inv.normalize_transmutation_figures()
+        self.assertEqual({r['uniq']: r for r in self.store.items_of(self.cid)}, expected)
+        self.assertEqual(self.store.item(foreign['uniq']), foreign)
+        self.assertEqual(self.inv.locked, {locked['uniq']})
+        self.assertEqual(self.frames, [])
+
+    def test_login_figure_consolidation_error_rolls_back_every_row(self):
+        type_id = min(items.TRANSMUTATION_FIGURES)
+        for _ in range(3):
+            self.make(1, type_id=type_id)
+        before = self.store.items_of(self.cid)
+        delete = self.store.delete_item
+        deleted = []
+        def fail_second(uniq):
+            deleted.append(uniq)
+            if len(deleted) == 2:
+                raise RuntimeError('second figure donor delete failed')
+            delete(uniq)
+        with patch.object(self.store, 'delete_item', side_effect=fail_second):
+            with self.assertRaises(RuntimeError):
+                self.inv.normalize_transmutation_figures()
+        self.assertEqual(self.store.items_of(self.cid), before)
+        self.assertEqual(self.frames, [])
+
+    def test_personal_figure_bank_heaps_withdraw_at_native_bag_limit(self):
+        self.inv.bank_max = self.inv.carry_limit = lambda: 10**18
+        before_money = self.store.money(self.cid)
+        for type_id in sorted(items.TRANSMUTATION_FIGURES):
+            first = self.make(60, inventory.BANK, type_id, use_count=3)
+            source = self.make(70, type_id=type_id, use_count=3)
+            self.move(source, 70)
+            merged = self.store.item(first['uniq'])
+            self.assertEqual((merged['slot'], merged['count']), (inventory.BANK, 130))
+            self.assertIsNone(self.store.item(source['uniq']))
+            with self.assertRaises(bank_storage.Refused):
+                self.move(source, 70)
+            self.move(merged, 130, False)
+            rows = [r for r in self.store.items_of(self.cid) if r['type_id'] == type_id]
+            self.assertEqual(sorted(r['count'] for r in rows), [30, 100])
+            self.assertEqual({r['slot'] for r in rows}, {inventory.BAG})
+            self.assertEqual({r['use_count'] for r in rows}, {3})
+        self.assertEqual(self.store.money(self.cid), before_money)
 
     def test_concurrent_withdrawals_of_one_buff_stack_commit_only_once(self):
         from concurrent.futures import ThreadPoolExecutor

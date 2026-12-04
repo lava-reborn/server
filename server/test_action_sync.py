@@ -599,14 +599,18 @@ class ActionSync(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(pending.cancelled())
             self.assertEqual(f.action_revision, revision)
 
-    async def test_repeated_heal_confirms_bar_after_cancelling_old_timer(self):
+    async def test_repeated_heal_keeps_original_bar_and_deadline(self):
         f, s, room, events, row = self.fixture()
         combat.Fighter.use_heal(f, dict(obj='1'), inventory.USE_IDLE)
         old = f.healing
+        deadline, revision = old.when(), f.action_revision
+        events.clear()
         combat.Fighter.use_heal(f, dict(obj='1'), inventory.USE_IDLE)
-        self.assertTrue(old.cancelled())
+        self.assertIs(f.healing, old)
+        self.assertFalse(old.cancelled())
+        self.assertEqual((old.when(), f.action_revision), (deadline, revision))
         commands = [cmd for cmd, p in events if isinstance(cmd, str)]
-        self.assertEqual(commands[-3:], ['actionCancel', 'c_ap', 'actionStart'])
+        self.assertFalse(any(cmd in ('actionCancel', 'actionStart') for cmd in commands))
 
     async def test_ap_loss_before_shot_cancels_aim_for_owner_and_observers(self):
         f, s, room, events, row = self.fixture()

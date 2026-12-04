@@ -131,15 +131,17 @@ def __sbCrit():
     if not weapon:
         return
     kind = weapon.getProp("weapon_type")
-    if kind == None or kind < 0 or kind > 5:
+    if kind == None or kind < 0 or kind > 6:
         return
     if isNaN(parseFloat(this.crit_txt.text)) or isNaN(parseFloat(this.critDodge_txt.text)):
         return
     # Native firearm constants: pistol, shotgun, assault, rifle, MG, SMG.
-    weights = [[1,8,4,2],[0,6,6,3],[1,6,6,4],[1,6,6,5],[0,8,4,6],[1,6,4,7]]
+    weights = [[1,8,4,2],[0,6,6,3],[1,6,6,4],[1,6,6,5],[0,8,4,6],[1,6,4,7],[1,6,6,None]]
     row = weights[kind]
     attrs = gamer.attributes
-    spec = attrs.specArray[row[3]].value
+    spec = 0
+    if row[3] != None:
+        spec = attrs.specArray[row[3]].value
     base = (attrs.attribArray[row[0]].value * row[1] + attrs.attrib3.value * row[2]) / 4 + attrs.skill1.value / 4 + spec
     anti = (attrs.attrib1.value + attrs.attrib3.value) / 2 + attrs.skill1.value / 2 + spec
     _global.__sbField(this.crit_txt, _global.__sbValue(base, parseFloat(this.crit_txt.text)) + "%")

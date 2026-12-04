@@ -647,6 +647,7 @@ try:
 
     call, got, pos = goto(c, 29)
     seiful = inhabitants(got).get(SEIFUL, [0])[0]
+    testkit.contact_npc(c, seiful)
     c.send("q_st;mob=%d;q_idx=%d;" % (seiful, quests.given_by(SEIFUL).index(LETTER_Q)))
     got = c.frames(0.8)
     check("Сейфул's quest taken, at nought of one",
@@ -667,6 +668,7 @@ try:
     take_all(c)
     call, got, pos = goto(c, 29)
     seiful = inhabitants(got).get(SEIFUL, [0])[0]
+    testkit.contact_npc(c, seiful)
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (seiful, q_id))
     got = c.frames(0.8)
     check("handed in to Сейфул: the letter leaves the bag, then the ack",

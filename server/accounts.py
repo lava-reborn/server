@@ -19,6 +19,7 @@ import secrets
 import time
 
 import progression
+import residence_gear
 import storage
 
 log = logging.getLogger("lava")
@@ -282,6 +283,13 @@ CREATE TABLE IF NOT EXISTS migrations (
     name     TEXT    PRIMARY KEY,
     done_at  INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS trophy_drop_pairs (
+    -- Independent of the trophy's item, ground, registration and deletion.
+    killer_id  INTEGER NOT NULL,
+    victim_id  INTEGER NOT NULL,
+    dropped_at REAL NOT NULL,
+    PRIMARY KEY (killer_id, victim_id)
+);
 CREATE TABLE IF NOT EXISTS trophies (
     -- Who killed whom, and when: what a trophy says about itself
     -- (trophies.py; ss_di_trophy's k_name, v_name, time and the rest). One
@@ -439,6 +447,13 @@ CREATE TABLE IF NOT EXISTS eden_palm_state (
     mob_type INTEGER NOT NULL,
     respawn_at REAL NOT NULL,
     PRIMARY KEY (loc, home_cell, mob_type)
+);
+CREATE TABLE IF NOT EXISTS caravan_encounters (
+    cell TEXT PRIMARY KEY,
+    generation TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    state_json TEXT NOT NULL,
+    ready_at REAL NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS boss_kills (
     -- A boss that keeps the hours (server/bosses.py), killed in its window,
@@ -760,6 +775,9 @@ CHARACTER_COLUMNS = [
     # does not write it; the purchase writes it with the purse
     # (Store.buy_trophy_place).
     ("trophy_places", "INTEGER NOT NULL DEFAULT 0"),
+    # Legacy victim-wide timestamp, retained for database compatibility only.
+    # Character.save does not overwrite this server-owned cooldown.
+    ("trophy_drop_at", "REAL NOT NULL DEFAULT 0"),
     # The Settings box «Запретить другим игрокам приглашать меня в клан»
     # (clans.py): 1 is fellow;reg=16777215 on the wire, 0 accepts. Only a
     # character in no clan has it on; founding or joining one clears it.
@@ -789,6 +807,9 @@ ACCOUNT_COLUMNS = [
 # and NULL for an entry the collection only keeps.
 TROPHY_COLUMNS = [
     ("shown", "INTEGER"),
+    # Only new PvP trophies reserve their first pickup. Legacy/circulated
+    # trophies stay unrestricted; pickup clears this in the same transaction.
+    ("pickup_until", "REAL NOT NULL DEFAULT 0"),
 ]
 
 # char_id is updatable too: an item picked out of a loot bag keeps its
@@ -804,6 +825,10 @@ class _Stale(Exception):
     def __init__(self, uniq):
         super().__init__(uniq)
         self.uniq = uniq
+
+
+class TrophyReserved(ValueError):
+    """The finisher still has exclusive first pickup of a ground trophy."""
 
 
 class _Answered(Exception):
@@ -842,6 +867,10 @@ def migrate(db):
     for row in orphans:
         seed_stats(db, row["id"])
     db.commit()
+    run_once(db, "trophy-drop-cooldown-2026-12-02", preserve_trophy_drop_times)
+    run_once(db, "trophy-drop-pairs-2026-12-03", preserve_trophy_drop_pairs)
+    run_once(db, "maghrib-festival-personal-token-2026-11-30", preserve_maghrib_festival)
+    run_once(db, "laborant-warehouse-cycle-2026-12-02", preserve_laborant_cycle)
     run_once(db, "heal-relink-2026-09-23", relink_heals)
     run_once(db, "retire-black-market-placeholders-2026-09-28", retire_placeholders)
     run_once(db, "money-ledger-opening-2026-09-28", open_ledger)
@@ -881,6 +910,42 @@ def migrate(db):
             run_once(db, RETIRED_ITEMS_FIX, lambda d: retire_items(d, *test))
 
 
+def preserve_laborant_cycle(db):
+    """Keep the last paid experiment when replacing UTC-day claim stamps.
+
+    History has the actual successful hand-in time, whereas the old claim
+    only stored UTC midnight. A completion after 20:00 must not reopen on
+    upgrade. An incomplete legacy record conservatively covers the latest
+    possible time in its old day, bounded by the upgrade time. No items,
+    quest history or unrelated boss records are rewritten.
+    """
+    spot = "quest:1407:experiment"
+    previous = db.execute("SELECT slot FROM boss_kills WHERE spot = ?", (spot,)).fetchone()
+    history = db.execute("SELECT MAX(done_at) AS latest FROM char_quests_done"
+                         " WHERE type IN (18301,18302,18303,18304,18305,18306,18307)").fetchone()
+    latest = history["latest"]
+    if previous is not None:
+        old = float(previous["slot"])
+        if latest is None or latest < old:
+            latest = min(time.time(), old + 86399) if old % 86400 == 0 else old
+        latest = max(old, latest)
+    if latest is not None:
+        db.execute("INSERT INTO boss_kills (spot, slot) VALUES (?, ?)"
+                   " ON CONFLICT (spot) DO UPDATE SET slot = EXCLUDED.slot"
+                   " WHERE boss_kills.slot < EXCLUDED.slot", (spot, float(latest)))
+
+
+def preserve_maghrib_festival(db):
+    """Grandfather active festival instances without changing any owned item.
+
+    Their stable q_id and saved progress now use the legacy definition. Old
+    completed 224 history still closes the one-off; legacy completion excludes
+    a new 224 too. Never infer which owner's ordinary token was quest loot.
+    """
+    from maghrib_tokens import LEGACY_QUEST
+    db.execute("UPDATE char_quests SET type=? WHERE type=224", (LEGACY_QUEST,))
+
+
 def restore_spec_access(db):
     """Recover simultaneous capacity, never the union of previously tried specs.
 
@@ -905,6 +970,34 @@ def restore_spec_access(db):
     db.executemany('INSERT INTO char_spec_access (char_id, unlocked_mask, opened_count)'
                    ' VALUES (?, 0, ?) ON CONFLICT (char_id) DO NOTHING',
                    list(access.items()))
+
+
+def preserve_trophy_drop_pairs(db):
+    """Seed known recent pairs once; never infer a killer from a victim clock.
+
+    Native killed_at is integer; a still-reserved trophy additionally retains
+    the exact kill time in its fixed 15-minute pickup deadline.
+    """
+    recent = db.execute(
+        "SELECT killer_id, victim_id, MAX(CASE WHEN pickup_until > killed_at"
+        " THEN pickup_until - 900 ELSE killed_at END) AS last_drop FROM trophies"
+        " WHERE killer_id > 0 AND victim_id > 0 AND killed_at >= ?"
+        " GROUP BY killer_id, victim_id", (int(time.time()) - 3600,)).fetchall()
+    db.executemany(
+        "INSERT INTO trophy_drop_pairs(killer_id,victim_id,dropped_at) VALUES (?,?,?)"
+        " ON CONFLICT(killer_id,victim_id) DO UPDATE SET dropped_at=excluded.dropped_at"
+        " WHERE trophy_drop_pairs.dropped_at < excluded.dropped_at",
+        [(r['killer_id'], r['victim_id'], r['last_drop']) for r in recent])
+
+
+def preserve_trophy_drop_times(db):
+    """Recent known kills count at upgrade; old trophies are never relocked."""
+    recent = db.execute(
+        "SELECT victim_id, MAX(killed_at) AS last_drop FROM trophies"
+        " WHERE killed_at > ? GROUP BY victim_id", (int(time.time()) - 3600,)).fetchall()
+    db.executemany("UPDATE characters SET trophy_drop_at = ? WHERE id = ?"
+                   " AND trophy_drop_at < ?",
+                   [(r["last_drop"], r["victim_id"], r["last_drop"]) for r in recent])
 
 
 def ran(db, name):
@@ -1359,8 +1452,8 @@ def relocate_abuhamed_cut(db):
     return _move_out(db, ABUHAMED_CUT_FIX, ABUHAMED_CUT_PLACES, ABUHAMED_CUT_TO)
 
 
-# The same cut for the things: a premium thing (items.premium, 6 860 types)
-# is out of the game -- no stall, loot, quest or admin hands one out, no
+# The same cut for the things: closed premium models (6 860 original types,
+# minus explicit residence_gear rewards) are out of the game -- no stall, loot, quest or admin hands one out, no
 # letter, lot or barter passes one on -- and any that got into the game
 # before goes, once per database: from the bags, the banks, the bodies and
 # the ground (items rows, and the ground's rows of nobody's), from the
@@ -1379,8 +1472,8 @@ _SYSTEM_SENDER, _LETTER = 0, 0
 
 
 def premium_test():
-    """items.premium, when the client's tables are there to tell a premium
-    thing by; None when they are not. Late: items imports half the server
+    """Closed P models, when the client's tables can classify premium items;
+    restored reward models are preserved. None without catalogue tables. Late: items imports half the server
     and reads res/database/objects.xml, which a tool run outside the
     container may not have."""
     try:
@@ -1390,19 +1483,24 @@ def premium_test():
     except (ImportError, OSError) as exc:
         log.warning("  ..    no item tables for %s: %s", PREMIUM_THINGS_FIX, exc)
         return None
-    return items.premium
+    return items.premium_out_of_game
 
 
 def retire_premium_things(db, premium=None):
-    """Every premium thing out of the database (the comment above); returns
-    the counts it logs."""
+    """Remove closed P models; preserve explicitly restored rewards everywhere.
+    Returns the counts it logs."""
     premium = premium or premium_test()
     if premium is None:
         raise RuntimeError("%s: no item tables to tell a premium thing by" % PREMIUM_THINGS_FIX)
+    # Also protect approved rewards when a migration caller supplies its own
+    # historical premium predicate. No catalogue read is needed for this list.
+    def removed(type_id):
+        return not residence_gear.restored(type_id) and premium(type_id)
+
     counts = dict(items=0, types=0, ground=0, lots=0, bids=0, letters=0, parcels=0)
 
     types = sorted(t for t in (int(r["type_id"]) for r in db.execute(
-        "SELECT DISTINCT type_id FROM items").fetchall()) if premium(t))
+        "SELECT DISTINCT type_id FROM items").fetchall()) if removed(t))
     if types:
         marks = ", ".join("?" * len(types))
         uniqs = [r["uniq"] for r in db.execute(
@@ -1420,7 +1518,7 @@ def retire_premium_things(db, premium=None):
     now = int(time.time())
     for lot in db.execute("SELECT id, type_id, bidder, bid, currency FROM auction_lots"
                           " ORDER BY id").fetchall():
-        if not premium(int(lot["type_id"])):
+        if not removed(int(lot["type_id"])):
             continue
         if lot["bidder"] and lot["bid"]:
             gold = int(lot["currency"]) == 1          # auction.GOLD, as money_text
@@ -1444,7 +1542,7 @@ def retire_premium_things(db, premium=None):
         if not isinstance(snaps, list):
             continue
         kept = [s for s in snaps
-                if not (isinstance(s, dict) and premium(int(s.get("type_id") or 0)))]
+                if not (isinstance(s, dict) and removed(int(s.get("type_id") or 0)))]
         if len(kept) == len(snaps):
             continue
         if not kept and int(row["type"]) in _TRADE_LETTERS:
@@ -2258,10 +2356,26 @@ class Store:
     # One row per item instance; a stack of ammunition is one row with a
     # count. The wire id is derived from (uniq, type_id, root) by
     # inventory.oid, never stored, so the layout can change in one place.
-    def items_of(self, char_id):
+    def items_of(self, char_id, *, type_id=None, slots=None):
+        """Current owned rows, optionally limited to a piece type and slots.
+
+        Piece reclamation must not materialize the whole bank for each
+        event-bound type. Filters stay in this fresh query, not in an
+        inventory snapshot retained across commands.
+        """
+        where, values = ["char_id = ?"], [char_id]
+        if type_id is not None:
+            where.append("type_id = ?")
+            values.append(type_id)
+        if slots is not None:
+            slots = tuple(slots)
+            if not slots:
+                return []
+            where.append("slot IN (%s)" % ", ".join("?" for _ in slots))
+            values.extend(slots)
         return [dict(r) for r in self.db.execute(
-            "SELECT * FROM items WHERE char_id = ? ORDER BY uniq",
-            (char_id,)).fetchall()]
+            "SELECT * FROM items WHERE %s ORDER BY uniq" % " AND ".join(where),
+            values).fetchall()]
 
     def item(self, uniq):
         row = self.db.execute("SELECT * FROM items WHERE uniq = ?",
@@ -2356,11 +2470,26 @@ class Store:
         """Things off the ground into char_id's slot, in one transaction: each
         items row changes owner under its own serial -- the oid the client
         already holds the thing under -- and its ground row goes with it."""
-        with self.db:
-            for u in uniqs:
-                self.db.execute("UPDATE items SET char_id = ?, slot = ? WHERE uniq = ?",
-                                (int(char_id), int(slot), int(u)))
-                self.db.execute("DELETE FROM ground WHERE uniq = ?", (int(u),))
+        serials = sorted(int(u) for u in uniqs)
+        if int(char_id) <= 0 or len(serials) != len(set(serials)):
+            raise ValueError("invalid ground pickup")
+        with storage.atomic(self.db):
+            now = time.time()
+            for u in serials:
+                hit = self.db.execute(
+                    "UPDATE items SET char_id = ?, slot = ? WHERE uniq = ? AND char_id = 0"
+                    " AND NOT EXISTS (SELECT 1 FROM trophies WHERE uniq = ?"
+                    " AND killer_id <> ? AND pickup_until > ?)",
+                    (int(char_id), int(slot), u, u, int(char_id), now)).rowcount
+                if hit != 1:
+                    rec = self.trophy(u)
+                    if rec and rec["killer_id"] != int(char_id) and rec["pickup_until"] > now:
+                        raise TrophyReserved(u)
+                    raise ValueError("ground item %d is no longer available" % u)
+                # This is permanent: subsequent death/drop never reserves it again.
+                self.db.execute("UPDATE trophies SET pickup_until = 0 WHERE uniq = ?"
+                                " AND pickup_until <> 0", (u,))
+                self.db.execute("DELETE FROM ground WHERE uniq = ?", (u,))
 
     def sweep_ground(self, uniqs, loot_owner):
         """Things on the ground whose time has run out (combat.RoomCombat.
@@ -3035,7 +3164,7 @@ class Store:
         sql = ("UPDATE items SET char_id = ? WHERE uniq = ? AND char_id = ?"
                + "".join(" AND %s = ?" % c for c in self.BARTER_GUARD))
         try:
-            with self.db:
+            with storage.atomic(self.db):
                 for row, to_char in moves:
                     hit = self.db.execute(
                         sql, [int(to_char), int(row["uniq"]), int(row["char_id"])]
@@ -3131,6 +3260,27 @@ class Store:
                             % (", ".join(cols), ", ".join("?" * len(cols))),
                             [int(uniq)] + [rec[c] for c in TROPHY_FIELDS])
         return self.item(uniq)
+
+    def create_pvp_trophy(self, char_id, slot, type_id, root, rec, repeat, protection, *, now=None):
+        """Claim this killer/victim pair's hour and create the trophy atomically.
+
+        The conditional upsert serializes the same pair on both databases.
+        Another killer remains independent; deleting the trophy cannot undo it.
+        """
+        # killed_at is an integer for the native annotation, not a deadline.
+        now = float(rec["killed_at"] if now is None else now)
+        with storage.atomic(self.db):
+            hit = self.db.execute(
+                "INSERT INTO trophy_drop_pairs(killer_id,victim_id,dropped_at) VALUES (?,?,?)"
+                " ON CONFLICT(killer_id,victim_id) DO UPDATE SET dropped_at=excluded.dropped_at"
+                " WHERE trophy_drop_pairs.dropped_at <= ?",
+                (int(rec['killer_id']), int(rec['victim_id']), now, now - int(repeat))).rowcount
+            if hit != 1:
+                return None
+            row = self.create_trophy(char_id, slot, type_id, root, rec)
+            self.db.execute("UPDATE trophies SET pickup_until = ? WHERE uniq = ?",
+                            (now + int(protection), row["uniq"]))
+        return row
 
     def trophies_of(self, owner):
         """The collection: every registered trophy of a character, oldest

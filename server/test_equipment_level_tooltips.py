@@ -14,7 +14,7 @@ from testkit import run_cases
 
 class EquipmentLevelTooltips(unittest.TestCase):
     def test_level_metadata_survives_the_actual_static_frame_wire_codec(self):
-        for type_id in (3941, 7072, 3726, 3735, 3203, 3207, 6055):
+        for type_id in (3941, 7072, 3726, 3735, 3203, 3207, 6055, items.PROTOTYPE):
             with self.subTest(type_id=type_id):
                 command, fields = items.static_info(type_id)
                 actual_command, packet = decode(encode(command, **fields))
@@ -35,16 +35,24 @@ class EquipmentLevelTooltips(unittest.TestCase):
             level = inventory.item_level(type_id)
             is_set = root == items.WEAR and sets.set_of(setcraft.base_of(type_id))
             allowance = (3 if (root in (items.FIRE_ARM, items.COLD_ARM) or is_set)
-                         and type_id not in items.STRICT_LEVEL_GEAR else 0)
+                         and type_id not in items.STRICT_LEVEL_GEAR | {items.PROTOTYPE} else 0)
             self.assertEqual(inventory.gear_level_allowance(type_id), allowance, type_id)
             expected = (dict(equip_level=level,
                              equip_allowance=allowance)
-                        if level > 0 else {})
+                        if level > 0 and type_id != items.PROTOTYPE else {})
             actual = {key: frame[key] for key in ('equip_level', 'equip_allowance')
                       if key in frame}
             self.assertEqual(actual, expected, type_id)
             checked += bool(expected)
         self.assertGreater(checked, 1000)
+
+    def test_prototype_keeps_native_shooting_requirement_without_equip_override(self):
+        frame = items.params_of(items.PROTOTYPE)
+        self.assertEqual(frame['need_skills_m'], 2)
+        self.assertEqual(frame['need_skills'], [13])
+        self.assertNotIn('equip_level', frame)
+        self.assertNotIn('equip_allowance', frame)
+        self.assertEqual(inventory.gear_level_allowance(items.PROTOTYPE), 0)
 
     def test_strict_laboratory_pouches_never_advertise_minus_three(self):
         self.assertEqual(len(items.STRICT_LEVEL_GEAR), 7)

@@ -34,6 +34,38 @@ assert api.enabled(), 'The optional range must stay enabled'
 api.preload()
 content.validate()
 assert copies.COPIES and copies.SIMULATOR_COPIES
+# Restoring an obtainable quest gun also requires append-only private metadata.
+from training import display
+from training.type_metadata import payload
+expected = {25145: (55793, 4), 25335: (55794, 2), 25556: (55795, 5),
+            25851: (55796, 3), 26087: (55797, 1)}
+data = payload()
+for source, (target, weapon_class) in expected.items():
+    assert source in catalog.item_catalogue(), source
+    assert registry['baseline'][str(source)] == target
+    assert copies.copy_type(source) == target
+    assert copies.source_type(target) == copies.profile_source(target) == source
+    assert display.icon_source(source) == source
+    original = items.static_info(source)[1]
+    private = items.static_info(target)[1]
+    assert private['weapon_type'] == weapon_class
+    for field in ('name', 'desc', 'h_damage_min', 'h_damage_max', 'fire_mods',
+                  'fire_costs', 'fire_times', 'clip_size', 'max_break_abs',
+                  'max_range', 'opt_range', 'end_opt_range', 'target_size'):
+        assert private[field] == original[field], (source, field)
+    assert private['comp_array'] == [copies.copy_type(t) for t in original['comp_array']]
+    assert all(items.root_of(t) == items.AMMO for t in private['comp_array'])
+    assert all(private.get(f, 0) == 0 for f in ('cost', 'g_cost', 'sell_mod', 'premium', 'exchang'))
+    index = data['copies'].index(target)
+    assert data['sources'][index] == source and data['icons'][index] == source
+    assert catalog.item_catalogue()[source][2] in data['labels'][index]
+# Preparing/bootstrap twice must not mutate old/new templates or allocate ids.
+prepared = copy.deepcopy((copies.COPIES, copies.SIMULATOR_COPIES, copies.SOURCES,
+                          copies.PROFILE_SOURCES, copies.FRAMES, data))
+copies.prepare(catalog.item_catalogue())
+api.preload()
+assert (copies.COPIES, copies.SIMULATOR_COPIES, copies.SOURCES,
+        copies.PROFILE_SOURCES, copies.FRAMES, payload()) == prepared
 for namespace, mapping in (('baseline', copies.COPIES), ('simulator', copies.SIMULATOR_COPIES)):
     assert excluded.isdisjoint(mapping), namespace
     for source, target in mapping.items():

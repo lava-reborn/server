@@ -139,6 +139,7 @@ def connect(timeout=None):
     return testkit.connect(PORT, srv, _log, timeout)
 
 
+@testkit.scene_client
 class Client:
     def __init__(self, sock):
         self.s = sock
@@ -288,6 +289,7 @@ try:
                                         market_loc.height)[0]
     v.send("moveTo;path=|%d|%d|;" % (pos, beside))
     v.frames()
+    testkit.contact_npc(v, npc[2424])
     v.send("ss_create;target=%d;s_type=3;" % npc[2424])
     check("the market's bank opens",
           [p["res"] for p in named(v.frames(), "cmdAck")], [0])

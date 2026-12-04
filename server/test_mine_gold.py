@@ -189,10 +189,13 @@ check("neither is premium or a quest's, so a corpse may hold them",
       [(items.premium(t), mobs.droppable(t)) for t in (SAND, EMERALD)], [(False, True)] * 2)
 check("a dead player may lose the sand and the emeralds, like any loot",
       [combat.drops_on_death(t) for t in (SAND, EMERALD)], [True, True])
-check("the file contains sand, emeralds, gold ingots, the academy knife, Eden items and designed shock rounds",
+check("the manual pins mine loot, protected restored quest items, ordinary caravan valuables and coupons",
       sorted(loot_manual()),
-      [SAND, EMERALD, 4203, 4231, 4232, 4233, 4234, 4235, 4236, 4237,
-       4304, 4796, 4797, 7620, 60010] + list(range(60011, 60027)))
+      sorted([2185, SAND, EMERALD, 4167, 4203, 4231, 4232, 4233, 4234, 4235, 4236, 4237,
+              4302, 4304, 4713, 4714, 4715, 4716, 4717, 4719, 4720, 4721, 4722, 4723,
+              4724, 4725, 4726, 4727, 4728, 4729, 4730, 4731, 4732, 4733, 4734,
+              4790, 4791, 4792, 4796, 4797, 4964, 5267, 5268, 5269, 7620, 60010]
+             + list(range(60011, 60028)) + list(range(60040, 60048))))
 check("the academy quest knife is kept at death; the gold loot still falls",
       [combat.drops_on_death(t) for t in (4203, 4796, 4797, 7620)],
       [False, True, True, True])
@@ -221,7 +224,7 @@ async def _bags(mob_type, kills):
     kinds = {}
     for i in range(kills):
         mob = mobs.Mob(i + 1, mob_type, 10 + 3 * i)
-        rc.corpse_gone(mob, [])
+        testkit.kill_and_fade(rc, mob)
         for uniq in rc.loot[mob.cell].uniqs:
             row = store.item(uniq)
             if row["root"] != items.TRASH and row["type_id"] in (SAND, EMERALD):
@@ -344,9 +347,11 @@ def way(c, npc_id):
     and the quest in the journal -- then handed back to the same NPC.
     Returns the frames of the take and those of the hand-in, up to its lcall
     and a moment more."""
+    testkit.contact_npc(c, npc_id)
     c.send("q_st;mob=%d;q_idx=0;" % npc_id)
     took = c.until(lambda f: f[0] == "q_di_del_obj", 3)
     di = named(took, "q_di_del_obj")
+    testkit.contact_npc(c, npc_id)
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (npc_id, di[0]["q_id"] if di else 0))
     return took, c.until(lambda f: f[0] == "lcall", EXIT_HOLD + 3) + c.frames(0.4)
 
@@ -454,6 +459,7 @@ try:
            if quests.get(GOLD) else False),
           (["Золотоискатель"], [2, 1], [False] * 4, True))
 
+    testkit.contact_npc(c, kamal["id"])
     c.send("q_st;mob=%d;q_idx=1;" % kamal["id"])
     got = c.frames(0.8)
     check("taking it: the ack, then the quest in the journal at nought of ten, no move",
@@ -564,6 +570,7 @@ try:
     c.send("q_di;q_id=%d;" % Q)
     check("asked again, the journal says nine", counts(c.frames()), [([9], 0)])
 
+    testkit.contact_npc(c, kamal["id"])
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (kamal["id"], Q))
     got = c.frames(0.8)
     check("nine bags handed in: refused, nothing taken and nothing paid",
@@ -574,6 +581,7 @@ try:
     got, heap2 = give(c, SAND, 2)
     check("two more: ten of ten, and the quest can be handed in", counts(got), [([10], 1)])
 
+    testkit.contact_npc(c, kamal["id"])
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (kamal["id"], Q))
     got = c.frames(0.8)
     gone = [str(p["obj"]) for p in named(got, "ss_obj_status") if p["status"] == 0]
@@ -606,6 +614,7 @@ try:
     c.send("q_status;q_type=%d;" % GOLD)
     check("its hand-in a day back, it is still unavailable",
           [p["status"] for p in named(c.frames(), "q_status")], [0])
+    testkit.contact_npc(c, kamal["id"])
     c.send("q_st;mob=%d;q_idx=1;" % kamal["id"])
     got = c.frames(0.8)
     check("taking it again is refused, with no extra reward or quest instance",
@@ -637,6 +646,7 @@ try:
     arrival, pos = enter(c)
     boris = npc(arrival, BORIS, "userInfo_Trader")
     check("Борис keeps his stall at the market", bool(boris), True)
+    testkit.contact_npc(c, boris.get("id", 0))
     c.send("ss_create;s_type=1;target=%d;" % boris.get("id", 0))
     check("the stall opens", [p["res"] for p in named(c.frames(), "cmdAck")], [0])
     afro = AFRO0

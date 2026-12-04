@@ -220,6 +220,7 @@ def connect(timeout=None):
     return testkit.connect(PORT, srv, _log, timeout)
 
 
+@testkit.scene_client
 class Client:
     def __init__(self, sock):
         self.s = sock
@@ -327,6 +328,7 @@ try:
                                                as_list(frames[WALTHER].get("need_skills")),
                                                frames[WALTHER].get("cost")), (2, [4], 2800))
 
+    testkit.contact_npc(c, npc)
     c.send("ss_create;s_type=1;target=%d;" % npc)
     check("the stall opens", named(c.frames(), "cmdAck"), [{"res": 0}])
 

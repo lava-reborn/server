@@ -1,0 +1,334 @@
+{
+  "_note": "Restored Cthulhu recipes and fixed caravan sources; owner-approved 75000-afro return. All six are repeatable services; ordinary daily quest policy is unchanged.",
+  "quests": [
+    {
+      "type": 18450,
+      "kind": "bring_l_obj",
+      "name": "Собрать первую главу книги",
+      "start": "Найди четыре части первой главы «Пророчества Ктулху». Их можно найти у охраны каравана Магриба.",
+      "notfinish": "Найди все четыре части главы.",
+      "finish": "Ещё три главы, и мы спасём мир!",
+      "own_texts": [
+        "name",
+        "start",
+        "notfinish",
+        "finish"
+      ],
+      "give": [
+        1953
+      ],
+      "take": [
+        1953
+      ],
+      "objs": [
+        {
+          "obj": 4719,
+          "num": 1,
+          "mobs": []
+        },
+        {
+          "obj": 4720,
+          "num": 1,
+          "mobs": []
+        },
+        {
+          "obj": 4721,
+          "num": 1,
+          "mobs": []
+        },
+        {
+          "obj": 4722,
+          "num": 1,
+          "mobs": []
+        }
+      ],
+      "rew_obj": [
+        4714
+      ],
+      "num_rew_obj": [
+        1
+      ],
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "repeatable": 1,
+      "service": true,
+      "level": 0,
+      "q_type": 0,
+      "loc": 48146393,
+      "finish_loc": 48146393,
+      "why": "RECOVERED: four native Cthulhu pages per chapter, Gustav, any level, repeatable. Archived wiki chapter quest; native dialogue 46470–46485. Keep the actual native Gustav in scene74. Owner-approved guard families supply one random chapter page at fixed25percent; no scanner bonus. Recipe service does not consume ordinary daily quests."
+    },
+    {
+      "type": 18451,
+      "kind": "bring_l_obj",
+      "name": "Собрать вторую главу книги",
+      "start": "Найди четыре части второй главы «Пророчества Ктулху». Их можно найти у охраны каравана работорговцев.",
+      "notfinish": "Найди все четыре части главы.",
+      "finish": "Карамба. Три главы подшить, Ктулху проснётся.",
+      "own_texts": [
+        "name",
+        "start",
+        "notfinish",
+        "finish"
+      ],
+      "give": [
+        1953
+      ],
+      "take": [
+        1953
+      ],
+      "objs": [
+        {
+          "obj": 4723,
+          "num": 1,
+          "mobs": []
+        },
+        {
+          "obj": 4724,
+          "num": 1,
+          "mobs": []
+        },
+        {
+          "obj": 4725,
+          "num": 1,
+          "mobs": []
+        },
+        {
+          "obj": 4726,
+          "num": 1,
+          "mobs": []
+        }
+      ],
+      "rew_obj": [
+        4715
+      ],
+      "num_rew_obj": [
+        1
+      ],
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "repeatable": 1,
+      "service": true,
+      "level": 0,
+      "q_type": 0,
+      "loc": 48146393,
+      "finish_loc": 48146393,
+      "why": "RECOVERED: four native Cthulhu pages per chapter, Gustav, any level, repeatable. Archived wiki chapter quest; native dialogue 46470–46485. Keep the actual native Gustav in scene74. Owner-approved guard families supply one random chapter page at fixed25percent; no scanner bonus. Recipe service does not consume ordinary daily quests."
+    },
+    {
+      "type": 18452,
+      "kind": "bring_l_obj",
+      "name": "Собрать третью главу книги",
+      "start": "Найди четыре части третьей главы «Пророчества Ктулху». Их можно найти у охраны военного каравана.",
+      "notfinish": "Найди все четыре части главы.",
+      "finish": "Листик к листику. Великая сила Ктулху.",
+      "own_texts": [
+        "name",
+        "start",
+        "notfinish",
+        "finish"
+      ],
+      "give": [
+        1953
+      ],
+      "take": [
+        1953
+      ],
+      "objs": [
+        {
+          "obj": 4727,
+          "num": 1,
+          "mobs": []
+        },
+        {
+          "obj": 4728,
+          "num": 1,
+          "mobs": []
+        },
+        {
+          "obj": 4729,
+          "num": 1,
+          "mobs": []
+        },
+        {
+          "obj": 4730,
+          "num": 1,
+          "mobs": []
+        }
+      ],
+      "rew_obj": [
+        4716
+      ],
+      "num_rew_obj": [
+        1
+      ],
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "repeatable": 1,
+      "service": true,
+      "level": 0,
+      "q_type": 0,
+      "loc": 48146393,
+      "finish_loc": 48146393,
+      "why": "RECOVERED: four native Cthulhu pages per chapter, Gustav, any level, repeatable. Archived wiki chapter quest; native dialogue 46470–46485. Keep the actual native Gustav in scene74. Owner-approved guard families supply one random chapter page at fixed25percent; no scanner bonus. Recipe service does not consume ordinary daily quests."
+    },
+    {
+      "type": 18453,
+      "kind": "bring_l_obj",
+      "name": "Собрать четвертую главу книги",
+      "start": "Найди четыре части четвёртой главы «Пророчества Ктулху». Их можно найти у охраны особого каравана.",
+      "notfinish": "Найди все четыре части главы.",
+      "finish": "О, майн Гот. Все четыре части в зелёной пыли.",
+      "own_texts": [
+        "name",
+        "start",
+        "notfinish",
+        "finish"
+      ],
+      "give": [
+        1953
+      ],
+      "take": [
+        1953
+      ],
+      "objs": [
+        {
+          "obj": 4731,
+          "num": 1,
+          "mobs": []
+        },
+        {
+          "obj": 4732,
+          "num": 1,
+          "mobs": []
+        },
+        {
+          "obj": 4733,
+          "num": 1,
+          "mobs": []
+        },
+        {
+          "obj": 4734,
+          "num": 1,
+          "mobs": []
+        }
+      ],
+      "rew_obj": [
+        4717
+      ],
+      "num_rew_obj": [
+        1
+      ],
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "repeatable": 1,
+      "service": true,
+      "level": 0,
+      "q_type": 0,
+      "loc": 48146393,
+      "finish_loc": 48146393,
+      "why": "RECOVERED: four native Cthulhu pages per chapter, Gustav, any level, repeatable. Archived wiki chapter quest; native dialogue 46470–46485. Keep the actual native Gustav in scene74. Owner-approved guard families supply one random chapter page at fixed25percent; no scanner bonus. Recipe service does not consume ordinary daily quests."
+    },
+    {
+      "type": 18454,
+      "kind": "bring_l_obj",
+      "name": "Пророчество Ктулху",
+      "start": "Собери все четыре главы книги и кованую застёжку, чтобы я мог возродить её. Когда она будет готова, дам тебе её почитать.",
+      "notfinish": "Где книга? Мне нужны четыре главы и кованая застёжка.",
+      "finish": "Изумительно!!!Главы скреплены кованой застежкой. Возьми и прочти её.<i>Густав вручает вам книгу, в надежде, что разум покинет вас.",
+      "own_texts": [
+        "name",
+        "start",
+        "notfinish",
+        "finish"
+      ],
+      "give": [
+        1953
+      ],
+      "take": [
+        1953
+      ],
+      "objs": [
+        {
+          "obj": 4714,
+          "num": 1,
+          "mobs": []
+        },
+        {
+          "obj": 4715,
+          "num": 1,
+          "mobs": []
+        },
+        {
+          "obj": 4716,
+          "num": 1,
+          "mobs": []
+        },
+        {
+          "obj": 4717,
+          "num": 1,
+          "mobs": []
+        },
+        {
+          "obj": 4718,
+          "num": 1,
+          "mobs": []
+        }
+      ],
+      "rew_obj": [
+        4713
+      ],
+      "num_rew_obj": [
+        1
+      ],
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "repeatable": 1,
+      "service": true,
+      "level": 0,
+      "q_type": 0,
+      "loc": 48146393,
+      "finish_loc": 48146393,
+      "why": "RECOVERED: four chapters and exactly one forged clasp for one book; any level, repeatable. Native dialogue46466–46469 and original wiki. Gustav stays in native scene74."
+    },
+    {
+      "type": 18455,
+      "kind": "bring_l_obj",
+      "name": "Necronomicon",
+      "start": "Если прочитал «Necronomicon», или, как ты сначала думал, «Пророчество Ктулху», верни мне его. Получишь 75 000 афро.",
+      "notfinish": "Принеси книгу, если закончил читать.",
+      "finish": "Да бери всё, я себе ещё нарисую!",
+      "own_texts": [
+        "name",
+        "start",
+        "notfinish",
+        "finish"
+      ],
+      "give": [
+        1953
+      ],
+      "take": [
+        1953
+      ],
+      "objs": [
+        {
+          "obj": 4713,
+          "num": 1,
+          "mobs": []
+        }
+      ],
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_afro": 75000,
+      "rew_gold": 0,
+      "repeatable": 1,
+      "service": true,
+      "need_quest": 18454,
+      "level": 0,
+      "q_type": 0,
+      "loc": 48146393,
+      "finish_loc": 48146393,
+      "why": "RECOVERED: repeatable return of the book to Gustav after assembly; original wiki Necronomicon, native dialogue46486–46489. Owner-approved2026-12-02 Reborn adaptation pays75000afro instead of archived80000. Existing q_co atomically consumes one book and awards currency; no custom payout handler."
+    }
+  ]
+}

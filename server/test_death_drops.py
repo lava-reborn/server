@@ -25,8 +25,8 @@ On a socket the chances are raised to 100 per cent (LAVA_WEAR_DROP,
 LAVA_BAG_DROP), so what falls is known to the piece: a character in a full
 Колонист (A), a gold belt, the starter pistol in hand and a backpack of
 every kind of thing dies to the dump's dog with a witness looking on; then
-one player kills another in the open desert and empties the bag -- a level
-above the other, so that no trophy joins it (test_trophies). Each time
+one player kills another in the open desert and empties the bag -- three
+levels above the other, so that no trophy joins it (test_trophies). Each time
 the bag on the cell holds exactly what the dead lost, the rest stays theirs,
 and a relog shows the same.
 
@@ -96,13 +96,21 @@ flags = {}
 for rec in wiki.values():
     key = rec.get("drop_on_death", "none")
     flags[key] = flags.get(key, 0) + 1
-check("the wiki's column, as it reached items_wiki.json: 88 да, 557 нет, 1421 silent"
+check("the wiki's column, as it reached items_wiki.json: 88 да, 557 нет, 1429 silent"
       " (with the belts and the gun stalls' lines of 2026-09-28, the 595 records of the"
       " 48 gun articles of 9-20 linked for the stalls by city level, 2026-10-10, and the"
       " six of the three belts linked for the gold pouches, 2026-10-11, none of which"
       " states the column; restored Репарин I–III, Кориобелаодор and MOD A1 add five"
-      " more records without this column)",
-      (flags.get(1), flags.get(0), flags.get("none")), (88, 557, 1421))
+      " more records without this column; restored emitter pistol, knife and healer add three;"
+      " Joe's five restored Q reward guns add five)",
+      (flags.get(1), flags.get(0), flags.get("none")), (88, 557, 1429))
+check("Joe's five restored Q guns add no wiki death-drop rule",
+      [(t, wiki[t].get("drop_on_death", "none")) for t in (25145, 25335, 25556, 25851, 26087)],
+      [(25145, "none"), (25335, "none"), (25556, "none"), (25851, "none"), (26087, "none")])
+check("the restored original emitter does not invent a wiki death-drop rule",
+      wiki[1569].get("drop_on_death", "none"), "none")
+check("the restored emitter knife and healer add no wiki death-drop rule",
+      [wiki[t].get("drop_on_death", "none") for t in (1547, 1572)], ["none", "none"])
 check("the five restored items do not invent a wiki death-drop rule",
       [(t, wiki[t].get("drop_on_death", "none")) for t in (3474, 3475, 3476, 3726, 3897)],
       [(3474, "none"), (3475, "none"), (3476, "none"), (3726, "none"), (3897, "none")])
@@ -475,6 +483,8 @@ try:
     ticket = give(V, TICKET)
     afro_gun = give(V, AFRO_GUN)
     gold_gun = give(V, GOLD_GUN)
+    modified_bag = give(V, 25572)
+    modified_hand = give(V, 25569, slot=inventory.SECONDARY)
     gold_rounds = give(V, GOLD_ROUNDS, 30)
     quest = give(V, QUEST)
     banked = give(V, SAND, 3, slot=BANK)
@@ -490,7 +500,7 @@ try:
           (rounds["count"], rounds["slot"], pistol["slot"]), (20, BAG, PRIMARY))
     FALL_WHOLE = [body[p] for p in ("helm", "shirt", "armor", "pants", "boots")] + \
         [sand, ticket, afro_gun]
-    KEPT = [belt, pistol, gold_gun, gold_rounds, quest, banked]
+    KEPT = [belt, pistol, gold_gun, gold_rounds, quest, banked, modified_bag, modified_hand]
 
     w = Client(connect())
     newcomer(w, CRED["witness"], "witness")
@@ -500,6 +510,8 @@ try:
     arrival = come_back(v, CRED["victim"])
     pos = named(arrival, "lenter")[0]["pos"]
     wear_before, _hands, _bag, look_before = carried(v)
+    check("applied blueprints are present in the backpack and second hand before death",
+          (oid(modified_bag) in _bag, _hands), (True, [oid(pistol), oid(modified_hand)]))
     check("the victim walks in wearing the whole Колонист (A), and its figure",
           (wear_before[3] == oid(belt), look_before), (True, sets.SETS[11167]["res"]))
     HMAX, SMAX = vitals(v)
@@ -586,8 +598,8 @@ try:
     check("the relog shows the same: four set pieces and the gold belt on the body, the pistol"
           " in hand, the rest of the backpack, no set figure",
           (wear, hands, bag, look),
-          (wear_after, [oid(pistol), "0"],
-           sorted(oid(r) for r in (rounds, gold_gun, gold_rounds, quest)), None))
+          (wear_after, [oid(pistol), oid(modified_hand)],
+           sorted(oid(r) for r in (rounds, gold_gun, gold_rounds, quest, modified_bag)), None))
     check("and the bars without the set", vitals(v), (AFTER_HP, AFTER_SP))
     v.send("resurrect;res_type=0;")
     v.until(lambda f: f[0] == "lcall", 3)
@@ -607,8 +619,9 @@ try:
     q_helm = give(Q, KOLONIST_G["helm"], slot=HEAD)
     q_gun = give(Q, AFRO_GUN)
     q_gold = give(Q, GOLD_GUN)
+    q_modified = give(Q, 25572)
     # The quarry at Колонист's level (2), so the boots stay on for the body's
-    # roll (inventory.over_level_to_bag), and the hunter a level above: then
+    # roll (inventory.over_level_to_bag), and the hunter three levels above: then
     # the kill leaves no trophy (trophies.falls, test_trophies), and the bag
     # holds what fell off the body and nothing else.
     leave(h)
@@ -616,8 +629,8 @@ try:
     st.save_character_state(Q, hp=1, sp=0)
     st.save_stats(Q, [("skill", progression.SHOOTING, 2, 0, progression.skill_xp_max(2))])
     st.save_character_state(Q, level=2)
-    st.save_stats(H, [("skill", progression.SHOOTING, 3, 0, progression.skill_xp_max(3))])
-    st.save_character_state(H, level=3)
+    st.save_stats(H, [("skill", progression.SHOOTING, 5, 0, progression.skill_xp_max(5))])
+    st.save_character_state(H, level=5)
     st.close()
     h = Client(connect())
     come_back(h, CRED["hunter"])
@@ -671,7 +684,7 @@ try:
     check("which are the quarry's things",
           sorted(r["uniq"] for r in lying if r["uniq"] != split[0]["uniq"]) if split else None,
           sorted((q_boots["uniq"], q_gun["uniq"])))
-    check("and no trophy: the hunter stands a level above the quarry",
+    check("and no trophy: the hunter stands three levels above the quarry",
           [r["uniq"] for r in lying if r["root"] == items.TROPHY], [])
     h.send("ss_upd;s_status=3;obj=x0;param=1;")
     got = h.frames()
@@ -685,7 +698,7 @@ try:
     check("the quarry keeps the gold helmet, the pistol in hand, the gold gun"
           " and thirteen rounds",
           (sorted(left), left.get(q_rounds["uniq"], {}).get("count")),
-          (sorted(r["uniq"] for r in (q_rounds, q_pistol, q_helm, q_gold)), 13))
+          (sorted(r["uniq"] for r in (q_rounds, q_pistol, q_helm, q_gold, q_modified)), 13))
     leave(q)
     q = Client(connect())
     come_back(q, CRED["quarry"])
@@ -693,7 +706,7 @@ try:
     check("and a relog shows the same",
           (wear, hands, bag),
           ([oid(q_helm), "0", "0", "0", "0", "0"], [oid(q_pistol), "0"],
-           sorted(oid(r) for r in (q_rounds, q_gold))))
+           sorted(oid(r) for r in (q_rounds, q_gold, q_modified))))
     leave(q)
     leave(h)
 except Exception:

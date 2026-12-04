@@ -37,6 +37,30 @@ class EdenShopClient(unittest.TestCase):
             self.assertEqual(frames, [frame])
             self.assertEqual(card['costType'], 'Золото' if gold else 'Афро')
 
+    def test_current_ceiling_and_factory_losses_match_display_in_both_currencies(self):
+        self.pan['trader'] = dict(eden_shop=True)
+        for root in (0, 1, 5):
+            for gold in (False, True):
+                for brk, ceiling, expected in ((1000, 1000, 10000), (600, 600, 6000),
+                                               (300, 600, 3000), (1000, 200, 2000),
+                                               (2000, 2000, 10000), (0, 1000, 0), (1000, 0, 0)):
+                    with self.subTest(root=root, gold=gold, brk=brk, ceiling=ceiling):
+                        item = self.item(eden_sale_unit=10000, eden_sale_gold=int(gold),
+                            max_break_abs=1000, max_break_cur=ceiling, __break=brk)
+                        item['rootID'] = root
+                        values = []
+                        card = dict(showItemSellMod=True, showHeapCount=True, attachIconEnabled=True,
+                            __gcShowCostOrig=lambda *args: None,
+                            price_mc=dict(gotoAndStop=lambda frame: None,
+                                fontContainer=dict(showValue=values.append)))
+                        self.methods['showCost'].invoke(card, [item, 'left'])
+                        if expected:
+                            self.assertEqual(values, [expected / 100 if gold else expected])
+                            self.assertTrue(card['price_mc']['_visible'])
+                        else:
+                            self.assertFalse(values)
+                            self.assertFalse(card['price_mc']['_visible'])
+
     def test_non_gear_keeps_ordinary_quote_valuation_even_at_the_counter(self):
         self.pan['trader'] = dict(eden_shop=True)
         item = self.item(g_sale_unit=180000, eden_sale_unit=0, eden_sale_gold=0,

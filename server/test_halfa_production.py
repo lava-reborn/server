@@ -521,9 +521,10 @@ try:
         for role, delay in (("smg", combat.RESPAWN_DELAY),
                             ("object", combat.OBJECT_RESPAWN_DELAY)):
             scheduled = []
-            mob = SimpleNamespace(eid=1, cell=10, type_id=MINER,
+            mob = SimpleNamespace(eid=1, cell=10, type_id=MINER, alive=False,
                                   stats=SimpleNamespace(role=role), _loot_materialized=True)
-            rc = SimpleNamespace(room=SimpleNamespace(loc=SimpleNamespace(id=lid)),
+            rc = SimpleNamespace(room=SimpleNamespace(loc=SimpleNamespace(id=lid), npcs={}),
+                                 mobs={mob.eid: mob}, settle_xp=lambda m: None,
                                  escorts=[], bosses=[], respawn=lambda m: None,
                                  drop_loot=lambda m: [], add_to_bag=lambda *args: None)
             loop = SimpleNamespace(call_later=lambda *args: scheduled.append(args))
@@ -720,6 +721,7 @@ def status(c, qtype):
 def take(c, here, npc_type, qtype):
     npc = here.get(npc_type, [0])[0]
     offered = quests.given_by(npc_type)
+    testkit.contact_npc(c, npc)
     c.send("q_st;mob=%d;q_idx=%d;" % (npc, offered.index(qtype) if qtype in offered else 99))
     got = c.frames(0.8)
     ids = [p["q_id"] for n, p in got if n.startswith("q_di_")]
@@ -728,6 +730,7 @@ def take(c, here, npc_type, qtype):
 
 def hand_in(c, here, npc_type, q_id, obj_idx=0, wait=1.0):
     npc = here.get(npc_type, [0])[0]
+    testkit.contact_npc(c, npc)
     c.send("q_co;obj_idx=%d;mob=%d;q_id=%d;" % (obj_idx, npc, q_id))
     return c.frames(wait)
 

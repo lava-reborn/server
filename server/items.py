@@ -22,9 +22,9 @@ which keys travel. The same files give the Russian names and descriptions
 names.py serves. A few medicines no article describes take numbers of our
 own, from data/heal_manual.json, laid over the same way (and the file
 overrules one article's price, the kit «Эгоист»'s), and so do the
-pieces of the clothing sets of data/sets.json (sets.py). A cold arm whose
-article leaves a hole a stall cannot sell around -- no price, a strike for
-no action points -- has it filled from data/coldarm_manual.json. And the
+pieces of the clothing sets of data/sets.json (sets.py). Cold-arm archive
+gaps are filled from data/coldarm_manual.json; the release's zero-AP player
+swings override its old designed action costs last. And the
 things the Nubian mine's marauders drop, whose articles the extractor could
 not read or the linker could not tie, take their numbers from the "items" of
 data/loot_manual.json, the file whose rows make them drop -- and so do
@@ -44,6 +44,8 @@ import npcs
 import orig_texts
 import own_items
 import production
+import prototype
+import residence_gear
 import progression
 import quests
 import sets
@@ -90,6 +92,7 @@ ACT_FIRE, ACT_UNLOAD, ACT_USEMODE = 16, 32, 64
 
 # FireArm.as:38-43
 PISTOL, SHOTGUN, ASSAULT, RIFLE, MACHINEGUN, SMG = range(6)
+PROTOTYPE = prototype.WEAPON
 
 # Ammunition, by calibre. objects.xml carries two families under root 3: the
 # bare calibre records "_9mmNato", "_762x39", "_12mm", "_762x51" (ids 1, 8, 9,
@@ -371,8 +374,9 @@ DISCOUNT_AMMO_COUPONS = frozenset((6294, 6295, 6296))
 def _shop_stock(trader_type, loc_id):
     """Unallocated stock; shared by the displayed list and the location owner map."""
     chosen = shop_bands.apply(trader_type, loc_id, with_gold_pouches(_own_list(trader_type)))
-    return [t for t in chosen if not out_of_game(t) and not acquisition_blocked(t)
-            and not upgrade_blueprint_blocked(t) and t not in DISCOUNT_AMMO_COUPONS]
+    return [t for t in chosen if not premium(t) and not out_of_game(t) and not acquisition_blocked(t)
+            and not upgrade_blueprint_blocked(t) and t not in DISCOUNT_AMMO_COUPONS
+            and t not in REWARD_ONLY_EQUIPMENT]
 
 
 def own_stock(trader_type):
@@ -384,7 +388,8 @@ def own_stock(trader_type):
     untouched Save leaves the file as it was and an empty GOLD_POUCHES still
     takes every (G) pouch the rule put on a stall off it. A gold copy the
     owner put on the list by hand is the owner's, and stays."""
-    return [t for t in _own_list(trader_type) if not out_of_game(t)]
+    return [t for t in _own_list(trader_type) if not premium(t) and not out_of_game(t)
+            and t not in REWARD_ONLY_EQUIPMENT]
 
 
 def _own_list(trader_type):
@@ -441,13 +446,10 @@ def with_gold_pouches(ids):
 def premium(type_id):
     """Whether the type is a premium item, the "(P)" of its name.
 
-    The client will not put one in a hand or on the body without a residence
-    permit (EquipInterface: "У вас должен быть вид на жительство"), and
-    nothing on this server grants one. So a premium item is money spent on
-    something that can only sit in the bag, and the owner took them out of
-    the game: no stall sells one and no mob drops one. Filtered here and in
-    combat.drop_loot rather than in each list, so a wiki fallback or a
-    hand-written list cannot bring one back by accident.
+    Native classification is retained for residence requirements. The
+    explicitly restored reward models are separate from the rest of the
+    closed catalogue (premium_out_of_game); no P model enters ordinary
+    NPC shops or random loot merely because it became a quest reward.
 
     The frame's premium flag alone is not enough: it is set only where the
     wiki or a data file said so, and most premium types have neither. The
@@ -519,17 +521,57 @@ def retired(type_id):
     return int(type_id) in retired_items()
 
 
+def premium_out_of_game(type_id):
+    """The closed P catalogue, excluding explicitly restored reward models."""
+    return premium(type_id) and not residence_gear.restored(type_id)
+
+
+def residence_gear_use_error(type_id, character):
+    """Shared ordinary P gear entitlement; private training templates stay private.
+
+    Classification and status are server-owned. premium_level checks the saved
+    deadline against the clock without querying the database on each attack.
+    """
+    if item_templates.contains(type_id) or not premium(type_id):
+        return None
+    return residence_gear.status_error(type_id, character)
+
+
 def out_of_game(type_id):
-    """Whether a thing is out of the game: a premium one (premium, the cut
-    of (P)) or one the owner took out by name (retired). What a stall, a
-    loot table, a quest row, a craft, a letter, a lot, a barter, a death and
-    the admin's gift all ask, so that no way in or across is left open."""
-    return retired(type_id) or premium(type_id)
+    """Retired models and the unreleased P catalogue, across issuance/transfers.
+
+    Explicit P rewards retain their native classification and owned state.
+    Ordinary NPC retail and random loot still exclude every P model.
+    """
+    return retired(type_id) or premium_out_of_game(type_id)
 
 
 # Temporary content ceiling, owner 2026-10-27. This is NOT retirement:
 # existing items, their names, stats and saved ownership must survive.
 PLAYER_GEAR_MAX_LEVEL = 17
+
+# Released quest equipment whose native models must not enter NPC retail or
+# random loot. This is not retirement or an ownership/equipping restriction.
+ZUBERI_EQUIPMENT = frozenset(range(35836, 35841))
+# Jay's Ess ICE-2X NARO and the native Zuberi quest set.
+REWARD_ONLY_EQUIPMENT = frozenset((2185,)) | ZUBERI_EQUIPMENT
+
+# Owner 2026-12-04: Joe's token rewards may change hands and be auctioned,
+# but no NPC buys them. Preserve catalogue and repair valuations.
+MAGHRIB_WEAPON_REWARDS = frozenset((26087, 25556, 25145, 25851, 25335))
+# Golden khopesh and the two released Lewis upgrades retain player trade
+# and their own repair valuation, without NPC cashout.
+NO_NPC_BUYBACK = MAGHRIB_WEAPON_REWARDS | frozenset((5269, 25146, 25147))
+
+
+def npc_buyback_forbidden(type_id):
+    """Keep a reward's NPC-sale restriction on every native modification."""
+    type_id = int(type_id)
+    if type_id in NO_NPC_BUYBACK:
+        return True
+    modified = craft.mod_of(type_id)
+    return bool(modified and modified[0] in NO_NPC_BUYBACK)
+
 
 # Owner-approved temporary pause, separate from retirement/confiscation.
 # Exact ordinary IDs only: native MP-40 level 9, its modifications, event
@@ -540,6 +582,19 @@ TEMPORARILY_DISABLED_WEAPONS = {
     26698: 'MP-40 (17): unintended ordinary mob drop, owner pause 2026-11-28',
 }
 WEAPON_UNAVAILABLE = 'Это оружие временно недоступно для использования'
+
+# Explicit pause, never retirement: owned stacks and loaded rounds survive.
+# All native SB calibres, including currently unreleased weapons' rounds.
+TEMPORARILY_DISABLED_AMMUNITION = frozenset((
+    6176, 6177, 6178, 6179, 6180, 6181, 6182, 6183, 6184, 6185, 6186, 6187,
+    7118, 35027, 35239, 41241, 42265,
+))
+AMMUNITION_UNAVAILABLE = 'Патроны СБ временно недоступны для использования'
+
+
+def ammunition_use_error(type_id):
+    """Constant-time lookup; no item rewriting, catalogue or database reads."""
+    return AMMUNITION_UNAVAILABLE if type_id in TEMPORARILY_DISABLED_AMMUNITION else None
 
 
 def weapon_use_error(type_id):
@@ -554,10 +609,13 @@ def acquisition_blocked(type_id):
     Ordinary medicine, blueprints and other non-equipment are unaffected.
     Keep this separate from out_of_game: it must not trigger confiscation.
     """
-    if weapon_use_error(type_id) or item_templates.contains(type_id):
+    if weapon_use_error(type_id) or ammunition_use_error(type_id) or item_templates.contains(type_id):
         return True
     if root_of(type_id) == AMMO:
         return type_id not in player_ammunition()
+    if type_id == 5269:
+        # Restored tomb weapon only; the ordinary >17 release ceiling stays.
+        return False
     if root_of(type_id) not in (FIRE_ARM, COLD_ARM, WEAR):
         return False
     si = params_of(type_id) or {}
@@ -585,7 +643,7 @@ def player_ammunition():
         return 'Ammo_SP_5_6' if name == 'Ammo_SP_5' else name
     families = {family(t) for t in rounds if root_of(t) == AMMO}
     return frozenset(t for t, (root, _name) in catalogue().items()
-                     if root == AMMO and family(t) in families)
+                     if root == AMMO and not ammunition_use_error(t) and family(t) in families)
 
 
 def upgrade_blueprint_blocked(type_id):
@@ -1019,8 +1077,9 @@ GOLD_PRICE_ONLY = frozenset({1333}) | GOLD_LINE_BLUEPRINTS | frozenset(ARTICLE_G
 # The price of a gold round, in hundredths of an ounce a ROUND: the owner's
 # «цену патронам снизь до 0.01 голды (которые голдовые)» (2026-09-28). A
 # round is gold when it is priced in gold alone and is not premium
-# (gold_round): the (G) ЭК and ББ of every calibre, СБ of six, the 9мм ШК
-# and the (Q) ОТ the prison's coupons pay out, 43 types. The premium КС
+# (gold_round). Ordinary supply keeps (G) ЭК, ББ, ШК and the prison's (Q) ОТ.
+# Paused СБ retain their historical price on owned stacks; availability is
+# controlled separately and must never confiscate them. The premium КС
 # (_KS_P) keep their price, out of the game with every premium thing
 # (premium), and so do the few priced in both, which no stall stocks but
 # the 9мм даренные, already a hundredth a round. It replaces the wiki's
@@ -1048,6 +1107,11 @@ def scanner_quantity_item(type_id):
         return False
     si = params_of(type_id) or {}
     return bool(si.get('cost') and not (si.get('g_cost') or si.get('quest')))
+
+
+def scanner_rare_multiplier(scanner):
+    """The scanner's probability bonus for valuables and equipment is at most x2."""
+    return min(2, max(1, scanner))
 
 
 def scanner_quantity_multiplier(type_id, scanner):
@@ -1119,7 +1183,17 @@ OWN_ARTICLE_PRICE.update((t, 100) for t in CRAT_TOOLS)
 # rule). It keeps its use: strength and dexterity +1 for an hour, two bites.
 # Bagira's usable Bone Knife, not the separate ritual quest object 3944.
 # The lab's daily equipment part cannot be pooled from other characters.
-PERSONAL_QUEST_REWARDS = frozenset({3941, quests.LABORANT_PART})
+# Classic UFO forms only; later Impulsoverter/event aliases are separate items.
+# Owner, 2026-12-02: the initial knife and every transformed form are
+# personal, unsellable and retained on death. Keep repair prices intact.
+EMITTER_KNIFE = 1547
+EMITTER_HEALER = 1572
+PERSONAL_EMITTERS = frozenset((EMITTER_KNIFE, 1569, 1570, 1571, EMITTER_HEALER))
+# All five Transmutation figures are personal quest loot after pickup.
+# The explicit overlay takes precedence over inconsistent historical wiki flags.
+TRANSMUTATION_FIGURES = frozenset((4167, 4302, 4790, 4791, 4792))
+PERSONAL_EQUIPMENT = PERSONAL_EMITTERS | frozenset((prototype.WEAPON,)) | ZUBERI_EQUIPMENT
+PERSONAL_QUEST_REWARDS = frozenset({3941, 5736, quests.LABORANT_PART}) | PERSONAL_EQUIPMENT
 QUEST_GIFTS_UNSOLD = frozenset({3914, quests.LABORANT_PART})
 
 # Things a quest asks for that fall only for it (mobs.QUEST_TIER) and that the
@@ -1224,7 +1298,12 @@ def static_info(type_id):
     ladder of a set, which a wiki table of the old system has no say in.
     """
     if item_templates.contains(type_id):
-        return item_templates.static_info(type_id)
+        info = item_templates.static_info(type_id)
+        if root_of(type_id) == HEAL:
+            import effects
+            if effects.definition(type_id) is not None:
+                info[1]['heal_time'] = 0
+        return info
     info = designed_info(type_id)
     if info:
         rec = wiki().get(type_id)
@@ -1318,8 +1397,29 @@ def static_info(type_id):
             info[1]["cost"] = 0
         if type_id in OWN_ARTICLE_PRICE:
             info[1]["cost"] = OWN_ARTICLE_PRICE[type_id]
+        if type_id in TRANSMUTATION_FIGURES:
+            # Personal collection after the first ordinary ground pickup.
+            info[1].update(quest=1, exchang=0)
         if type_id in PERSONAL_QUEST_REWARDS:
             info[1]["exchang"] = 0
+        if type_id in PERSONAL_EQUIPMENT or npc_buyback_forbidden(type_id):
+            info[1]['sell_mod'] = 0
+        if type_id in (5736, 2189):
+            # Personal intermediates: Maris's stone and Jay's Cobra amulet.
+            # Final quest equipment retains its independent trade/death rules.
+            info[1].update(quest=1, exchang=0, cost=0, g_cost=0)
+        if type_id in quests.BOER_PAPERS or type_id == quests.BERT_CERTIFICATE:
+            # Personal papers/certificates stay with their owner after death.
+            info[1].update(quest=1, exchang=0, cost=0, g_cost=0)
+        if type_id == quests.BAR_VOUCHER:
+            info[1].update(quest=1, exchang=0, cost=0, g_cost=0,
+                           desc=DESC_ID_OFFSET + type_id)
+        if type_id in PERSONAL_EMITTERS or type_id == EMITTER_KNIFE:
+            info[1]["desc"] = DESC_ID_OFFSET + type_id
+        import caravan_cargo
+        if type_id in caravan_cargo.PACKS:
+            info[1].update(quest=0, exchang=1, desc=DESC_ID_OFFSET + type_id,
+                           weight=caravan_cargo.WEIGHTS[type_id])
         if type_id in QUEST_GIFTS_UNSOLD or type_id in QUEST_FARES_UNSOLD:
             info[1]["cost"] = 0
         # A gold ingot is worth its ounces: in gold, and in afro at the one
@@ -1389,10 +1489,15 @@ def static_info(type_id):
         import battle_balance
         for field, value in battle_balance.equipment_changes().get(type_id, {}).items():
             info[1][field] = list(value) if isinstance(value, list) else value
+        if type_id == PROTOTYPE:
+            info[1].update(prototype.profile())
+            info[1]["comp_array"] = list(_prototype_rounds())
+            info[1]["desc"] = DESC_ID_OFFSET + type_id
         if root_of(type_id) == FIRE_ARM:
             compatible = info[1]['comp_array']
             info[1]['comp_array'] = list(dict.fromkeys(compatible + [SHOCK_ROUNDS[t]
                 for t in compatible if t in SHOCK_ROUNDS]))
+            info[1]['comp_array'] = [t for t in info[1]['comp_array'] if not ammunition_use_error(t)]
         # Last, so neither the design nor the wiki can argue with it.
         admin = ADMIN_OVERRIDES.get(type_id)
         if admin:
@@ -1412,7 +1517,7 @@ def static_info(type_id):
             import effects
             effect = effects.definition(type_id)
             if effect is not None:
-                info[1].update(bonus_act_time=effect['duration'],
+                info[1].update(heal_time=0, bonus_act_time=effect['duration'],
                                effects=[effects.FIRST + type_id], effects_prob=[100])
                 for field, amount in zip(("str_bonus", "dex_bonus", "sta_bonus", "per_bonus", "int_bonus"),
                                          effect['bonuses']['attribs']):
@@ -1451,6 +1556,8 @@ def static_info(type_id):
         repair_cost = repair_policy.valuation(type_id, info[1])
         if repair_cost is not None:
             info[1]['repair_cost'] = repair_cost
+        if type_id in repair_policy.SCARCE_EQUIPMENT:
+            info[1]['repair_factory_scale'] = 1
         if type_id == POISON_SYRINGE:
             info[1].update(max_break_abs=20, desc=DESC_ID_OFFSET + type_id)
     if info and info[1].get('max_count') == 50:
@@ -1661,6 +1768,12 @@ def _calibre(rec):
     return out
 
 
+@lru_cache(maxsize=1)
+def _prototype_rounds():
+    """Resolve the four published calibres once, never enumerate per shot."""
+    return tuple(_calibre({"ammo_calibre": prototype.CALIBRES}))
+
+
 # Wiki markup that survives in a table cell or a quest text: [[page|shown]]
 # and [[page]] links, ''italic'' and '''bold''' quotes, the odd <br />.
 _MARKUP = (
@@ -1752,7 +1865,7 @@ def wiki_descs():
 
 def equipment_level_allowance(type_id):
     """The +3 equip allowance belongs only to weapons and set pieces."""
-    if type_id in STRICT_LEVEL_GEAR:
+    if type_id == PROTOTYPE or type_id in STRICT_LEVEL_GEAR:
         return 0
     root = root_of(type_id)
     if root in (FIRE_ARM, COLD_ARM):
@@ -1770,7 +1883,8 @@ def equipment_level_fields(type_id, si):
     Item templates use separate equip rules. Medicine and buffs have their
     own requirements and must not advertise an equipment allowance.
     """
-    if root_of(type_id) not in (WEAR, FIRE_ARM, COLD_ARM) or item_templates.contains(type_id):
+    if (type_id == PROTOTYPE or root_of(type_id) not in (WEAR, FIRE_ARM, COLD_ARM)
+            or item_templates.contains(type_id)):
         return {}
     level = max(si.get("need_skills") or [0]) if si.get("need_skills_m") else 0
     if level <= 0:
@@ -1800,6 +1914,7 @@ def preload():
     """
     catalogue()
     wiki()
+    _prototype_rounds()
     retired_items()
     heal_manual()
     heal_over_article()

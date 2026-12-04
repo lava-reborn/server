@@ -5,7 +5,8 @@
   "8000002": "Хозяин клан базы",
   "8000003": "Телохранитель",
   "8000004": "Охранник",
-  "8000005": "Снабженец базы клана<br>Боевые стимуляторы (A)"
+  "8000005": "Снабженец базы клана<br>Боевые стимуляторы (A)",
+  "8000006": "Терминал бара"
  },
  "presentation": {
   "118": {
@@ -42,6 +43,30 @@
     "res": 728,
     "name": 8000005,
     "why": "Owner-approved A-only base medic uses the native Abu healer model; city assistants keep their appearance and inventories."
+   }
+  },
+  "1444": {
+   "5275": {
+    "res": 689,
+    "why": "Owner-approved base entrance uses the same native model as its bunker exit; service identity and passage quests stay unchanged."
+   }
+  },
+  "1445": {
+   "1013": {
+    "res": 4443,
+    "name": 8000001,
+    "why": "Owner-approved clan-base supply medic uses the native clan_healer_afrobase medical model, with a local caption. City Doctor Gofus and all stock bindings stay unchanged."
+   },
+   "2018": {
+    "res": 728,
+    "name": 8000005,
+    "why": "Owner-approved A-only base medic uses the native Abu healer model; city assistants keep their appearance and inventories."
+   }
+  },
+  "79": {
+   "804": {
+    "name": 8000006,
+    "why": "Owner-approved caption for the native entrance terminal of the Dongola bar; model and passage services stay unchanged."
    }
   }
  },
@@ -93,9 +118,21 @@
   "5239": "Снабжение базы<br>Медицина и патроны за афро",
   "5240": "Снабжение базы<br>Патроны за афро и G",
   "4428": "Флаг базы",
-  "989": "Ремонтник базы"
+  "989": "Ремонтник базы",
+  "805": "Джонни Вышибала",
+  "806": "Бармен Чакки",
+  "2038": "Страж гробницы",
+  "2039": "Примарх",
+  "2041": "Жрец",
+  "2042": "Алтарь трансмутации",
+  "4017": "Мортимер<Br>Обменник",
+  "2098": "Древние останки",
+  "2100": "Древние останки"
  },
  "stock": {
+  "646": [
+   6190
+  ],
   "5212": [
    6188,
    6092,
@@ -237,7 +274,6 @@
    1072
   ],
   "81": [
-   1573,
    334
   ],
   "662": [
@@ -554,11 +590,7 @@
    6125
   ],
   "207": [],
-  "5766": [
-   6294,
-   6295,
-   6296
-  ],
+  "5766": [],
   "2390": [
    7025,
    7026,
@@ -1205,7 +1237,8 @@
    6124,
    6125,
    6126,
-   6127
+   6127,
+   6190
   ],
   "5240": [
    6152,
@@ -1243,7 +1276,8 @@
    6124,
    6125,
    6126,
-   6127
+   6127,
+   6190
   ],
   "989": [],
   "1797": [

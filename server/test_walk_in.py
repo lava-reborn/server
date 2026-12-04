@@ -138,7 +138,7 @@ RUDO, KAMAL = 1133, 1134
 OLD_ADITS = 57      # Шульц's «Старые штольни»: Рудо's way down is offered after it
 DOWN, UP = 7, 8     # Рудо's quest, "Отправка в шахту"; Камал's, "Выведи меня отсюда"
 ADMIN_GUN, ROUNDS = 1534, 6092
-HOLD = 4            # LAVA_LEAVE_COMBAT for this run, seconds
+HOLD = 8            # Test-only seconds: allow both real walks around the corner.
 RETRY = 1.0         # server.PASSAGE_RETRY
 NOT_AVAILABLE = 4   # server.RES_NOT_AVAILABLE: a quest way leading nowhere from here
 NOWHERE_LINE = "Это задание никуда не ведёт"
@@ -183,6 +183,7 @@ def connect(timeout=None):
     return testkit.connect(PORT, srv, LOG, timeout)
 
 
+@testkit.scene_client
 class Client:
     def __init__(self, sock):
         self.s = sock
@@ -273,7 +274,9 @@ def log_in(cred, nick=None):
 
 def send_walk(c, loc, start, goal):
     """A real path to the nearest goal cell, sent as the client sends it."""
-    path = mobs.find_path(loc, start, goal)
+    occupied = set(c.scene_cells.values())
+    occupied.discard(start)
+    path = mobs.find_path(loc, start, goal, occupied)
     if path is None:
         raise RuntimeError("no path from %d in %d" % (start, loc.id))
     if len(path) < 2:
@@ -319,6 +322,7 @@ def into_mine(c, pos):
 def take_kamal(c):
     """"Взять задание" at Камал on his way out, the first quest he gives,
     q_idx 0: (the frames up to its q_di and a moment more, its q_id or 0)."""
+    testkit.contact_npc(c, KAMAL_ID["id"])
     c.send("q_st;mob=%d;q_idx=0;" % KAMAL_ID["id"])
     got = c.until(lambda f: f[0].startswith("q_di") or f[0] == "lcall", 2) + c.frames(0.3)
     di = [p for p in named(got, "q_di_del_obj") if p.get("q_type") == UP]
@@ -327,6 +331,7 @@ def take_kamal(c):
 
 def hand_in_kamal(c, q_id):
     """The hand-in button at Камал: q_co, as QuestInspector.takeQuest sends it."""
+    testkit.contact_npc(c, KAMAL_ID["id"])
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (KAMAL_ID["id"], q_id))
 
 
@@ -343,6 +348,7 @@ def strike(a, b, pid):
     here, so that what follows is only his walk. Returns when the hit
     landed."""
     a.frames(0.2)
+    testkit.walk_frames(a, b.scene_pos, blocked=OUT)
     for _ in range(25):
         a.send("ss_use;type=16;obj=x0;target=%s;" % entity(pid))
         got = a.until(lambda f: f[0] in ("caHit", "caMiss"), 3)
@@ -358,6 +364,7 @@ def strike(a, b, pid):
 def run_for_exit(b, pos):
     """The stayer walks for the EXIT sign: (the path, the frames up to the
     server's answer or a second past the figure's arrival)."""
+    pos = b.scene_pos  # A previous NPC contact may have moved the fixture.
     path = send_walk(b, tier1, pos, lambda cell: cell in OUT)
     echo = b.until(lambda f: f[0] == "userMove", 1)
     check("the walk for the sign is echoed like any other",
@@ -404,6 +411,7 @@ try:
     rudo = next((p["id"] for p in named(arrival, "userInfo_Commoner")
                  if p["name"] == RUDO), None)
     check("Рудо stands at the mouth", rudo is not None, True)
+    testkit.contact_npc(b, rudo)
     b.send("q_st;mob=%d;q_idx=0;" % rudo)
     got = b.until(lambda f: f[0] == "userMsg", 1) + b.frames(0.3)
     check("his quest, a way from somewhere else: refused, with a word, nobody moves",
@@ -436,6 +444,9 @@ try:
     b.until(lambda f: f[0] == "userMsg")
 
     # --- a socket dropped on the way into the mine ----------------------------
+    # Return from Рудо to the original alcove before testing a dropped walk.
+    testkit.walk_frames(b, pos_b, blocked=INTO, exact=True)
+    a.frames(0.3)
     path = send_walk(b, mouth, pos_b, lambda cell: cell in INTO)
     b.drop()
     time.sleep(0.3)
@@ -515,6 +526,7 @@ try:
     # duel's seconds run out, as the walk-in does.
     pos_b = into_mine(b, pos_b)
     check("Камал stands in the first tier", "id" in KAMAL_ID, True)
+    testkit.contact_npc(b, KAMAL_ID["id"])
     struck = strike(a, b, pid_b)
     got, q = take_kamal(b)
     check("struck by a player, he takes Камал's quest: the ack and the quest, nobody moves",
@@ -552,6 +564,7 @@ try:
 
     # --- leaving the room ends the wait ------------------------------------------
     pos_b = into_mine(b, pos_b)
+    testkit.contact_npc(b, KAMAL_ID["id"])
     strike(a, b, pid_b)
     got, q = take_kamal(b)
     hand_in_kamal(b, q)
@@ -567,6 +580,8 @@ try:
 
     # --- nor is a corpse carried through ----------------------------------------
     pos_b = into_mine(b, pos_b)
+    # Approach before starting the short duel; NPC walks must not consume it.
+    testkit.contact_npc(b, KAMAL_ID["id"])
     strike(a, b, pid_b)
     got, q = take_kamal(b)
     hand_in_kamal(b, q)
@@ -575,7 +590,16 @@ try:
                                               len(lines(got))), ([0], 1))
     path, got = run_for_exit(b, pos_b)
     pos_b = path[-1]
-    check("held under the sign as well", (calls(got), len(lines(got))), ([], 1))
+    if not check("held under the sign as well", (calls(got), len(lines(got))), ([], 1)):
+        raise RuntimeError("the stayer did not reach the held walk-in")
+    # Move only after the stayer arrives: concurrent walks can block each
+    # other in the narrow passage and kill him before he reaches the sign.
+    a.frames(0.1)
+    testkit.walk_frames(a, pos_b, blocked=OUT)
+    check("the shooter is beside the sign without stepping on its walk-in",
+          (a.scene_pos not in OUT,
+           progression.within_reach(a.scene_pos, pos_b, tier1.width, tier1.height)),
+          (True, True))
     for attempt in range(20):
         a.send("ss_use;type=16;obj=x%s;target=%s;" % (gun, entity(pid_b)))
         got = a.until(lambda f: f[0] == "lch" and f[1].get("dead") == pid_b, 1.5)
@@ -585,16 +609,21 @@ try:
         raise RuntimeError("the admin gun never brought the stayer down")
     seen = b.frames(HOLD + RETRY + 1)
     check("killed under the sign, he lies there: the duel's end moves nobody",
-          ([p for p in named(seen, "lch") if p.get("dead") == 0][:1], calls(seen)),
-          ([{"dead": 0}], []))
+          ([p for p in named(seen, "lch") if p.get("dead") == 0][:1], calls(seen),
+           b.scene_pos in OUT),
+          ([{"dead": 0}], [], True))
     # The client sends nothing but resurrect while dead; a q_st or a q_co
     # that comes anyway is a modified client's, and the dead filter answers
     # it.
-    got, _q = take_kamal(b)
-    hand_in_kamal(b, q)
-    got += b.frames(0.8)
+    # These are forged commands from a corpse, without a fixture approach.
+    b.send("q_st;mob=%d;q_idx=0;" % KAMAL_ID["id"])
+    b.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (KAMAL_ID["id"], q))
+    got = b.frames(0.8)
     check("nor does Камал's quest carry a corpse out: take and hand-in refused, nobody moves",
           ([bool(p.get("res")) for p in named(got, "cmdAck")], calls(got)), ([True, True], []))
+    # Clear the arrival pocket before the next scene, rather than forcing
+    # the resurrected player around the shooter left beside the sign.
+    testkit.contact_npc(a, KAMAL_ID["id"])
     b.send("resurrect;res_type=2;")
     got = b.until(lambda f: f[0] == "lcall", 2) + b.frames(RETRY + 0.5)
     check("his resurrection is the one thing that moves him, once",
@@ -603,6 +632,7 @@ try:
 
     # --- a socket dropped under the sign ----------------------------------------
     pos_b = into_mine(b, pos_b)
+    testkit.contact_npc(b, KAMAL_ID["id"])
     strike(a, b, pid_b)
     got, q = take_kamal(b)
     hand_in_kamal(b, q)

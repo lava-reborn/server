@@ -159,8 +159,10 @@ class FakeStore:
     def item(self, uniq):
         return self.rows.get(uniq)
 
-    def items_of(self, char_id):
-        return [r for r in self.rows.values() if r["char_id"] == char_id]
+    def items_of(self, char_id, *, type_id=None, slots=None):
+        return [r for r in self.rows.values() if r["char_id"] == char_id
+                and (type_id is None or r["type_id"] == type_id)
+                and (slots is None or r["slot"] in slots)]
 
     def character(self, char_id):
         if "character" in self.broken:
@@ -175,12 +177,16 @@ class FakeStore:
 
 class FakeSession:
     char_id = 7
-    pos = 3740
+    on_map = False
+    pos = 2785  # Beside the fake banker at 2786.
 
     def __init__(self, room):
         self.room = room
         self.loc = SimpleNamespace(width=64, height=128)
         self.sent = []
+
+    def live_cell(self):
+        return self.pos
 
     def send(self, *cmd, **params):
         self.sent.append((cmd[0], params))
@@ -308,6 +314,7 @@ def connect(timeout=None):
     return testkit.connect(PORT, srv, _log, timeout)
 
 
+@testkit.scene_client
 class Client:
     def __init__(self, sock):
         self.s = sock
@@ -437,6 +444,7 @@ try:
     check("and they weigh more than the empty storage holds", rounds_g > BASE, True)
 
     # --- what is not a bank ----------------------------------------------------
+    testkit.contact_npc(a, people[5186][0])
     a.send("ss_create;target=%d;s_type=3;" % people[5186][0])
     check("a commoner that is not a bank: 12, and nothing opens",
           shape(a.frames()), [("cmdAck", inventory.RES_NOT_FOUND, None)])
@@ -455,6 +463,7 @@ try:
           progression.within_reach(pos, safe_cell, loc185.width, loc185.height), False)
     near = beside(185, safe_cell)
     walk(a, pos, near, pos)
+    testkit.contact_npc(a, safe_id)
     a.send("ss_create;target=%d;s_type=3;" % safe_id)
     check("clicked on the way past: opens all the same -- cmdAck, then the"
           " capacity and the load, in hex grams", shape(a.frames()),
@@ -463,6 +472,7 @@ try:
     check("closing is answered with nothing (Bank.close registers no handler)",
           a.frames(), [])
     walk(a, pos, near)
+    testkit.contact_npc(a, safe_id)
     a.send("ss_create;target=%d;s_type=3;" % safe_id)
     check("standing beside it: the same three frames", shape(a.frames()),
           open_frames(BASE, 0))
@@ -542,6 +552,7 @@ try:
     # --- close, and the queue is still straight -------------------------------
     a.send("ss_upd;obj=x0;s_status=0;")
     check("close: nothing at all", a.frames(), [])
+    testkit.contact_npc(a, safe_id)
     a.send("ss_create;target=%d;s_type=3;" % safe_id)
     check("so the next command gets exactly its own answer, and the storage"
           " remembers its capacity and load", shape(a.frames()),
@@ -566,6 +577,7 @@ try:
     check("the stall sells the starting pistol first", stall["type_list"][0], PISTOL)
     # The stall opens without the bank window being closed first: a new
     # session is what makes the old one stale, and its ss_upd codes are its own.
+    testkit.contact_npc(a, stall_id)
     a.send("ss_create;s_type=1;target=%d;" % stall_id)
     a.frames()
     a.send("ss_upd;param=1;obj=x0;s_status=1;")
@@ -573,6 +585,7 @@ try:
           shape(a.frames()), [("cmdAck", inventory.RES_OVERLOAD, None)])
     a.send("ss_upd;obj=x0;s_status=0;")
     a.frames()
+    testkit.contact_npc(a, safe_id)
     a.send("ss_create;target=%d;s_type=3;" % safe_id)
     a.frames()
     a.send("ss_upd;obj=x%s;s_status=1;" % crates[0])
@@ -584,6 +597,7 @@ try:
     check("the second does not fit in 50.1 kg: 28 and chat",
           [(n, p.get("res")) for n, p in a.frames()],
           [("cmdAck", inventory.RES_BANK_FULL), ("userMsg", None)])
+    testkit.contact_npc(a, stall_id)
     a.send("ss_create;s_type=1;target=%d;" % stall_id)
     a.frames()
     a.send("ss_upd;param=1;obj=x0;s_status=1;")
@@ -598,6 +612,7 @@ try:
           shape(a.frames()), [("cmdAck", inventory.RES_NOT_FOUND, None)])
     a.send("ss_upd;obj=x0;s_status=0;")
     check("the stall closes in silence too", a.frames(), [])
+    testkit.contact_npc(a, safe_id)
     a.send("ss_create;target=%d;s_type=3;" % safe_id)
     a.frames()
     a.send("ss_upd;obj=x%s;s_status=2;" % crates[0])
@@ -623,6 +638,7 @@ try:
           ("userInfo_Commoner", 1, 0, [2], [1]))
     check("the technogeek beside it offers quests, not home registration",
           people[652][2]["can_set_home"], 0)
+    testkit.contact_npc(a, techno_id)
     a.send("q_st;mob=%d;q_idx=0;" % techno_id)
     got = a.frames()
     check("the delivery for Aaron taken from the technogeek",
@@ -634,17 +650,20 @@ try:
     check("and Aaron has a quest to give, so his quests tab comes first",
           named(a.frames(), "q_status")[0]["status"], 1)
     walk(a, pos, beside(102, aaron_cell))
+    testkit.contact_npc(a, aaron_id)
     a.send("ss_create;target=%d;s_type=3;" % aaron_id)
     check("2424 opens beside it: the same storage, capacity and load as"
           " the Nubian safe left them", shape(a.frames()), open_frames(BIG, rounds_g + 40000))
     a.send("ss_get;slot=24;")
     check("one storage for every bank: the rounds put in at 5228 are here",
           storage(a.frames()), [rounds, crates[0]])
+    testkit.contact_npc(a, aaron_id)
     a.send("q_co;obj_idx=0;mob=%d;q_id=%s;" % (aaron_id, delivery))
     got = a.frames()
     check("the delivery is handed in with the bank open",
           ([n for n, _ in got], named(got, "cmdAck")[0]["res"]),
           (["userInfo_Player", "cmdAck"], 0))
+    testkit.contact_npc(a, aaron_id)
     a.send("q_st;mob=%d;q_idx=0;" % aaron_id)
     got = a.frames()
     check("and Aaron's own errand taken",
@@ -665,6 +684,7 @@ try:
     check("Abri's banker (1170) banks and offers no Прописка",
           (abri["can_banking"], abri["can_set_home"]), (1, 0))
     walk(a, pos, beside(188, abri_cell))
+    testkit.contact_npc(a, abri_id)
     a.send("ss_create;target=%d;s_type=3;" % abri_id)
     check("and opens the same storage", shape(a.frames()), open_frames(BIG, 40000))
     a.send("ss_upd;obj=x%s;s_status=1;" % rounds)
@@ -687,6 +707,7 @@ try:
     pos, people = enter(a)
     david_id, david_cell, _ = people[729]
     walk(a, pos, beside(35, david_cell))
+    testkit.contact_npc(a, david_id)
     a.send("ss_create;target=%d;s_type=3;" % david_id)
     check("after relogin: the bought capacity and the load are remembered",
           shape(a.frames()), open_frames(BIG, rounds_g + 40000))
@@ -700,6 +721,7 @@ try:
     # --- somebody else's storage -------------------------------------------------
     b.frames(0.2)
     walk(b, bob_pos, near)
+    testkit.contact_npc(b, safe_id)
     b.send("ss_create;target=%d;s_type=3;" % safe_id)
     check("Bob's own storage: the base capacity, empty",
           shape(b.frames()), open_frames(BASE, 0))

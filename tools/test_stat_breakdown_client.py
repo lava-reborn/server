@@ -175,7 +175,7 @@ class StatBreakdown(unittest.TestCase):
             self.assertEqual(target[field]['value']['text'], self.value(base, total) + suffix)
             self.assertFalse(target[field]['value']['wordWrap'])
             self.assertFalse(target[field]['value']['multiline'])
-        for kind in range(6):
+        for kind in range(7):
             self.gamer['equipment']['primaryItem'] = dict(getProp=lambda key, k=kind: k)
             cp, ce = p.crit_chance(ch, kind)
             card = dict(crit_txt=dict(text=str(cp + 32)), critDodge_txt=dict(text=str(ce - 2)),

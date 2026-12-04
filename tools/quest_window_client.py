@@ -38,11 +38,13 @@ def __qwStatus(obj):
 def __qwEdenNPC(obj):
     # Native checkedQuests survives location changes and even relogin.
     # A new NPC ID refreshes only its first cached quest. Revalidate all
-    # offers for Eden/lifts and warehouse boxes: the latter put the retired
-    # personal reward before the timed clan-gold service. Keep the native
-    # read FIFO, pending actions and quest indices intact.
+    # offers for Eden/lifts, base flags and warehouse boxes. Flags may share
+    # multiple rent quests; boxes put the retired personal reward before the
+    # timed clan-gold service. Keep the native read FIFO, pending actions and
+    # quest indices intact.
     res = obj.param.res
-    if res and ((res >= 1784 and res <= 1789) or res == 689 or (res >= 6824 and res <= 6830)):
+    if res and ((res >= 1784 and res <= 1789) or res == 689
+                or res == 4427 or res == 4428 or (res >= 6824 and res <= 6830)):
         inspector = lol.core.quests.QuestInspector.getInstance()
         i = 0
         while i < len(obj.param.give_quests):

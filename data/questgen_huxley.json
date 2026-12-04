@@ -1,0 +1,581 @@
+{
+ "_meta": "Approved Huxley purchase/redemption services. Six new transferable coupons; universal6294–6296 remain legacy redemption only. No NPC class change, geometry, SB ammunition or unrelated quest activation.",
+ "quests": [
+  {
+   "give": [
+    5766
+   ],
+   "take": [
+    5766
+   ],
+   "repeatable": 1,
+   "service": true,
+   "level": 0,
+   "q_type": 0,
+   "rew_afro": 0,
+   "rew_gold": 0,
+   "type": 18490,
+   "kind": "del_obj",
+   "obj": 0,
+   "name": "Купить купон: 20 патронов ОТ",
+   "start": "Купон на 20 патронов ОТ обойдётся тебе в 0,16 G. Это на 20% дешевле обычной цены патронов. Забирай, а калибр выберешь при обмене.",
+   "notfinish": "",
+   "finish": "Держи купон. Выбирай патроны — и береги их.",
+   "cost_gold": 16,
+   "rew_obj": [
+    60042
+   ],
+   "num_rew_obj": [
+    1
+   ],
+   "why": "Owner-approved 20% discount from actual NPC gold quote for 20 rounds of this family: 20 hundredths before discount, 16 charged. One coupon, no ammo-pack multiplication; no Afro exchange-rate assumption."
+  },
+  {
+   "give": [
+    5766
+   ],
+   "take": [
+    5766
+   ],
+   "repeatable": 1,
+   "service": true,
+   "level": 0,
+   "q_type": 0,
+   "rew_afro": 0,
+   "rew_gold": 0,
+   "type": 18491,
+   "kind": "del_obj",
+   "obj": 0,
+   "name": "Купить купон: 300 патронов ОТ",
+   "start": "Купон на 300 патронов ОТ обойдётся тебе в 2,10 G. Это на 30% дешевле обычной цены патронов. Забирай, а калибр выберешь при обмене.",
+   "notfinish": "",
+   "finish": "Держи купон. Выбирай патроны — и береги их.",
+   "cost_gold": 210,
+   "rew_obj": [
+    60043
+   ],
+   "num_rew_obj": [
+    1
+   ],
+   "why": "Owner-approved 30% discount from actual NPC gold quote for 300 rounds of this family: 300 hundredths before discount, 210 charged. One coupon, no ammo-pack multiplication; no Afro exchange-rate assumption."
+  },
+  {
+   "give": [
+    5766
+   ],
+   "take": [
+    5766
+   ],
+   "repeatable": 1,
+   "service": true,
+   "level": 0,
+   "q_type": 0,
+   "rew_afro": 0,
+   "rew_gold": 0,
+   "type": 18492,
+   "kind": "del_obj",
+   "obj": 0,
+   "name": "Купить купон: 5000 патронов ОТ",
+   "start": "Купон на 5000 патронов ОТ обойдётся тебе в 25,00 G. Это на 50% дешевле обычной цены патронов. Забирай, а калибр выберешь при обмене.",
+   "notfinish": "",
+   "finish": "Держи купон. Выбирай патроны — и береги их.",
+   "cost_gold": 2500,
+   "rew_obj": [
+    60044
+   ],
+   "num_rew_obj": [
+    1
+   ],
+   "why": "Owner-approved 50% discount from actual NPC gold quote for 5000 rounds of this family: 5000 hundredths before discount, 2500 charged. One coupon, no ammo-pack multiplication; no Afro exchange-rate assumption."
+  },
+  {
+   "give": [
+    5766
+   ],
+   "take": [
+    5766
+   ],
+   "repeatable": 1,
+   "service": true,
+   "level": 0,
+   "q_type": 0,
+   "rew_afro": 0,
+   "rew_gold": 0,
+   "type": 18493,
+   "kind": "del_obj",
+   "obj": 0,
+   "name": "Купить купон: 20 патронов ЭК/ББ",
+   "start": "Купон на 20 патронов ЭК/ББ обойдётся тебе в 0,32 G. Это на 20% дешевле обычной цены патронов. Забирай, а калибр выберешь при обмене.",
+   "notfinish": "",
+   "finish": "Держи купон. Выбирай патроны — и береги их.",
+   "cost_gold": 32,
+   "rew_obj": [
+    60045
+   ],
+   "num_rew_obj": [
+    1
+   ],
+   "why": "Owner-approved 20% discount from actual NPC gold quote for 20 rounds of this family: 40 hundredths before discount, 32 charged. One coupon, no ammo-pack multiplication; no Afro exchange-rate assumption."
+  },
+  {
+   "give": [
+    5766
+   ],
+   "take": [
+    5766
+   ],
+   "repeatable": 1,
+   "service": true,
+   "level": 0,
+   "q_type": 0,
+   "rew_afro": 0,
+   "rew_gold": 0,
+   "type": 18494,
+   "kind": "del_obj",
+   "obj": 0,
+   "name": "Купить купон: 300 патронов ЭК/ББ",
+   "start": "Купон на 300 патронов ЭК/ББ обойдётся тебе в 4,20 G. Это на 30% дешевле обычной цены патронов. Забирай, а калибр выберешь при обмене.",
+   "notfinish": "",
+   "finish": "Держи купон. Выбирай патроны — и береги их.",
+   "cost_gold": 420,
+   "rew_obj": [
+    60046
+   ],
+   "num_rew_obj": [
+    1
+   ],
+   "why": "Owner-approved 30% discount from actual NPC gold quote for 300 rounds of this family: 600 hundredths before discount, 420 charged. One coupon, no ammo-pack multiplication; no Afro exchange-rate assumption."
+  },
+  {
+   "give": [
+    5766
+   ],
+   "take": [
+    5766
+   ],
+   "repeatable": 1,
+   "service": true,
+   "level": 0,
+   "q_type": 0,
+   "rew_afro": 0,
+   "rew_gold": 0,
+   "type": 18495,
+   "kind": "del_obj",
+   "obj": 0,
+   "name": "Купить купон: 5000 патронов ЭК/ББ",
+   "start": "Купон на 5000 патронов ЭК/ББ обойдётся тебе в 50,00 G. Это на 50% дешевле обычной цены патронов. Забирай, а калибр выберешь при обмене.",
+   "notfinish": "",
+   "finish": "Держи купон. Выбирай патроны — и береги их.",
+   "cost_gold": 5000,
+   "rew_obj": [
+    60047
+   ],
+   "num_rew_obj": [
+    1
+   ],
+   "why": "Owner-approved 50% discount from actual NPC gold quote for 5000 rounds of this family: 10000 hundredths before discount, 5000 charged. One coupon, no ammo-pack multiplication; no Afro exchange-rate assumption."
+  },
+  {
+   "give": [
+    5766
+   ],
+   "take": [
+    5766
+   ],
+   "repeatable": 1,
+   "service": true,
+   "level": 0,
+   "q_type": 0,
+   "rew_afro": 0,
+   "rew_gold": 0,
+   "type": 18496,
+   "kind": "bring_l_obj",
+   "name": "20 патронов ОТ за купон Хаксли",
+   "start": "Один купон — 20 патронов ОТ. Выбирай калибр, быстрее, быстрее.",
+   "notfinish": "Принеси подходящий купон.",
+   "finish": "Забирай патроны.",
+   "objs": [
+    {
+     "obj": 60042,
+     "num": 1
+    }
+   ],
+   "rew_obj": [
+    6140,
+    6141,
+    6142,
+    6143,
+    6144,
+    6145,
+    6146,
+    6147,
+    6148,
+    6149,
+    6150,
+    6151
+   ],
+   "num_rew_obj": [
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20
+   ],
+   "why": "Owner-approved Huxley series; one coupon consumed and exactly N rounds of the selected calibre/type delivered through native give_pieces. No SB. Legacy universal coupons keep their old redemption definitions."
+  },
+  {
+   "give": [
+    5766
+   ],
+   "take": [
+    5766
+   ],
+   "repeatable": 1,
+   "service": true,
+   "level": 0,
+   "q_type": 0,
+   "rew_afro": 0,
+   "rew_gold": 0,
+   "type": 18497,
+   "kind": "bring_l_obj",
+   "name": "300 патронов ОТ за купон Хаксли",
+   "start": "Один купон — 300 патронов ОТ. Выбирай калибр, быстрее, быстрее.",
+   "notfinish": "Принеси подходящий купон.",
+   "finish": "Забирай патроны.",
+   "objs": [
+    {
+     "obj": 60043,
+     "num": 1
+    }
+   ],
+   "rew_obj": [
+    6140,
+    6141,
+    6142,
+    6143,
+    6144,
+    6145,
+    6146,
+    6147,
+    6148,
+    6149,
+    6150,
+    6151
+   ],
+   "num_rew_obj": [
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300
+   ],
+   "why": "Owner-approved Huxley series; one coupon consumed and exactly N rounds of the selected calibre/type delivered through native give_pieces. No SB. Legacy universal coupons keep their old redemption definitions."
+  },
+  {
+   "give": [
+    5766
+   ],
+   "take": [
+    5766
+   ],
+   "repeatable": 1,
+   "service": true,
+   "level": 0,
+   "q_type": 0,
+   "rew_afro": 0,
+   "rew_gold": 0,
+   "type": 18498,
+   "kind": "bring_l_obj",
+   "name": "5000 патронов ОТ за купон Хаксли",
+   "start": "Один купон — 5000 патронов ОТ. Выбирай калибр, быстрее, быстрее.",
+   "notfinish": "Принеси подходящий купон.",
+   "finish": "Забирай патроны.",
+   "objs": [
+    {
+     "obj": 60044,
+     "num": 1
+    }
+   ],
+   "rew_obj": [
+    6140,
+    6141,
+    6142,
+    6143,
+    6144,
+    6145,
+    6146,
+    6147,
+    6148,
+    6149,
+    6150,
+    6151
+   ],
+   "num_rew_obj": [
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000
+   ],
+   "why": "Owner-approved Huxley series; one coupon consumed and exactly N rounds of the selected calibre/type delivered through native give_pieces. No SB. Legacy universal coupons keep their old redemption definitions."
+  },
+  {
+   "give": [
+    5766
+   ],
+   "take": [
+    5766
+   ],
+   "repeatable": 1,
+   "service": true,
+   "level": 0,
+   "q_type": 0,
+   "rew_afro": 0,
+   "rew_gold": 0,
+   "type": 18499,
+   "kind": "bring_l_obj",
+   "name": "20 патронов ЭК/ББ за купон Хаксли",
+   "start": "Один купон — 20 патронов ЭК/ББ. Выбирай калибр, быстрее, быстрее.",
+   "notfinish": "Принеси подходящий купон.",
+   "finish": "Забирай патроны.",
+   "objs": [
+    {
+     "obj": 60045,
+     "num": 1
+    }
+   ],
+   "rew_obj": [
+    6152,
+    6153,
+    6154,
+    6155,
+    6156,
+    6157,
+    6158,
+    6159,
+    6160,
+    6161,
+    6162,
+    6163,
+    6164,
+    6165,
+    6166,
+    6167,
+    6168,
+    6169,
+    6170,
+    6171,
+    6172,
+    6173,
+    6174,
+    6175
+   ],
+   "num_rew_obj": [
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20
+   ],
+   "why": "Owner-approved Huxley series; one coupon consumed and exactly N rounds of the selected calibre/type delivered through native give_pieces. No SB. Legacy universal coupons keep their old redemption definitions."
+  },
+  {
+   "give": [
+    5766
+   ],
+   "take": [
+    5766
+   ],
+   "repeatable": 1,
+   "service": true,
+   "level": 0,
+   "q_type": 0,
+   "rew_afro": 0,
+   "rew_gold": 0,
+   "type": 18500,
+   "kind": "bring_l_obj",
+   "name": "300 патронов ЭК/ББ за купон Хаксли",
+   "start": "Один купон — 300 патронов ЭК/ББ. Выбирай калибр, быстрее, быстрее.",
+   "notfinish": "Принеси подходящий купон.",
+   "finish": "Забирай патроны.",
+   "objs": [
+    {
+     "obj": 60046,
+     "num": 1
+    }
+   ],
+   "rew_obj": [
+    6152,
+    6153,
+    6154,
+    6155,
+    6156,
+    6157,
+    6158,
+    6159,
+    6160,
+    6161,
+    6162,
+    6163,
+    6164,
+    6165,
+    6166,
+    6167,
+    6168,
+    6169,
+    6170,
+    6171,
+    6172,
+    6173,
+    6174,
+    6175
+   ],
+   "num_rew_obj": [
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300,
+    300
+   ],
+   "why": "Owner-approved Huxley series; one coupon consumed and exactly N rounds of the selected calibre/type delivered through native give_pieces. No SB. Legacy universal coupons keep their old redemption definitions."
+  },
+  {
+   "give": [
+    5766
+   ],
+   "take": [
+    5766
+   ],
+   "repeatable": 1,
+   "service": true,
+   "level": 0,
+   "q_type": 0,
+   "rew_afro": 0,
+   "rew_gold": 0,
+   "type": 18501,
+   "kind": "bring_l_obj",
+   "name": "5000 патронов ЭК/ББ за купон Хаксли",
+   "start": "Один купон — 5000 патронов ЭК/ББ. Выбирай калибр, быстрее, быстрее.",
+   "notfinish": "Принеси подходящий купон.",
+   "finish": "Забирай патроны.",
+   "objs": [
+    {
+     "obj": 60047,
+     "num": 1
+    }
+   ],
+   "rew_obj": [
+    6152,
+    6153,
+    6154,
+    6155,
+    6156,
+    6157,
+    6158,
+    6159,
+    6160,
+    6161,
+    6162,
+    6163,
+    6164,
+    6165,
+    6166,
+    6167,
+    6168,
+    6169,
+    6170,
+    6171,
+    6172,
+    6173,
+    6174,
+    6175
+   ],
+   "num_rew_obj": [
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000,
+    5000
+   ],
+   "why": "Owner-approved Huxley series; one coupon consumed and exactly N rounds of the selected calibre/type delivered through native give_pieces. No SB. Legacy universal coupons keep their old redemption definitions."
+  }
+ ]
+}

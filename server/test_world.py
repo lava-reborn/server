@@ -276,6 +276,7 @@ try:
     check("trader carries a price list", "type_list=|" in trader, True)
     first = int(trader.split("type_list=|")[1].split("|")[0])
 
+    testkit.contact_npc(c, trader_id)
     c.send("ss_create;s_type=1;target=%d;" % trader_id)
     check("trade session opens", c.names(), ["cmdAck"])
 
@@ -358,13 +359,18 @@ try:
     c.send("chWorld;")
     point = decode(c.frames()[1])[1]
 
-    # Offsets there are hundredths of a cell. moveAck only sets a velocity, so
-    # the client extrapolates and the server has to time the arrival itself and
-    # confirm it with a zero-speed frame.
+    # Offsets there are hundredths of a cell. Native clients use the velocity;
+    # updated clients also bound interpolation by the authoritative endpoints.
+    # The server still times arrival and confirms it with a zero-speed frame.
     c.send("moveTo;dy=0;dx=-100;")
     got = c.frames()
     check("travel acknowledged", got[0].split(";")[0], "moveAck")
-    check("velocity not position", "vx=" in got[0] and "dx=" not in got[0], True)
+    ack = decode(got[0])[1]
+    check("westward velocity retains the ordinary walking speed",
+          (ack["vx"], ack["vy"], ack["t"]), (-0.35, 0, 0))
+    check("authoritative origin and endpoint bound the same one-cell leg",
+          (ack["dx"], ack["dy"], ack["end_x"], ack["end_y"]),
+          (point["x"], point["y"], round(point["x"] - 1, 2), point["y"]))
 
     got = c.frames(wait=5)
     check("arrival confirmed", got and got[0].split(";")[0] == "userMove", True)

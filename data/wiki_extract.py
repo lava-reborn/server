@@ -657,6 +657,11 @@ CELL_FIXES = {
     # (A) gun had no price at all and kept the designed 120 afro.
     ("FN F2000", "Базовая цена", "78 900 Афро"): {"afro": 78900},
     ("СВД-С", "Базовая цена", "120 900 Афро"): {"afro": 120900},
+    # The original emitter article uses grouped digits in these two cells.
+    # Keep the published values; otherwise the item retains the fallback
+    # frame's 120 durability and 120-afro valuation.
+    ("Излучатель (Дробовик)", "Износ", "10 000"): 10000,
+    ("Излучатель (Дробовик)", "Базовая цена", "12 000 Афро"): {"afro": 12000},
 }
 
 # Rows a page leaves out that the original states. РПД's table has no

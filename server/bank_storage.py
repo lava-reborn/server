@@ -1,4 +1,4 @@
-"""Atomic bank transfers; temporary buffs form heaps only inside the bank."""
+"""Atomic heap consolidation and bank transfers; buffs heap only in the bank."""
 from collections import namedtuple
 
 import items
@@ -25,7 +25,7 @@ def key(row):
     return (row['type_id'], row['root']) + tuple(row[f] for f in STATE)
 
 
-def _locked_rows(store, char_id, slot=None):
+def _locked_rows(store, char_id, slot=None, *, type_ids=None):
     """Reserve existing item rows as well as their owner on PostgreSQL.
 
     SQLite already reserves its writer in storage.atomic. The fixed id
@@ -36,24 +36,38 @@ def _locked_rows(store, char_id, slot=None):
     if slot is not None:
         sql += ' AND slot = ?'
         args.append(slot)
+    if type_ids is not None:
+        type_ids = tuple(sorted(set(type_ids)))
+        if not type_ids:
+            return []
+        sql += ' AND type_id IN (%s)' % ', '.join('?' for _ in type_ids)
+        args.extend(type_ids)
     sql += ' ORDER BY uniq'
     if storage.using_postgres(store.db):
         sql += ' FOR UPDATE'
     return [dict(row) for row in store.db.execute(sql, args).fetchall()]
 
 
-def consolidate(store, char_id, bank_slot):
-    """Consolidate bank rows only; different charge/state records stay separate."""
+def consolidate(store, char_id, slot, *, type_ids=None, limit=MAX_COUNT, locked=()):
+    """Merge whole compatible rows before their IDs are published.
+
+    The bank keeps its existing integer limit. A typed login caller may use
+    the bag's catalogue cap; oversized legacy rows remain untouched.
+    """
+    if not 1 <= limit <= MAX_COUNT:
+        raise ValueError('Invalid heap limit')
     with storage.atomic(store.db):
         if not store.lock_quest_character(char_id):
             raise Refused('Персонаж не найден')
         groups, totals, donors = {}, {}, []
-        for row in _locked_rows(store, char_id, bank_slot):
+        for row in _locked_rows(store, char_id, slot, type_ids=type_ids):
+            if row['uniq'] in locked or not 1 <= row['count'] <= limit:
+                continue
             group = key(row)
             if group is None:
                 continue
             previous = groups.get(group)
-            if previous is not None and previous['count'] + row['count'] <= MAX_COUNT:
+            if previous is not None and previous['count'] + row['count'] <= limit:
                 previous['count'] += row['count']
                 totals[previous['uniq']] = previous['count']
                 donors.append(row['uniq'])

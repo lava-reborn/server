@@ -1291,6 +1291,60 @@ PRISON_REWARD_START_REPLACEMENTS = {
 }
 
 
+# Exact reviewed live narratives: quest recovery (219/224/452), Joe's
+# owner-approved token exchanges (225-229), the restored Zuberi route (250/256),
+# and the clarified Maris stone hint (573).
+# The adapted weapon-selection quest (703) keeps its original references too.
+# The 22 manual-exam names are approved live formatting, not archive edits.
+# These hashes authorize no later text edit. The generated archive still uses
+# only the original XML strings; it never stores the adapted live narratives.
+REVIEWED_LIVE_TEXTS = {
+    (233, 'start'): 'c7b9f5f450ec882d95b34043713d2603dd2cc416f1938e57ee0be54f1fa4b1c7',
+    (234, 'start'): 'bcba16868c08acdc7d5dcc438c1c28f9b4e164694048a41981c2785e0e5c96c7',
+    (235, 'start'): '04d5783efe7082697fac14b26cb191952991bdee5444a9da784b7ba686456b5d',
+    (236, 'start'): 'c45a4fa8814ac0b5036cc7c1c46b5e273c93d239e1d9308a8e6e7ee2ab9a68b8',
+    (367, 'start'): '987a38cb83699e55a51580b072986ff0e0daca4f0374b6034c1484bb71126da2',
+    (379, 'name'): '87b2047d8dd6616aed0b4ffa4e7b992130cca0bf0bf63b0ae78fc2efcc0546dd',
+    (380, 'name'): '6ca4f0ced7382d5750a455cf9809d5973495de06a3e67b6c26ebfea162d9b84b',
+    (381, 'name'): '6a5f5a9ca1ce6ee41b1d4170d5c48b603dc03523fa7bd06a9ff8638899f60580',
+    (382, 'name'): 'cd6f7dd363295d137bf314074950bafbf5194cdf2d35d0270bd589d174de9432',
+    (383, 'name'): 'e9d9af510875d039cce6405d83501cd4110bcb5b862f42f2678c753325e99924',
+    (384, 'name'): 'f1bbb9822af2fa75fa4cd2ae5590414fffdbae6a79f8878d43a5ad52fd6c2091',
+    (385, 'name'): '331a42dbe8806a7f553047f61e0d7b12bb6b636717b6269380f60423f0537cbb',
+    (386, 'name'): '0ffdafa5b811f638082adc1b6cf4fe45a5ab660f50ea2ffe7fe6583d5e6545e9',
+    (387, 'name'): 'df63aa7ff1c7f40f5704f96ea278937247d1ed2eda76d2366502e5d3c0a7d12f',
+    (388, 'name'): '216d3bb3faff24c7a213af3e972c7dd92a6b16a699104864c43b1fcc3bb50938',
+    (389, 'name'): '13833d79948feb7e19cc002e1a8b10619f2f129b7910e979e29b72a38147f2eb',
+    (390, 'name'): '39828b3c508477083c9cfa86d1faaec190d9a9a5d946c67ae1bcfdb154f2b89f',
+    (391, 'name'): '2233e6b7727b827c85b3a827197f774896f56b5582d3ecf555793fb22220e171',
+    (392, 'name'): '52b2ec9993422004873c63e72d5ade85ce1d670309316e27263bf10e1dd6dd9b',
+    (393, 'name'): '5d42037e9895887665b25abe84c34299058b1a803a4d5bb7e3631f1ee343405d',
+    (394, 'name'): '71602dab48ca44aba184a93e6744c9576a7add7eb92c5811de403fe03915a18b',
+    (395, 'name'): 'd93935f460fb73888c365cf4e077360973862c8e0dbf0007c4682ce52192a83f',
+    (396, 'name'): '1cb4fa1da44ccb90767b7ff7ba7edf2a88ae7ec14ee3ff0e97b07257682e72f2',
+    (397, 'name'): 'd3bb3799898521aba11964b7ee9cf8dc8c3a995fea3776be5b25aadbeed33cf3',
+    (398, 'name'): '2ddd0061102c243aef60a436107fd23f98dd56da4eb260af1823b24de41cbbb1',
+    (399, 'name'): '21dc43d9b499179e97aac36b4dd8cd7fd17b2c76833b70eab17967adf2daa633',
+    (400, 'name'): 'ebc558f1b0722895969394ec5b51f5cf6de5ec3399faf2b97c9c46dcebaf557a',
+    (758, 'start'): '595c30f9175349d0d970cf562ba39c0c16bade2c0af5a55d48652ac3f0c2382d',
+    (250, 'start'): '494bf88dc468b699aa0db376104984b87a0356a0ed90243d00811f115fa5dd58',
+    (256, 'notfinish'): '9d7885f10e12f8d9b15a3f32a60b03826ba4fd780f07f2ecb02effee186becb8',
+    (256, 'start'): '5010f9455280e8c711075cc60175adb8c3e4de6cac35064e563b4c5db8376218',
+    (219, 'start'): '5458d19860c0387929311f9dac03c7bcf8d90a62dd3a0872cd7d6a769728e37c',
+    (224, 'start'): '139133aee590d9d8fdcd392eff91ab533b07d4e32bbfd48bc03ad113eaee404e',
+    (225, 'start'): '4d50f86c2de297bc470e82e901f37b366eef8e677cd31bcff1437d0cc4ec01f8',
+    (226, 'start'): 'de33c6d9e12d686c8ff1f04b80f1a8060aa6b641861d7fc0d1a0ca8500a97d70',
+    (227, 'start'): '2d910d194d2a766ff60e5e4a44010e5c3832f9f6543541c0bf013e477e9a41d3',
+    (228, 'start'): '6755a7ed9a82e4e384aba1ef5ba538b16f8e27b22b307e579d0c8cfd5bc24821',
+    (229, 'start'): '570500824e009f4a764a5929dc0a99a63c315cff5629d25ae47773ccdeaadf9b',
+    (452, 'finish'): '1ef64bf8fd7c4a6ccd18c8686d303f81fd00538e956ae4e6ee8637a8b37d4181',
+    (452, 'start'): '6df79b047f3ba25f146111668d05de6922b92b6972816df08ab06e9cddbfabbc',
+    (573, 'finish'): 'd4194aacbdf3e2b293d78862c203263d58fc85f829718a922a0d0a2a240ea859',
+    (703, 'name'): '4f9fdfdd304b0cd3a3a0e29f8fe3e00e1e8bb4886da945e54ab5ad33626ff909',
+    (703, 'start'): '14165aa5c87f8f4343acdd120fa9b5a6e60f0b89843bd5ca2b9bbac4626e4238',
+}
+
+
 def build_quests(texts, rows):
     index = QuestIndex(texts)
     out, unverified = {}, {}
@@ -1304,6 +1358,18 @@ def build_quests(texts, rows):
             continue
         own = frozenset(row.get("own_texts") or ())
         matched = row
+        reviewed = set()
+        for key in own:
+            approved = REVIEWED_LIVE_TEXTS.get((qtype, key))
+            if approved is None:
+                continue
+            if hashlib.sha256((row.get(key) or '').encode('utf-8')).hexdigest() != approved:
+                raise SystemExit('quest %d: unreviewed live %s' % (qtype, key))
+            ident = VERIFIED[qtype][QUEST_KEYS.index(key)]
+            if ident is None or ident not in texts:
+                raise SystemExit('quest %d: missing original %s' % (qtype, key))
+            matched = dict(matched, **{key: texts[ident]})
+            reviewed.add(key)
         cinema_finish = qtype in (215, 218) and 'finish' in own
         if cinema_finish:
             # Match the unchanged archive, while the live row owns only the
@@ -1343,6 +1409,8 @@ def build_quests(texts, rows):
                              % (qtype, VERIFIED[qtype], ids))
         for key, i in zip(QUEST_KEYS, ids):
             original = texts[i] if i is not None else ""
+            if key in reviewed:
+                continue
             if cinema_finish and key == 'finish':
                 if row[key] != original.replace(*CINEMA_FINISH_REPLACEMENT):
                     raise SystemExit('quest %d: unreviewed syringe finish' % qtype)

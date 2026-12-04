@@ -45,6 +45,14 @@ class BlueprintLevels(unittest.TestCase):
             city = recipe['key'].split(':')[1]
             generated = service(dict(name=city, band=bands[city]), dict(craft=recipe))
             with self.subTest(quest=row['type']):
+                if recipe['family'] == 'salvage':
+                    # The bench still has its native weapon band; veterans may
+                    # recycle a weaker caravan gun after learning Recycling.
+                    self.assertEqual((row['level'], row.get('max_level')), (0, None))
+                    self.assertEqual(row.get('requires_spec'), ['recycling'])
+                    self.assertEqual(len(recipe['levels']), 2)
+                    self.assertLessEqual(*recipe['levels'])
+                    continue
                 self.assertEqual((row['level'], row['max_level']), (generated['level'], generated['max_level']))
                 if recipe['family'] not in ('upgrade', 'knife', 'decode'):
                     continue

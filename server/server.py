@@ -22,6 +22,7 @@ import os
 import random
 import re
 import signal
+import sys
 import time
 
 import errlog
@@ -41,7 +42,11 @@ import clan_admin
 import clans
 import combat
 import craft
+import disconnected
 import encounters
+import caravans
+import transmutation
+import ufo_quests
 import device_guard
 import eden
 import eden_map
@@ -53,6 +58,7 @@ import inventory
 import items
 import keepsakes
 import mail
+import maghrib_tokens
 import mobs
 import movement
 import names
@@ -75,6 +81,7 @@ import travel
 import trophies
 import upgrader
 import world
+import weapon_durability_migration
 import location_entry
 from training import api as training_ground
 from protocol import BigUInt, FrameReader, RawList, decode, frame, Str
@@ -85,18 +92,21 @@ PORT = int(os.environ.get("LAVA_PORT", "9775"))
 # that drops NET_BIND_SERVICE cannot have it at all, and 0 turns the second
 # listener off outright: the policy is also answered inline on the game port.
 POLICY_PORT = int(os.environ.get("LAVA_POLICY_PORT", "843"))
-COMBAT_LINGER = float(os.environ.get("LAVA_COMBAT_LINGER", "900"))
+COMBAT_LINGER = float(os.environ.get("LAVA_COMBAT_LINGER", "180"))
 if not math.isfinite(COMBAT_LINGER) or COMBAT_LINGER < 0:
     raise ValueError("LAVA_COMBAT_LINGER must be finite and nonnegative")
+# Retain the existing test/deployment opt-out and shortened test deadlines;
+# an old fifteen-minute override must not extend the new ordinary deadline.
+COMBAT_LINGER = min(COMBAT_LINGER, disconnected.NORMAL_DURATION)
 
 # /goto, /give and /money in chat. Off unless a test run turns them on: they
 # are the admin panel's business now, and on a server other people are on
 # they would be a purse and an armoury for anyone who can type.
 CHEATS = os.environ.get("LAVA_CHEATS", "").strip().lower() not in (
     "", "0", "no", "off", "false")
-# What an admin's gift of a premium thing comes back as, in the chat and in
-# the panel's log (Session.admin_give, apply_admin_action): (P) is out of the
-# game, for an admin too (the owner's cut of (P), 2026-09-30).
+# What an admin's gift of an unreleased premium model comes back as in
+# chat and in the panel log. Explicitly restored residence rewards follow
+# the same model allowlist as ordinary quest issuance.
 PREMIUM_REFUSED = "предмет %d — (P), выведен из игры, не выдаётся"
 # And of a thing the owner took out by name (items.retired, data/retired.json
 # items: Steyr TMP and Chang Feng, «убери их из игры», 2026-10-14), its name
@@ -366,6 +376,7 @@ ROOMS = rooms.Rooms(MOB_TYPES)
 GMAP = rooms.GlobalMapRoom(VIEW_RADIUS)
 # The wasteland's packs, met while walking the map (encounters.py).
 ENCOUNTERS = encounters.Encounters(ROOMS)
+CARAVANS = caravans.Caravans(ROOMS, STORE)
 ONLINE = rooms.Directory()
 # Parties outlive the sockets of their members (party.py), so they are
 # kept here and not on the sessions.
@@ -526,6 +537,7 @@ class Session:
         self.arrival = None
         # a leg in flight: (start time, from x, from y, vx, vy)
         self.leg = None
+        self._map_leg_end = None  # accepted terrain-clipped endpoint of this leg
         # the player id being run down on the map, and the timer that keeps
         # re-aiming at them: the global map's "перехват".
         self.chase = None
@@ -851,14 +863,29 @@ class Session:
 
     def should_linger(self):
         """Dangerous ground, excluding the mines and training ranges."""
-        return (COMBAT_LINGER > 0 and self.room is not None
-                and self.loc.war and not self.combat.dead and not self.on_map
+        return (COMBAT_LINGER > 0 and self.char_id and not self.combat.dead
+                and (self.on_map or self.loc.war
                 and self.loc.id not in production.ORE_ROCKS
                 and self.loc.id not in {626, 628, 629, 630}  # quarry pits
-                and self.loc.id not in world.SHOOT_OVER)
+                and self.loc.id not in world.SHOOT_OVER
+                and self.training_ground is None))
+
+    def presence_in_combat(self):
+        """Only this actor's fight, including pursuers and its own PvP duels."""
+        fighter, room = self.combat, self.room
+        if fighter.dead or room is None or self not in room.players:
+            return False
+        if fighter.in_combat():
+            return True
+        rc = fighter.rc
+        if any(m.alive and m.target is fighter for m in rc.mobs.values()):
+            return True
+        return any(not other.dead and other.sess in room.players
+                   for other in fighter.duels)
 
     def expire_linger(self):
-        self.close(force=True)
+        if self.linger is not None:
+            self.linger.finish()
 
     def close(self, force=False):
         """Put the character away and drop the connection.
@@ -869,17 +896,30 @@ class Session:
         lingering body on timeout, death, kick or server shutdown.
         """
         training_ground.cancel_entry(self)
-        if getattr(self, 'training_ground', None) is not None:
+        was_training = getattr(self, 'training_ground', None) is not None
+        if was_training:
             training_ground.suspend(self)
+            force = True
         if self.closed and (not force or self.linger is None):
             return
+        retain = not force and not self.closed and self.should_linger()
+        started = asyncio.get_running_loop().time() if retain else None
+        # Freeze before any persistence work, not at the end of a route or
+        # after a potentially slow database write of paused effect time.
+        if self.on_map:
+            self.gx, self.gy = self.current_pos()
+            self.cancel_travel()
+        elif self.walk is not None:
+            self.pos = self.live_cell()
+            if retain and self.room is not None:
+                self.room.broadcast(("userMove", dict(
+                    id=self.pid, path=[self.pos, self.pos])), exclude=self)
         active = getattr(self, 'effects', None)
         if active is not None:
             active.pause()
-        if not force and not self.closed and self.should_linger():
+        if retain:
             self.closed = True
-            self.linger = asyncio.get_running_loop().call_later(
-                COMBAT_LINGER, self.expire_linger)
+            self.linger = disconnected.Presence(self, COMBAT_LINGER, started=started)
             try:
                 self.barter.close()
                 self.cancel_travel()
@@ -887,22 +927,27 @@ class Session:
                 self.cancel_way()
                 self.inv.close()
                 self.upgrader.left()
-                self.combat.close()
-                if self.walk is not None:
-                    self.pos = self.live_cell()
-                    # LocWalker.startMove needs two cells. A zero-length
-                    # leg stops observers without breakMv, which would
-                    # remove their own pending move acknowledgement.
-                    self.room.broadcast(("userMove", dict(
-                        id=self.pid, path=[self.pos, self.pos])))
+                self.combat.close(preserve_interception=True)
                 PARTIES.disconnected(self)
                 CLANS.offline(self)
                 broadcast_online_count()
+                if self.on_map:
+                    GMAP.moved(self)
+                    self.update_chasers()
+                elif self.room is None:
+                    # A disconnect during loading still produces a real,
+                    # safely placed target without waiting for client lenter.
+                    self.cmd_lenter({})
                 self.save_place()
                 self.char.save(STORE)
+            except Exception:
+                log.exception('could not retain disconnected character %s', self.char_id)
+                self._failed_location_entry = True
+                self.close(force=True)
             finally:
                 self.writer.close()
-            log.info("  ..    %s remains for %s seconds", self.nick, COMBAT_LINGER)
+            log.info("  ..    %s disconnected: ordinary %s seconds, maximum %s",
+                     self.nick, COMBAT_LINGER, disconnected.MAX_DURATION)
             return
         if self.linger is not None:
             self.linger.cancel()
@@ -1004,9 +1049,19 @@ class Session:
         self.cancel_way()
         if self.room is not None:
             self.combat.left()
+            manager = getattr(self.room, 'caravans', None)
+            if manager is not None and len(self.room.players) == 1 and self.room.combat is not None:
+                # Retry an uncommitted death before saving surviving actors.
+                rc = self.room.combat
+                for mob in list(rc.mobs.values()):
+                    if manager.is_actor(mob) and not mob.alive:
+                        combat.RoomCombat.materialize_loot(rc, mob)
+                manager.save_room(rc)
             self.room.leave(self)
             self.room = None
         ENCOUNTERS.left(self)
+        if self.on_map:
+            CARAVANS.begin_visit(self)
 
     def load_character(self, char_id):
         """Bring the selected character's numbers into memory.
@@ -1023,12 +1078,15 @@ class Session:
             (char_id, magazine_migration.BIZON_DAMAGE_CLIP_A, magazine_migration.CAPACITY)).fetchall()]
         magazine_migration.normalize(STORE, char_id, legacy_guns)
         quests.recover_cinema(STORE, char_id)
+        quests.recover_water_stone(STORE, char_id)
+        quests.recover_lost_intermediates(STORE, char_id)
         # Anything worn in a slot it does not fit (a row from before the
         # slot_type fix) goes back to the bag before the gear is counted,
         # and so does anything above the character's level (the level rule).
         self.inv.normalize_hand_valentines()
         self.inv.normalize_eden_tickets()
         self.inv.unfit_to_bag()
+        self.inv.normalize_transmutation_figures()
         # Eligibility uses the same effective skills as the character card.
         # Recount after removals until no dependent weapon remains equipped.
         self.inv.refresh_gear(push=False)
@@ -1071,16 +1129,19 @@ class Session:
 
     def expire_residence(self):
         self.residence_timer = None
-        if self.closed or not self.char_id:
+        if not self.char_id or (self.closed and getattr(self, "linger", None) is None):
             return
         ch = self.character()
         retries = getattr(self, "residence_retries", 0)
         if ch.premium_level() and not retries:
             self.schedule_residence()
             return
-        if not ch.premium and not retries:
-            return
         try:
+            # Entitlement is already expired by the server clock even when the
+            # conditional status write must be retried. Remove cached P bonuses
+            # first; attacks and armour also check the same live entitlement.
+            if not ch.premium_level():
+                self.inv.refresh_gear()
             changed = None
             if ch.premium:
                 with storage.atomic(STORE.db):
@@ -1102,6 +1163,9 @@ class Session:
                 ch.premium, ch.premium_until = current["premium"],current["premium_until"]
                 if ch.premium_level():
                     self.schedule_residence()
+            if not ch.premium_level():
+                self.inv.residence_to_bag()
+            self.inv.refresh_gear()
             self._quest_status_snapshot = None
             self.push_money()
             self.push_stats(attribs=set(), skills=set(), specs=set())
@@ -1365,6 +1429,9 @@ class Session:
                         old.effective_ip = self.effective_ip
                         old.device_id = self.device_id
                         old.closed = False
+                        # Reattach the absolute status deadline as well as the
+                        # transport; a retained body never gains extra P time.
+                        old.schedule_residence()
                         old.resume_loading = True
                         old.online_counter = self.online_counter
                         old.online_names = self.online_names
@@ -1374,8 +1441,16 @@ class Session:
                         PARTIES.online(old)
                         CLANS.online(old)
                         broadcast_online_count()
-                        old.send("lcall", id=old.loc.id, ws=int(old.room.ws),
-                                 ie=0, g_id=travel.geo_id(old.loc, old.gx, old.gy))
+                        if not old.on_map and old.enforce_base_capture_entry():
+                            return
+                        if old.on_map:
+                            old.resume_loading = False
+                            old.send('gmap', x=old.gx, y=old.gy, v_rad=VIEW_RADIUS)
+                            old.send_marks()
+                            GMAP.enter(old, resumed=True)
+                        else:
+                            old.send("lcall", id=old.loc.id, ws=int(old.room.ws),
+                                     ie=0, g_id=travel.geo_id(old.loc, old.gx, old.gy))
                         return
                 self.active = c
                 self.char_id = c["id"]
@@ -1517,6 +1592,30 @@ class Session:
         self.enter_location()
 
     # --- world -----------------------------------------------------------
+    def enforce_base_capture_entry(self):
+        if not self.char_id or self.loc is None:
+            return False
+        limit = holdings.capture_entry_limit(STORE, self.loc.id)
+        if limit is None or self.skill_level() <= limit:
+            return False
+        self.leave_base_capture()
+        return True
+
+    def leave_base_capture(self):
+        """Forced native map return; capture eviction cannot wait for combat."""
+        base = holdings.base_for(self.loc.id)
+        self._global_entry = None
+        self.resume_loading = False
+        self.on_map = True
+        self.cancel_travel()
+        self.leave_room()
+        self.gx, self.gy = world.cell_of(base.loc)
+        self.send("gmap", x=self.gx, y=self.gy, v_rad=VIEW_RADIUS)
+        self.send_marks()
+        GMAP.enter(self)
+        self.save_place()
+        self.answer("Во время захвата базы вход для персонажей выше 12-го уровня закрыт, пока хозяин не побеждён.")
+
     def enter_location(self, *, global_entry=None, reason='travel'):
         # Only an explicit map arrival carries its fractional entry point.
         # Doors, quests and resurrection keep their own placement rules.
@@ -1542,12 +1641,16 @@ class Session:
             broadcast_online_count()
         # A party member back on a socket: the others hear "в сети" and
         # this client gets the roster. A no-op on every later lcall.
-        PARTIES.online(self)
+        if not self.closed:
+            PARTIES.online(self)
         # The same for a clan: the client's own fellow, a member's standings,
         # "online" to the roster holders. Also once a session.
-        CLANS.online(self)
+        if not self.closed:
+            CLANS.online(self)
+        if self.enforce_base_capture_entry():
+            return
         # Check the linked range once per selected character, not per move/map.
-        if self.training_resume_char != self.char_id:
+        if not self.closed and self.training_resume_char != self.char_id:
             # One attempt per selected character/session, including a failed
             # restore. Ordinary location changes must not retry a broken save.
             self.training_resume_char = self.char_id
@@ -1568,6 +1671,10 @@ class Session:
         self.send("lcall", id=self.loc.id,
                   ws=int(ROOMS.get(self.room_key()).ws),
                   ie=0, g_id=travel.geo_id(self.loc, self.gx, self.gy))
+        if self.closed and self.linger is not None:
+            self.linger.entered()
+            if self.linger is not None:
+                self.cmd_lenter({})
 
     def keep_lent(self):
         """Take back what a quest lent to be used in certain places only
@@ -1629,6 +1736,8 @@ class Session:
         the failure path only.
         """
         self._quest_status_snapshot = None
+        if not self.on_map and self.enforce_base_capture_entry():
+            return
         if self.on_map and getattr(self, 'eden_sentence', None):
             self.send('cmdAck', res=RES_NO_WAY)
             return
@@ -1636,6 +1745,12 @@ class Session:
             # Not a player: nothing to put in a room. The refusal is the one
             # case where lenter is acknowledged (see above).
             self.send("cmdAck", res=1)
+            return
+        if (not self.resume_loading and self.room is not None
+                and self in self.room.players):
+            # A repeated load acknowledgement does not enter a second time.
+            # No lenter frame: the client's already accepted LocGen is gone.
+            self.combat.resend_room(resumed=True)
             return
         # aspd is the action-point gain per 600ms tick, amax the ceiling:
         # APManager.setAP takes both from here and nowhere else. The ceiling
@@ -1645,6 +1760,9 @@ class Session:
         # entered() below fills the initial pool to it.
         if not self.resume_loading:
             destination = ROOMS.get(self.room_key())
+            # Quest-controlled inhabitants must exist before a safe entry
+            # cell is chosen and its authoritative lenter position is sent.
+            transmutation.prepare_visit(self, STORE, destination)
             combat.room_combat(destination, STORE).keep_hours()
             pending = getattr(self, '_global_entry', None)
             if pending and pending[:3] == (self.loc.id, self.gx, self.gy):
@@ -1652,7 +1770,7 @@ class Session:
                 # and its escape route against actors that arrived meanwhile.
                 try:
                     self.pos = location_entry.choose(self.loc, *pending[3:],
-                        occupied=movement.get(destination).occupied(exclude=self),
+                        occupied=self.entry_occupancy(destination),
                         near_exits=location_entry.has_combat_mobs(destination))
                 except location_entry.NoSafeEntry:
                     # lcall has already replaced the client's old location.
@@ -1677,6 +1795,8 @@ class Session:
             self.combat.resend_room(resumed=True)
         else:
             self.enter_room()
+            if self.on_map:
+                return
         self.save_place()
         # A member's client asks for its roster now that it stands in a
         # location; one that has stopped listening is told to reload.
@@ -1700,7 +1820,8 @@ class Session:
         room of the pack that waylaid the player here (encounters.py)."""
         if eden.inside(self.loc):
             return travel.room_key(self.loc, self.gx, self.gy)
-        return ENCOUNTERS.room_key(self) or travel.room_key(self.loc, self.gx, self.gy)
+        return (transmutation.room_key(self) or ENCOUNTERS.room_key(self)
+                or travel.room_key(self.loc, self.gx, self.gy))
 
     def enter_room(self):
         """Join the location as a room: its inhabitants and other players
@@ -1708,10 +1829,13 @@ class Session:
         type ids come straight out of the location file; only behaviour was
         stripped. See rooms.Room.snapshot_for for the frame order."""
         self.room = ROOMS.get(self.room_key())
+        transmutation.prepare_visit(self, STORE)
         # Bosses keep the clock, not the room's company: one whose hour came
         # or went while nobody stood here arrives or leaves now, before the
         # snapshot shows the newcomer who is in (combat.RoomCombat.keep_hours).
         self.combat.rc.keep_hours()
+        if self.enforce_base_capture_entry():
+            return
         self.room.enter(self)
         self.combat.entered()
         # PlayerRegister keeps existing player entities between visits and
@@ -1923,7 +2047,7 @@ class Session:
             combat.room_combat(room, STORE).keep_hours()
             try:
                 pos = location_entry.choose(loc, x, y,
-                    occupied=movement.get(room).occupied(exclude=self),
+                    occupied=self.entry_occupancy(room),
                     near_exits=location_entry.has_combat_mobs(room))
             except location_entry.NoSafeEntry:
                 if acknowledge:
@@ -1951,7 +2075,15 @@ class Session:
         self.enter_location(global_entry=pending)
         return True
 
-    def go_to(self, loc_id, *, reason='travel'):
+    def entry_occupancy(self, room):
+        """Disconnected arrivals cannot overlap even peaceful players/loaders."""
+        occupied = movement.get(room).occupied(exclude=None if self.closed else self)
+        if self.closed:
+            occupied.update(s.pos for s in ONLINE if s is not self
+                            and not s.on_map and s.room_key() == room.key)
+        return occupied
+
+    def go_to(self, loc_id, *, reason='travel', pos=None):
         """Open a location; only the resurrection handler names death_respawn."""
         if prison_armbands.prison_of(loc_id):
             why = prison_armbands.entry_error(loc_id, self.skill_level(), self.loc.id)
@@ -1959,7 +2091,7 @@ class Session:
                 self.say(why)
                 return
         self.loc = world.location(loc_id)
-        self.pos = self.loc.entry_cell()
+        self.pos = self.loc.entry_cell() if pos is None else pos
         self.enter_location(reason=reason)
 
     def meet(self, loc_id, pos, gx, gy):
@@ -2389,7 +2521,7 @@ class Session:
             return 'Команда доступна только в локальном тестовом комплекте.'
         if self.on_map or self.room is None or self.loc.id != quests.LABORANT_LOC:
             return 'Войдите в центр Абу-Хамеда: /goto 128.'
-        day = self.day_start()
+        day = quests.laborant_cycle()
         with storage.atomic(STORE.db):
             if not STORE.lock_quest_character(self.char_id, clan_first=True):
                 return 'Персонаж недоступен; повторите после входа.'
@@ -2409,7 +2541,7 @@ class Session:
             return "Команда доступна только в локальном тестовом комплекте."
         base = holdings.base_for(self.loc.id)
         if base is None or self.loc.id != base.loc:
-            return "Войдите на поверхность клановой базы: /goto 1442 или /goto 118."
+            return "Войдите на поверхность клановой базы: /goto 1444, /goto 1442 или /goto 118."
         rc = self.room.combat
         due = rc.boss_slots(bosses.clock())
         if not any(slot is not None for slot in due.values()):
@@ -2744,7 +2876,9 @@ class Session:
         then уход от врага по локациям) -- and in the Nubian valley they
         cannot, which this does not overrule either.
         """
-        if eden.confined(self) or eden.confined(other) or eden_map.inside_cell(ox, oy):
+        if (self.closed or not self.on_map or not other.on_map
+                or other.closed and other.linger is None
+                or eden.confined(self) or eden.confined(other) or eden_map.inside_cell(ox, oy)):
             self.stop_chase()
             return
         gx, gy = math.floor(ox), math.floor(oy)
@@ -2768,16 +2902,24 @@ class Session:
         other.say("%s настиг вас." % self.nick)
         # The pursuer goes in first, so the cell is resolved from the
         # position that was just confirmed to both clients.
-        self.enter_cell(oriented=False)
-        if other.on_map and not other.closed:
+        if not self.enter_cell(oriented=False):
+            return
+        if other.on_map and (not other.closed or other.linger is not None):
             other.cancel_travel()
             other.gx, other.gy = self.gx, self.gy
             other.on_map = False
             GMAP.leave(other)
-            other.go_to(self.loc.id)
             if positions is not None:
-                self.pos, other.pos = positions
-            combat.prepare_interception(self.combat, other.combat)
+                self.pos = positions[0]
+            try:
+                other.go_to(self.loc.id, pos=positions[1] if positions is not None else None)
+            except Exception:
+                if other.closed and other.linger is not None:
+                    other._failed_location_entry = True
+                    other.expire_linger()
+                raise
+            if not other.closed or other.linger is not None:
+                combat.prepare_interception(self.combat, other.combat)
 
     def stop_chase(self):
         if self.chase_timer is not None:
@@ -2799,10 +2941,12 @@ class Session:
             self.gx, self.gy = self.current_pos()
         self.stop_chase()
         ENCOUNTERS.disarm(self)
+        CARAVANS.disarm(self)
         if self.arrival:
             self.arrival.cancel()
             self.arrival = None
         self.leg = None
+        self._map_leg_end = None
         self._eden_leg_end = None
 
     def cmd_moveTo(self, p):
@@ -2814,9 +2958,9 @@ class Session:
     def move_on_map(self, p):
         """dx and dy are hundredths of a cell, measured from where we stand.
 
-        moveAck only sets a velocity; the client extrapolates from its own
-        position and never asks again, so arrival has to be timed here and
-        confirmed with a userMove carrying zero speed.
+        Native clients only read moveAck velocity. Updated clients also use
+        its authoritative origin/endpoint to bound the same interpolation.
+        Arrival still uses the original userMove carrying zero speed.
 
         The ground is the server's to keep: the client walks wherever it is
         pointed and asks nothing, so a leg that runs into the lake or off the
@@ -2831,16 +2975,33 @@ class Session:
             return
         # Any ordinary order gives up the pursuit: the player pointed
         # somewhere else, and that is an answer.
+        target = None
+        try:
+            if "tx" in p or "ty" in p:
+                target = float(p["tx"]), float(p["ty"])
+                if not all(math.isfinite(value) for value in target):
+                    return
+                dx, dy = 0, 0
+            else:
+                dx, dy = float(p.get("dx", 0)) / 100.0, float(p.get("dy", 0)) / 100.0
+                if not math.isfinite(dx) or not math.isfinite(dy):
+                    return
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return
         self.stop_chase()
-        self.step_on_map(float(p.get("dx", 0)) / 100.0,
-                         float(p.get("dy", 0)) / 100.0)
+        if target is None:
+            self.step_on_map(dx, dy)
+        else:
+            self.step_on_map(dx, dy, destination=target)
 
-    def step_on_map(self, dx, dy):
-        """Lay one leg from where we stand, dx and dy in whole cells."""
+    def step_on_map(self, dx, dy, *, destination=None):
+        """Lay one leg; optional absolute targets avoid latency shifting a click."""
         # Offsets are measured from where the player is standing right now, and
         # the client has been extrapolating since the last moveAck, so a stale
         # origin here sends them somewhere neither side expects.
         self.gx, self.gy = self.current_pos()
+        if destination is not None:
+            dx, dy = destination[0] - self.gx, destination[1] - self.gy
         sentence = getattr(self, 'eden_sentence', None)
         if not sentence and eden_map.inside_cell(self.gx, self.gy):
             self.go_home()
@@ -2877,16 +3038,20 @@ class Session:
         # it stops it (world.md 4: the client computes no speed of its own).
         speed = TRAVEL_SPEED * self.travel_speed()
         vx, vy = dx / dist * speed, dy / dist * speed
-        self.send("moveAck", vx=vx, vy=vy, t=0)
-
         loop = asyncio.get_running_loop()
         self.leg = (loop.time(), self.gx, self.gy, vx, vy)
+        self._map_leg_end = (tx, ty)
         self._eden_leg_end = (tx, ty) if sentence else None
         if self.arrival:
             self.arrival.cancel()
         self.arrival = loop.call_later(dist / speed, self.arrive, tx, ty)
+        # Optional bounds are ignored by native older clients. Patched clients
+        # use the same 100ms tick and cannot draw beyond this accepted leg.
+        self.send("moveAck", dx=self.gx, dy=self.gy, vx=vx, vy=vy, t=0,
+                  end_x=tx, end_y=ty)
         # A pack of the wasteland may be waiting on a cell of it.
         ENCOUNTERS.arm(self, self.gx, self.gy, tx, ty, speed)
+        CARAVANS.arm(self, self.gx, self.gy, tx, ty, speed)
         # Whoever sees us on the map gets the new vector at once, not on the
         # next heartbeat.
         GMAP.moved(self)
@@ -2898,35 +3063,34 @@ class Session:
         return transport.speed_mod(type_id) if type_id is not None else 1.0
 
     def current_pos(self):
-        """Where the player is now, matching the client's own extrapolation."""
+        """Sample a map leg without extrapolating past its accepted endpoint."""
+        sentence = self.on_map and getattr(self, 'eden_sentence', None)
         if not self.leg:
             position = self.gx, self.gy
         else:
             started, sx, sy, vx, vy = self.leg
-            dt = asyncio.get_running_loop().time() - started
-            if self.on_map and getattr(self, 'eden_sentence', None):
-                dt = max(0, dt)
+            dt = max(0, asyncio.get_running_loop().time() - started)
+            end = getattr(self, '_map_leg_end', None)
+            if end is None and sentence:
                 end = getattr(self, '_eden_leg_end', None)
-                if end is None:
-                    # A legacy leg has no saved endpoint. Traversing its ray
-                    # still stops at the first closed edge, even if a delayed
-                    # callback would extrapolate across a concave gap.
-                    return eden_map.walk(sx, sy, vx * dt, vy * dt, self.loc.id)
+            if end is not None:
                 speed = math.hypot(vx, vy)
                 duration = math.hypot(end[0] - sx, end[1] - sy) / speed if speed else 0
                 if dt >= duration:
-                    # The event loop can process a command before an overdue
-                    # arrival callback. Never overshoot then clamp back to the
-                    # source scene (or jump through a closed gap to open land).
-                    return eden_map.clamp(*end, self.loc.id)
-            position = sx + vx * dt, sy + vy * dt
-        if self.on_map and getattr(self, 'eden_sentence', None):
-            return eden_map.clamp(*position, self.loc.id)
-        return position
-
+                    position = end
+                else:
+                    position = sx + vx * dt, sy + vy * dt
+            elif sentence:
+                # Legacy saved/test legs have no endpoint. Their ray still
+                # stops at the first closed edge of the confined region.
+                return eden_map.walk(sx, sy, vx * dt, vy * dt, self.loc.id)
+            else:
+                position = sx + vx * dt, sy + vy * dt
+        return eden_map.clamp(*position, self.loc.id) if sentence else position
     def arrive(self, tx, ty):
         self.arrival = None
         self.leg = None
+        self._map_leg_end = None
         self._eden_leg_end = None
         if getattr(self, 'eden_sentence', None):
             tx, ty = eden_map.clamp(tx, ty, self.loc.id)
@@ -3097,7 +3261,7 @@ class Session:
         # every remaining q_idx; the live take/hand-in checks also remain.
         if (params['give_quests']
                 and all(t in quests.CLAN_BASE_ENTRIES for t in params['give_quests'])
-                and not self.base_entry_allowed(quests.get(params['give_quests'][0]))):
+                and not any(self.base_entry_allowed(quests.get(t)) for t in params['give_quests'])):
             params['give_quests'] = []
             params['take_quests'] = [t for t in params['take_quests']
                                      if t not in quests.CLAN_BASE_ENTRIES]
@@ -3110,7 +3274,7 @@ class Session:
             # or set seller sells its city's band (shop_bands.py), and one
             # type stands in several cities; inventory.TradeSession keeps the
             # same place for the purchase.
-            params.update(can_trade=1, can_repair=1,
+            params.update(can_trade=1, can_repair=int(type_id != ufo_quests.MASTER),
                           type_list=items.stock_for(type_id, self.room.loc.id),
                           bg_objects=[], bg_obj_rep_req=[],
                           # One source, not two: the client draws prices
@@ -3638,6 +3802,29 @@ class Session:
                     and loc is not None and travel.quest_way(loc, quest.type) is not None
                     and holdings.paid_base_for(STORE, loc.id, self.char_id) is not None)
 
+    def bar_entry_allowed(self, quest):
+        """Bar entry/vouchers need a current resident; the exit stays free.
+
+        Read persisted status for these services only. A stale session or an
+        expiring status cannot authorize a later hand-in or held passage.
+        """
+        if quest.type != quests.BAR_ENTRY and quest.type not in quests.BAR_RESIDENT_SERVICES:
+            return True
+        loc = getattr(self, "loc", None)
+        target = quests.BAR_STREET if quest.type == quests.BAR_ENTRY else quests.BAR_LOCATION
+        if loc is None or loc.id != target or not self.char_id:
+            return False
+        row = STORE.character(self.char_id)
+        allowed = bool(row and row["premium"] in (residence.REGISTRATION, residence.PERMIT)
+                       and (row["premium_until"] is None or row["premium_until"] > time.time()))
+        if allowed and quest.type == quests.BAR_VOUCHER_ISSUE:
+            # Old voucher holders redeem theirs; status renewal never creates
+            # another entitlement, even after the paid voucher was removed.
+            owned = quests.recovery_owned_counts(STORE, self.char_id, (quests.BAR_VOUCHER,))
+            return (owned is not None and not owned[quests.BAR_VOUCHER]
+                    and not STORE.quest_done(self.char_id, quests.BAR_VOUCHER_PAYOUT))
+        return allowed
+
     def quest_available(self, quest, state=None):
         """Whether this player may take or carry the quest right now.
 
@@ -3674,9 +3861,26 @@ class Session:
         does keep_lent taking all of it back away from its stay_in): a
         lesson dropped by mistake is the player's to take again at once.
         """
+        if quest.type in ufo_quests.QUESTS and not ufo_quests.available(self, quest, STORE):
+            return False
+        if quest.type == transmutation.EXCAVATION and not transmutation.available(self):
+            return False
+        if quest.type in quests.BOER_RECOVERY_SERVICES and (not self.char_id
+                or quests.boer_recovery_plan(
+                    STORE, self.char_id, quest.type, self.inv.bag_pieces()) is None):
+            return False
+        if quest.type == 224:
+            legacy = maghrib_tokens.LEGACY_QUEST
+            # This is a compatibility version of the same one-off, not a
+            # mutually exclusive story branch that feeds() may reopen.
+            if ((legacy in state.active or state.done(legacy)) if state is not None else
+                    (STORE.has_quest(self.char_id, legacy) or STORE.quest_done(self.char_id, legacy))):
+                return False
         if not eden.allowed(self, quest):
             return False
         if not self.base_entry_allowed(quest):
+            return False
+        if not self.bar_entry_allowed(quest):
             return False
         if (quest.type in quests.CLAN_BASE_EXITS
                 and (getattr(self, 'loc', None) is None
@@ -3698,8 +3902,10 @@ class Session:
             return False
         if quest.type in quests.LABORANT_QUESTS:
             loc = getattr(self, "loc", None)
+            lab_now = bosses.clock()
+            lab_cycle = quests.laborant_cycle(lab_now)
             if (loc is None or loc.id != quests.LABORANT_LOC
-                    or not quests.laborant_available(STORE, self.day_start())):
+                    or not quests.laborant_available(STORE, lab_cycle, now=lab_now)):
                 return False
         carried = bool(self.char_id) and (quest.type in state.active if state is not None
                                         else STORE.has_quest(self.char_id, quest.type))
@@ -3725,6 +3931,8 @@ class Session:
         if gold_site is not None and holdings.gold_refusal(
                 STORE, gold_site, self.char_id, self.day_start()) is not None:
             return False
+        if not quest.prerequisites_met(done, carried=carried):
+            return False
         if carried:
             return True
         # A craftsman's step (setcraft.py) only for the piece in the bag.
@@ -3743,9 +3951,16 @@ class Session:
                        else STORE.lent_at(self.char_id, quest.type))
             if lent_at is not None and lent_at >= self.day_start():
                 return False
-        if quest.per_day and quest.done_for_today(state.today(quest.type) if state is not None
-                else STORE.quests_done_since(self.char_id, self.day_start(), [quest.type])):
-            return False
+        if quest.per_day:
+            if quest.type == quests.LABORANT_DETAIL:
+                last = state.last(quest.type) if state is not None else None
+                count = (int(last is not None and last >= lab_cycle) if state is not None
+                         else STORE.quests_done_since(self.char_id, lab_cycle, [quest.type]))
+            else:
+                count = (state.today(quest.type) if state is not None
+                         else STORE.quests_done_since(self.char_id, self.day_start(), [quest.type]))
+            if quest.done_for_today(count):
+                return False
         # A plant's line resting after its cycle (quests: cooldown).
         if quest.cooldown:
             since = int(time.time()) - quest.cooldown
@@ -3759,7 +3974,7 @@ class Session:
         excluded = self.excluded(quest, state) if state is not None else self.excluded(quest)
         if excluded:
             return False
-        return quest.prerequisites_met(done)
+        return True
 
     def excluded(self, quest, state=None):
         """Whether the other branch keeps this quest from this character
@@ -3965,6 +4180,15 @@ class Session:
         entry = self.room.npc(int(npc_id or 0)) if self.room is not None else None
         return entry[1] if entry else None
 
+    def quest_npc_reachable(self, npc_id):
+        """Quest mutations require the native contact cell, not a walk's endpoint."""
+        entry = self.room.npc(int(npc_id or 0)) if self.room is not None else None
+        if (entry and not self.on_map and progression.within_reach(
+                self.live_cell(), entry[0], self.loc.width, self.loc.height)):
+            return True
+        self.send("cmdAck", res=progression.ERR_TOO_FAR)
+        return False
+
     def cmd_q_status(self, p):
         """Availability of one type, asked once per type per NPC visit.
 
@@ -4097,8 +4321,33 @@ class Session:
                 self.hand_in_way(*way)
         return True
 
+    def recover_water_stone(self):
+        restored = quests.recover_water_stone(STORE, self.char_id)
+        if restored:
+            for row in self.inv.rows():
+                if row['type_id'] in restored:
+                    self.inv.push_status(row, 1)
+                    self.inv.push_di(row)
+            self.count_bag()
+
+    def recover_lost_intermediates(self, consumer):
+        restored = quests.recover_lost_intermediates(STORE, self.char_id, consumer)
+        if restored:
+            for row in self.inv.rows():
+                if row['type_id'] in restored:
+                    self.inv.push_status(row, 1)
+                    self.inv.push_di(row)
+            self.count_bag()
+
     def cmd_q_st(self, p):
-        self.quest_write(self.take_quest, p)
+        had_transmutation = bool(self.char_id and STORE.has_quest(
+            self.char_id, transmutation.TRANSMUTATION))
+        try:
+            self.quest_write(self.take_quest, p)
+        finally:
+            # Accepted quest state survives a lost ACK. The new scene must
+            # still leave its old membership and activate on the next lenter.
+            transmutation.refresh_after_take(self, STORE, had_transmutation)
 
     def take_quest(self, p):
         """Take a quest: q_idx is a position in the NPC's give_quests, not a type.
@@ -4120,6 +4369,12 @@ class Session:
             self.send("cmdAck", res=RES_NO_SUCH)
             return
         quest = quests.get(offered[idx])
+        if not self.quest_npc_reachable(p.get("mob")):
+            return
+        if quest.type in quests.RECOVERABLE_CONSUMERS:
+            self.recover_lost_intermediates(quest.type)
+        if quest.type == 574:
+            self.recover_water_stone()
         if quest.type == 216:
             restored = quests.recover_cinema(STORE, self.char_id, at_loc=self.loc.id)
             for row in self.inv.rows():
@@ -4224,8 +4479,29 @@ class Session:
                    and row["type"] in quests.LABORANT_RECIPES)
         lab_access = bool(row and row["char_id"] == self.char_id
                           and row["type"] in quests.LABORANT_QUESTS)
-        committed = self.quest_write(self.hand_in_quest, p,
-                                    clan_first=base is not None or gold_site is not None or lab_access)
+        astro_room = (self.room if row and row["char_id"] == self.char_id
+                      and row["type"] == transmutation.EXCAVATION else None)
+        gold_room = self.room if gold_site is not None else None
+        try:
+            committed = self.quest_write(self.hand_in_quest, p,
+                                        clan_first=base is not None or gold_site is not None or lab_access)
+        finally:
+            failed_delivery = sys.exc_info()[0] is not None
+            # Reconcile durable shared state even when post-COMMIT ACK delivery
+            # fails or the sender disconnects. Rollback keeps the site visible.
+            manager = getattr(astro_room, 'caravans', None)
+            if manager is not None:
+                manager.restore_room(astro_room)
+            gold_combat = getattr(gold_room, 'combat', None)
+            if gold_combat is not None:
+                # Read durable state even if COMMIT succeeded but ACK delivery
+                # failed. Never publish a disappearance from inside a transaction.
+                try:
+                    events.keep(gold_combat)
+                except Exception:
+                    if not failed_delivery:
+                        raise
+                    log.exception("  !!    refreshing warehouse box after failed delivery")
         if committed and base is not None and STORE.quest(q_id) is None:
             # Other sessions' frames must follow COMMIT, just like the
             # payer's buffered quest ACK. No stale treasury on rollback.
@@ -4233,8 +4509,6 @@ class Session:
             held = holdings.holder(STORE, base)
             if held is not None:
                 clans.clan_treasury.tell_balance(CLANS, held["clan_id"])
-        if committed and gold_site is not None and STORE.quest(q_id) is None:
-            events.touch(gold_site.box)
         if committed and lab and STORE.quest(q_id) is None:
             events.laborant_finished(combat.room_combat(self.room, STORE))
 
@@ -4299,9 +4573,37 @@ class Session:
         if not quest or npc_type not in quest.take:
             self.send("cmdAck", res=RES_WRONG_NPC)
             return
+        if not self.quest_npc_reachable(p.get("mob")):
+            return
+        # Re-read declared chain gates under quest_write's character lock.
+        # An old active instance is not permission to skip an earlier stage.
+        if not quest.prerequisites_met(
+                lambda kind: STORE.quest_done(self.char_id, kind), carried=True):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Сначала завершите предыдущие задания этой цепочки. Задание и предметы сохранены.")
+            return
+        # Recheck the whole UFO entitlement under quest_write's character
+        # lock: an old journal is not another knife or another conversion.
+        if quest.type in ufo_quests.QUESTS:
+            why = ufo_quests.refusal(self, quest, STORE, int(p.get("mob", 0)))
+            if why:
+                self.send("cmdAck", res=RES_NOT_AVAILABLE)
+                self.answer(why)
+                return
+        # A purchase journal saved before the restored route gate is not
+        # another way around the first four-fragment map assembly.
+        if quest.type == 18480 and not quest.prerequisites_met(
+                lambda kind: STORE.quest_done(self.char_id, kind)):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Сначала соберите карту сокровищ Зубери у Камала.")
+            return
         if not self.base_entry_allowed(quest):
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             self.answer("В бункер могут входить только участники клана, оплатившего аренду этой базы.")
+            return
+        if not self.bar_entry_allowed(quest):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Для входа в бар нужна действующая прописка или ВНЖ.")
             return
         if quest.type in eden.QUESTS:
             # Both placement and sentence are checked again under the quest
@@ -4324,11 +4626,6 @@ class Session:
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             self.answer(why)
             return
-        if quest.type in residence.QUESTS:
-            entry = self.room.npc(int(p.get("mob", 0))) if self.room else None
-            if not entry or not progression.within_reach(self.pos,entry[0],self.loc.width,self.loc.height):
-                self.send("cmdAck", res=progression.ERR_TOO_FAR)
-                return
         if quests.acquisition_blocked(quest) or quest.over_cap(self.skill_level()) \
                 or quest.level > self.skill_level() \
                 or not events.quest_open(quest.type, True):
@@ -4342,16 +4639,19 @@ class Session:
                             " Старое задание можно отменить в журнале.")
             return
         if quest.type in quests.LABORANT_QUESTS:
+            lab_now = bosses.clock()
+            lab_cycle = quests.laborant_cycle(lab_now)
             npc = self.room.npc(int(p.get("mob", 0))) if self.room else None
             if (self.loc.id != quests.LABORANT_LOC
-                    or not quests.laborant_available(STORE, self.day_start())):
+                    or not quests.laborant_available(STORE, lab_cycle, now=lab_now)):
                 self.send("cmdAck", res=RES_NOT_AVAILABLE)
-                self.answer("Лаборант уже закончил сегодняшний эксперимент. Приходите после суточного сброса.")
+                self.answer("Лаборант доступен после захвата склада и до первой сборки пояса в текущем цикле."
+                            " Сброс — ежедневно в 20:00 МСК.")
                 return
             if (quest.type == quests.LABORANT_DETAIL and STORE.quests_done_since(
-                    self.char_id, self.day_start(), [quest.type])):
+                    self.char_id, lab_cycle, [quest.type])):
                 self.send("cmdAck", res=RES_NOT_AVAILABLE)
-                self.answer("Сегодняшнюю деталь оборудования вы уже получили. Приходите завтра.")
+                self.answer("Деталь этого цикла вы уже получили. Сброс — ежедневно в 20:00 МСК.")
                 return
             if not npc or not progression.within_reach(
                     self.live_cell(), npc[0], self.loc.width, self.loc.height):
@@ -4363,6 +4663,17 @@ class Session:
         if not quest.repeatable and STORE.quest_done(self.char_id, quest.type):
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             self.answer("Это задание уже выполнено этим персонажем. Повторная награда недоступна.")
+            return
+        if (quest.type == transmutation.TRANSMUTATION
+                and (self.skill_level() < transmutation.QUEST_LEVEL
+                     or not STORE.quest_done(self.char_id, transmutation.ENTRANCE))):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Трансмутация доступна с 15-го уровня после активации устройства.")
+            return
+        if (quest.type == transmutation.TRANSMUTATION and quest.done_for_today(
+                STORE.quests_done_since(self.char_id, self.day_start(), [quest.type]))):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Трансмутация доступна один раз в сутки.")
             return
         # A warehouse box's row: the hand-in asks the holders' gate again
         # (holdings.box_refusal) -- a member who took it at half past seven
@@ -4413,6 +4724,10 @@ class Session:
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             self.answer("Повязки можно сдать медикам только в своей тюрьме до конца текущего события.")
             return
+        if quest.type in quests.RECOVERABLE_CONSUMERS:
+            self.recover_lost_intermediates(quest.type)
+        if quest.type == 574:
+            self.recover_water_stone()
         progress = json.loads(row["progress_json"])
         complete = row["complete"]
         if quest.counts_bag:
@@ -4465,21 +4780,55 @@ class Session:
         if quest.rew_obj and chosen is None:
             self.send("cmdAck", res=RES_NO_SUCH)
             return
+        # Re-read route history and every store under quest_write's lock.
+        # A stale reward window must not consume another set of fragments.
+        if quest.type in (887, 888) and not quests.boer_route_open(STORE, self.char_id, chosen[0]):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Этот архив уже найден. Выберите письмо к другому оазису. Части сохранены.")
+            return
+        boer_plan = None
+        if quest.type in quests.BOER_RECOVERY_SERVICES:
+            npc = self.room.npc(int(p.get("mob", 0))) if self.room else None
+            if self.loc.id != 127 or not npc or not progression.within_reach(
+                    self.live_cell(), npc[0], self.loc.width, self.loc.height):
+                self.send("cmdAck", res=progression.ERR_TOO_FAR)
+                return
+            boer_plan = quests.boer_recovery_plan(
+                STORE, self.char_id, quest.type, self.inv.bag_pieces())
+            if boer_plan is None:
+                self.send("cmdAck", res=RES_NOT_AVAILABLE)
+                self.answer("Восстановление этого письма недоступно. Проверьте незавершённые архивы, банк, почту и аукцион; старое ненужное письмо для замены положите в рюкзак.")
+                return
+            if chosen != (boer_plan[0], 1):
+                raise ValueError("unexpected Boer recovery reward")
         drawn = quest.draw()
         reward = ([chosen] if chosen else []) + quest.rew_also + ([drawn] if drawn else [])
+        if quest.type == transmutation.EXCAVATION:
+            reward = transmutation.excavation_reward(self, STORE, int(p.get("mob", 0)), reward)
+            if reward is None:
+                self.send("cmdAck", res=RES_NOT_AVAILABLE)
+                self.answer("Эта астроблема уже исследована или недоступна.")
+                return
         taken = craft.quest_inputs(quest, self.inv.bag_pieces())
         if taken is None:
             self.send("cmdAck", res=RES_NOT_READY)
             return
+        if boer_plan is not None and boer_plan[1]:
+            taken = taken + [(boer_plan[1], 1)]
         gold_site = holdings.gold_site(quest.type)
         if (gold_site is not None or not QUEST_ITEMS_PAST_WEIGHT) and self.over_weight(reward, taken):
             self.send("cmdAck", res=RES_OVERLOAD)
             return
         lab_wear = quests.laborant_wear(quest, self.inv)
-        if quest.type in quests.LABORANT_RECIPES and not STORE.boss_claim(
-                quests.LABORANT_SPOT, self.day_start()):
+        if quest.type in quests.LABORANT_QUESTS and (
+                quests.laborant_cycle() != lab_cycle or self.box_refusal(quest) is not None):
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
-            self.answer("Сегодняшний эксперимент уже завершил другой персонаж. Компоненты сохранены.")
+            self.answer("Цикл склада или его владелец изменился. Компоненты сохранены.")
+            return
+        if quest.type in quests.LABORANT_RECIPES and not STORE.boss_claim(
+                quests.LABORANT_SPOT, lab_cycle):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Эксперимент этого цикла уже завершил другой персонаж. Компоненты сохранены.")
             return
         if gold_site is not None:
             npc = self.room.npc(int(p.get("mob", 0))) if self.room else None
@@ -4501,6 +4850,13 @@ class Session:
                 self.send("cmdAck", res=RES_NOT_AVAILABLE)
                 self.answer("Награда недоступна: проверьте владение складом, права и срок членства в клане.")
                 return
+        # Last refusal before the shared CAS: rewards/history below are in
+        # this same quest_write transaction; a failed reward rolls it all back.
+        if quest.type == transmutation.EXCAVATION and not transmutation.claim(
+                self, STORE, int(p.get("mob", 0))):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Эта астроблема уже исследована или недоступна.")
+            return
         # A craftsman's step changes the mod, not the wear (setcraft.py), and
         # so does a gun's upgrade or a knife's sharpening, the gun's rounds
         # given back first (craft.py).
@@ -4512,7 +4868,10 @@ class Session:
         for obj, num in quest.returns():
             self.inv.reclaim_pieces(obj, num)
         craft.hand_in(self, quest)
-        STORE.finish_quest(q_id, self.char_id, quest.type, require_active=True)
+        if quest.type in quests.LABORANT_QUESTS:
+            STORE.finish_quest(q_id, self.char_id, quest.type, when=lab_now, require_active=True)
+        else:
+            STORE.finish_quest(q_id, self.char_id, quest.type, require_active=True)
         self.fee_shown.pop(q_id, None)
         self.skill_shown.pop(q_id, None)
         for obj, num in reward:
@@ -4716,7 +5075,7 @@ class Session:
             self.refund_way(quest)
             return
         if (quest.over_cap(self.skill_level()) or quest.level > self.skill_level()
-                or not self.base_entry_allowed(quest)):
+                or not self.base_entry_allowed(quest) or not self.bar_entry_allowed(quest)):
             self.refund_way(quest)
             return
         hold = self.hold_line("отправитесь")
@@ -5031,6 +5390,8 @@ class Session:
         if self.room is None and "path" in p:
             self.cancel_passage()
             self.refuse_walk_between_rooms()
+            return
+        if combat.Fighter.refuse_immobility(self.combat):
             return
         # A refusal is not an acknowledgement with a non-zero res, it is a
         # breakMv, and it goes INSTEAD of the cmdAck: Location.breakMv starts
@@ -5433,6 +5794,11 @@ async def main():
     holdings.check()
     holdings.reset_warehouses(STORE)
     names.document()
+    # Preserve old instances before ground rows are cached or clients connect.
+    if accounts.run_once(STORE.db, weapon_durability_migration.MIGRATION,
+                         weapon_durability_migration.migrate):
+        log.info("preserved durability proportions (%s)",
+                 weapon_durability_migration.MIGRATION)
     # Bags left lying when the last process ended go back where they lay,
     # for the rest of their time; what ran out meanwhile, or has no place
     # written down, is cleared (combat.restore_ground).
@@ -5544,11 +5910,11 @@ def admin_progress_text(kind, args, state):
 
 
 def refused_gift(type_id):
-    """What an admin's gift of this type is refused with, or None: a premium
-    thing (PREMIUM_REFUSED) and one the owner took out by name
+    """What an admin's gift of this type is refused with, or None: closed P
+    models (PREMIUM_REFUSED) and models retired by name
     (RETIRED_REFUSED, items.retired) are out of the game for an admin too,
     in the game (Session.admin_give) and out of it (apply_admin_action)."""
-    if items.premium(type_id):
+    if items.premium_out_of_game(type_id):
         return PREMIUM_REFUSED % type_id
     if items.retired(type_id):
         return RETIRED_REFUSED % (

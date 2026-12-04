@@ -1852,8 +1852,8 @@
   "1562": {
    "body": "man",
    "hex_ms": 200,
-   "level": 1,
-   "level_source": "default",
+   "level": 8,
+   "level_source": "Native texts.xml8876: [8]ГансГрубер, mg_GansGruber1562. Restored in original Magrib camp2026-12-02; other combat fields unchanged.",
    "name": "mg_GansGruber",
    "resource": "a4",
    "role": "mob",
@@ -4324,26 +4324,26 @@
   "2038": {
    "body": "man",
    "hex_ms": 200,
-   "level": 1,
-   "level_source": "default",
+   "level": 18,
+   "level_source": "Owner-approved restoration2026-12-02: native tomb guard/Primarch18; current ordinary/boss balance, not recovered server stats.",
    "name": "ME_LC_Ghost_Guard",
    "resource": "q12_Ghost",
    "role": "mob",
    "root": 0,
    "spawn_locations": 1,
-   "weapon_class": "pistol"
+   "weapon_class": "knife"
   },
   "2039": {
    "body": "man",
    "hex_ms": 200,
-   "level": 1,
-   "level_source": "default",
+   "level": 18,
+   "level_source": "Owner-approved restoration2026-12-02: native tomb guard/Primarch18; current ordinary/boss balance, not recovered server stats.",
    "name": "ME_LC_Ghost_Primarh",
    "resource": "q12_Ghost",
    "role": "boss",
    "root": 0,
    "spawn_locations": 1,
-   "weapon_class": "pistol"
+   "weapon_class": "knife"
   },
   "2040": {
    "body": "none",

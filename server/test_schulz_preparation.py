@@ -68,8 +68,11 @@ def status(sess, quest):
 def visit(sess):
     run(sess, "userMsg;group=0;entry=@/goto 186@;")
     frames = run(sess, "lenter;accept=1;")
-    return next(p["id"] for n, p in frames
-                if n.startswith("userInfo_") and p.get("name") == SCHULZ)
+    npc = next(p["id"] for n, p in frames
+               if n.startswith("userInfo_") and p.get("name") == SCHULZ)
+    # This direct Session fixture starts each conversation at the actual NPC.
+    sess.pos = sess.room.npc(npc)[0]
+    return npc
 
 
 def take(sess, npc, quest):

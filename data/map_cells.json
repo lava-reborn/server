@@ -1661,6 +1661,10 @@
   "6212,1950": {
    "colour": "red",
    "why": "Native mountain masters room relocated to the bottom of the approved pattern; retain its original dark red game marker, never an editor overlay colour."
+  },
+  "6041,1764": {
+   "colour": "clan",
+   "why": "Owner-approved Wadi Halfa clan-base yard; one visible marker, native bunker has no global cell."
   }
  },
  "bare": {

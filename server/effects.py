@@ -17,6 +17,16 @@ log = logging.getLogger("lava")
 
 FIRST = 90000
 MAX_EFFECTS = 32
+# Transient combat conditions project the existing authoritative deadline;
+# they never become consumables, persistent buffs or character-stat bonuses.
+CAMEL_SPIT_EFFECT = 200_001
+STATUS_EFFECTS = {CAMEL_SPIT_EFFECT: dict(name=8_200_001, text='Плевок верблюда',
+    deadline='immobile_until', duration=5, immob=1, stun=0, res_icon=1)}
+
+
+def strings():
+    return {value['name']: value['text'] for value in STATUS_EFFECTS.values()}
+
 PATH = Path(__file__).resolve().parents[1] / 'data/training_effects.json'
 ARRAYS = {'attribs': 5, 'skills': 5, 'specs': 15}
 SCALARS = ('hp', 'sp', 'od', 'cp', 'ce', 'armor')
@@ -60,6 +70,13 @@ def definitions():
 
 def definition(type_id):
     return definitions().get(item_templates.source_type(type_id))
+
+
+def strength(value):
+    """Comparable strength within one effect family."""
+    bonus = value['bonuses']
+    return (sum(sum(bonus[k]) for k in ARRAYS) + sum(bonus[k] for k in SCALARS)
+            + sum(abs(v - 1) for v in value.get('modifiers', {}).values()))
 
 
 def zero():
@@ -125,6 +142,7 @@ class Effects:
         self.active = {}
         self.bonus = zero()
         self.timer = None
+        self.status_timer = None
         self._paused_at = None
 
     def clock(self):
@@ -158,6 +176,9 @@ class Effects:
 
     def pause(self):
         """Stop at socket loss, including a body awaiting combat logout."""
+        if self.status_timer is not None:
+            self.status_timer.cancel()
+            self.status_timer = None
         if not self.persistent or self._paused_at is not None:
             return
         self._paused_at = self.clock()
@@ -207,11 +228,7 @@ class Effects:
         current = self.active.get(value['family'])
         if current:
             old = definitions()[current.source]
-            def power(effect):
-                bonus = effect['bonuses']
-                return (sum(sum(bonus[k]) for k in ARRAYS) + sum(bonus[k] for k in SCALARS)
-                        + sum(abs(v - 1) for v in effect.get('modifiers', {}).values()))
-            if power(old) > power(value):
+            if strength(old) > strength(value):
                 raise ValueError('Уже действует более сильный эффект этого типа')
         elif len(self.active) >= MAX_EFFECTS:
             raise ValueError('Слишком много активных эффектов')
@@ -289,21 +306,46 @@ class Effects:
                 fighter.c_ap()
             self.send_list()
 
+    def status_deadlines(self):
+        fighter = self.session.combat
+        if getattr(fighter, 'dead', False):
+            return {}
+        deadlines = {kind: getattr(fighter, value['deadline'], 0)
+                     for kind, value in STATUS_EFFECTS.items()}
+        if not any(deadlines.values()):
+            return {}
+        clock = asyncio.get_running_loop().time()
+        return {kind: deadline for kind, deadline in deadlines.items() if deadline > clock}
+
     def send_list(self):
-        self.session.send('e_list', mobi_id=0, effects=[FIRST + active.source for active in self.active.values()])
+        if self.status_timer is not None:
+            self.status_timer.cancel()
+            self.status_timer = None
+        deadlines = self.status_deadlines()
+        if deadlines and self._paused_at is None:
+            loop = asyncio.get_running_loop()
+            self.status_timer = loop.call_later(
+                max(0.01, min(deadlines.values()) - loop.time()), self.send_list)
+        types = [FIRST + active.source for active in self.active.values()]
+        self.session.send('e_list', mobi_id=0, effects=types + list(deadlines))
 
     def static(self, effect_type):
         source = effect_type - FIRST
-        value = definitions().get(source)
+        status = STATUS_EFFECTS.get(effect_type)
+        value = (dict(duration=status['duration'], interval=0, bonuses=zero()) if status
+                 else definitions().get(source))
         if value is None:
             return False
         bonus = value['bonuses']
-        params = dict(type=effect_type, name=items.STRING_ID_OFFSET + source,
+        name = status['name'] if status else items.STRING_ID_OFFSET + source
+        params = dict(type=effect_type, name=name,
                       work_time=value['duration'] * 1000, update_delta=value['interval'] * 1000,
                       max_hp=bonus['hp'], max_sp=bonus['sp'], max_od=bonus['od'],
                       critical_probability=bonus['cp'], critical_evade=bonus['ce'], armor=bonus['armor'],
                       mob_exp=1, pl_exp=1, mob_drop=1, pl_drop=1, res_icon=1, immob=0, stun=0)
         params.update(value.get('modifiers', {}))
+        if status:
+            params.update({key: status[key] for key in ('immob', 'stun', 'res_icon')})
         for key, length in ARRAYS.items():
             selected = {i for i, number in enumerate(bonus[key]) if number}
             params[key + '_mask'], params[key] = progression.packed(bonus[key], selected, length)
@@ -311,14 +353,25 @@ class Effects:
         return True
 
     def dynamic(self, effect_type):
+        status = STATUS_EFFECTS.get(effect_type)
+        if status:
+            deadline = self.status_deadlines().get(effect_type, 0)
+            remaining = max(0, deadline - asyncio.get_running_loop().time())
+            elapsed = max(0, round((status['duration'] - remaining) * 1000))
+            self.session.send('e_di', mobi_id=0, type=effect_type, time=elapsed,
+                              immob=int(remaining > 0), stun=0)
+            return True
         source = effect_type - FIRST
+        if source not in definitions():
+            return False
         active = next((value for value in self.active.values() if value.source == source), None)
         elapsed = int((self.clock() - active.started) * 1000) if active else 0
         self.session.send('e_di', mobi_id=0, type=effect_type, time=max(0, elapsed), immob=0, stun=0)
+        return True
 
 
 def activate(fighter, uniq, target, ap_cost, peace_damage=None):
-    """Called only after the ordinary action timer completed successfully."""
+    """Apply a validated effect and consume its dose in one transaction."""
     import inventory
     fighter.healing = None
     row = fighter.store.item(uniq)

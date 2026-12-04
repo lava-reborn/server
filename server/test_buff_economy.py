@@ -13,6 +13,7 @@ import progression
 import quests
 import world
 from test_gold_commerce import GoldCommerce
+from test_quest_state import contact
 from testkit import run_cases
 
 
@@ -24,7 +25,7 @@ class BuffEconomy(unittest.TestCase):
         GoldCommerce.setUp(self)
         self.s.loc = world.location(261)
         self.s.room = NS(loc=self.s.loc, npc=lambda _eid: (0, self.inv.trade.trader_type, world.TRADER))
-        self.s.npc_type = lambda _eid: 5766
+        contact(self.s, 5766, root=world.TRADER)
         self.s.gx, self.s.gy = world.unpack(quests.get(500).loc)
         for skill in self.s.char.skill:
             skill[0] = 12
@@ -91,7 +92,7 @@ class BuffEconomy(unittest.TestCase):
         self.s.cmd_q_co(dict(mob=1, q_id=qid, obj_idx=0))
         self.assertNotIn(0, self.acks())
         self.s.loc = NS(id=36, width=20, height=20)
-        self.s.room.loc = self.s.loc
+        contact(self.s, 123, root=world.TRADER)
         self.inv.trade = inventory.TradeSession(1, 123, 36)
         request, quote = self.quote(ammo, 5000)
         # Minimum one-cent base rounds must not be bought and resold for
@@ -110,6 +111,40 @@ class BuffEconomy(unittest.TestCase):
                 self.assertFalse(any(r['type_id'] == coupon for r in self.inv.rows()))
                 ammo = [r for r in self.inv.rows() if r['type_id'] == 6152]
                 self.assertIn(count, [r['count'] for r in ammo])
+
+    def test_only_active_coupon_exchanges_are_offered_by_huxley(self):
+        expected = [491, 492, 493, 495, 496, 497, 499, 500, 501]
+        self.assertEqual([t for t in quests.given_by(5766) if 491 <= t <= 502], expected)
+        self.assertEqual([t for t in quests.taken_by(5766) if 491 <= t <= 502], expected)
+        self.assertTrue(all(not quests.acquisition_blocked(quests.get(t)) for t in expected))
+
+    def test_sb_redemption_is_paused_without_consuming_historical_coupons(self):
+        for coupon, qtype in ((6294, 494), (6295, 498), (6296, 502)):
+            row = self.inv.create(coupon)
+            before = self.store.money(self.cid)
+            self.assertNotIn(qtype, quests.given_by(5766))
+            self.assertNotIn(qtype, quests.taken_by(5766))
+            self.assertEqual((quests.get(qtype).give, quests.get(qtype).take), ([], []))
+            self.assertFalse(self.s.quest_available(quests.get(qtype)))
+            self.assertTrue(quests.acquisition_blocked(quests.get(qtype)))
+            # A journal entry accepted before the pause cannot bypass it.
+            qid = self.store.take_quest(self.cid, qtype, {}, True)
+            self.frames.clear()
+            self.s.cmd_q_co(dict(mob=1, q_id=qid, obj_idx=0))
+            self.assertNotIn(0, self.acks())
+            self.assertEqual(self.store.item(row['uniq']), row)
+            self.assertIsNotNone(self.store.quest(qid))
+            self.assertEqual(self.store.money(self.cid), before)
+            self.frames.clear()
+            self.s.cmd_q_ca(dict(q_id=qid))
+            self.assertEqual(self.acks(), [0])
+            self.assertIsNone(self.store.quest(qid))
+            self.assertEqual(self.store.item(row['uniq']), row)
+            self.assertEqual(self.store.money(self.cid), before)
+            self.redeem(coupon)
+            self.assertIsNone(self.store.item(row['uniq']))
+            self.assertFalse(any(r['type_id'] in items.TEMPORARILY_DISABLED_AMMUNITION
+                                 for r in self.inv.rows()))
 
 
 if __name__ == '__main__':
