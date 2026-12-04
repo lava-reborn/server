@@ -358,16 +358,32 @@ def strike(a, b, pid):
     return at
 
 
-def run_for_exit(b, pos):
+def run_for_exit(b, pos, follower=None):
     """The stayer walks for the EXIT sign: (the path, the frames up to the
     server's answer or a second past the figure's arrival)."""
     pos = b.scene_pos  # A previous NPC contact may have moved the fixture.
+    started = time.monotonic()
     path = send_walk(b, tier1, pos, lambda cell: cell in OUT)
+    follow_path = None
+    if follower is not None:
+        # Follow concurrently around the mine's corner, but never onto the
+        # walk-in. The death check needs a clear shot before the duel expires.
+        blocked = OUT | set(follower.scene_cells.values())
+        blocked.discard(follower.scene_pos)
+        follow_path = mobs.find_path(tier1, follower.scene_pos,
+            lambda cell: progression.within_reach(cell, path[-1], tier1.width, tier1.height),
+            blocked, toward=path[-1])
+        if not follow_path:
+            raise RuntimeError("no fixture route beside the exit")
+        follower.send("moveTo;path=|%s|;" % "|".join(map(str, follow_path)))
     echo = b.until(lambda f: f[0] == "userMove", 1)
     check("the walk for the sign is echoed like any other",
           [(n, p.get("path")) for n, p in echo if n in ("cmdAck", "userMove")],
           [("cmdAck", None), ("userMove", path)])
     got = b.until(lambda f: f[0] in ("userMsg", "lcall"), travel.walk_seconds(len(path)) + 1)
+    if follow_path is not None:
+        left = travel.walk_seconds(len(follow_path)) - (time.monotonic() - started)
+        follower.frames(max(0, left) + 0.1)
     return path, got
 
 
@@ -584,7 +600,7 @@ try:
     got = b.until(lambda f: f[0] == "userMsg", 2)
     check("Камал's quest handed in, and held", ([p.get("res") for p in named(got, "cmdAck")],
                                               len(lines(got))), ([0], 1))
-    path, got = run_for_exit(b, pos_b)
+    path, got = run_for_exit(b, pos_b, follower=a)
     pos_b = path[-1]
     check("held under the sign as well", (calls(got), len(lines(got))), ([], 1))
     for attempt in range(20):

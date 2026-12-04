@@ -206,6 +206,7 @@ for (key, qtype), rec in sorted(WAYS.items()):
     # test_release_quest_content walks both complete branches and the return.
     # Вади-Хальфа's prison rides now share its agreed 8-12 admission band;
     # their rewards and all unrelated mine/passages rules remain unchanged.
+    # Meroe's return passage requires the permanent one-time Eye activation.
     if not (qtype in (216, 217, 1682) or 351 <= qtype <= 449 or 279 <= qtype <= 286
             or 450 <= qtype <= 599 or 630 <= qtype <= 799 or 880 <= qtype <= 999):
         check("%s: quest %d is a bare ride with its agreed level gate" % (key, qtype),
@@ -213,6 +214,7 @@ for (key, qtype), rec in sorted(WAYS.items()):
                q.rew_loc, q.level, q.need_all, q.need_any),
               (quests.DEL_OBJ, 0, [], 0, 0, 1, 0 if qtype == 18462 else 1,
                8 if qtype in MANSION_REENTRY else {276: 16, 161: 8, 162: 8}.get(qtype, 0),
+               [18461] if qtype == 18462 else
                [MANSION_REENTRY[qtype]] if qtype in MANSION_REENTRY else [],
                [OLD_ADITS, GOLD] if qtype == DOWN else []))
         if qtype in MANSION_REENTRY:
@@ -226,7 +228,6 @@ for (key, qtype), rec in sorted(WAYS.items()):
           (world.path_for(rec["target_loc_id"]) is not None,
            (rec.get("why", "").startswith(("DESIGNED", "RECOVERED"))
             or qtype in (18401, 18402) and "DESIGNED adjacent open cells" in rec.get("why", "")
-            or qtype == 18462 and "Owner approved free physical entrance" in rec.get("why", "")
             or qtype in (18205, 18206) and rec.get("why", "") ==
             "Owner-approved Wadi Halfa base: native lift geometry, only this base yard and bunker."
             or qtype in MANSION_REENTRY and rec.get("why", "") ==
