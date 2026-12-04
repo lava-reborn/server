@@ -493,6 +493,7 @@ class Session:
         self.peer_ip = device_guard.peer_ip(peer)
         self.effective_ip = self.peer_ip
         self.device_id = ""
+        self.via_gateway = False
         self.closed = False
         # A closed transport can still own a vulnerable body. A reconnect
         # hands that Session to handle_client through the fresh one's
@@ -732,6 +733,7 @@ class Session:
         # within 20s, or Session.helloTimeOutFunction drops the connection.
         self.online_counter = p.get("online") in (1, 2)
         self.online_names = p.get("online") == 2
+        self.via_gateway = DEVICE_GUARD.is_gateway_hello(self.peer_ip, p)
         self.effective_ip, self.device_id = DEVICE_GUARD.resolve_hello(self.peer_ip, p)
         self.send("hello", minor=2, major=0)
 
@@ -810,6 +812,30 @@ class Session:
                   can_create=0 if self.characters else 1)
 
     def cmd_logout(self, p):
+        self.close()
+
+    def refuse_device_in_use(self, nick, conflict, *, with_ack=False):
+        """Refuse entry when another account already holds this device or IP.
+
+        WebSocket gateway sessions map sessionBlocked to WS 4002. Direct Flash
+        clients ignore sessionBlocked and otherwise show a generic disconnect,
+        so they also receive kickban with an explicit explanation.
+        """
+        log.info("  ..    refused %s: device/ip already active under %s",
+                 nick, conflict.nick)
+        if with_ack:
+            self.send("cmdAck", res=4)
+        self.send("sessionBlocked", reason=Str("device_in_use"))
+        if not self.via_gateway:
+            self.send(
+                "kickban",
+                admin=Str("Сервер"),
+                seconds=0,
+                reason=Str(
+                    "На этом устройстве или IP уже активен другой аккаунт. "
+                    "Выйдите из игры на другом аккаунте и попробуйте снова."
+                ),
+            )
         self.close()
 
     def evict_replaced(self, reason="other_device"):
@@ -1374,10 +1400,7 @@ class Session:
             if c["slot"] == slot:
                 conflict = DEVICE_GUARD.conflict(self, ONLINE, STORE)
                 if conflict is not None:
-                    log.info("  ..    refused %s: device/ip already active under %s",
-                             c["name"], conflict.nick)
-                    self.send("sessionBlocked", reason=Str("device_in_use"))
-                    self.close()
+                    self.refuse_device_in_use(c["name"], conflict)
                     return
                 self.evict_other_account_sessions(keep_char_id=c["id"])
                 # The same character on another socket is put away before
@@ -1560,11 +1583,7 @@ class Session:
             return
         conflict = DEVICE_GUARD.conflict(self, ONLINE, STORE)
         if conflict is not None:
-            log.info("  ..    refused %s: device/ip already active under %s",
-                     self.nick, conflict.nick)
-            self.send("cmdAck", res=4)
-            self.send("sessionBlocked", reason=Str("device_in_use"))
-            self.close()
+            self.refuse_device_in_use(self.nick, conflict, with_ack=True)
             return
         self.evict_other_account_sessions(keep_char_id=self.char_id)
         self.send("cmdAck", res=0)
