@@ -76,6 +76,7 @@ import travel
 import trophies
 import upgrader
 import world
+import weapon_durability_migration
 import location_entry
 from training import api as training_ground
 from protocol import BigUInt, FrameReader, RawList, decode, frame, Str
@@ -5511,6 +5512,11 @@ async def main():
     holdings.check()
     holdings.reset_warehouses(STORE)
     names.document()
+    # Preserve old instances before ground rows are cached or clients connect.
+    if accounts.run_once(STORE.db, weapon_durability_migration.MIGRATION,
+                         weapon_durability_migration.migrate):
+        log.info("preserved durability proportions (%s)",
+                 weapon_durability_migration.MIGRATION)
     # Bags left lying when the last process ended go back where they lay,
     # for the rest of their time; what ran out meanwhile, or has no place
     # written down, is cleared (combat.restore_ground).

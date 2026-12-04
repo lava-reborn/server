@@ -38,9 +38,9 @@ class TrainingAmmunition(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(used,ammo)
         self.unchanged()
 
-    async def test_previously_unmatched_rounds_are_retained_and_now_have_weapons(self):
+    async def test_available_previously_unmatched_rounds_are_retained_and_have_weapons(self):
         self.enter();guns,ammo=self.graph()
-        previous={3727,6176,6177,6178,6180,6185,6187,6191,6193,6194,6196,6197,6198}
+        previous={3727,6191,6193,6194,6196,6197,6198}
         self.assertTrue({copies.copy_type(source) for source in previous}<=ammo)
         for source in previous:
             self.assertTrue(any(copies.copy_type(source) in items.params_of(gun)['comp_array'] for gun in guns),source)
@@ -117,16 +117,15 @@ class TrainingAmmunition(unittest.IsolatedAsyncioTestCase):
         for post in layout.POSTS:
             if post.category=='weapon':self.assertTrue(offered.isdisjoint(shop.stock(post)))
 
-    async def test_SB_variants_only_extend_matching_calibres(self):
-        self.enter();guns,_ammo=self.graph()
+    async def test_paused_SB_variants_are_not_offered_or_added_to_compatibility(self):
+        self.enter();guns,ammo=self.graph()
         for source in (25562,43338,43341):
             self.assertEqual(items.params_of(copies.copy_type(source))['comp_array'],[copies.copy_type(6188)])
-        for source in (6176,6177,6178,6180,6185,6187):
-            prefix=items.catalogue()[source][1].removesuffix('_SB_G')+'_'
-            for gun in guns:
-                linked=items.params_of(gun)['comp_array']
-                if copies.copy_type(source) not in linked:continue
-                self.assertTrue(any(r!=copies.copy_type(source) and items.catalogue()[copies.source_type(r)][1].startswith(prefix) for r in linked))
+        self.assertTrue(items.TEMPORARILY_DISABLED_AMMUNITION.isdisjoint(copies.COPIES))
+        for gun in guns:
+            self.assertTrue(all(not items.ammunition_use_error(copies.source_type(r))
+                                for r in items.params_of(gun)['comp_array']))
+        self.assertTrue(all(not items.ammunition_use_error(copies.source_type(r)) for r in ammo))
 
     async def test_preparation_guard_refuses_empty_wrong_and_orphan_ammunition_links(self):
         self.enter()

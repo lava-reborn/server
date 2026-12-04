@@ -158,10 +158,8 @@ class ArchivedBuffs(unittest.IsolatedAsyncioTestCase):
                     before_strength = self.s.char.attr(p.STRENGTH)
                     fighter.ap = fighter.ap_max
                     fighter.use_heal(dict(obj=inventory.oid_of(row)), inventory.USE_IDLE)
-                    self.assertIsNotNone(fighter.healing)
-                    callback_args = fighter.healing._args[-1]
-                    fighter.healing.cancel()
-                    fighter.heal_now(*callback_args)
+                    self.assertIsNone(fighter.healing)
+
                     self.assertIsNone(self.store.item(row['uniq']))
                     self.assertEqual(len(manager.active), 1)
                     if type_id == 3476:
@@ -172,10 +170,13 @@ class ArchivedBuffs(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(self.s.char.sp_max, before_sp + 600)
                     before = dict(manager.active)
                     before_ap = fighter.ap
-                    fighter.heal_now(*callback_args)
+                    fighter.use_heal(dict(obj=inventory.oid_of(row)), inventory.USE_IDLE)
+
                     self.assertEqual(manager.active, before)
                     self.assertEqual(fighter.ap, before_ap)
                     packets = [decode(frame[:-1]) for frame in self.s.writer.frames]
+                    self.assertFalse(any(cmd == 'actionStart' for cmd, _ in packets))
+
                     self.assertTrue(any(cmd == 'ss_obj_status' and data.get('status') == 0
                                         for cmd, data in packets))
 
@@ -418,6 +419,18 @@ class GofusStock(unittest.TestCase):
                     self.assertTrue(effects.definition(type_id))
                     self.assertTrue(si['cost'] or si['g_cost'])
                     self.assertTrue(names.known(si['name']))
+
+    def test_halfa_abri_and_dongola_doctors_sell_all_gold_experience_reducers(self):
+        for loc, afro in ((36, 3201), (188, 3202), (197, 3203)):
+            with self.subTest(location=loc):
+                doctor = items.stock_for(1013, loc)
+                assistant = items.stock_for(1196, loc)
+                self.assertEqual(set(doctor) & set(effects.EXPERIENCE_DOWN), {3205, 3206, 3207})
+                self.assertEqual(set(assistant) & set(effects.EXPERIENCE_DOWN), {afro})
+                self.assertEqual(len(doctor), len(set(doctor)))
+                self.assertLessEqual(len(doctor), 64)  # Native shop index capacity.
+        # The request adds availability in these cities, not new starter tiers.
+        self.assertFalse(set(shop_bands.stimulants(4)) & {3205, 3206, 3207})
 
     def test_helpers_do_not_repeat_the_doctors_goods_in_the_same_room(self):
         for loc, junior in ((36, 2015), (188, 2016), (197, 2017), (127, 2018)):

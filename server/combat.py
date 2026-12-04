@@ -72,6 +72,7 @@ import storage
 import travel
 import trophies
 import world
+import weapon_accuracy
 from protocol import BigUInt
 
 log = logging.getLogger("lava")
@@ -300,8 +301,8 @@ def pull(si, mode, ammo):
 # hit_cap bounds the ordinary player's accuracy through that same scatter;
 # the range's original rules and NPC attacks retain the default of 1.
 Weapon = namedtuple("Weapon", "num_shots dmin dmax opt_lo opt_hi max_range "
-                              "piercing cone crit skill spec through at_players sdmin sdmax hit_cap hp_multiplier sp_multiplier base_crit",
-                    defaults=(False, True, 0, 0, 1.0, 1.0, 1.0, None))
+                              "piercing cone crit skill spec through at_players sdmin sdmax hit_cap hp_multiplier sp_multiplier base_crit accuracy_curve accuracy_floor",
+                    defaults=(False, True, 0, 0, 1.0, 1.0, 1.0, None, None, None))
 
 
 def prepare_ammunition(weapon, ammo):
@@ -348,6 +349,8 @@ def checked_weapon(original, prepared):
     """Validate optional attack preparation before any acceptance side effect."""
     if not isinstance(prepared, Weapon):
         raise ValueError("Weapon preparation must return a Weapon")
+    weapon_accuracy.validate(prepared.accuracy_curve)
+    weapon_accuracy.validate_floor(prepared.accuracy_floor)
     if (isinstance(prepared.hit_cap, bool) or not isinstance(prepared.hit_cap, (int, float))
             or not math.isfinite(prepared.hit_cap) or not 0 < prepared.hit_cap <= 1):
         raise ValueError("Invalid prepared weapon field: hit_cap")
@@ -692,6 +695,14 @@ def hit_probability(cone, dist, hit_cap=1.0):
     return min(hit_cap, 1.0 if width <= TARGET_SIZE else TARGET_SIZE / width)
 
 
+def weapon_hit_probability(weapon, dist):
+    """The accepted ordinary curve, or the unchanged native/range profile."""
+    if weapon.accuracy_curve is not None:
+        return min(weapon.hit_cap, weapon_accuracy.probability(
+            weapon.accuracy_curve, dist, weapon.max_range, weapon.accuracy_floor))
+    return hit_probability(weapon.cone, dist, weapon.hit_cap)
+
+
 def bullet_offset(cone, dist, rng=None):
     """Where in the cone this bullet went: a sideways distance from the line
     of aim, at the target's distance, signed."""
@@ -754,6 +765,20 @@ def stray(loc, a, aim, offset, max_range):
     return flight(loc, a, aim, offset, max_range)[1]
 
 
+def ray_body_distance(loc, origin, aim, offset, body_cell):
+    """Position of a body's center along this bullet's actual ray."""
+    ax, ay = mobs.real(origin, loc.width)
+    tx, ty = mobs.real(aim, loc.width)
+    dx, dy = tx - ax, ty - ay
+    distance = math.hypot(dx, dy)
+    if not distance:
+        return 0.0
+    rx, ry = dx - dy / distance * offset, dy + dx / distance * offset
+    ray_length = math.hypot(rx, ry)
+    bx, by = mobs.real(body_cell, loc.width)
+    return ((bx - ax) * rx + (by - ay) * ry) / ray_length
+
+
 def flight(loc, a, aim, offset, max_range, bodies=None, past=0.0, *, bush_hits=None, ground=None,
            body_width=None):
     """A round's way out from hex a: (the bodies it passes through, nearest
@@ -789,6 +814,9 @@ def flight(loc, a, aim, offset, max_range, bodies=None, past=0.0, *, bush_hits=N
     b = math.hypot(bx, by)
     bx, by = bx / b, by / b
     bushes = getattr(loc, 'bushes', ())
+    first_bush = foliage.ray_crossing(
+        bushes, w, h, (ax, ay), (bx, by), max_range, mobs.ROW_H, a
+    ) if bush_hits is not None else None
     if ground is None:
         ground = _Sights(loc) if getattr(loc, "shoot_over", None) or bushes else loc
     x, y = tx, ty
@@ -805,8 +833,9 @@ def flight(loc, a, aim, offset, max_range, bodies=None, past=0.0, *, bush_hits=N
             continue
         if c in ground.obstacles:
             return crossed, ("faWall", dict(hex=c))
-        if bush_hits is not None and not bush_hits and c in bushes:
-            bush_hits.append(t)
+        if (bush_hits is not None and not bush_hits
+                and first_bush is not None and first_bush <= t):
+            bush_hits.append(first_bush)
         body = bodies.get(c)
         if body is None or body in crossed:
             continue
@@ -818,7 +847,7 @@ def flight(loc, a, aim, offset, max_range, bodies=None, past=0.0, *, bush_hits=N
             cx, cy = mobs.real(c, w)
             along = (cx - ax) * ux + (cy - ay) * uy
             across = (cy - ay) * ux - (cx - ax) * uy
-            if distance > max_range or abs(across - offset * along / d) > body_width / 2:
+            if not weapon_accuracy.within_range(distance, max_range) or abs(across - offset * along / d) > body_width / 2:
                 continue
         crossed.append(body)
     return crossed, ("faMiss", dict(x=round(x, 2), y=round(y, 2)))
@@ -1796,6 +1825,11 @@ class Fighter:
             self.ack(inventory.RES_REFUSED)
             sess.answer(items.WEAPON_UNAVAILABLE)
             return
+        if row is not None and row['root'] == items.FIRE_ARM and row['ammo_count'] > 0 \
+                and items.ammunition_use_error(row['ammo_type']):
+            self.ack(inventory.RES_REFUSED)
+            sess.answer(items.AMMUNITION_UNAVAILABLE)
+            return
         why = inventory.weapon_requirement_error(row, self.character()) if row is not None else None
         if why:
             self.ack(inventory.RES_LEVEL)
@@ -1957,6 +1991,12 @@ class Fighter:
         if row is not None and items.weapon_use_error(row['type_id']):
             Fighter.action_cancelled(self, stop_aim=True)
             self.sess.answer(items.WEAPON_UNAVAILABLE)
+            self.c_ap()
+            return
+        if row is not None and row['root'] == items.FIRE_ARM and row['ammo_count'] > 0 \
+                and items.ammunition_use_error(row['ammo_type']):
+            Fighter.action_cancelled(self, stop_aim=True)
+            self.sess.answer(items.AMMUNITION_UNAVAILABLE)
             self.c_ap()
             return
         if (row is None or row["slot"] != inventory.PRIMARY or row["brk"] <= 0
@@ -2214,9 +2254,8 @@ class Fighter:
 
     # --- healing: ss_use 2 (self) and 4 (another) -----------------------------
     def use_heal(self, p, kind):
-        """A heal item on oneself or a neighbour. cmdAck at once (the client
-        charges heal_cost on it), the effect after heal_time as an absolute
-        heal;hp;sp, then the item's use_count or its removal."""
+        """Medicine waits for heal_time; supported buffs activate immediately.
+        Both keep the same checks, ACK, AP cost and dose accounting."""
         if Fighter.refuse_recovery(self):
             return
         sess = self.sess
@@ -2231,6 +2270,13 @@ class Fighter:
             return
         if row["use_count"] <= 0:
             self.ack(inventory.RES_NO_ITEM)
+            return
+        if (getattr(self, "healing", None) is not None
+                and effects.definition(row["type_id"]) is None):
+            # Keep the accepted dose, patient and deadline. The native client
+            # predicts an AP debit for every successful medicine ACK.
+            self.ack(inventory.RES_OK)
+            self.c_ap()
             return
         target = self
         if kind == inventory.USE_TARGET and p.get("target") is not None:
@@ -2270,15 +2316,21 @@ class Fighter:
             return
         revision = Fighter.begin_action(self)
         self.ack(inventory.RES_OK)
-        # Recreate the accepted heal's bar after cancellation of the old one.
-        # The item id avoids relying on ItemActivator's mutable __usedItem.
-        delay = pace.paced(si.get("heal_time", 0) / 1000.0)
-        sess.send("actionStart", heal_obj=BigUInt(inventory.oid_of(row)),
-                  duration=int(delay * 1000))
         ap_cost = cost if rc is not None and rc.room.ws else 0
         peace_damage = (getattr(self, "damage_revision", 0) + getattr(self, "hit_revision", 0),
                         getattr(target, "damage_revision", 0) + getattr(target, "hit_revision", 0)) if peace else None
         self.healing_peace = peace
+        if effects.definition(row["type_id"]) is not None:
+            # Finish in this request, including AP correction on refusal.
+            # Do not publish a healing bar or queue a zero-delay callback.
+            Fighter.finish_action(self, revision, "healing", self.heal_now,
+                                  (row["uniq"], target, peace_damage, ap_cost))
+            return
+        # Recreate the accepted medicine's bar after old-action cancellation.
+        # The item id avoids relying on ItemActivator's mutable __usedItem.
+        delay = pace.paced(si.get("heal_time", 0) / 1000.0)
+        sess.send("actionStart", heal_obj=BigUInt(inventory.oid_of(row)),
+                  duration=int(delay * 1000))
         Fighter.schedule_action(self, revision, "healing",
             delay,
             self.heal_now, row["uniq"], target, peace_damage, ap_cost)
@@ -3297,7 +3349,7 @@ class RoomCombat:
         if target is None or not target.present(self):
             return False
         width = self.room.loc.width
-        return mobs.hex_distance(shooter.cell, target.cell, width) <= max_range
+        return weapon_accuracy.within_range(mobs.hex_distance(shooter.cell, target.cell, width), max_range)
 
     def after_hostile(self, attacker, target):
         """Bookkeeping after any shot or swing: the encounter of two players
@@ -3618,9 +3670,9 @@ class RoomCombat:
         # hexes into a rock the gun could never reach.
         # Reuse the obstacle view for every pellet in this burst.
         ground = _Sights(loc) if getattr(loc, 'shoot_over', None) or getattr(loc, 'bushes', None) else loc
-        wall = shot_wall(ground, shooter.cell, aim) if dist <= weapon.max_range else None
+        wall = shot_wall(ground, shooter.cell, aim) if weapon_accuracy.within_range(dist, weapon.max_range) else None
         tx, ty = mobs.real(aim, width)
-        reach = target is not None and wall is None and dist <= weapon.max_range
+        reach = target is not None and wall is None and weapon_accuracy.within_range(dist, weapon.max_range)
         bodies = self.bodies(shooter, target, weapon) if live and wall is None else {}
         covers = bodies_between(loc, shooter.cell, aim, bodies) if reach else []
         window = cover_window(len(covers))
@@ -3631,7 +3683,13 @@ class RoomCombat:
         body_width = TARGET_SIZE if weapon.hit_cap < 1 else None
         pairs = []
         scatter_cone, scatter_dist = weapon.cone, dist
-        if weapon.hit_cap < 1:
+        curved = weapon.accuracy_curve is not None
+        if curved:
+            # The inverse distance curve produces an aim-independent ray.
+            # Free aim before/beyond a body cannot erase its distance penalty.
+            scatter_dist = dist if dist > 0 else 1.0
+            body_width = TARGET_SIZE
+        elif weapon.hit_cap < 1:
             # One native scatter draw, widened only where it would otherwise
             # exceed the cap. At zero distance a virtual metre samples the
             # same width; range, walls and flight still use the real distance.
@@ -3640,9 +3698,17 @@ class RoomCombat:
         # Keep the native angular spread for flight. The cap's virtual width
         # decides accuracy, not the ray's angle: otherwise aiming at nearby
         # ground widens the ray and unfairly penalizes bodies farther away.
-        flight_scale = weapon.cone * dist / (scatter_cone * scatter_dist) if weapon.hit_cap < 1 else 1
+        flight_scale = (weapon.cone * dist / (scatter_cone * scatter_dist)
+                        if weapon.hit_cap < 1 and not curved else 1)
         for k in range(weapon.num_shots):
-            offset = bullet_offset(scatter_cone, scatter_dist)
+            if curved:
+                sample = bullet_offset(1.0, 1.0)
+                quantile = abs(sample) * 2
+                offset = weapon_accuracy.ray_offset(weapon.accuracy_curve, sample,
+                    scatter_dist, weapon.max_range, weapon.hit_cap, TARGET_SIZE, weapon.accuracy_floor)
+            else:
+                offset = bullet_offset(scatter_cone, scatter_dist)
+                quantile = 0
             flight_offset = offset * flight_scale
             bush_hits = []
             if k >= live:
@@ -3676,7 +3742,7 @@ class RoomCombat:
             # The same scatter sample caps every collision, including free aim
             # and stray rounds. A nearer body must not recover the miss tail
             # merely because its hex is wider than the intended target.
-            if weapon.hit_cap < 1 and abs(offset) > scatter_cone * scatter_dist * weapon.hit_cap / 2:
+            if not curved and weapon.hit_cap < 1 and abs(offset) > scatter_cone * scatter_dist * weapon.hit_cap / 2:
                 chain = []
             chain = chain[:depth]
             if not chain:
@@ -3688,9 +3754,11 @@ class RoomCombat:
                 # no harm, including free aim and a penetrating round.
                 if holdings.defender_friendly(self, body, shooter, cache=friendly_defenders):
                     break
-                rec = struck.setdefault(body, [0, 0, 0, body.sp_now()])
                 d = mobs.hex_distance(shooter.cell, body.cell, width)
-                optimal = weapon.opt_lo <= d <= weapon.opt_hi
+                if curved and quantile > weapon_hit_probability(weapon, d):
+                    continue
+                rec = struck.setdefault(body, [0, 0, 0, body.sp_now()])
+                optimal = weapon_accuracy.in_optimal(d, weapon.opt_lo, weapon.opt_hi)
                 crit = self.ranged_critical(shooter, body, weapon, optimal)
                 lo, hi = weapon.dmin, weapon.dmax
                 slo, shi = weapon.sdmin, weapon.sdmax
@@ -3699,12 +3767,17 @@ class RoomCombat:
                     slo = (shi - slo) // 2 + slo
                 dmg = RNG.randint(lo, max(lo, hi))
                 st_dmg = RNG.randint(slo, max(slo, shi)) if shi > 0 else 0
+                if curved:
+                    factor = weapon_accuracy.damage_scale(weapon.opt_hi, weapon.max_range, d)
+                    dmg = max(1, math.floor(dmg * factor)) if dmg > 0 else 0
+                    st_dmg = math.floor(st_dmg * factor)
                 if n:
                     dmg = max(1, int(dmg * THROUGH_SHARE)) if dmg > 0 else 0
                     st_dmg = max(1, int(st_dmg * THROUGH_SHARE)) if st_dmg > 0 else 0
                 # Foliage absorbs damage once per bullet, not once per hex.
                 # A bush beyond this body cannot protect it from the shot.
-                if bush_hits and bush_hits[0] <= d:
+                if bush_hits and bush_hits[0] <= ray_body_distance(
+                        loc, shooter.cell, aim, flight_offset, body.cell):
                     dmg = max(1, dmg * BUSH_DAMAGE_NUMERATOR // BUSH_DAMAGE_DENOMINATOR) if dmg > 0 else 0
                     st_dmg = max(1, st_dmg * BUSH_DAMAGE_NUMERATOR // BUSH_DAMAGE_DENOMINATOR) if st_dmg > 0 else 0
                 h, s = self.bullet_damage(shooter, body, weapon, dmg, st_dmg, crit, rec[3])

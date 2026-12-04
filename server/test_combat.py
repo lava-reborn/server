@@ -204,7 +204,7 @@ check("a burst at a mark past the gun's reach: every bullet comes down within re
 # shrank with what was left (the last round fired one pellet in six).
 class _Mag(object):
     def __init__(self, type_id, ammo):
-        self.row = dict(uniq=7, char_id=1, type_id=type_id, ammo_count=ammo, brk=500,
+        self.row = dict(uniq=7, char_id=1, type_id=type_id, ammo_count=ammo, ammo_type=items.params_of(type_id)["comp_array"][0], brk=500,
                         root=items.FIRE_ARM, slot=inventory.PRIMARY)
 
     def item(self, uniq):
@@ -467,12 +467,12 @@ check("an empty charge still closes all pairs and deals neither component",
       _damage_frames(_izh, live=0), ([], (1000, 1000), None, 12))
 _walther = asyncio.run(_aimed_weapon(25636, mode=1))
 check("a Walther burst with zero stamina damage still deals only its H component",
-      _damage_frames(_walther), ([(19, 0, 0)] * 2, (962, 1000), (962, 1000), 4))
+      _damage_frames(_walther), ([(29, 0, 0)] * 2, (942, 1000), (942, 1000), 4))
 _deagle = asyncio.run(_aimed_weapon(25657))
-for stamina, lost in ((1000, 108), (20, 20), (0, 0)):
+for stamina, lost in ((1000, 54), (20, 20), (0, 0)):
     check("Desert Eagle G critical hit with %d SP: frames and bars agree" % stamina,
           _damage_frames(_deagle, stamina=stamina, crit=True),
-          ([(108, lost, 1)], (892, stamina - lost), (892, stamina - lost), 2))
+          ([(54, lost, 1)], (946, stamina - lost), (946, stamina - lost), 2))
 _ksg = asyncio.run(_aimed_weapon(5842))
 check("six KSG pellets retain both damage components",
       _damage_frames(_ksg, crit=True), ([(39, 39, 1)] * 6, (766, 766), (766, 766), 12))
@@ -480,8 +480,12 @@ check("six KSG pellets retain both damage components",
 _rc, _gr, _d = _scene(mark=(2, DOG), behind=(4, DOG))
 for _body in _d.values():
     _damage_target(_body)
+# This controlled splitter fixture retains native geometry: mutating its
+# raw damage/optimal band must not keep an unrelated prepared distance curve.
+# Real ordinary distance curves have their own directed resolver regressions.
 _through = _izh._replace(num_shots=1, dmin=15, dmax=15, sdmin=9, sdmax=9,
-                          opt_lo=0, opt_hi=0, through=True, crit=0)
+                          opt_lo=0, opt_hi=0, through=True, crit=0,
+                          accuracy_curve=None, accuracy_floor=None, hit_cap=.95)
 (_h, _s, _hits, _k), _oth = _fire(_rc, _d["mark"], [0.0], gun=_through)
 check("penetration halves H and S before the second body's armour, rounding down",
       ((_h, _s), [(h, s) for _b, h, s, _dead, _pool in _oth]), ((15, 9), [(7, 4)]))
@@ -494,8 +498,10 @@ check("a zero health critical hit deals zero to both pools",
 _rifle = asyncio.run(_aimed_weapon(25756))
 check("the actual rifle payload keeps its rifle specialisation",
       _rifle.spec, combat.SPEC_OF_WEAPON[items.RIFLE])
+# Isolate armour/SP arithmetic from the separately tested distance tail.
 _rifle = _rifle._replace(num_shots=1, dmin=100, dmax=100, sdmin=10, sdmax=10,
-                         opt_lo=0, opt_hi=0, piercing=1, through=False)
+                         opt_lo=0, opt_hi=0, piercing=1, through=False,
+                         accuracy_curve=None, accuracy_floor=None)
 with patch.object(battle_balance, 'reference_armour', return_value=148), \
         patch.object(mobs.Mob, 'armor', return_value=148):
     for _sp, _health, _stamina in ((1000, 50, 60), (20, 90, 20), (0, 110, 0)):

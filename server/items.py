@@ -541,6 +541,19 @@ TEMPORARILY_DISABLED_WEAPONS = {
 }
 WEAPON_UNAVAILABLE = 'Это оружие временно недоступно для использования'
 
+# Explicit pause, never retirement: owned stacks and loaded rounds survive.
+# All native SB calibres, including currently unreleased weapons' rounds.
+TEMPORARILY_DISABLED_AMMUNITION = frozenset((
+    6176, 6177, 6178, 6179, 6180, 6181, 6182, 6183, 6184, 6185, 6186, 6187,
+    7118, 35027, 35239, 41241, 42265,
+))
+AMMUNITION_UNAVAILABLE = 'Патроны СБ временно недоступны для использования'
+
+
+def ammunition_use_error(type_id):
+    """Constant-time lookup; no item rewriting, catalogue or database reads."""
+    return AMMUNITION_UNAVAILABLE if type_id in TEMPORARILY_DISABLED_AMMUNITION else None
+
 
 def weapon_use_error(type_id):
     """O(1), no catalogue/DB lookup; never retire or rewrite an existing item."""
@@ -554,7 +567,7 @@ def acquisition_blocked(type_id):
     Ordinary medicine, blueprints and other non-equipment are unaffected.
     Keep this separate from out_of_game: it must not trigger confiscation.
     """
-    if weapon_use_error(type_id) or item_templates.contains(type_id):
+    if weapon_use_error(type_id) or ammunition_use_error(type_id) or item_templates.contains(type_id):
         return True
     if root_of(type_id) == AMMO:
         return type_id not in player_ammunition()
@@ -585,7 +598,7 @@ def player_ammunition():
         return 'Ammo_SP_5_6' if name == 'Ammo_SP_5' else name
     families = {family(t) for t in rounds if root_of(t) == AMMO}
     return frozenset(t for t, (root, _name) in catalogue().items()
-                     if root == AMMO and family(t) in families)
+                     if root == AMMO and not ammunition_use_error(t) and family(t) in families)
 
 
 def upgrade_blueprint_blocked(type_id):
@@ -1019,8 +1032,9 @@ GOLD_PRICE_ONLY = frozenset({1333}) | GOLD_LINE_BLUEPRINTS | frozenset(ARTICLE_G
 # The price of a gold round, in hundredths of an ounce a ROUND: the owner's
 # «цену патронам снизь до 0.01 голды (которые голдовые)» (2026-09-28). A
 # round is gold when it is priced in gold alone and is not premium
-# (gold_round): the (G) ЭК and ББ of every calibre, СБ of six, the 9мм ШК
-# and the (Q) ОТ the prison's coupons pay out, 43 types. The premium КС
+# (gold_round). Ordinary supply keeps (G) ЭК, ББ, ШК and the prison's (Q) ОТ.
+# Paused СБ retain their historical price on owned stacks; availability is
+# controlled separately and must never confiscate them. The premium КС
 # (_KS_P) keep their price, out of the game with every premium thing
 # (premium), and so do the few priced in both, which no stall stocks but
 # the 9мм даренные, already a hundredth a round. It replaces the wiki's
@@ -1224,7 +1238,12 @@ def static_info(type_id):
     ladder of a set, which a wiki table of the old system has no say in.
     """
     if item_templates.contains(type_id):
-        return item_templates.static_info(type_id)
+        info = item_templates.static_info(type_id)
+        if root_of(type_id) == HEAL:
+            import effects
+            if effects.definition(type_id) is not None:
+                info[1]['heal_time'] = 0
+        return info
     info = designed_info(type_id)
     if info:
         rec = wiki().get(type_id)
@@ -1393,6 +1412,7 @@ def static_info(type_id):
             compatible = info[1]['comp_array']
             info[1]['comp_array'] = list(dict.fromkeys(compatible + [SHOCK_ROUNDS[t]
                 for t in compatible if t in SHOCK_ROUNDS]))
+            info[1]['comp_array'] = [t for t in info[1]['comp_array'] if not ammunition_use_error(t)]
         # Last, so neither the design nor the wiki can argue with it.
         admin = ADMIN_OVERRIDES.get(type_id)
         if admin:
@@ -1412,7 +1432,7 @@ def static_info(type_id):
             import effects
             effect = effects.definition(type_id)
             if effect is not None:
-                info[1].update(bonus_act_time=effect['duration'],
+                info[1].update(heal_time=0, bonus_act_time=effect['duration'],
                                effects=[effects.FIRST + type_id], effects_prob=[100])
                 for field, amount in zip(("str_bonus", "dex_bonus", "sta_bonus", "per_bonus", "int_bonus"),
                                          effect['bonuses']['attribs']):

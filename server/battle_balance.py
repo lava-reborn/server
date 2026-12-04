@@ -415,7 +415,7 @@ def weapon_hit_caps():
             for key, value in raw.get('weapon_hit_caps', {}).items()}
     def valid(value):
         return (not isinstance(value, bool) and isinstance(value, (int, float))
-                and math.isfinite(value) and 0 < value <= PLAYER_HIT_CAP)
+                and math.isfinite(value) and 0 < value <= 1)
     if (raw['source_commit'] != data()['source_commit']
             or any((len(value) != 3 or not all(map(valid, value))) if isinstance(value, tuple)
                    else not valid(value) for value in caps.values())):
@@ -470,12 +470,37 @@ def weapon(weapon, character, row, ammo):
             spread *= RIFLE_SPREAD
     power = attribute_multiplier(character, DAMAGE_PER_INTELLECT)
     damage, stamina, reach = (ammo.get(key, 1) for key in ('dam_mod', 'st_mod', 'range_mod'))
-    return weapon._replace(dmin=max(1, round(weapon.dmin * power * damage)),
+    prepared = weapon._replace(dmin=max(1, round(weapon.dmin * power * damage)),
         dmax=max(1, round(weapon.dmax * power * damage)),
         sdmin=round(weapon.sdmin * power * stamina), sdmax=round(weapon.sdmax * power * stamina),
         max_range=math.floor(weapon.max_range * reach + 1e-9),
         cone=0 if ammo.get('acc_mod', 1) == 0 else weapon.cone * spread / accuracy,
         hit_cap=hit_cap * accuracy, base_crit=base_crit)
+    if row:
+        import weapon_accuracy
+        import craft
+        modification = craft.mod_of(row['type_id'])
+        base_params = items.params_of(modification[0]) if modification else None
+        curve = weapon_accuracy.build(prepared, character, params,
+                                      inventory.item_level(row['type_id']), mode,
+                                      neutral_params=base_params)
+        if curve is not None:
+            prepared = prepared._replace(accuracy_curve=curve, hit_cap=.995 * accuracy)
+            if base_params:
+                # Changing distant interpolation knots must not weaken a paid
+                # blueprint at a distance where its own base still reaches.
+                base_spread = base_params['target_size'][mode] / base_params['max_range'][mode]
+                mod_spread = params['target_size'][mode] / params['max_range'][mode]
+                base_weapon = prepared._replace(
+                    cone=prepared.cone * base_spread / mod_spread,
+                    opt_lo=base_params['opt_range'][mode],
+                    opt_hi=base_params['end_opt_range'][mode],
+                    max_range=math.floor(base_params['max_range'][mode] * reach + 1e-9))
+                base_curve = weapon_accuracy.build(base_weapon, character, base_params,
+                    inventory.item_level(modification[0]), mode)
+                if base_curve is not None:
+                    prepared = prepared._replace(accuracy_floor=(base_curve, base_weapon.max_range))
+    return prepared
 
 
 def melee(bounds, character, row):

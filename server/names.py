@@ -212,6 +212,8 @@ for _type, (_root, _internal_name) in items.catalogue().items():
             _quality = re.search(r'_(OT_PS|KS|ST|OT|EK|BB|SB|SHK)(?:_G)?$', _internal_name, re.I)
             _source = _AMMO_QUALITY_DESCS.get(_quality[1].upper()) if _quality else None
             ALL[_did] = ORIG_ITEM_DESCS.get(items.DESC_ID_OFFSET + _source, _AMMO_GENERIC) if _source else _AMMO_GENERIC
+        if items.ammunition_use_error(_type):
+            ALL[_did] += '<br>' + items.AMMUNITION_UNAVAILABLE + '.'
 
 # These four original gifts are hand items (COLD_ARM), not the MOD A0 belts.
 for _type_id, (_attribute, _amount) in items.HAND_VALENTINES.items():

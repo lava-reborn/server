@@ -8410,8 +8410,8 @@
       "start": "Один купон - 20 сбалансированных патронов, выбираем, быстрее, быстрее.",
       "notfinish": "",
       "finish": "",
-      "give": [5766],
-      "take": [5766],
+      "give": [],
+      "take": [],
       "objs": [
         {"obj": 6294, "num": 1}
       ],
@@ -8425,7 +8425,7 @@
       "q_type": 0,
       "loc": 48023340,
       "finish_loc": 48023340,
-      "why": "RECOVERED texts (texts.xml 61908, 61909; the file has no notfinish or finish for it), giver and coupon, DESIGNED choice. «20 патронов (СБ) за купон» of Говард Хаксли (5766, «Говард Хаксли Антиквариат и колониальные товары», 10431, at his hut on «Абри: Поля», 261; the wiki's articles of the coupons name him): the coupon «Купон на 20 патронов» (6294) for 20 rounds of one calibre, the twelve of the run (G) СБ (6176-6187) -- the wiki's list of twelve. The coupon is sold by Хаксли himself (data/npcs.json, the TRADE package) for gold; the rounds are gold things no stall buys back. A service: repeatable, outside the day's count."
+      "why": "RECOVERED texts (texts.xml 61908, 61909; the file has no notfinish or finish for it), giver and coupon, DESIGNED choice. «20 патронов (СБ) за купон» of Говард Хаксли (5766, «Говард Хаксли Антиквариат и колониальные товары», 10431, at his hut on «Абри: Поля», 261; the wiki's articles of the coupons name him): the coupon «Купон на 20 патронов» (6294) for 20 rounds of one calibre, the twelve of the run (G) СБ (6176-6187) -- the wiki's list of twelve. The coupon is sold by Хаксли himself (data/npcs.json, the TRADE package) for gold; the rounds are gold things no stall buys back. A service: repeatable, outside the day's count. TEMPORARILY DISABLED 2026-12-02: SB ammunition is paused; no NPC offers or accepts this exchange. Keep the historical definition for old journals and cancellation; an existing coupon remains usable in the active OT/EK/BB exchanges."
     },
     {
       "type": 495,
@@ -8506,8 +8506,8 @@
       "start": "Один купон - 300 сбалансированных патронов, выбираем, быстрее, быстрее.",
       "notfinish": "",
       "finish": "",
-      "give": [5766],
-      "take": [5766],
+      "give": [],
+      "take": [],
       "objs": [
         {"obj": 6295, "num": 1}
       ],
@@ -8521,7 +8521,7 @@
       "q_type": 0,
       "loc": 48023340,
       "finish_loc": 48023340,
-      "why": "RECOVERED texts (texts.xml 61916, 61917; the file has no notfinish or finish for it), giver and coupon, DESIGNED choice. «300 патронов (СБ) за купон» of Говард Хаксли (5766, «Говард Хаксли Антиквариат и колониальные товары», 10431, at his hut on «Абри: Поля», 261; the wiki's articles of the coupons name him): the coupon «Купон на 300 патронов» (6295) for 300 rounds of one calibre, the twelve of the run (G) СБ (6176-6187) -- the wiki's list of twelve. The coupon is sold by Хаксли himself (data/npcs.json, the TRADE package) for gold; the rounds are gold things no stall buys back. A service: repeatable, outside the day's count."
+      "why": "RECOVERED texts (texts.xml 61916, 61917; the file has no notfinish or finish for it), giver and coupon, DESIGNED choice. «300 патронов (СБ) за купон» of Говард Хаксли (5766, «Говард Хаксли Антиквариат и колониальные товары», 10431, at his hut on «Абри: Поля», 261; the wiki's articles of the coupons name him): the coupon «Купон на 300 патронов» (6295) for 300 rounds of one calibre, the twelve of the run (G) СБ (6176-6187) -- the wiki's list of twelve. The coupon is sold by Хаксли himself (data/npcs.json, the TRADE package) for gold; the rounds are gold things no stall buys back. A service: repeatable, outside the day's count. TEMPORARILY DISABLED 2026-12-02: SB ammunition is paused; no NPC offers or accepts this exchange. Keep the historical definition for old journals and cancellation; an existing coupon remains usable in the active OT/EK/BB exchanges."
     },
     {
       "type": 499,
@@ -8602,8 +8602,8 @@
       "start": "Один купон - 5000 сбалансированных патронов, выбираем, быстрее, быстрее.",
       "notfinish": "",
       "finish": "",
-      "give": [5766],
-      "take": [5766],
+      "give": [],
+      "take": [],
       "objs": [
         {"obj": 6296, "num": 1}
       ],
@@ -8617,7 +8617,7 @@
       "q_type": 0,
       "loc": 48023340,
       "finish_loc": 48023340,
-      "why": "RECOVERED texts (texts.xml 61924, 61925; the file has no notfinish or finish for it), giver and coupon, DESIGNED choice. «5000 патронов (СБ) за купон» of Говард Хаксли (5766, «Говард Хаксли Антиквариат и колониальные товары», 10431, at his hut on «Абри: Поля», 261; the wiki's articles of the coupons name him): the coupon «Купон на 5000 патронов» (6296) for 5000 rounds of one calibre, the twelve of the run (G) СБ (6176-6187) -- the wiki's list of twelve. The coupon is sold by Хаксли himself (data/npcs.json, the TRADE package) for gold; the rounds are gold things no stall buys back. A service: repeatable, outside the day's count."
+      "why": "RECOVERED texts (texts.xml 61924, 61925; the file has no notfinish or finish for it), giver and coupon, DESIGNED choice. «5000 патронов (СБ) за купон» of Говард Хаксли (5766, «Говард Хаксли Антиквариат и колониальные товары», 10431, at his hut on «Абри: Поля», 261; the wiki's articles of the coupons name him): the coupon «Купон на 5000 патронов» (6296) for 5000 rounds of one calibre, the twelve of the run (G) СБ (6176-6187) -- the wiki's list of twelve. The coupon is sold by Хаксли himself (data/npcs.json, the TRADE package) for gold; the rounds are gold things no stall buys back. A service: repeatable, outside the day's count. TEMPORARILY DISABLED 2026-12-02: SB ammunition is paused; no NPC offers or accepts this exchange. Keep the historical definition for old journals and cancellation; an existing coupon remains usable in the active OT/EK/BB exchanges."
     },
     {
       "type": 507,
