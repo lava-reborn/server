@@ -29,9 +29,9 @@ class GoldCommerce(unittest.TestCase):
         import world
         self.s.room.npc = lambda n: (0, 123, world.TRADER)
 
-    def test_joe_rewards_refuse_npc_quote_direct_and_stale_confirm_without_consuming(self):
+    def test_token_weapons_and_khopesh_refuse_npc_quote_direct_and_stale_confirm_without_consuming(self):
         import time
-        for type_id in sorted(items.MAGHRIB_WEAPON_REWARDS):
+        for type_id in sorted(items.NO_NPC_BUYBACK):
             with self.subTest(type_id=type_id):
                 row = self.give(type_id)
                 before = self.store.money(self.cid), self.inv.rows()
@@ -51,12 +51,12 @@ class GoldCommerce(unittest.TestCase):
         self.assertEqual(self.store.db.execute(
             "SELECT COUNT(*) FROM money_ledger WHERE char_id=? AND source='shop_sell'", (self.cid,)).fetchone()[0], 0)
 
-    def test_joe_rewards_still_allow_player_transfers_and_native_auction_return(self):
+    def test_token_weapons_and_khopesh_still_allow_player_transfers_and_native_auction_return(self):
         self.store.set_money(self.cid, 10000000, 100)
         self.s.char.afro = 10000000
         house = auction.Auction(self.s, self.store, NS(by_pid=lambda pid: None))
         house.at_auctioneer = lambda p: True
-        for type_id in sorted(items.MAGHRIB_WEAPON_REWARDS):
+        for type_id in sorted(items.NO_NPC_BUYBACK):
             with self.subTest(type_id=type_id):
                 self.assertTrue(barter.tradable(type_id))
                 self.assertTrue(mail.postable(type_id))
@@ -72,9 +72,9 @@ class GoldCommerce(unittest.TestCase):
                 self.assertEqual(house._op(dict(obj=inventory.oid_of(row), type=auction.TAKEOFF))[0], 0)
                 self.assertFalse(self.store.auction_active(0))
         letters = self.store.mail_inbox(self.cid)
-        self.assertEqual(len(letters), len(items.MAGHRIB_WEAPON_REWARDS))
+        self.assertEqual(len(letters), len(items.NO_NPC_BUYBACK))
         self.assertEqual({json.loads(letter['items_json'])[0]['type_id'] for letter in letters},
-                         set(items.MAGHRIB_WEAPON_REWARDS))
+                         set(items.NO_NPC_BUYBACK))
 
     def test_all_eleven_manuals_allow_auction_but_not_barter_or_player_mail(self):
         for t in range(4312, 4323):

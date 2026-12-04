@@ -119,15 +119,17 @@ class BarterQuantities(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.reopened(), expected)
         self.assertEqual(sum(r['count'] for r in self.rows()), total)
 
-    async def test_all_joe_reward_weapons_transfer_natively_with_wear_ammo_and_uids_preserved(self):
+    async def test_joe_reward_weapons_and_khopesh_transfer_natively_with_wear_ammo_and_uids_preserved(self):
         import items
         owned = []
-        for type_id in sorted(items.MAGHRIB_WEAPON_REWARDS):
+        for type_id in sorted(items.NO_NPC_BUYBACK):
             row = self.a.inv.give_pieces(type_id, 1)[0]
             si = items.params_of(type_id)
-            self.store.update_item(row['uniq'], brk=si['max_break_abs'] // 3,
-                max_break_cur=si['max_break_abs'] * 2 // 3,
-                ammo_type=si['comp_array'][0], ammo_count=2)
+            fields = dict(brk=si['max_break_abs'] // 3,
+                          max_break_cur=si['max_break_abs'] * 2 // 3)
+            if row['root'] == items.FIRE_ARM:
+                fields.update(ammo_type=si['comp_array'][0], ammo_count=2)
+            self.store.update_item(row['uniq'], **fields)
             owned.append(dict(self.store.item(row['uniq'])))
         money = [self.store.money(seat.char_id) for seat in (self.a, self.b)]
         self.open()

@@ -559,6 +559,8 @@ REWARD_ONLY_EQUIPMENT = frozenset((2185,)) | ZUBERI_EQUIPMENT
 # Owner 2026-12-04: Joe's token rewards may change hands and be auctioned,
 # but no NPC buys them. Preserve catalogue and repair valuations.
 MAGHRIB_WEAPON_REWARDS = frozenset((26087, 25556, 25145, 25851, 25335))
+# Golden khopesh: player trade and gold restoration, without NPC cashout.
+NO_NPC_BUYBACK = MAGHRIB_WEAPON_REWARDS | frozenset((5269,))
 
 # Owner-approved temporary pause, separate from retirement/confiscation.
 # Exact ordinary IDs only: native MP-40 level 9, its modifications, event
@@ -1389,7 +1391,7 @@ def static_info(type_id, *, player_blade_cost=True):
             info[1].update(quest=1, exchang=0)
         if type_id in PERSONAL_QUEST_REWARDS:
             info[1]["exchang"] = 0
-        if type_id in PERSONAL_EQUIPMENT or type_id in MAGHRIB_WEAPON_REWARDS:
+        if type_id in PERSONAL_EQUIPMENT or type_id in NO_NPC_BUYBACK:
             info[1]['sell_mod'] = 0
         if type_id in (5736, 2189):
             # Personal intermediates: Maris's stone and Jay's Cobra amulet.

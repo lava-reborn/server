@@ -47,9 +47,9 @@ class EdenShopTests(unittest.TestCase):
     def state(self):
         return self.store.money(self.cid), self.inv.rows()
 
-    def test_joe_token_rewards_refuse_nominal_gold_cashout_even_with_forged_old_quote(self):
+    def test_token_weapons_and_khopesh_refuse_nominal_gold_cashout_even_with_forged_old_quote(self):
         import time
-        for type_id in sorted(items.MAGHRIB_WEAPON_REWARDS):
+        for type_id in sorted(items.NO_NPC_BUYBACK):
             with self.subTest(type_id=type_id):
                 row = self.give(type_id)
                 before = self.state()
