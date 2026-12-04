@@ -521,9 +521,10 @@ try:
         for role, delay in (("smg", combat.RESPAWN_DELAY),
                             ("object", combat.OBJECT_RESPAWN_DELAY)):
             scheduled = []
-            mob = SimpleNamespace(eid=1, cell=10, type_id=MINER,
+            mob = SimpleNamespace(eid=1, cell=10, type_id=MINER, alive=False,
                                   stats=SimpleNamespace(role=role), _loot_materialized=True)
-            rc = SimpleNamespace(room=SimpleNamespace(loc=SimpleNamespace(id=lid)),
+            rc = SimpleNamespace(room=SimpleNamespace(loc=SimpleNamespace(id=lid), npcs={}),
+                                 mobs={mob.eid: mob}, settle_xp=lambda m: None,
                                  escorts=[], bosses=[], respawn=lambda m: None,
                                  drop_loot=lambda m: [], add_to_bag=lambda *args: None)
             loop = SimpleNamespace(call_later=lambda *args: scheduled.append(args))

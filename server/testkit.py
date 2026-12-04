@@ -389,6 +389,20 @@ def walk_frames(client, target, blocked=(), attempts=4, exact=False):
     raise AssertionError((client.scene_id, client.scene_pos, target, 'fixture walk stopped'))
 
 
+def kill_and_fade(rc, mob):
+    """Use native death/loot handling for an isolated synthetic-mob fixture."""
+    if mob.eid in rc.mobs:
+        raise AssertionError('Synthetic mob ID is already in use')
+    rc.mobs[mob.eid] = mob
+    try:
+        mob.hp = 0
+        rc.kill(mob, None)
+        rc.corpse_gone(mob, [])
+    finally:
+        # Each synthetic life is independent; keep bulk-loot fixtures bounded.
+        rc.mobs.pop(mob.eid, None)
+
+
 def contact_npc(client, npc_id):
     """Explicit fixture approach; preserve deliberately invalid NPC requests."""
     import progression

@@ -367,7 +367,7 @@ async def _bags(kills):
     per_bag = []
     for i in range(kills):
         mob = mobs.Mob(i + 1, BOSS, 10 + 3 * i)
-        rc.corpse_gone(mob, [])
+        testkit.kill_and_fade(rc, mob)
         stacks = []
         for uniq in rc.loot[mob.cell].uniqs:
             row = store.item(uniq)

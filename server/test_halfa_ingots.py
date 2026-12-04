@@ -224,7 +224,7 @@ async def _bags():
         shapes = set()
         for i in range(KILLS):
             mob = mobs.Mob(i + 1, t, 10 + 3 * i)
-            rc.corpse_gone(mob, [])
+            testkit.kill_and_fade(rc, mob)
             rows = [store.item(u) for u in rc.loot[mob.cell].uniqs]
             # one row per ingot type: (type, pieces in it, its root)
             shapes.add(tuple(sorted((r["type_id"], r["count"], r["root"]) for r in rows
@@ -267,7 +267,7 @@ async def _rule_off():
         for t, where in sorted(WHERE.items()):
             rc = combat.RoomCombat(_Room(where), store)
             mob = mobs.Mob(1, t, 10)
-            rc.corpse_gone(mob, [])
+            testkit.kill_and_fade(rc, mob)
             rows = [store.item(u) for u in rc.loot[mob.cell].uniqs] if mob.cell in rc.loot else []
             out[t] = (bosses.keeps_hours(t), len(rows) > 0,
                       sorted(r["type_id"] for r in rows if r["type_id"] in INGOTS))

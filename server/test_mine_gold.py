@@ -224,7 +224,7 @@ async def _bags(mob_type, kills):
     kinds = {}
     for i in range(kills):
         mob = mobs.Mob(i + 1, mob_type, 10 + 3 * i)
-        rc.corpse_gone(mob, [])
+        testkit.kill_and_fade(rc, mob)
         for uniq in rc.loot[mob.cell].uniqs:
             row = store.item(uniq)
             if row["root"] != items.TRASH and row["type_id"] in (SAND, EMERALD):

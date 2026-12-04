@@ -278,15 +278,21 @@ class Laborant(unittest.TestCase):
         for failed_phase in ('corpse', 'flag'):
             with self.subTest(phase=failed_phase):
                 self.store.holding_clear('wh_ah_center', 'admin')
+                # Each notification-failure phase starts a separate native kill.
+                source = next(m for m in self.rc.mobs.values() if m.type_id == 7454)
+                self.store.db.execute('DELETE FROM boss_kills WHERE spot=?',
+                                      (self.rc.boss_spot(source),))
+                self.store.db.commit()
                 fresh = rooms.Room(self.room.loc, rooms.IdAllocator(), server.world.mob_types())
                 rc = combat.room_combat(fresh, self.store)
                 self.s.room, self.s.loc = fresh, fresh.loc
                 stale = self.native(self.other)
                 stale.room, stale.loc = fresh, fresh.loc
-                stale.writer = NS(close=lambda: None)
+                stale.writer = NS(write=lambda _data: None, close=lambda: None)
                 fresh.players.update({stale: None, self.s: None})
                 rc.keep_hours()
                 boss = next(m for m in rc.mobs.values() if m.type_id == 7454)
+                self.assertTrue(boss.alive)
                 boss.capture_harm = {self.cid: 1, self.other: 1}
                 async def kill_and_fade():
                     rc.kill(boss, self.s.combat)

@@ -249,7 +249,7 @@ async def _bags():
     kills = 400
     for i in range(kills):
         mob = mobs.Mob(i + 1, COLONIST, 10 + 3 * i)
-        rc.corpse_gone(mob, [])
+        testkit.kill_and_fade(rc, mob)
         for uniq in rc.loot[mob.cell].uniqs:
             row = store.item(uniq)
             kinds[row["type_id"]] = kinds.get(row["type_id"], 0) + 1

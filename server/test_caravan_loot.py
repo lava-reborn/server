@@ -167,8 +167,8 @@ class CaravanLoot(unittest.TestCase):
         self.assertTrue(combat.drops_on_death(4964))
         self.assertIn('Верблюжья шкура', names.text(items.STRING_ID_OFFSET + 4964))
 
-    def test_only_the_twenty_eight_salvage_services_reopen(self):
-        opened = []
+    def test_salvage_and_released_assembly_services_reopen(self):
+        opened, assemblies = [], []
         for type_id, spec in craft.rows().items():
             quest = quests.get(type_id)
             mountain = quests.DISABLED_MOUNTAIN_TRAIL_NPCS.intersection(quest.give + quest.take)
@@ -177,9 +177,14 @@ class CaravanLoot(unittest.TestCase):
             if spec.get('family') == 'salvage':
                 self.assertFalse(quests.acquisition_blocked(quest), type_id)
                 opened.append(type_id)
+            elif spec.get('family') == 'assembly':
+                self.assertEqual(quests.acquisition_blocked(quest),
+                                 items.acquisition_blocked(spec['gun']), type_id)
+                assemblies.append(type_id)
             else:
                 self.assertTrue(quests.acquisition_blocked(quest), type_id)
         self.assertEqual(sorted(opened), list(range(10500, 10528)))
+        self.assertEqual(set(assemblies), quests.MOUNTAIN_ASSEMBLY_QUESTS)
 
 
 class CaravanValuableScanner(unittest.TestCase):

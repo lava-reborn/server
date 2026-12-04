@@ -336,6 +336,7 @@ class BossBlueprints(unittest.TestCase):
 
     def test_real_decoding_transactions_in_memory(self):
         import accounts
+        import progression
         import server
         from protocol import decode
 
@@ -363,6 +364,10 @@ class BossBlueprints(unittest.TestCase):
             cmd('actPlayer', {}); cmd('lenter', {'accept': 1})
             s.admin_goto(103); cmd('lenter', {'accept': 1})
             npc = next(e for e, n in s.room.npcs.items() if n.type_id == 651)
+            # This fixture changes only decoding rights; stand in valid NPC contact.
+            occupied = s.loc.obstacles | {n.cell for n in s.room.npcs.values()}
+            s.pos = next(cell for cell in progression.hex_neighbours(
+                s.room.npc(npc).cell, s.loc.width, s.loc.height) if cell not in occupied)
             offered = quests.given_by(651)
             added = [t for t in offered if t in (10717, 10718, 10719)]
             self.assertEqual(len(added), 3)

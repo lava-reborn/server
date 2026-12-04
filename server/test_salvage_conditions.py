@@ -130,14 +130,15 @@ class SalvageConditions(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(any(q.level<=level and not q.over_cap(level)
                         and not quests.acquisition_blocked(q)and spec['weapon']==w
                         and spec['levels'][0]<=l<=spec['levels'][1]for q,spec in benches),(carrier,gun,level))
-        closed=0
+        assemblies=set()
         for kind,spec in craft.rows().items():
             q=quests.get(kind)
             if q and spec.get('family')=='assembly':
                 self.assertEqual(quests.acquisition_blocked(q), items.acquisition_blocked(spec['gun']))
+                assemblies.add(kind)
             elif q and spec.get('family')!='salvage'and quests.DISABLED_MOUNTAIN_TRAIL_NPCS.intersection(q.give+q.take):
-                self.assertTrue(quests.acquisition_blocked(q));closed+=1
-        self.assertGreater(closed,0)
+                self.assertTrue(quests.acquisition_blocked(q))
+        self.assertEqual(assemblies,quests.MOUNTAIN_ASSEMBLY_QUESTS)
 
     async def test_native_assembly_needs_every_part_and_cannot_pay_twice(self):
         q = quests.get(10600)

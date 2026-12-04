@@ -841,15 +841,18 @@ try:
         check("  ..replaying the completed instance pays no second part or fee",
               (0 not in acks(hand_in(c, here, npc_type, q_id)), owned(), purse()),
               (True, after, money_after))
-    paused = [(PISTOL_SMITH, row_of("assembly", gun=BERETTA))]
-    for npc_type, qtype in paused:
+    assemblies = [(PISTOL_SMITH, row_of("assembly", gun=BERETTA))]
+    for npc_type, qtype in assemblies:
         before, money_before = owned(), purse()
         got, q_id = take(c, here, npc_type, qtype)
-        check("closed mountain master %d offers no new quest %d" % (npc_type,qtype),
-              (0 not in acks(got), q_id, owned(), purse()),
-              (True, 0, before, money_before))
-        check("the archived master recipe is retained but blocked",
-              quests.acquisition_blocked(quests.get(qtype)), True)
+        check("mountain master %d offers released assembly %d" % (npc_type,qtype),
+              (acks(got), q_id > 0, owned(), purse()),
+              ([0], True, before, money_before))
+        check("the archived assembly retains its released output gate",
+              quests.acquisition_blocked(quests.get(qtype)), False)
+        c.send("q_ca;q_id=%d;" % q_id)
+        check("cancelled assembly returns no reward or charge",
+              (acks(c.frames()), owned(), purse()), ([0], before, money_before))
 
     # --- the whetstone and the decoder ------------------------------------------------------------
     here = goto(c, BLACK_MARKET)

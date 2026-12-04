@@ -575,6 +575,9 @@ try:
 
     # --- nor is a corpse carried through ----------------------------------------
     pos_b = into_mine(b, pos_b)
+    # Approach before starting the short duel; NPC walks must not consume it.
+    testkit.contact_npc(b, KAMAL_ID["id"])
+    testkit.walk_frames(a, b.scene_pos, blocked=OUT)
     strike(a, b, pid_b)
     got, q = take_kamal(b)
     hand_in_kamal(b, q)

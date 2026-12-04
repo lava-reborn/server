@@ -3,7 +3,7 @@ import random
 import unittest
 from unittest.mock import patch
 import combat,inventory,items,mobs,names,progression,quests,rooms,server,world
-from test_bar_recovery import BarRecovery
+from test_bar_recovery import BarRecovery,contact_npc
 from test_caravans import ClockLoop
 from test_zuberi_excavations import POINTS,GOLD
 from testkit import run_cases
@@ -24,6 +24,7 @@ class ZuberiCarriers(unittest.IsolatedAsyncioTestCase):
         qid,acks=self.take(kind,npc)
         self.assertEqual(acks,[0]);self.assertIsNotNone(qid);return qid
     def finish(self,qid,npc,choice=0):
+        contact_npc(self.s,self.npc(npc))
         self.frames.clear();self.s.cmd_q_co(dict(mob=self.npc(npc),q_id=qid,obj_idx=choice))
         return [p['res'] for c,p in self.frames if c=='cmdAck']
     def kill_and_collect(self,kind,loc,expected):

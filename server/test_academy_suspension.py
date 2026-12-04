@@ -16,7 +16,7 @@ import progression
 import quests
 import server
 import world
-from test_quest_state import session
+from test_quest_state import contact, session
 from testkit import run_cases
 
 
@@ -156,6 +156,7 @@ class AcademySuspension(unittest.TestCase):
                         self.assertIn(npc, quests.get(kind).give)
                         self.assertIn(npc, quests.get(kind).take)
                         self.npc = npc
+                        contact(self.s, npc)
                         self.frames.clear()
                         self.s.cmd_q_status(dict(q_type=kind))
                         self.assertEqual([p['status'] for c, p in self.frames
