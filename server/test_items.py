@@ -66,8 +66,6 @@ def approved_release_overlay(t):
     if t in PERSONAL_EMITTER_TYPES:
         return dict(exchang=0, sell_mod=0, desc=items.DESC_ID_OFFSET + t,
                     **({'strike_cost': 0} if cat[t][0] == items.COLD_ARM else {}))
-    if cat[t][0] == items.COLD_ARM:
-        return dict(strike_cost=0)  # Approved player handling; archived NPC profiles remain separate.
     return {}
 
 
