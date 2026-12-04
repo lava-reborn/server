@@ -158,6 +158,11 @@ def __lcSceneKill():
         this.__lcEquipment.removeEventListener("changePrimary", this)
     if this.__lcChat:
         this.__lcChat.removeEventListener("refresh", this, this.chatRefreshed)
+    # This bitmap belongs to the retired scene, not SourceLibrary. Release
+    # its full-location pixel buffer before native kill drops the managers.
+    if this.bg_mc and this.bg_mc.backgroundBM:
+        this.bg_mc.backgroundBM.dispose()
+        this.bg_mc.backgroundBM = None
     this.__lcSceneKillOrig()
     this.__lcState = None
     this.__lcMaster = None
@@ -165,6 +170,12 @@ def __lcSceneKill():
     this.__lcChat = None
     this.__lcAttributes = None
     this.__lcEquipment = None
+
+def __lcCursorKill():
+    # moveHexCursor starts this clock over an exit. Native kill removes
+    # mouse/key listeners but leaves the repeating timer and scene alive.
+    _global.__lcStopTimer(this, "exitTimer")
+    return this.__lcCursorKillOrig()
 
 def __lcMapInit():
     this.__lcMapDisposed = False
@@ -221,6 +232,7 @@ def patches(Asm, undef):
         (('services', 'HotKeyFilter'), 'getFilter', '__lcFilterOrig', '__lcFilter'),
         (('core', 'location', 'DisplayLocScene'), 'init', '__lcSceneInitOrig', '__lcSceneInit'),
         (('core', 'location', 'DisplayLocScene'), 'kill', '__lcSceneKillOrig', '__lcSceneKill'),
+        (('core', 'location', 'CursorManager'), 'kill', '__lcCursorKillOrig', '__lcCursorKill'),
         (('core', 'globmap', 'DisplayGlobalMap'), 'init', '__lcMapInitOrig', '__lcMapInit'),
         (('core', 'globmap', 'DisplayGlobalMap'), 'kill', '__lcMapKillOrig', '__lcMapKill'),
         (('core', 'location', 'LocSourceLoader'), 'clearList', '__lcLoaderClearOrig', '__lcLoaderClear'),
