@@ -41,6 +41,14 @@ rnd = random.Random(SEED)
 
 cat = items.catalogue()
 
+# Repair-only valuations do not change resale prices or availability.
+RARE_REPAIR_TYPES = frozenset((1314, 1547, 1569, 1570, 1571))
+REPAIR_ONLY_EXPECTED = {
+    **dict.fromkeys(RARE_REPAIR_TYPES, 2500000),
+    2185: 42000, 5269: 78240,
+    35836: 118750, 35837: 71250, 35838: 142500, 35839: 95000, 35840: 47500,
+}
+
 
 def with_shock(rounds):
     return list(dict.fromkeys(list(rounds) + [items.SHOCK_ROUNDS[t] for t in rounds
@@ -261,6 +269,10 @@ def deliberate(t):
     if root == items.FIRE_ARM:
         p['comp_array'] = with_shock(p['comp_array'])
     p.update(release_changes.get(str(t), {}))
+    if t in REPAIR_ONLY_EXPECTED:
+        p['repair_cost'] = REPAIR_ONLY_EXPECTED[t]
+    if t in RARE_REPAIR_TYPES:
+        p['repair_factory_scale'] = 1
     p.update(items.equipment_level_fields(t, p))
     return cmd, p
 
@@ -332,9 +344,17 @@ for t in linked + sorted(manual) + pieces + sorted(set(cold) - set(linked)) + so
                     and p.get('use_count') == 1 else 1)
         if p['max_count'] == expected:
             extra.remove('max_count')
-    if "repair_cost" in p and (root not in (items.FIRE_ARM, items.COLD_ARM, items.WEAR)
-                               or not p.get("g_cost") or p["repair_cost"] <= 0):
-        why.append("invalid repair-only valuation")
+    if t in RARE_REPAIR_TYPES and p.get('repair_factory_scale') == 1:
+        extra.discard('repair_factory_scale')
+    if "repair_cost" in p:
+        explicit = REPAIR_ONLY_EXPECTED.get(t)
+        if explicit is not None:
+            if (root not in (items.FIRE_ARM, items.COLD_ARM, items.WEAR)
+                    or p["repair_cost"] != explicit or p.get("max_break_abs", 0) <= 0):
+                why.append("invalid explicit repair-only valuation")
+        elif (root not in (items.FIRE_ARM, items.COLD_ARM, items.WEAR)
+              or not p.get("g_cost") or p["repair_cost"] <= 0):
+            why.append("invalid repair-only valuation")
     if extra:
         why.append("keys added %s" % sorted(extra))
     if not all(numbers_only(v) for v in p.values()):
