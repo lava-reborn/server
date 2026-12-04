@@ -698,12 +698,12 @@ try:
     shooting0 = skill_seen(c, SHOOTING)
     melee0 = skill_seen(c, progression.MELEE)
     got = hand_in(c, here, GLORY, q)
-    check("handed in to Джеррах: the ear out, fifteen thousand afro and the ack",
+    check("handed in to Джеррах: the ear out, seven thousand five hundred afro and the ack",
           (acks(got), purse(got), owned(CID).get(EAR)),
-          ([0], AFRO0 + 100 - 5 + 15000, None))
-    check("  ..two thousand five hundred experience in each combat skill",
+          ([0], AFRO0 + 100 - 5 + 7500, None))
+    check("  ..eight hundred experience in each combat skill",
           (skill_seen(c, SHOOTING) - shooting0, skill_seen(c, progression.MELEE) - melee0),
-          (2500, 2500))
+          (800, 800))
 
     # --- the west is not his: the branches exclude each other ---------------------------
     check("the north walked: nothing of the west is offered to him",
