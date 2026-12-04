@@ -36,6 +36,9 @@ MANUALS = (
 )
 
 
+HALFA_EXAMINERS = {379:718, 380:718, 381:719, 382:719, 383:719,
+                   384:718, 385:858, 386:859, 387:858, 388:858, 389:718}
+
 class AcademySuspension(unittest.TestCase):
     def setUp(self):
         self.store = accounts.Store(':memory:')
@@ -117,7 +120,8 @@ class AcademySuspension(unittest.TestCase):
                              ([6764, teacher], [6764, teacher], [book], 25000, 0, 6, True, 0))
             for kind, is_gold in ((afro, False), (gold, True)):
                 q = quests.get(kind)
-                self.assertEqual((len(q.give), q.give[-1], q.take), (2, teacher, q.give))
+                self.assertEqual((q.give, q.take),
+                                 ([HALFA_EXAMINERS[afro], teacher], q.give))
                 self.assertEqual((q.wants(), q.cost_afro, q.cost_gold, q.requires_spec,
                                   q.rew_spec_xp, q.rew_xp, q.level, q.need_all,
                                   q.repeatable, q.service, q.per_day, q.until_max),
@@ -125,6 +129,37 @@ class AcademySuspension(unittest.TestCase):
                                   [spec], [(spec, 80000 if is_gold else 40000)],
                                   [] if is_gold else [(progression.SPEC_SKILL[spec], 40000)],
                                   level, [367], 1, True, 0, True))
+
+    def test_all_manual_services_are_available_at_16_in_halfa_and_abu(self):
+        for skill in range(progression.SKILLS):
+            self.s.char.set_skill(skill, 16)
+        self.s.char.save(self.store)
+        for loc in (52, 1295):
+            self.s.loc.id = loc
+            native = {t for _cell, t in world.location(loc).spawns}
+            self.assertTrue(set(HALFA_EXAMINERS.values()) <= native if loc == 52
+                            else {1425, 1426, 1427, 1428} <= native)
+            self.assertIn(72 if loc == 52 else 1425, quests.get(367).give)
+            self.assertTrue(self.s.quest_available(quests.get(367)))
+            for kind in range(379, 401):
+                self.assertFalse(self.s.quest_available(quests.get(kind)))
+        self.store.finish_quest(0, self.cid, 367)
+        for loc in (52, 1295):
+            self.s.loc.id = loc
+            native = {t for _cell, t in world.location(loc).spawns}
+            for _book, assembly, afro, gold, teacher, _key, _level in MANUALS:
+                assembler = 6764 if loc == 52 else teacher
+                examiner = HALFA_EXAMINERS[afro] if loc == 52 else teacher
+                for kind, npc in ((assembly, assembler), (afro, examiner), (gold, examiner)):
+                    with self.subTest(loc=loc, quest=kind):
+                        self.assertIn(npc, native)
+                        self.assertIn(npc, quests.get(kind).give)
+                        self.assertIn(npc, quests.get(kind).take)
+                        self.npc = npc
+                        self.frames.clear()
+                        self.s.cmd_q_status(dict(q_type=kind))
+                        self.assertEqual([p['status'] for c, p in self.frames
+                                          if c == 'q_status'], [1])
 
     def test_new_abu_student_assembles_all_books_and_pays_each_exam_once(self):
         self.s.char.afro = 1_000_000

@@ -2486,8 +2486,8 @@
       "start": "Я приму у тебя экзамен по рукопашному бою (40 000 ед. опыта).Тебе необходима самоподготовка по учебнику. Также добавится опыт по общему навыку и специализации (80 000 ед. опыта).<Br><Br><b>Требуется открытая специализация для зачисления опыта.</b><Br><Br><b>Внимание:<b> с вашего счёта будет списано 25000 афро.",
       "notfinish": "Возми книжку, почитай.",
       "finish": "Молодец, хорошо подготовился.<Br><Br><b>Внимание:</b> Если вы получили больше опыта, чем требуется для получения уровня, возможно даже нескольких уровней, вам потребуется небольшая практика для получения уровней, до которых вам уже начислен опыт. <Br><Br><b>Пример:</b> После тренировки навыка у вас отображается 300000 из 800 ед. опыта, при этом отображается 3й уровень прокачки. Для реализации опыта в уровни вам требуется практика в боевых условиях, применить навык и получить хотя бы единицу опыта.",
-      "give": [719, 1425],
-      "take": [719, 1425],
+      "give": [718, 1425],
+      "take": [718, 1425],
       "objs": [
         {"obj": 4320, "num": 1, "mobs": []}
       ],
@@ -2505,7 +2505,7 @@
       "level": 0,
       "q_type": 0,
       "need_quest": 367,
-      "why": "RECOVERED texts (texts.xml 49544 name, 49545 start; the notfinish «Возми книжку, почитай.» 49543 and the finish 49542, shared by the exams) and fee, DESIGNED workings. Механик Сейид (719 wh_Seyid) examines at the base of Magrib (52; the wiki's exam): «с вашего счёта будет списано 25000 афро»: cost_afro 25000; «экзамен ... (40 000 ед. опыта) ... Также добавится опыт по общему навыку и специализации (80 000 ед. опыта)», read as the two together: 40 000 into the specialisation (rew_spec_xp) and 40 000 into its skill (rew_xp melee). «Тебе необходима самоподготовка по учебнику»: the textbook «Самоучитель» (4320) is asked for and used up (DESIGNED: one kept would buy experience for money for ever). «Требуется открытая специализация для зачисления опыта»: requires_spec unarmed. «Задание доступно для персонажей любого уровня». After «Самоучители» (367). A service: repeatable, outside the daily limit."
+      "why": "RECOVERED texts (texts.xml 49544 name, 49545 start; the notfinish «Возми книжку, почитай.» 49543 and the finish 49542, shared by the exams) and fee, DESIGNED workings. Механик Сейид (719 wh_Seyid) examines at the base of Magrib (52; the wiki's exam): «с вашего счёта будет списано 25000 афро»: cost_afro 25000; «экзамен ... (40 000 ед. опыта) ... Также добавится опыт по общему навыку и специализации (80 000 ед. опыта)», read as the two together: 40 000 into the specialisation (rew_spec_xp) and 40 000 into its skill (rew_xp melee). «Тебе необходима самоподготовка по учебнику»: the textbook «Самоучитель» (4320) is asked for and used up (DESIGNED: one kept would buy experience for money for ever). «Требуется открытая специализация для зачисления опыта»: requires_spec unarmed. «Задание доступно для персонажей любого уровня». After «Самоучители» (367). A service: repeatable, outside the daily limit. DESIGNED 2026-12-04: both currency variants now use the same Halfa examiner (NPC 718); the earlier giver above is historical. Fees, XP and gates are unchanged."
     },
     {
       "type": 380,
@@ -2514,8 +2514,8 @@
       "start": "Я приму у тебя экзамен по применению режущего оружия (40 000 ед. опыта).Тебе необходима самоподготовка по учебнику. Также добавится опыт по общему навыку и специализации (80 000 ед. опыта).<Br><Br><b>Требуется открытая специализация для зачисления опыта.<Br><Br><b>Внимание:<b> с вашего счёта будет списано 25000 афро.</b>",
       "notfinish": "Возми книжку, почитай.",
       "finish": "Молодец, хорошо подготовился.<Br><Br><b>Внимание:</b> Если вы получили больше опыта, чем требуется для получения уровня, возможно даже нескольких уровней, вам потребуется небольшая практика для получения уровней, до которых вам уже начислен опыт. <Br><Br><b>Пример:</b> После тренировки навыка у вас отображается 300000 из 800 ед. опыта, при этом отображается 3й уровень прокачки. Для реализации опыта в уровни вам требуется практика в боевых условиях, применить навык и получить хотя бы единицу опыта.",
-      "give": [719, 1425],
-      "take": [719, 1425],
+      "give": [718, 1425],
+      "take": [718, 1425],
       "objs": [
         {"obj": 4321, "num": 1, "mobs": []}
       ],
@@ -2533,7 +2533,7 @@
       "level": 0,
       "q_type": 0,
       "need_quest": 367,
-      "why": "RECOVERED texts (texts.xml 49546 name, 49547 start; the notfinish «Возми книжку, почитай.» 49543 and the finish 49542, shared by the exams) and fee, DESIGNED workings. Механик Сейид (719 wh_Seyid) examines at the base of Magrib (52; the wiki's exam): «с вашего счёта будет списано 25000 афро»: cost_afro 25000; «экзамен ... (40 000 ед. опыта) ... Также добавится опыт по общему навыку и специализации (80 000 ед. опыта)», read as the two together: 40 000 into the specialisation (rew_spec_xp) and 40 000 into its skill (rew_xp melee). «Тебе необходима самоподготовка по учебнику»: the textbook «Самоучитель» (4321) is asked for and used up (DESIGNED: one kept would buy experience for money for ever). «Требуется открытая специализация для зачисления опыта»: requires_spec blades. «Задание доступно для персонажей любого уровня». After «Самоучители» (367). A service: repeatable, outside the daily limit."
+      "why": "RECOVERED texts (texts.xml 49546 name, 49547 start; the notfinish «Возми книжку, почитай.» 49543 and the finish 49542, shared by the exams) and fee, DESIGNED workings. Механик Сейид (719 wh_Seyid) examines at the base of Magrib (52; the wiki's exam): «с вашего счёта будет списано 25000 афро»: cost_afro 25000; «экзамен ... (40 000 ед. опыта) ... Также добавится опыт по общему навыку и специализации (80 000 ед. опыта)», read as the two together: 40 000 into the specialisation (rew_spec_xp) and 40 000 into its skill (rew_xp melee). «Тебе необходима самоподготовка по учебнику»: the textbook «Самоучитель» (4321) is asked for and used up (DESIGNED: one kept would buy experience for money for ever). «Требуется открытая специализация для зачисления опыта»: requires_spec blades. «Задание доступно для персонажей любого уровня». After «Самоучители» (367). A service: repeatable, outside the daily limit. DESIGNED 2026-12-04: both currency variants now use the same Halfa examiner (NPC 718); the earlier giver above is historical. Fees, XP and gates are unchanged."
     },
     {
       "type": 381,
@@ -2848,8 +2848,8 @@
       "start": "Я приму у тебя экзамен по применению пистолетов (80 000 ед. опыта).Тебе необходима самоподготовка по учебнику.<Br><Br><b>Требуется открытая специализация для зачисления опыта.</b><Br><Br><b>Внимание:<b> с вашего счёта будет списано 1 унция золота.",
       "notfinish": "Возми книжку, почитай.",
       "finish": "Молодец, хорошо подготовился.<Br><Br><b>Внимание:</b> Если вы получили больше опыта, чем требуется для получения уровня, возможно даже нескольких уровней, вам потребуется небольшая практика для получения уровней, до которых вам уже начислен опыт. <Br><Br><b>Пример:</b> После тренировки навыка у вас отображается 300000 из 800 ед. опыта, при этом отображается 3й уровень прокачки. Для реализации опыта в уровни вам требуется практика в боевых условиях, применить навык и получить хотя бы единицу опыта.",
-      "give": [718, 1426],
-      "take": [718, 1426],
+      "give": [719, 1426],
+      "take": [719, 1426],
       "objs": [
         {"obj": 4312, "num": 1, "mobs": []}
       ],
@@ -2866,7 +2866,7 @@
       "level": 0,
       "q_type": 0,
       "need_quest": 367,
-      "why": "RECOVERED texts (texts.xml 49570 name, 49571 start; the notfinish «Возми книжку, почитай.» 49543 and the finish 49542, shared by the exams) and fee, DESIGNED workings. Прапорщик Касим (718 wh_Kasim) examines at the base of Magrib (52; the wiki's (G) exam): «с вашего счёта будет списано 1 унция золота»: cost_gold 100 (hundredths), whatever an ounce is worth in afro at the rate the owner is still deciding (progression.GOLD_TO_AFRO_RATE); «(80 000 ед. опыта)» into the specialisation alone (rew_spec_xp), none into the skill -- «Если обучишься за голд, то опыт прибавится только к специализации» (49540). «Тебе необходима самоподготовка по учебнику»: the textbook «Самоучитель» (4312) is asked for and used up (DESIGNED: one kept would buy experience for money for ever). «Требуется открытая специализация для зачисления опыта»: requires_spec pistols. «Задание доступно для персонажей любого уровня». After «Самоучители» (367). A service: repeatable, outside the daily limit."
+      "why": "RECOVERED texts (texts.xml 49570 name, 49571 start; the notfinish «Возми книжку, почитай.» 49543 and the finish 49542, shared by the exams) and fee, DESIGNED workings. Прапорщик Касим (718 wh_Kasim) examines at the base of Magrib (52; the wiki's (G) exam): «с вашего счёта будет списано 1 унция золота»: cost_gold 100 (hundredths), whatever an ounce is worth in afro at the rate the owner is still deciding (progression.GOLD_TO_AFRO_RATE); «(80 000 ед. опыта)» into the specialisation alone (rew_spec_xp), none into the skill -- «Если обучишься за голд, то опыт прибавится только к специализации» (49540). «Тебе необходима самоподготовка по учебнику»: the textbook «Самоучитель» (4312) is asked for and used up (DESIGNED: one kept would buy experience for money for ever). «Требуется открытая специализация для зачисления опыта»: requires_spec pistols. «Задание доступно для персонажей любого уровня». After «Самоучители» (367). A service: repeatable, outside the daily limit. DESIGNED 2026-12-04: both currency variants now use the same Halfa examiner (NPC 719); the earlier giver above is historical. Fees, XP and gates are unchanged."
     },
     {
       "type": 393,
@@ -2875,8 +2875,8 @@
       "start": "Я приму у тебя экзамен по владению автоматами (80 000 ед. опыта).Тебе необходима самоподготовка по учебнику.<Br><Br><b>Требуется открытая специализация для зачисления опыта.</b><Br><Br><b>Внимание:<b> с вашего счёта будет списано 1 унция золота.",
       "notfinish": "Возми книжку, почитай.",
       "finish": "Молодец, хорошо подготовился.<Br><Br><b>Внимание:</b> Если вы получили больше опыта, чем требуется для получения уровня, возможно даже нескольких уровней, вам потребуется небольшая практика для получения уровней, до которых вам уже начислен опыт. <Br><Br><b>Пример:</b> После тренировки навыка у вас отображается 300000 из 800 ед. опыта, при этом отображается 3й уровень прокачки. Для реализации опыта в уровни вам требуется практика в боевых условиях, применить навык и получить хотя бы единицу опыта.",
-      "give": [718, 1426],
-      "take": [718, 1426],
+      "give": [719, 1426],
+      "take": [719, 1426],
       "objs": [
         {"obj": 4315, "num": 1, "mobs": []}
       ],
@@ -2893,7 +2893,7 @@
       "level": 12,
       "q_type": 0,
       "need_quest": 367,
-      "why": "RECOVERED texts (texts.xml 49572 name, 49573 start; the notfinish «Возми книжку, почитай.» 49543 and the finish 49542, shared by the exams) and fee, DESIGNED workings. Прапорщик Касим (718 wh_Kasim) examines at the base of Magrib (52; the wiki's (G) exam): «с вашего счёта будет списано 1 унция золота»: cost_gold 100 (hundredths), whatever an ounce is worth in afro at the rate the owner is still deciding (progression.GOLD_TO_AFRO_RATE); «(80 000 ед. опыта)» into the specialisation alone (rew_spec_xp), none into the skill -- «Если обучишься за голд, то опыт прибавится только к специализации» (49540). «Тебе необходима самоподготовка по учебнику»: the textbook «Самоучитель» (4315) is asked for and used up (DESIGNED: one kept would buy experience for money for ever). «Требуется открытая специализация для зачисления опыта»: requires_spec assault. «Задание доступно для персонажей от 12 уровня» -- the level the specialisation itself asks (progression.SPEC_MIN_SKILL). After «Самоучители» (367). A service: repeatable, outside the daily limit."
+      "why": "RECOVERED texts (texts.xml 49572 name, 49573 start; the notfinish «Возми книжку, почитай.» 49543 and the finish 49542, shared by the exams) and fee, DESIGNED workings. Прапорщик Касим (718 wh_Kasim) examines at the base of Magrib (52; the wiki's (G) exam): «с вашего счёта будет списано 1 унция золота»: cost_gold 100 (hundredths), whatever an ounce is worth in afro at the rate the owner is still deciding (progression.GOLD_TO_AFRO_RATE); «(80 000 ед. опыта)» into the specialisation alone (rew_spec_xp), none into the skill -- «Если обучишься за голд, то опыт прибавится только к специализации» (49540). «Тебе необходима самоподготовка по учебнику»: the textbook «Самоучитель» (4315) is asked for and used up (DESIGNED: one kept would buy experience for money for ever). «Требуется открытая специализация для зачисления опыта»: requires_spec assault. «Задание доступно для персонажей от 12 уровня» -- the level the specialisation itself asks (progression.SPEC_MIN_SKILL). After «Самоучители» (367). A service: repeatable, outside the daily limit. DESIGNED 2026-12-04: both currency variants now use the same Halfa examiner (NPC 719); the earlier giver above is historical. Fees, XP and gates are unchanged."
     },
     {
       "type": 394,
@@ -2902,8 +2902,8 @@
       "start": "Я приму у тебя экзамен по владению винтовками (80 000 ед. опыта).Тебе необходима самоподготовка по учебнику.<Br><Br><b>Требуется открытая специализация для зачисления опыта.</b><Br><Br><b>Внимание:<b> с вашего счёта будет списано 1 унция золота.",
       "notfinish": "Возми книжку, почитай.",
       "finish": "Молодец, хорошо подготовился.<Br><Br><b>Внимание:</b> Если вы получили больше опыта, чем требуется для получения уровня, возможно даже нескольких уровней, вам потребуется небольшая практика для получения уровней, до которых вам уже начислен опыт. <Br><Br><b>Пример:</b> После тренировки навыка у вас отображается 300000 из 800 ед. опыта, при этом отображается 3й уровень прокачки. Для реализации опыта в уровни вам требуется практика в боевых условиях, применить навык и получить хотя бы единицу опыта.",
-      "give": [859, 1426],
-      "take": [859, 1426],
+      "give": [719, 1426],
+      "take": [719, 1426],
       "objs": [
         {"obj": 4316, "num": 1, "mobs": []}
       ],
@@ -2920,7 +2920,7 @@
       "level": 6,
       "q_type": 0,
       "need_quest": 367,
-      "why": "RECOVERED texts (texts.xml 49574 name, 49575 start; the notfinish «Возми книжку, почитай.» 49543 and the finish 49542, shared by the exams) and fee, DESIGNED workings. Офицер Раис (859 wh_Rais) examines at the base of Magrib (52; the wiki's (G) exam): «с вашего счёта будет списано 1 унция золота»: cost_gold 100 (hundredths), whatever an ounce is worth in afro at the rate the owner is still deciding (progression.GOLD_TO_AFRO_RATE); «(80 000 ед. опыта)» into the specialisation alone (rew_spec_xp), none into the skill -- «Если обучишься за голд, то опыт прибавится только к специализации» (49540). «Тебе необходима самоподготовка по учебнику»: the textbook «Самоучитель» (4316) is asked for and used up (DESIGNED: one kept would buy experience for money for ever). «Требуется открытая специализация для зачисления опыта»: requires_spec rifles. «Задание доступно для персонажей от 6 уровня» -- the level the specialisation itself asks (progression.SPEC_MIN_SKILL). After «Самоучители» (367). A service: repeatable, outside the daily limit."
+      "why": "RECOVERED texts (texts.xml 49574 name, 49575 start; the notfinish «Возми книжку, почитай.» 49543 and the finish 49542, shared by the exams) and fee, DESIGNED workings. Офицер Раис (859 wh_Rais) examines at the base of Magrib (52; the wiki's (G) exam): «с вашего счёта будет списано 1 унция золота»: cost_gold 100 (hundredths), whatever an ounce is worth in afro at the rate the owner is still deciding (progression.GOLD_TO_AFRO_RATE); «(80 000 ед. опыта)» into the specialisation alone (rew_spec_xp), none into the skill -- «Если обучишься за голд, то опыт прибавится только к специализации» (49540). «Тебе необходима самоподготовка по учебнику»: the textbook «Самоучитель» (4316) is asked for and used up (DESIGNED: one kept would buy experience for money for ever). «Требуется открытая специализация для зачисления опыта»: requires_spec rifles. «Задание доступно для персонажей от 6 уровня» -- the level the specialisation itself asks (progression.SPEC_MIN_SKILL). After «Самоучители» (367). A service: repeatable, outside the daily limit. DESIGNED 2026-12-04: both currency variants now use the same Halfa examiner (NPC 719); the earlier giver above is historical. Fees, XP and gates are unchanged."
     },
     {
       "type": 395,
@@ -2929,8 +2929,8 @@
       "start": "Я приму у тебя экзамен по владению дробовиками (80 000 ед. опыта).Тебе необходима самоподготовка по учебнику.<Br><Br><b>Требуется открытая специализация для зачисления опыта.</b><Br><Br><b>Внимание:<b> с вашего счёта будет списано 1 унция золота.",
       "notfinish": "Возми книжку, почитай.",
       "finish": "Молодец, хорошо подготовился.<Br><Br><b>Внимание:</b> Если вы получили больше опыта, чем требуется для получения уровня, возможно даже нескольких уровней, вам потребуется небольшая практика для получения уровней, до которых вам уже начислен опыт. <Br><Br><b>Пример:</b> После тренировки навыка у вас отображается 300000 из 800 ед. опыта, при этом отображается 3й уровень прокачки. Для реализации опыта в уровни вам требуется практика в боевых условиях, применить навык и получить хотя бы единицу опыта.",
-      "give": [859, 1426],
-      "take": [859, 1426],
+      "give": [718, 1426],
+      "take": [718, 1426],
       "objs": [
         {"obj": 4313, "num": 1, "mobs": []}
       ],
@@ -2947,7 +2947,7 @@
       "level": 4,
       "q_type": 0,
       "need_quest": 367,
-      "why": "RECOVERED texts (texts.xml 49576 name, 49577 start; the notfinish «Возми книжку, почитай.» 49543 and the finish 49542, shared by the exams) and fee, DESIGNED workings. Офицер Раис (859 wh_Rais) examines at the base of Magrib (52; the wiki's (G) exam): «с вашего счёта будет списано 1 унция золота»: cost_gold 100 (hundredths), whatever an ounce is worth in afro at the rate the owner is still deciding (progression.GOLD_TO_AFRO_RATE); «(80 000 ед. опыта)» into the specialisation alone (rew_spec_xp), none into the skill -- «Если обучишься за голд, то опыт прибавится только к специализации» (49540). «Тебе необходима самоподготовка по учебнику»: the textbook «Самоучитель» (4313) is asked for and used up (DESIGNED: one kept would buy experience for money for ever). «Требуется открытая специализация для зачисления опыта»: requires_spec shotguns. «Задание доступно для персонажей от 4 уровня» -- the level the specialisation itself asks (progression.SPEC_MIN_SKILL). After «Самоучители» (367). A service: repeatable, outside the daily limit."
+      "why": "RECOVERED texts (texts.xml 49576 name, 49577 start; the notfinish «Возми книжку, почитай.» 49543 and the finish 49542, shared by the exams) and fee, DESIGNED workings. Офицер Раис (859 wh_Rais) examines at the base of Magrib (52; the wiki's (G) exam): «с вашего счёта будет списано 1 унция золота»: cost_gold 100 (hundredths), whatever an ounce is worth in afro at the rate the owner is still deciding (progression.GOLD_TO_AFRO_RATE); «(80 000 ед. опыта)» into the specialisation alone (rew_spec_xp), none into the skill -- «Если обучишься за голд, то опыт прибавится только к специализации» (49540). «Тебе необходима самоподготовка по учебнику»: the textbook «Самоучитель» (4313) is asked for and used up (DESIGNED: one kept would buy experience for money for ever). «Требуется открытая специализация для зачисления опыта»: requires_spec shotguns. «Задание доступно для персонажей от 4 уровня» -- the level the specialisation itself asks (progression.SPEC_MIN_SKILL). After «Самоучители» (367). A service: repeatable, outside the daily limit. DESIGNED 2026-12-04: both currency variants now use the same Halfa examiner (NPC 718); the earlier giver above is historical. Fees, XP and gates are unchanged."
     },
     {
       "type": 396,
@@ -2956,8 +2956,8 @@
       "start": "Я приму у тебя экзамен по владению пистолет-пулеметами (80 000 ед. опыта).Тебе необходима самоподготовка по учебнику.<Br><Br><b>Требуется открытая специализация для зачисления опыта.</b><Br><Br><b>Внимание:<b> с вашего счёта будет списано 1 унция золота.",
       "notfinish": "Возми книжку, почитай.",
       "finish": "Молодец, хорошо подготовился.<Br><Br><b>Внимание:</b> Если вы получили больше опыта, чем требуется для получения уровня, возможно даже нескольких уровней, вам потребуется небольшая практика для получения уровней, до которых вам уже начислен опыт. <Br><Br><b>Пример:</b> После тренировки навыка у вас отображается 300000 из 800 ед. опыта, при этом отображается 3й уровень прокачки. Для реализации опыта в уровни вам требуется практика в боевых условиях, применить навык и получить хотя бы единицу опыта.",
-      "give": [859, 1426],
-      "take": [859, 1426],
+      "give": [858, 1426],
+      "take": [858, 1426],
       "objs": [
         {"obj": 4314, "num": 1, "mobs": []}
       ],
@@ -2974,7 +2974,7 @@
       "level": 8,
       "q_type": 0,
       "need_quest": 367,
-      "why": "RECOVERED texts (texts.xml 49578 name, 49579 start; the notfinish «Возми книжку, почитай.» 49543 and the finish 49542, shared by the exams) and fee, DESIGNED workings. Офицер Раис (859 wh_Rais) examines at the base of Magrib (52; the wiki's (G) exam): «с вашего счёта будет списано 1 унция золота»: cost_gold 100 (hundredths), whatever an ounce is worth in afro at the rate the owner is still deciding (progression.GOLD_TO_AFRO_RATE); «(80 000 ед. опыта)» into the specialisation alone (rew_spec_xp), none into the skill -- «Если обучишься за голд, то опыт прибавится только к специализации» (49540). «Тебе необходима самоподготовка по учебнику»: the textbook «Самоучитель» (4314) is asked for and used up (DESIGNED: one kept would buy experience for money for ever). «Требуется открытая специализация для зачисления опыта»: requires_spec smg. «Задание доступно для персонажей от 8 уровня» -- the level the specialisation itself asks (progression.SPEC_MIN_SKILL). After «Самоучители» (367). A service: repeatable, outside the daily limit."
+      "why": "RECOVERED texts (texts.xml 49578 name, 49579 start; the notfinish «Возми книжку, почитай.» 49543 and the finish 49542, shared by the exams) and fee, DESIGNED workings. Офицер Раис (859 wh_Rais) examines at the base of Magrib (52; the wiki's (G) exam): «с вашего счёта будет списано 1 унция золота»: cost_gold 100 (hundredths), whatever an ounce is worth in afro at the rate the owner is still deciding (progression.GOLD_TO_AFRO_RATE); «(80 000 ед. опыта)» into the specialisation alone (rew_spec_xp), none into the skill -- «Если обучишься за голд, то опыт прибавится только к специализации» (49540). «Тебе необходима самоподготовка по учебнику»: the textbook «Самоучитель» (4314) is asked for and used up (DESIGNED: one kept would buy experience for money for ever). «Требуется открытая специализация для зачисления опыта»: requires_spec smg. «Задание доступно для персонажей от 8 уровня» -- the level the specialisation itself asks (progression.SPEC_MIN_SKILL). After «Самоучители» (367). A service: repeatable, outside the daily limit. DESIGNED 2026-12-04: both currency variants now use the same Halfa examiner (NPC 858); the earlier giver above is historical. Fees, XP and gates are unchanged."
     },
     {
       "type": 397,
@@ -3064,8 +3064,8 @@
       "start": "Я приму у тебя экзамен по добыче руды (80 000 ед. опыта).Тебе необходима самоподготовка по учебнику.<Br><Br><b>Требуется открытая специализация для зачисления опыта.</b><Br><Br><b>Внимание:<b> с вашего счёта будет списано 1 унция золота.",
       "notfinish": "Возми книжку, почитай.",
       "finish": "Молодец, хорошо подготовился.<Br><Br><b>Внимание:</b> Если вы получили больше опыта, чем требуется для получения уровня, возможно даже нескольких уровней, вам потребуется небольшая практика для получения уровней, до которых вам уже начислен опыт. <Br><Br><b>Пример:</b> После тренировки навыка у вас отображается 300000 из 800 ед. опыта, при этом отображается 3й уровень прокачки. Для реализации опыта в уровни вам требуется практика в боевых условиях, применить навык и получить хотя бы единицу опыта.",
-      "give": [859, 1428],
-      "take": [859, 1428],
+      "give": [718, 1428],
+      "take": [718, 1428],
       "objs": [
         {"obj": 4322, "num": 1, "mobs": []}
       ],
@@ -3082,7 +3082,7 @@
       "level": 0,
       "q_type": 0,
       "need_quest": 367,
-      "why": "RECOVERED texts (texts.xml 49586 name, 49587 start; the notfinish «Возми книжку, почитай.» 49543 and the finish 49542, shared by the exams) and fee, DESIGNED workings. Офицер Раис (859 wh_Rais) examines at the base of Magrib (52; the wiki's (G) exam): «с вашего счёта будет списано 1 унция золота»: cost_gold 100 (hundredths), whatever an ounce is worth in afro at the rate the owner is still deciding (progression.GOLD_TO_AFRO_RATE); «(80 000 ед. опыта)» into the specialisation alone (rew_spec_xp), none into the skill -- «Если обучишься за голд, то опыт прибавится только к специализации» (49540). «Тебе необходима самоподготовка по учебнику»: the textbook «Самоучитель» (4322) is asked for and used up (DESIGNED: one kept would buy experience for money for ever). «Требуется открытая специализация для зачисления опыта»: requires_spec mining. «Задание доступно для персонажей любого уровня». After «Самоучители» (367). A service: repeatable, outside the daily limit."
+      "why": "RECOVERED texts (texts.xml 49586 name, 49587 start; the notfinish «Возми книжку, почитай.» 49543 and the finish 49542, shared by the exams) and fee, DESIGNED workings. Офицер Раис (859 wh_Rais) examines at the base of Magrib (52; the wiki's (G) exam): «с вашего счёта будет списано 1 унция золота»: cost_gold 100 (hundredths), whatever an ounce is worth in afro at the rate the owner is still deciding (progression.GOLD_TO_AFRO_RATE); «(80 000 ед. опыта)» into the specialisation alone (rew_spec_xp), none into the skill -- «Если обучишься за голд, то опыт прибавится только к специализации» (49540). «Тебе необходима самоподготовка по учебнику»: the textbook «Самоучитель» (4322) is asked for and used up (DESIGNED: one kept would buy experience for money for ever). «Требуется открытая специализация для зачисления опыта»: requires_spec mining. «Задание доступно для персонажей любого уровня». After «Самоучители» (367). A service: repeatable, outside the daily limit. DESIGNED 2026-12-04: both currency variants now use the same Halfa examiner (NPC 718); the earlier giver above is historical. Fees, XP and gates are unchanged."
     },
     {
       "type": 401,

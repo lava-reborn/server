@@ -1255,7 +1255,7 @@ try:
     check("«Самоучители» at the Часовой: taken and handed in", acks(got), [0])
     check("the pistols exams are offered now, the blades' (no specialisation) not",
           [status(c, t) for t in (EXAMS_A[2], EXAMS_G[2], EXAMS_A[1], EXAMS_G[1])], [1, 1, 0, 0])
-    got, q = take(c, here, SEYID, EXAMS_A[1])
+    got, q = take(c, here, KASIM, EXAMS_A[1])
     check("  ..and taking the blades' is refused", acks(got), [4])
     give(c, PISTOLS_BOOK)
     got, q = take(c, here, SEYID, EXAMS_A[2])
@@ -1285,8 +1285,8 @@ try:
     c.sync()
     ch0 = ch1
     ch0.gain_spec_xp(quests.SPEC_KEYS["pistols"], 80000)
-    got, q = take(c, here, KASIM, EXAMS_G[2])
-    got += hand_in(c, here, KASIM, q)
+    got, q = take(c, here, SEYID, EXAMS_G[2])
+    got += hand_in(c, here, SEYID, q)
     st_ = accounts.Store(DB)
     ch1 = progression.Character.load(st_, SCHOLAR)
     st_.close()
