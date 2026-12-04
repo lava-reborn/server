@@ -141,6 +141,83 @@ class Caravans(unittest.IsolatedAsyncioTestCase):
         mob.hp = 0  # The native lethal impact precedes rc.kill, alive is still True.
         return awards
 
+    async def test_secondary_counter_failure_does_not_skip_native_death(self):
+        sess, room, rc = self.start()
+        mob = next(m for m in rc.mobs.values() if self.manager.is_guard(m)
+                   and m.type_id not in caravans.placement.BASHI_TYPES)
+        awards = self.death_payee(sess, room, mob)
+        self.fixed_loot(rc)
+        clock, counted = ClockLoop(), []
+        killer = sess.combat
+        killer.eid, killer.release_stats = 12345, lambda: None
+        def failed_counter(kind):
+            self.assertIsNotNone(mob._corpse_timer)
+            self.assertFalse(mob._corpse_timer.cancelled)
+            counted.append(kind)
+            raise RuntimeError('counter database failure')
+        killer.count_kill = failed_counter
+        with patch('asyncio.get_running_loop', return_value=clock), \
+                patch.object(combat.production, 'mined_by', side_effect=RuntimeError('mining callback failure')), \
+                patch.object(combat.holdings, 'snapshot', wraps=combat.holdings.snapshot) as snapshot:
+            rc.kill(mob, killer)
+            self.assertEqual(len(self.store.on_ground(0)), 1)
+            self.assertEqual(len(awards), 1)
+            self.assertNotIn(mob.eid, room.npcs)
+            self.assertEqual(snapshot.call_count, 1)
+            clock.fire(mob._corpse_timer)
+            rc.kill(mob, killer)
+            self.assertTrue(mob._corpse_done)
+            self.assertIsNone(mob._corpse_timer)
+            self.assertEqual(counted, [mob.type_id])
+            self.assertEqual(len(self.store.on_ground(0)), 1)
+            self.assertEqual(len(awards), 1)
+            self.assertEqual(snapshot.call_count, 1)
+
+    async def test_failed_quest_loot_read_retries_without_empty_reward_fallback(self):
+        sess, room, rc = self.start()
+        mob = next(m for m in rc.mobs.values() if self.manager.is_guard(m)
+                   and m.type_id not in caravans.placement.BASHI_TYPES)
+        awards = self.death_payee(sess, room, mob)
+        self.fixed_loot(rc)
+        clock, reads = ClockLoop(), []
+        def wants(victim, killer):
+            reads.append((victim, killer))
+            if len(reads) == 1:
+                raise RuntimeError('quest wish-list query failed')
+            return frozenset((4881,))
+        with patch('asyncio.get_running_loop', return_value=clock), \
+                patch.object(rc, 'quest_wants', side_effect=wants):
+            rc.kill(mob, None)
+            self.assertEqual(self.store.on_ground(0), [])
+            self.assertEqual(awards, [])
+            self.assertTrue(hasattr(mob, '_loot_quest_killer'))
+            self.assertTrue(mob._loot_factors_ready)
+            clock.fire(mob._corpse_timer)
+            self.assertFalse(hasattr(mob, '_loot_quest_killer'))
+            self.assertEqual(mob.quest_wants, frozenset((4881,)))
+            self.assertEqual(len(reads), 2)
+            self.assertEqual(len(self.store.on_ground(0)), 1)
+            self.assertEqual(len(awards), 1)
+            self.assertTrue(mob._corpse_done)
+
+    async def test_counter_save_failure_rolls_back_progress_before_publication(self):
+        qid = self.store.take_quest(1, 1234567, {'kill_num': [0]}, False)
+        before = dict(self.store.quest(qid))
+        frames = []
+        def progress(store, cid, kind):
+            store.update_quest(qid, {'kill_num': [1]}, True)
+            return [('q_di_kill_mobs', dict(q_id=qid, kill_num=[1], complete=1))]
+        def fail_save(store):
+            raise RuntimeError('counter character save failed')
+        fighter = NS(store=self.store, sess=NS(char_id=1,
+            send=lambda cmd, **params: frames.append((cmd, params))),
+            character=lambda: NS(save=fail_save))
+        with patch.object(combat.quests, 'kill_progress', side_effect=progress):
+            with self.assertRaisesRegex(RuntimeError, 'counter character save failed'):
+                combat.Fighter.count_kill(fighter, 123)
+        self.assertEqual(dict(self.store.quest(qid)), before)
+        self.assertEqual(frames, [])
+
     async def test_native_kill_retries_rolled_back_ground_with_one_reward_and_xp(self):
         sess, room, rc = self.start()
         mob = next(m for m in rc.mobs.values() if self.manager.is_guard(m)

@@ -48,8 +48,9 @@ In process:
     for a quarter of an hour;
   * the Академия: 75 lessons, level 17, once a day, each after the one
     before it in its group, the specialisations' only for a learned one,
-    the fee the text's gold and silver at 10:1, none once its skill is at 20
-    or its specialisation at 5 (until_max); the fastest way up 17 -> 20
+    the fee the text's gold and silver at 10:1; the archived lessons remain
+    closed. until_max uses the natural skill ceiling 17 and spec ceiling 5;
+    the following historical table calculation from 17 -> 20
     by one skill's lessons alone takes nine days or more and costs 1500 G or
     more, and no skill takes more than 10.55 million a day; «Ножи для
     учеников» asks the learned unarmed specialisation and pays into it;
@@ -543,13 +544,13 @@ try:
                 [[spec_at, 0, 1] for _ in range(progression.SPECS)])
 
     check("  ..none past the top (until_max): a skill's lesson pays nothing once the skill is at"
-          " 20, a specialisation's once it is at 5, so neither is offered, taken nor handed in"
+          " 17, a specialisation's once it is at 5, so neither is offered, taken nor handed in"
           " (Quest.maxed; on the wire: server/test_abuhamed_open.py)",
           ({real[t].until_max for t in lessons},
-           [(real[t].maxed(*tables(19, 4)), real[t].maxed(*tables(20, 4)),
-             real[t].maxed(*tables(19, 5))) for t in (12070, 12000)],
+           [(real[t].maxed(*tables(16, 4)), real[t].maxed(*tables(17, 4)),
+             real[t].maxed(*tables(17, 5))) for t in (12070, 12000)],
            [t for t in quests.QUESTS if t not in lessons and quests.get(t).until_max]),
-          ({True}, [(False, True, False), (False, False, True)],
+          ({True}, [(False, True, True), (False, False, True)],
            list(range(379, 401)) + [18420, 18421]))
     check("  ..given by the teacher of the group, in the Академия",
           sorted({(k[0], tuple(sorted({w for q in g for w in q.give}))) for k, g in groups.items()}

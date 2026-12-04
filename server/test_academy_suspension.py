@@ -156,8 +156,10 @@ class AcademySuspension(unittest.TestCase):
                     self.assertEqual(self.store.money(self.cid),
                                      (before[0] - (0 if is_gold else 25000),
                                       before[1] - (100 if is_gold else 0)))
+                    # At the global skill cap the A exam still trains its open spec.
                     self.assertEqual(self.xp_total(self.s.char.skill[skill], progression.skill_xp_max),
-                                     skill_xp + (0 if is_gold else 40000))
+                                     skill_xp)
+                    self.assertEqual(self.s.char.skill[skill][0], 17)
                     self.assertEqual(self.xp_total(self.s.char.spec[spec], progression.spec_xp_max),
                                      spec_xp + (80000 if is_gold else 40000))
                 self.assertEqual(self.s.inv.bag_pieces().get(book, 0), 0)

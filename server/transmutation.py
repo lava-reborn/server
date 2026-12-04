@@ -3,6 +3,9 @@
 The caravan manager owns the shared encounter generation/CAS. Ordinary quest
 transactions own inputs, player history and rewards; no separate gold payout.
 """
+import secrets
+
+
 FIGURES = (4167, 4302, 4790, 4791, 4792)
 CHIEFS = frozenset((1929, 1934, 1939, 1944))
 FIGURE_CHANCE = 0.50
@@ -115,7 +118,27 @@ def checkpoint(rc, mob):
     """Called in materialize_loot's atomic, beside item/ground creation."""
     if not is_guard(rc.room, mob):
         return True
-    return rc.store.boss_claim(guard_spot(rc.room, mob), mob.transmutation_cycle)
+    spot = guard_spot(rc.room, mob)
+    if not rc.store.boss_claim(spot, mob.transmutation_cycle):
+        return False
+    # One bounded row per guard, not a row per attempt/day. Exact REAL-safe
+    # integers distinguish our lost COMMIT from another actor's paid death.
+    if getattr(mob, 'transmutation_loot_attempt', None) is None:
+        mob.transmutation_loot_attempt = secrets.randbits(53)
+    rc.store.boss_killed(spot + ':loot-attempt', mob.transmutation_loot_attempt)
+    return True
+
+
+def checkpoint_committed(rc, mob):
+    """Resolve only this actor's uncertain death; a daily claim alone is not proof."""
+    attempt = getattr(mob, 'transmutation_loot_attempt', None)
+    if not is_guard(rc.room, mob) or attempt is None:
+        return False
+    spot = guard_spot(rc.room, mob)
+    marker = spot + ':loot-attempt'
+    records = rc.store.boss_kills((spot, marker))
+    return (records.get(spot) == mob.transmutation_cycle
+            and records.get(marker) == attempt)
 
 
 def refresh_after_take(sess, store, had_transmutation):

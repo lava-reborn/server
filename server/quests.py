@@ -106,7 +106,7 @@ does):
   until_max     a lesson's (true): not offered, not taken and not handed in
                 once all the experience it pays would go where there is no
                 level left -- every skill of its rew_xp at
-                progression.SKILL_MAX, every specialisation of its
+                progression.SKILL_XP_CAP, every specialisation of its
                 rew_spec_xp at SPEC_MAX (Quest.maxed): its fee would buy
                 nothing. A quest carried past that stays in the log, its
                 hand-in refused with the reason in chat, and nothing paid;
@@ -897,14 +897,14 @@ class Quest:
 
     def maxed(self, skill, spec):
         """Whether a lesson (until_max) would pay nothing: the levels of
-        every skill of its rew_xp at progression.SKILL_MAX and of every
+        every skill of its rew_xp at progression.SKILL_XP_CAP and of every
         specialisation of its rew_spec_xp at SPEC_MAX, skill and spec being
         a character's tables ([level, xp, xp to next] by index). False for
         a quest that is no lesson. A specialisation not learned is
         requires_spec's to refuse."""
         if not self.until_max:
             return False
-        return all(skill[i][0] >= progression.SKILL_MAX for i, _xp in self.rew_xp) \
+        return all(skill[i][0] >= progression.SKILL_XP_CAP for i, _xp in self.rew_xp) \
             and all(spec[i][0] >= progression.SPEC_MAX for i, _xp in self.rew_spec_xp)
 
     def done_for_today(self, handed_today):

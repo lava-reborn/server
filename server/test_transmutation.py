@@ -19,6 +19,7 @@ import progression
 import quests
 import rooms
 import server
+import storage
 import transmutation as tm
 import travel
 import world
@@ -317,9 +318,8 @@ class TransmutationCore(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.boss_kills([spot])[spot],cycle)
 
     async def test_guard_claim_item_ground_rollback_and_stale_second_copy(self):
-        self.unlocked();self.altar();self.accept()
-        room=self.s.room;rc=room.combat
-        victim=next(iter(rc.mobs.values()))
+        rc,victim,ch=self.guard_reward()
+        room=self.s.room
         spot=tm.guard_spot(room,victim)
         before=self.store.db.execute('SELECT COUNT(*) AS n FROM items').fetchone()['n']
         def fail(mob):
@@ -335,14 +335,19 @@ class TransmutationCore(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.store.boss_kills([spot]))
         self.assertEqual(self.store.db.execute('SELECT COUNT(*) AS n FROM items').fetchone()['n'],before)
         self.assertFalse(self.store.on_ground(combat.LOOT_OWNER))
+        self.assertTrue(victim.xp_ledger)
+        self.assertEqual(ch.skill[progression.SHOOTING][1],0)
         def recovered_drop(mob):
             return [self.store.create_item(combat.LOOT_OWNER,41,items.root_of(41))]
         with patch('asyncio.get_running_loop',return_value=clock), patch.object(rc,'drop_loot',side_effect=recovered_drop) as drop:
             clock.fire(pending)
         self.assertTrue(victim._corpse_done)
         self.assertIsNone(victim._corpse_timer)
+        self.assertFalse(victim.xp_ledger)
+        self.assertEqual(ch.skill[progression.SHOOTING][1],10)
         self.assertEqual(drop.call_count,1)
         self.assertEqual(self.store.db.execute('SELECT COUNT(*) AS n FROM items').fetchone()['n'],before+1)
+        room.leave(self.s)
         tm.prepare_visit(self.s,self.store)  # Return keeps the successfully retried daily death.
         self.assertIn(spot,self.store.boss_kills([spot]))
         rows=self.store.on_ground(combat.LOOT_OWNER)
@@ -356,6 +361,131 @@ class TransmutationCore(unittest.IsolatedAsyncioTestCase):
             rc.materialize_loot(stale)
         self.assertEqual(self.store.on_ground(combat.LOOT_OWNER),rows)
         self.assertFalse(stale.xp_ledger)
+
+    def guard_reward(self):
+        self.unlocked();self.altar();self.accept()
+        room=self.s.room;rc=room.combat
+        room.players[self.s]=True
+        ch=self.s.character()
+        ch.set_skill(progression.SHOOTING,15)
+        ch.save(self.store)
+        victim=next(iter(rc.mobs.values()))
+        victim.hp=0
+        # A deterministic already-earned damage-time reward; settlement stays native.
+        victim.xp_ledger={self.s.char_id:[1,0,progression.SHOOTING,None,
+            {(progression.SHOOTING,None):[1,10]},self.s.char_id]}
+        return rc,victim,ch
+
+    def lost_guard_commit(self, *, committed=True):
+        db,raw=self.store.db,self.store.db._db
+        class LostCommit:
+            failed=False
+            def __getattr__(proxy,name):
+                return getattr(raw,name)
+            def commit(proxy):
+                if getattr(db,'_atomic_depth',0) and not proxy.failed:
+                    proxy.failed=True
+                    if committed:
+                        raw.commit()
+                    else:
+                        raw.rollback()
+                    raise OSError('guard commit ACK lost')
+                raw.commit()
+        return patch.object(db,'_db',LostCommit())
+
+    async def test_guard_own_lost_commit_recovers_ground_and_pays_xp_once(self):
+        rc,victim,ch=self.guard_reward()
+        clock=ClockLoop()
+        def drop(mob):
+            return [self.store.create_item(combat.LOOT_OWNER,41,items.root_of(41))]
+        with patch('asyncio.get_running_loop',return_value=clock), \
+                patch.object(rc,'drop_loot',side_effect=drop) as drops:
+            with self.lost_guard_commit():
+                rc.kill(victim,None)
+            self.assertTrue(victim._loot_guard_commit_uncertain)
+            self.assertTrue(victim.xp_ledger)
+            self.assertEqual(ch.skill[progression.SHOOTING][1],0)
+            self.assertTrue(tm.checkpoint_committed(rc,victim))
+            original=[dict(r) for r in self.store.on_ground(combat.LOOT_OWNER)]
+            self.assertEqual(len(original),1)
+            pending=victim._corpse_timer
+            with patch.object(rc,'recover_ground',wraps=rc.recover_ground) as recover:
+                clock.fire(pending)
+            self.assertEqual(recover.call_count,1)
+            self.assertEqual(drops.call_count,1)
+            self.assertEqual([dict(r) for r in self.store.on_ground(combat.LOOT_OWNER)],original)
+            self.assertFalse(victim.xp_ledger)
+            self.assertFalse(victim._loot_guard_commit_uncertain)
+            self.assertEqual(ch.skill[progression.SHOOTING][1],10)
+            self.assertEqual(progression.Character.load(self.store,self.s.char_id)
+                             .skill[progression.SHOOTING][1],10)
+            pending.callback(*pending.args)
+            rc.kill(victim,None)
+            self.assertEqual(ch.skill[progression.SHOOTING][1],10)
+            self.assertEqual(drops.call_count,1)
+
+    async def test_guard_rollback_then_other_marker_winner_cannot_pay_old_xp(self):
+        rc,victim,ch=self.guard_reward()
+        clock=ClockLoop()
+        with patch('asyncio.get_running_loop',return_value=clock), \
+                patch.object(rc,'drop_loot',return_value=[]), \
+                patch.object(tm.secrets,'randbits',side_effect=[101,202]):
+            with self.lost_guard_commit(committed=False):
+                rc.kill(victim,None)
+            self.assertTrue(victim._loot_guard_commit_uncertain)
+            self.assertFalse(self.store.boss_kills([tm.guard_spot(self.s.room,victim)]))
+            other=mobs.Mob(victim.eid+100000,victim.type_id,victim.home)
+            other.transmutation_cycle=victim.transmutation_cycle
+            with storage.atomic(self.store.db):
+                self.assertTrue(tm.checkpoint(rc,other))
+            self.assertTrue(tm.checkpoint_committed(rc,other))
+            self.assertFalse(tm.checkpoint_committed(rc,victim))
+            with patch.object(rc,'drop_loot',side_effect=AssertionError('already paid guard')):
+                clock.fire(victim._corpse_timer)
+            self.assertTrue(victim._corpse_done)
+            self.assertFalse(victim.xp_ledger)
+            self.assertEqual(ch.skill[progression.SHOOTING][1],0)
+            self.assertEqual(self.store.on_ground(combat.LOOT_OWNER),[])
+
+    async def test_guard_refused_checkpoint_lost_empty_commit_never_preserves_xp(self):
+        rc,victim,ch=self.guard_reward()
+        other=mobs.Mob(victim.eid+100000,victim.type_id,victim.home)
+        other.transmutation_cycle=victim.transmutation_cycle
+        with storage.atomic(self.store.db):
+            self.assertTrue(tm.checkpoint(rc,other))
+        clock=ClockLoop()
+        with patch('asyncio.get_running_loop',return_value=clock), \
+                patch.object(rc,'drop_loot',side_effect=AssertionError('duplicate roll')):
+            with self.lost_guard_commit():
+                rc.kill(victim,None)
+            self.assertFalse(getattr(victim,'_loot_guard_commit_uncertain',False))
+            self.assertIsNone(getattr(victim,'transmutation_loot_attempt',None))
+            clock.fire(victim._corpse_timer)
+            self.assertFalse(victim.xp_ledger)
+            self.assertEqual(ch.skill[progression.SHOOTING][1],0)
+            self.assertEqual(self.store.on_ground(combat.LOOT_OWNER),[])
+            self.assertTrue(tm.checkpoint_committed(rc,other))
+
+    async def test_guard_marker_read_failure_retries_without_losing_empty_loot_xp(self):
+        rc,victim,ch=self.guard_reward()
+        clock=ClockLoop()
+        with patch('asyncio.get_running_loop',return_value=clock), \
+                patch.object(rc,'drop_loot',return_value=[]) as drops:
+            with self.lost_guard_commit():
+                rc.kill(victim,None)
+            first=victim._corpse_timer
+            with patch.object(self.store,'boss_kills',side_effect=OSError('read unavailable')):
+                clock.fire(first)
+            self.assertTrue(victim._loot_guard_commit_uncertain)
+            self.assertTrue(victim.xp_ledger)
+            self.assertFalse(getattr(victim,'_loot_materialized',False))
+            self.assertEqual(ch.skill[progression.SHOOTING][1],0)
+            clock.fire(victim._corpse_timer)
+            self.assertFalse(victim._loot_guard_commit_uncertain)
+            self.assertFalse(victim.xp_ledger)
+            self.assertEqual(ch.skill[progression.SHOOTING][1],10)
+            self.assertEqual(drops.call_count,1)
+            self.assertEqual(self.store.on_ground(combat.LOOT_OWNER),[])
 
     async def test_death_ground_survives_resurrection_reentry_restart_and_daily_boundary(self):
         self.unlocked();self.altar();self.accept()

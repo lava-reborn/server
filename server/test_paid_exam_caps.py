@@ -23,6 +23,7 @@ class PaidExamCaps(unittest.TestCase):
         self.enterContext(patch.object(quests,'given_by',side_effect=native_given_by))
         self.store.finish_quest(0,self.cid,367)
         self.s.char.afro=10000000;self.s.char.gold=10000
+        for skill in range(progression.SKILLS):self.s.char.set_skill(skill,17)
         for i in range(progression.SPECS):self.s.char.set_spec(i,4)
         self.s.char.save(self.store)
     def select(self,t):
@@ -69,10 +70,29 @@ class PaidExamCaps(unittest.TestCase):
         paid=self.snap();self.assertEqual(self.finish(qid),[server.RES_NO_SUCH]);self.assertEqual(self.snap(),paid)
     def test_afro_exam_keeps_working_when_skill_can_grow_but_specialisation_is_full(self):
         self.select(389);spec=self.q.requires_spec[0];self.s.char.set_spec(spec,5);self.s.char.spec[spec][1]=45000000
-        self.s.char.set_skill(progression.INDUSTRY,19);self.s.char.save(self.store)
+        self.s.char.set_skill(progression.INDUSTRY,16);self.s.char.save(self.store)
         qid=self.ready();purse=self.store.money(self.cid);xp=self.s.char.skill[progression.INDUSTRY][1]
         self.assertEqual(self.finish(qid),[0]);self.assertEqual(self.s.char.skill[progression.INDUSTRY][1],xp+40000)
         self.assertEqual(self.s.char.spec[spec][:2],[5,45000000]);self.assertEqual(self.store.money(self.cid),(purse[0]-25000,purse[1]));self.assertNotIn(4322,self.s.inv.bag_pieces())
+    def test_afro_exam_reaching_17_pays_once_then_refuses_take_and_old_active_without_fee(self):
+        self.select(389);spec=self.q.requires_spec[0]
+        self.s.char.set_spec(spec,5);self.s.char.spec[spec][1]=45000000
+        self.s.char.set_skill(progression.INDUSTRY,16)
+        self.s.char.skill[progression.INDUSTRY][1]=progression.skill_xp_max(16)-10
+        self.s.char.save(self.store)
+        qid=self.ready();purse=self.store.money(self.cid);hist=self.history()
+        self.assertEqual(self.finish(qid),[0])
+        self.assertEqual(self.s.char.skill[progression.INDUSTRY],
+                         [17,0,progression.skill_xp_max(17)])
+        self.assertEqual(self.s.char.spec[spec][:2],[5,45000000])
+        self.assertEqual(self.store.money(self.cid),(purse[0]-25000,purse[1]))
+        self.assertNotIn(4322,self.s.inv.bag_pieces());self.assertEqual(self.history(),hist+1)
+        paid=self.snap();self.assertEqual(self.finish(qid),[server.RES_NO_SUCH]);self.assertEqual(self.snap(),paid)
+        before=self.snap();self.assertEqual(self.request_take(),[server.RES_NOT_AVAILABLE]);self.assertEqual(self.snap(),before)
+        old=self.ready();before=self.snap();hist=self.history()
+        self.assertEqual(self.finish(old),[server.RES_NOT_AVAILABLE]);self.assertEqual(self.snap(),before)
+        self.assertEqual(self.history(),hist)
+
     def test_reaching_v_from_a_lower_level_consumes_one_book_and_clips_new_overflow(self):
         self.select(400);spec=self.q.requires_spec[0];self.s.char.spec[spec]=[4,progression.spec_xp_max(4)-10,progression.spec_xp_max(4)];self.s.char.save(self.store)
         qid=self.ready();purse=self.store.money(self.cid)

@@ -75,7 +75,8 @@ SPEC_TITLES = ("Рукопашный бой", "Режущее оружие", "П
 # offer them and the server does not hand them out.
 LEARNABLE = frozenset(range(12))
 
-SKILL_MAX = 20
+SKILL_MAX = 20                 # Stored/admin range; never lower legacy levels.
+SKILL_XP_CAP = 17              # New natural skill XP stops here.
 SPEC_MAX = 5
 ATTRIB_MAX = 20                 # wiki: an attribute without gear stays <= 20
 START_ATTRIB = 5
@@ -620,9 +621,10 @@ class Character:
         spec_on_top: the skill takes the whole total and a learned
         specialisation the same again. Mob kills use it, so that opening a
         specialisation does not halve the pace mob_xp is built around;
-        healing keeps the wiki's halves. An optional skill_cap limits only
-        the skill's award, discarding overflow when it reaches that level;
-        the specialisation keeps its award. Other sources pass no cap.
+        healing keeps the wiki's halves. All natural awards stop the skill
+        at SKILL_XP_CAP; an optional skill_cap can only lower this limit.
+        The specialisation keeps its award. Existing levels and XP above
+        the limit are preserved, without adding or clearing any skill XP.
         Combat passes premium=False after applying it before fractional carry.
         """
         total = int(base + base * PREMIUM_XP_BONUS[self.premium_level()]) if premium else int(base)
@@ -636,10 +638,10 @@ class Character:
             to_spec = total // 2 if spec_on else 0
             to_skill = total - to_spec
         old_level = self.level
-        if skill_cap is not None:
-            s = self.skill[skill_idx]
-            remaining = sum(skill_xp_max(level) for level in range(s[0], skill_cap)) - s[1]
-            to_skill = min(to_skill, max(0, remaining))
+        cap = SKILL_XP_CAP if skill_cap is None else min(SKILL_XP_CAP, skill_cap)
+        s = self.skill[skill_idx]
+        remaining = sum(skill_xp_max(level) for level in range(s[0], cap)) - s[1]
+        to_skill = min(to_skill, max(0, remaining))
         if to_skill:
             self._skill_up(skill_idx, to_skill, changed)
         if to_spec:
@@ -946,7 +948,7 @@ def level_gap(a, b):
 # to twenty is some 33 000 kills of mobs above, 88 000 at one's own level.
 # A growth of 2 instead would have made every mob worth the same 20 and the
 # last level cost millions; 1.5 was chosen with the owner for that reason.
-COMBAT_SKILL_CAP = 17
+COMBAT_SKILL_CAP = SKILL_XP_CAP  # Compatibility name for the combat curve.
 KILLS_START = 5
 KILLS_GROWTH = 1.5
 GAP_SHARE = {0: 0.5, -1: 0.25}

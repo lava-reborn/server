@@ -2600,9 +2600,12 @@ class Fighter:
         journal is told (KillMobQuest.update reads kill_num)."""
         if not self.sess.char_id:
             return
-        for cmd, params in quests.kill_progress(self.store, self.sess.char_id, mob_type):
+        # Commit all matching counters together; publish only committed progress.
+        with storage.atomic(self.store.db):
+            frames = quests.kill_progress(self.store, self.sess.char_id, mob_type)
+            self.character().save(self.store)
+        for cmd, params in frames:
             self.sess.send(cmd, **params)
-        self.character().save(self.store)
 
     def pvp_kill(self, victim):
         """Another player died by this one's hand: the trophy.
@@ -3936,26 +3939,28 @@ class RoomCombat:
         # lch;dead plays the death animation and clears the figure's nick and
         # focus; the corpse stays until lostUser (DisplayLocScene.dead).
         self.room.broadcast(("lch", dict(dead=mob.eid)))
-        if killer is not None and killer.is_player:
-            # An ore rock teaches Промышленность (production.mined_by);
-            # count_kill saves the character.
-            production.mined_by(killer, mob)
-            killer.count_kill(mob.type_id)
-        # Before the ledger is settled and emptied: who brought it down is
-        # who its quest rows of loot are rolled for (quest_wants).
-        mob.loot_multiplier = RoomCombat.loot_multiplier(self, mob, killer)
-        mob.gold_loot_multiplier = RoomCombat.loot_multiplier(self, mob, killer, include_scanner=False)
-        mob.quest_wants = self.quest_wants(mob, killer)
-        mob.scanner_multiplier = (effects.multiplier(killer.sess, 'mob_drop')
-                                  if killer is not None and killer.is_player else 1)
-        # Arm cleanup before loot writes: a rollback must not strand the
-        # corpse or require everybody to leave before another attempt.
+        # Arm cleanup before any database callback. Quest counters are
+        # secondary and must never prevent loot, capture or corpse cleanup.
+        # Keep the original killer until quest-loot preparation succeeds.
+        mob._loot_quest_killer = killer
+        mob._loot_factors_ready = False
         witnesses = list(self.room.players)
         ticket = mob._death_ticket = object()
         mob._corpse_done = False
         mob._corpse_retry_delay = 1.0
         mob._corpse_timer = asyncio.get_running_loop().call_later(
             pace.paced(CORPSE_DELAY), self.corpse_gone, mob, witnesses, ticket)
+        if killer is not None and killer.is_player:
+            try:
+                production.mined_by(killer, mob)
+            except Exception:
+                log.exception("Mining accounting failed for mob %s", mob.eid)
+            try:
+                killer.count_kill(mob.type_id)
+            except Exception:
+                # Do not retry counters blindly: their commit may have
+                # succeeded even if its acknowledgement was lost.
+                log.exception("Quest kill accounting failed for mob %s", mob.eid)
         loot_ready = False
         try:
             RoomCombat.materialize_loot(self, mob)
@@ -4116,7 +4121,26 @@ class RoomCombat:
 
     def materialize_loot(self, mob):
         """Commit once; retry publication separately without re-rolling loot."""
+        if hasattr(mob, '_loot_quest_killer'):
+            killer = mob._loot_quest_killer
+            if not mob._loot_factors_ready:
+                mob.loot_multiplier = RoomCombat.loot_multiplier(self, mob, killer)
+                mob.gold_loot_multiplier = RoomCombat.loot_multiplier(self, mob, killer, include_scanner=False)
+                mob.scanner_multiplier = (effects.multiplier(killer.sess, 'mob_drop')
+                                          if killer is not None and killer.is_player else 1)
+                mob._loot_factors_ready = True
+            # A failed wish-list read is retried before creating any loot;
+            # never replace a failed query with an empty quest reward list.
+            mob.quest_wants = self.quest_wants(mob, killer)
+            del mob._loot_quest_killer
         manager = getattr(self.room, 'caravans', None)
+        if getattr(mob, '_loot_guard_commit_uncertain', False):
+            if transmutation.checkpoint_committed(self, mob):
+                mob._loot_materialized = True
+                mob._loot_publish_pending = True
+            # A failed read leaves the uncertainty intact for the corpse retry.
+            # No own marker means rollback or another actor: keep the normal CAS.
+            mob._loot_guard_commit_uncertain = False
         if getattr(mob, '_loot_materialized', False):
             if not getattr(mob, '_loot_publish_pending', False):
                 return
@@ -4129,6 +4153,7 @@ class RoomCombat:
             mob._loot_commit_uncertain = False
             return
         else:
+            eligible = False
             try:
                 with storage.atomic(self.store.db):
                     eligible = (manager is None or manager.checkpoint(self, mob))
@@ -4140,6 +4165,8 @@ class RoomCombat:
             except storage.CommitError:
                 durable = (manager is not None and manager.is_actor(mob)
                            or transmutation.is_guard(self.room, mob))
+                if eligible and transmutation.is_guard(self.room, mob):
+                    mob._loot_guard_commit_uncertain = True
                 if not durable:
                     mob._loot_commit_uncertain = True
                 raise
@@ -4496,6 +4523,9 @@ class RoomCombat:
             handle.cancel()
         mob._corpse_timer = None
         mob._death_ticket = None
+        if hasattr(mob, '_loot_quest_killer'):
+            del mob._loot_quest_killer
+        mob._loot_factors_ready = False
         mob.reset()
         battle_balance.prepare_world_boss_defence(self, mob)
         mob._loot_materialized = False
