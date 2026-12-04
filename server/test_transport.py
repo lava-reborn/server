@@ -246,8 +246,8 @@ try:
     check("the market's lessor is Шихаб, type 653", lessor["res"], 653)
     check("and he lets out the seven the wiki lists",
           lessor["give_transport"], transport.offered_by(653))
-    check("which is the donkey-to-airship ladder",
-          lessor["give_transport"], [1, 2, 3, 4, 17, 5, 18, 6, 7])
+    check("which is the donkey-to-airship ladder with the approved afro motorcycle",
+          lessor["give_transport"], [1, 2, 3, 19, 4, 17, 5, 18, 6, 7])
     commoner = next(p["newUser"] for n, p in got
                     if n == "lch" and p.get("rtype") == world.COMMONER)
 

@@ -1097,7 +1097,7 @@ try:
           counts(got, quests.BRING_L_OBJ), [([0], 0), ([1], 1)])
     here = inhabitants(goto(c, QUARTER))
     check("the quarter of Вади-Хальфа: Эддай stands there, and takes it",
-          (len(here.get(EDDAI, [])), quest_lists(c, here, EDDAI)), (1, ([], [ELIXIR])))
+          (len(here.get(EDDAI, [])), quest_lists(c, here, EDDAI)), (1, ([18406, 18407, 18408, 18409], [ELIXIR, 18406, 18407, 18408, 18409])))
     got = hand_in(c, here, ELIXIR, q)
     AFRO += 500
     check("  ..handed in to Эддай: the king out, five hundred afro, the ack",

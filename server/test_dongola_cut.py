@@ -240,10 +240,15 @@ try:
                    | {int(r["type"]) for r in rows if isinstance(r.get("way"), dict)
                       and int(r["way"].get("target_loc_id") or 0) in CUT})
     check("no quest row rides anybody there, sends him there, marks one of the cells, waits or pays"
-          " there", named, [])
+          " there, except the recovered Cobra scene on the former airfield cell", named, [18444])
+    with io.open(os.path.join(DATA, "boundary_world.json"), encoding="utf-8") as fh:
+        cobra = json.load(fh)["cells"]["%d,%d" % world.unpack(quests.get(18444).loc)]
+    check("the release Cobra instance uses its native scene, not the removed airfield",
+          (cobra["id"], cobra["template"], cobra["source_location"]),
+          (quests.get(18444).loc, 134, 134))
     check("  ..nor does any quest as the server reads it",
           sorted(t for t, q in quests.QUESTS.items()
-                 if {q.loc, q.finish_loc, q.rew_loc} & GEO or set(q.stay_in) & set(CUT)), [])
+                 if {q.loc, q.finish_loc, q.rew_loc} & GEO or set(q.stay_in) & set(CUT)), [18444])
     ways = [(k, int(r.get("quest") or 0), int(r.get("target_loc_id") or 0))
             for k, recs in (PASSAGES.get("quest") or {}).items() if not k.startswith("_")
             for r in recs or ()]
@@ -367,9 +372,10 @@ try:
           sorted(set(retexts) - set(TEXTS)), sorted(OTHERS | {(5903, 1996)} | set(warehouses)))
     for cell, minimum in warehouses.items():
         was = next(e['was'] for e in LABELS if (e['x'], e['y']) == cell and 'text' in e)
-        check("warehouse %s changes only its minimum-level wording" % (cell,),
+        check("warehouse %s changes only agreed minimum level and 15-minute reward window" % (cell,),
               retexts[cell], was.replace('игроками %d уровня' % minimum,
-                                        'игроками %d+ уровня' % minimum))
+                                        'игроками %d+ уровня' % minimum)
+              .replace('Дележ добычи с 19:00 до 20:00', 'Дележ добычи с 19:00 до 19:15'))
     check("  ..the camps say they are fought for gold, the chiefs' places that the chiefs come with it",
           {c: ("Сражение за золото в 00:00, 02:00, 04:00, 06:00, 08:00, 10:00, 12:00, 14:00, 16:00, 18:00, 20:00 и 22:00" in retexts[c]
                or "В 00:00, 02:00, 04:00, 06:00, 08:00, 10:00, 12:00, 14:00, 16:00, 18:00, 20:00 и 22:00 часто кто-то приезжает с золотом." in retexts[c])
@@ -409,10 +415,10 @@ except Exception:
 print("the shops and the held out")
 try:
     dongola = [c for c in BANDS["cities"] if c["name"] == "Донгола"][0]
-    check("Донгола's band of shops keeps the clothing market among its places, as Абри's keeps 378:"
-          " nobody opens its room; no other place of the cut is in it",
+    check("Донгола's band keeps the closed clothing market and supplies both restored Don/Halfa bunkers;"
+          " no other place of the cut is in it",
           (dongola["places"], sorted(set(dongola["places"]) & set(CUT))),
-          ([49, 50, 79, 103, 159, 195, 197, 445, 469, 1443], [469]))
+          ([49, 50, 79, 103, 159, 195, 197, 445, 469, 1443, 1445], [469]))
     check("shop_bands reads the same: the airfield and the clan bases are no town's",
           [shop_bands.city(i) for i in (530, 448)], [None, None])
     HELD = {197: [5106], 50: [232], 103: [5, 5113], 445: [6560], 77: [4047, 6896], 618: [2176],

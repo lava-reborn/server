@@ -628,6 +628,15 @@ class Mail:
                     self.ack(RES_REFUSED)
                     self.sess.answer("Получение оружия и брони выше 17 уровня временно недоступно. Вложения сохранены.")
                     return
+                if row['from_char'] != SYSTEM_SENDER and any(
+                        s['type_id'] in items.TRANSMUTATION_FIGURES
+                        and s.get('char_id') != self.char_id for s in snaps):
+                    # Ordinary legacy parcels remain the sender's property.
+                    # A persisted auction-house letter is already settled:
+                    # its addressee owns the paid purchase or seller return.
+                    self.ack(RES_REFUSED)
+                    self.sess.answer("Личная статуэтка принадлежит другому персонажу. Верните вложение отправителю.")
+                    return
                 if not attached(row):
                     self.ack(RES_NOTHING_TO_TAKE)
                     return
@@ -636,6 +645,10 @@ class Mail:
                 # A returned offer is the seller's own goods coming back: a parcel,
                 # not a sale (rmvml has zeroed the asking price by then).
                 offer = row["type"] in (TRADE, TRADE_EXPRESS) and not row["returned"]
+                if offer and any(s['type_id'] in items.PERSONAL_EQUIPMENT for s in snaps):
+                    self.ack(RES_REFUSED)
+                    self.sess.answer("Персональный предмет нельзя выкупить. Откажитесь от предложения, чтобы вернуть его владельцу.")
+                    return
                 afro, gold = row["afro"], row["gold"]
                 if offer and (owner["afro"] < afro or owner["gold"] < gold):
                     self.ack(RES_OK)

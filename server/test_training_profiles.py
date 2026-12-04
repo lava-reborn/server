@@ -15,6 +15,21 @@ class Profiles(unittest.TestCase):
     def setUpClass(cls):
         training_ground.preload()
 
+    def test_quest_set_uses_private_members_and_retains_its_separate_bonus(self):
+        import copy
+        import sets
+        from training import sets as private_sets
+        source = copy.deepcopy(sets.SETS[11111])
+        qpieces = list(source['members'].values())
+        copies = [training_items.copy_type(t) for t in qpieces]
+        key, record = private_sets.for_source(qpieces[0])
+        self.assertNotEqual(key, 11111)
+        self.assertEqual(record['variant'], 'Q')
+        self.assertTrue(all(sets.set_of(t) == key for t in copies))
+        self.assertEqual(sets.bonuses(copies), sets.bonuses(qpieces))
+        self.assertEqual(sets.bonuses(copies[:1]+qpieces[1:]), sets.bonuses(qpieces[1:]))
+        self.assertEqual(sets.SETS[11111], source)
+
     def test_catalogue_selectors_roundtrip_without_mutating_other_profiles(self):
         records=profiles.catalogue()
         self.assertEqual(len(records),2)

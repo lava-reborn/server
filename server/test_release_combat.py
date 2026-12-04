@@ -1540,9 +1540,20 @@ class ReleaseCatalogue(unittest.TestCase):
             with self.subTest(type=t):
                 relaxed = (root in (items.FIRE_ARM, items.COLD_ARM)
                            or root == items.WEAR and bool(sets.set_of(setcraft.base_of(t))))
-                minimum = level - (3 if relaxed and t not in items.STRICT_LEVEL_GEAR else 0)
-                self.assertTrue(inventory.wearable(row, minimum))
-                self.assertFalse(inventory.wearable(row, minimum - 1))
+                minimum = level - (3 if relaxed and t not in (*items.STRICT_LEVEL_GEAR, items.PROTOTYPE) else 0)
+                if items.premium(t):
+                    character = progression.Character()
+                    character.premium, character.premium_until = 1, 10 ** 12
+                    character.set_skill(progression.SHOOTING, minimum)
+                    for spec in character.spec:
+                        spec[0] = 5
+                    self.assertTrue(inventory.wearable(row, minimum, character))
+                    character.set_skill(progression.SHOOTING, minimum - 1)
+                    self.assertFalse(inventory.wearable(row, minimum - 1, character))
+                    self.assertFalse(inventory.wearable(row, minimum))
+                else:
+                    self.assertTrue(inventory.wearable(row, minimum))
+                    self.assertFalse(inventory.wearable(row, minimum - 1))
 
 
 if __name__ == '__main__':

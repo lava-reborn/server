@@ -19,6 +19,7 @@ import secrets
 import time
 
 import progression
+import residence_gear
 import storage
 
 log = logging.getLogger("lava")
@@ -447,6 +448,13 @@ CREATE TABLE IF NOT EXISTS eden_palm_state (
     respawn_at REAL NOT NULL,
     PRIMARY KEY (loc, home_cell, mob_type)
 );
+CREATE TABLE IF NOT EXISTS caravan_encounters (
+    cell TEXT PRIMARY KEY,
+    generation TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    state_json TEXT NOT NULL,
+    ready_at REAL NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS boss_kills (
     -- A boss that keeps the hours (server/bosses.py), killed in its window,
     -- is gone until the next one (combat.RoomCombat.keep_hours). Kept in
@@ -861,6 +869,8 @@ def migrate(db):
     db.commit()
     run_once(db, "trophy-drop-cooldown-2026-12-02", preserve_trophy_drop_times)
     run_once(db, "trophy-drop-pairs-2026-12-03", preserve_trophy_drop_pairs)
+    run_once(db, "maghrib-festival-personal-token-2026-11-30", preserve_maghrib_festival)
+    run_once(db, "laborant-warehouse-cycle-2026-12-02", preserve_laborant_cycle)
     run_once(db, "heal-relink-2026-09-23", relink_heals)
     run_once(db, "retire-black-market-placeholders-2026-09-28", retire_placeholders)
     run_once(db, "money-ledger-opening-2026-09-28", open_ledger)
@@ -898,6 +908,42 @@ def migrate(db):
                         " a retired thing by", RETIRED_ITEMS_FIX)
         else:
             run_once(db, RETIRED_ITEMS_FIX, lambda d: retire_items(d, *test))
+
+
+def preserve_laborant_cycle(db):
+    """Keep the last paid experiment when replacing UTC-day claim stamps.
+
+    History has the actual successful hand-in time, whereas the old claim
+    only stored UTC midnight. A completion after 20:00 must not reopen on
+    upgrade. An incomplete legacy record conservatively covers the latest
+    possible time in its old day, bounded by the upgrade time. No items,
+    quest history or unrelated boss records are rewritten.
+    """
+    spot = "quest:1407:experiment"
+    previous = db.execute("SELECT slot FROM boss_kills WHERE spot = ?", (spot,)).fetchone()
+    history = db.execute("SELECT MAX(done_at) AS latest FROM char_quests_done"
+                         " WHERE type IN (18301,18302,18303,18304,18305,18306,18307)").fetchone()
+    latest = history["latest"]
+    if previous is not None:
+        old = float(previous["slot"])
+        if latest is None or latest < old:
+            latest = min(time.time(), old + 86399) if old % 86400 == 0 else old
+        latest = max(old, latest)
+    if latest is not None:
+        db.execute("INSERT INTO boss_kills (spot, slot) VALUES (?, ?)"
+                   " ON CONFLICT (spot) DO UPDATE SET slot = EXCLUDED.slot"
+                   " WHERE boss_kills.slot < EXCLUDED.slot", (spot, float(latest)))
+
+
+def preserve_maghrib_festival(db):
+    """Grandfather active festival instances without changing any owned item.
+
+    Their stable q_id and saved progress now use the legacy definition. Old
+    completed 224 history still closes the one-off; legacy completion excludes
+    a new 224 too. Never infer which owner's ordinary token was quest loot.
+    """
+    from maghrib_tokens import LEGACY_QUEST
+    db.execute("UPDATE char_quests SET type=? WHERE type=224", (LEGACY_QUEST,))
 
 
 def restore_spec_access(db):
@@ -1406,8 +1452,8 @@ def relocate_abuhamed_cut(db):
     return _move_out(db, ABUHAMED_CUT_FIX, ABUHAMED_CUT_PLACES, ABUHAMED_CUT_TO)
 
 
-# The same cut for the things: a premium thing (items.premium, 6 860 types)
-# is out of the game -- no stall, loot, quest or admin hands one out, no
+# The same cut for the things: closed premium models (6 860 original types,
+# minus explicit residence_gear rewards) are out of the game -- no stall, loot, quest or admin hands one out, no
 # letter, lot or barter passes one on -- and any that got into the game
 # before goes, once per database: from the bags, the banks, the bodies and
 # the ground (items rows, and the ground's rows of nobody's), from the
@@ -1426,8 +1472,8 @@ _SYSTEM_SENDER, _LETTER = 0, 0
 
 
 def premium_test():
-    """items.premium, when the client's tables are there to tell a premium
-    thing by; None when they are not. Late: items imports half the server
+    """Closed P models, when the client's tables can classify premium items;
+    restored reward models are preserved. None without catalogue tables. Late: items imports half the server
     and reads res/database/objects.xml, which a tool run outside the
     container may not have."""
     try:
@@ -1437,19 +1483,24 @@ def premium_test():
     except (ImportError, OSError) as exc:
         log.warning("  ..    no item tables for %s: %s", PREMIUM_THINGS_FIX, exc)
         return None
-    return items.premium
+    return items.premium_out_of_game
 
 
 def retire_premium_things(db, premium=None):
-    """Every premium thing out of the database (the comment above); returns
-    the counts it logs."""
+    """Remove closed P models; preserve explicitly restored rewards everywhere.
+    Returns the counts it logs."""
     premium = premium or premium_test()
     if premium is None:
         raise RuntimeError("%s: no item tables to tell a premium thing by" % PREMIUM_THINGS_FIX)
+    # Also protect approved rewards when a migration caller supplies its own
+    # historical premium predicate. No catalogue read is needed for this list.
+    def removed(type_id):
+        return not residence_gear.restored(type_id) and premium(type_id)
+
     counts = dict(items=0, types=0, ground=0, lots=0, bids=0, letters=0, parcels=0)
 
     types = sorted(t for t in (int(r["type_id"]) for r in db.execute(
-        "SELECT DISTINCT type_id FROM items").fetchall()) if premium(t))
+        "SELECT DISTINCT type_id FROM items").fetchall()) if removed(t))
     if types:
         marks = ", ".join("?" * len(types))
         uniqs = [r["uniq"] for r in db.execute(
@@ -1467,7 +1518,7 @@ def retire_premium_things(db, premium=None):
     now = int(time.time())
     for lot in db.execute("SELECT id, type_id, bidder, bid, currency FROM auction_lots"
                           " ORDER BY id").fetchall():
-        if not premium(int(lot["type_id"])):
+        if not removed(int(lot["type_id"])):
             continue
         if lot["bidder"] and lot["bid"]:
             gold = int(lot["currency"]) == 1          # auction.GOLD, as money_text
@@ -1491,7 +1542,7 @@ def retire_premium_things(db, premium=None):
         if not isinstance(snaps, list):
             continue
         kept = [s for s in snaps
-                if not (isinstance(s, dict) and premium(int(s.get("type_id") or 0)))]
+                if not (isinstance(s, dict) and removed(int(s.get("type_id") or 0)))]
         if len(kept) == len(snaps):
             continue
         if not kept and int(row["type"]) in _TRADE_LETTERS:

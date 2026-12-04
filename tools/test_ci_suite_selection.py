@@ -35,8 +35,10 @@ class ClientSuiteSelection(unittest.TestCase):
                             'A skipped workflow leaves required PR checks pending')
 
     def test_warehouse_capture_contracts_are_included_in_the_full_release_suites(self):
-        required = {'server/test_warehouse_daily_reset.py', 'server/test_warehouse_capture_rules.py', 'server/test_holdings.py',
+        required = {'server/test_warehouse_box_visibility.py', 'server/test_warehouse_daily_reset.py',
+                    'server/test_warehouse_capture_rules.py', 'server/test_holdings.py',
                     'server/test_clan_bases.py', 'server/test_clan_base_access.py',
+                    'server/test_halfa_clan_base.py',
                     'server/test_release_integrity.py', 'server/test_boss_hotfix.py',
                     'server/test_capture_review_fixes.py', 'server/test_base_capture_feedback.py'}
         selected = {Path(path).relative_to(ROOT).as_posix() for path in suite.suites()}
@@ -80,6 +82,21 @@ class ClientSuiteSelection(unittest.TestCase):
         self.assertFalse(required - selected)
 
 
+    def test_runtime_optimization_regressions_are_included_in_full_release_ci(self):
+        required = {'server/test_hotpath_optimizations.py', 'server/test_quest_read_paths.py',
+                    'server/test_weapon_durability_migration.py',
+                    'server/test_caravan_placement.py', 'server/test_caravans.py',
+                    'server/test_inventory_piece_reads.py', 'tools/test_trophy_client.py',
+                    'server/test_encounter_rules.py', 'server/test_knife_zero_ap.py',
+                    'server/test_caravan_group_aggro.py', 'server/test_trophy_di_reads.py',
+                    'server/test_camel_spit.py', 'tools/test_camel_movement_client.py',
+                    'server/test_emitter_accounting.py',
+                    'server/test_mansion_source_playthrough.py',
+                    'server/test_water_source_playthrough.py',
+                    'server/test_maghrib_weapon_exchanges.py'}
+        selected = {Path(path).relative_to(ROOT).as_posix() for path in suite.suites()}
+        self.assertFalse(required - selected, 'Runtime optimization regressions must reach CI')
+
     def test_global_combat_entry_and_unchanged_arrival_paths_are_included_in_ci(self):
         required = {'server/test_global_entry.py', 'server/test_global_entry_session.py',
                     'server/test_travel.py', 'server/test_walk_in.py',
@@ -108,6 +125,8 @@ class ClientSuiteSelection(unittest.TestCase):
         self.assertIn('hand_gift_storage', groups)
         self.assertIn('warehouse_daily_reset', groups)
         self.assertIn('storage_pg', groups)
+        self.assertIn('inventory_piece_reads', groups)
+        self.assertIn('trophy_di_reads', groups)
 
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix='lava_ci_selection_')

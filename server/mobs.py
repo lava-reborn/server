@@ -249,6 +249,12 @@ def find_path(loc, start, goal, blocked=(), limit=SEARCH_LIMIT, toward=None):
 BUM_RESOURCES = frozenset(('bich', '120'))
 
 
+def is_caravan_camel(type_id):
+    """The four native cargo camels, independent of their visual resource."""
+    import caravan_cargo
+    return type_id in caravan_cargo.CAMEL_VITALS
+
+
 class MobStats:
     """One type's numbers, from mob_types.json through mob_curves.json."""
 
@@ -256,12 +262,13 @@ class MobStats:
         info = TYPES.get(str(type_id), {})
         self.type_id = type_id
         self.name = info.get("name", "")
-        self.level = int(info.get("level", 1))
+        import caravan_cargo
+        self.level = caravan_cargo.CHIEF_LEVELS.get(type_id, int(info.get("level", 1)))
         self.role = info.get("role", "mob")
         is_bum = self.role == "mob" and info.get("resource") in BUM_RESOURCES
         self.weapon_class = "knife" if is_bum else info.get("weapon_class", "fist")
         self.melee_only = self.weapon_class in ('knife', 'fist')
-        self.hex_ms = int(info.get("hex_ms", HEX_MS))
+        self.hex_ms = 0 if is_caravan_camel(type_id) else int(info.get("hex_ms", HEX_MS))
         row = LEVELS[str(max(0, min(MAX_LEVEL, self.level)))]
         role = ROLES.get(self.role, ROLES["mob"])
         weapon = WEAPONS.get(self.weapon_class, WEAPONS["fist"])
@@ -279,10 +286,12 @@ class MobStats:
         self.dodge = float(row["dodge"])
         self.armor = float(row["armor"])
         self.ap_max = int(info.get("ap_max", row["ap"]))
-        self.xp_mult = float(role["xp_mult"])
-        # The curve's 4 * hp, kept for its record only: what a kill pays is
-        # progression.mob_xp, priced by level (the owner's rule, 2026-09-24).
-        self.xp_pool = int(row["xp_pool"] * self.xp_mult)
+        self.kill_xp_multiplier = (caravan_cargo.KILL_XP_MULTIPLIER
+                                   if type_id in caravan_cargo.BONUS_XP_TYPES else 1)
+        self.xp_mult = float(role["xp_mult"]) if self.kill_xp_multiplier == 1 else 1.0
+        # Caravan camels/chiefs pay three ordinary kills; other role rewards stay intact.
+        # xp_pool remains descriptive: damage ownership settles one kill's price.
+        self.xp_pool = int(row["xp_pool"] * self.xp_mult * self.kill_xp_multiplier)
         self.aggro = float(role["aggro"])
         self.range = int(weapon["range"])
         self.shots = max(1, int(weapon["shots"]))
@@ -674,12 +683,15 @@ def roll_table(type_id, rng, multiplier=1, *, gold_multiplier=1, guarantee_ingot
     out = []
     kept = 0
     independent = independent_loot(type_id)
+    import caravan_loot
+    caravan = type_id in caravan_loot.BROKEN_WEAPON_CARRIERS
     for t, chance, _valuable in loot_table(type_id):
         if chance >= SURE or (guarantee_ingots and t in items.GOLD_INGOTS):
             out.append((t, count_of(type_id, t)))
             continue
-        if t in items.GOLD_INGOTS or t in mortimer.VALUABLES or t == mortimer.SAND:
-            factor = gold_multiplier * scanner_multiplier
+        if (t in items.GOLD_INGOTS or t in mortimer.VALUABLES or t == mortimer.SAND
+                or (caravan and _valuable)):
+            factor = gold_multiplier * items.scanner_rare_multiplier(scanner_multiplier)
         elif items.scanner_quantity_item(t):
             factor = multiplier / scanner_multiplier
         else:
@@ -774,6 +786,17 @@ def personal_quest_item(type_id):
                             or type_id in items.GOLD_INGOTS)
 
 
+def quest_drop_survives_cutoff(type_id):
+    """Wanted quest sources survive; ordinary grey loot still does not.
+
+    Soap, shovel, film and rope retain their native trade rules. The exception
+    only supplies the active errand's missing count, at the existing chance.
+    """
+    from maghrib_tokens import ORDINARY
+    return (personal_quest_item(type_id) or type_id == ORDINARY
+            or 420 <= type_id <= 435 or type_id in (3940, 5734, 5735, 6942))
+
+
 def quest_roll(type_id, wanted, rng, excluded_groups=()):
     """[(type_id, 1)] of the quest rows that came up for a corpse, given the
     things a quest of those who brought it down still asks for (wanted, as
@@ -838,12 +861,24 @@ def loot_for(st, rng, wanted=(), *, loc_id=None, ambush_camp=None,
     drop_loot still turns away anything out of the game (items.out_of_game),
     whatever a list says."""
     import coasts
+    import maghrib_tokens
+    wanted = maghrib_tokens.wanted_here(wanted, loc_id)
     if coasts.without_loot(loc_id, getattr(st, 'type_id', None)):
+        # Shared level-19 patrols remain free of ordinary valuable/equipment
+        # loot. Their approved fixed token is the only exception, still
+        # subject to the same level-gap gate as other ordinary patrol loot.
+        if (st.type_id == maghrib_tokens.SHARED_PATROL and multiplier > 0
+                and (killer_level is None or loot_level_factor(st.level - killer_level) > 0)):
+            return maghrib_tokens.patrol_loot([], loc_id, st.type_id, ambush_camp)
         return []
     if st.role != 'object' and (multiplier <= 0 or
             (killer_level is not None and loot_level_factor(st.level - killer_level) <= 0)):
-        personal = [t for t in wanted if personal_quest_item(t)]
+        personal = [t for t in wanted if quest_drop_survives_cutoff(t)]
         out = quest_roll(st.type_id, personal, rng) if personal else []
+        if 6942 in wanted:
+            # Keep rope's native valuable table/carriers/chance, without a
+            # scanner bonus or restoring any other ordinary grey loot.
+            out += [(t, 1) for t, _n in roll_table(st.type_id, rng) if t == 6942]
         if st.role == 'boss':
             # The level cutoff excludes ordinary loot, not a boss's ingots.
             # Its native ingot kinds/counts are certain at every level.
@@ -852,8 +887,9 @@ def loot_for(st, rng, wanted=(), *, loc_id=None, ambush_camp=None,
         return out
     import bosses                  # late: keep module initialization separate
     blueprint = bosses.blueprint_for(loc_id, st.type_id)
-    # Trash quantity x2 and ammo x3; other ordinary loot and equipment
-    # gain probability only. Quests, objects, events and harvest stay separate.
+    # Trash quantity x2 and ammo x3; valuables and equipment gain
+    # probability only, with the scanner contribution capped at x2.
+    # Quests, objects, events and harvest stay separate.
     scanner = min(3, max(1, scanner_multiplier)) if st.role != 'object' else 1
     multiplier = min(camp_loot.MAX_MULTIPLIER, multiplier) if st.role != 'object' else 1
     ordinary = carried(st, rng, multiplier / scanner) + roll_table(st.type_id, rng, multiplier,
@@ -882,9 +918,17 @@ def loot_for(st, rng, wanted=(), *, loc_id=None, ambush_camp=None,
         chance = bosses.blueprint_drop_chance(killer_level, blueprint_level)
         if rng.random() < min(1, chance * multiplier):
             out.append((blueprint, 1))
+    rare_multiplier = multiplier / scanner * items.scanner_rare_multiplier(scanner)
     out += mob_equipment_loot.roll(st, rng, loc_id=loc_id, ambush_camp=ambush_camp,
-                                  multiplier=multiplier, protected=personal)
-    return out
+                                  multiplier=rare_multiplier, protected=personal)
+    import caravan_cargo
+    import cthulhu
+    # Fixed collection drops are outside scanner quantity/chance transforms.
+    out += cthulhu.loot(st.type_id, rng)
+    import transmutation
+    out += transmutation.loot(st.type_id, rng, scanner_multiplier=scanner)
+    return caravan_cargo.with_cargo(
+        maghrib_tokens.patrol_loot(out, loc_id, st.type_id, ambush_camp), st.type_id)
 
 
 _STATS = {}
@@ -898,7 +942,11 @@ def stats(type_id):
 
 
 def visual_type(type_id, weapon_type_id):
-    """Keep native bodies; only the incomplete m7 armed rig needs its twin."""
+    """Choose presentation only; combat identity and equipment stay native."""
+    if is_caravan_camel(type_id):
+        # Native seated, loaded camel. Every action remains seated, including
+        # the animal attack pair; the old 1444 rig stands up in these states.
+        return 4088
     info = TYPES.get(str(type_id), {})
     if (info.get('role') in ('mob', 'boss') and info.get('resource') == 'm7'
             and weapon_type_id is not None and items.root_of(weapon_type_id) == items.FIRE_ARM):
@@ -945,6 +993,11 @@ class Mob:
         self.ap = self.stats.ap_max
         self.alive = True
         self.target = None          # a combat.Fighter, once provoked
+        self.spit_target = None
+        self.spit_next_at = None
+        # Patrol interception explicitly wakes one nearest guard. Other
+        # patrolmen retaliate when attacked, without proximity chain-aggro.
+        self.proximity_aggro = type_id != 98
         # Let go of a target (RoomCombat.mob_release) and not yet back home:
         # camp bosses retain damage and regenerate; other mobs heal there.
         self.homing = False
@@ -1065,6 +1118,8 @@ class Mob:
             self.regen_at = 0.0
         self.alive = True
         self.target = None
+        self.spit_target = None
+        self.spit_next_at = None
         self.homing = False
         self.xp_ledger = {}
         self.loot_level = 0
@@ -1095,6 +1150,10 @@ class Mob:
         """
         if not self.alive or self.aim is not None:
             return
+        if getattr(self, 'caravan_camel', False):
+            import camel_spit
+            camel_spit.think(rc, self, now)
+            return
         loc = rc.room.loc
         if self.target is not None and not self.target.present(rc):
             rc.mob_release(self)
@@ -1103,12 +1162,13 @@ class Mob:
                 return
             # A boss past its stay picks no new fight: the one it was in is
             # what kept it here (RoomCombat.keep_hours).
-            if self.stats.can_attack and not self.leaving:
+            if self.stats.can_attack and self.proximity_aggro and not self.leaving:
                 found = rc.nearest_fighter(self.cell, self.stats.aggro, self)
                 if found is not None:
                     rc.aggro(self, found)
                     return
-            if self.cell != self.home and self.stats.moves:
+            if (self.cell != self.home and self.stats.moves
+                    and not getattr(self, 'caravan_camel', False)):
                 rc.mob_walk(self, lambda c: c == self.home, now)
             elif self.homing:
                 rc.mob_recover(self)
@@ -1128,7 +1188,7 @@ class Mob:
             if self.ap >= self.stats.attack_ap:
                 rc.mob_attack(self, target, now)
             return
-        if not self.stats.moves:
+        if not self.stats.moves or getattr(self, 'caravan_camel', False):
             return
         if self.stats.ranged:
             goal = (lambda c: hex_distance(c, target.cell, loc.width) <= self.stats.range

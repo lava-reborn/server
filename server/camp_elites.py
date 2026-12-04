@@ -14,8 +14,9 @@ def locations():
 
 # Exact kill targets and carriers at the locations marked by existing quests.
 QUEST_TARGETS = {80: frozenset({258, 261}), 84: frozenset({291}),
-                 85: frozenset({303, 307, 311}), 93: frozenset({362, 365, 366}),
-                 98: frozenset({399}), 168: frozenset({1027})}
+                 85: frozenset({303, 307, 311, 1562}), 93: frozenset({362, 365, 366}),
+                 98: frozenset({399}), 132: frozenset({766, 767}),
+                 168: frozenset({1027})}
 
 
 def applies(loc_id, type_id):

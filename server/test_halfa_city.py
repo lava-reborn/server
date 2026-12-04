@@ -42,8 +42,8 @@ every take and hand-in through the server, the things put in the bag with
 /give, the kills credited through quests.kill_progress on the server's own
 database, as a fight's count_kill does --; Каспар's fee refused while the
 purse is short and taken once it is not; the branches of «Быть или не быть»
-shutting each other and the one-drop vial made at the table; thirty tokens
-for the Маузер C96 (Q), the other six guns not offered; four pages for the
+shutting each other and the one-drop vial made at the table; thirty personal festival tokens
+for the Маузер C96 (Q), the five source-confirmed ordinary-token offers available; four pages for the
 journal's first part, the part lost, put together again from new pages and
 «"Верблюжьи холмы"» handed in all the same.
 
@@ -121,7 +121,7 @@ GUNS = {224: (30, 25666), 225: (50, 26087), 226: (80, 25556), 227: (200, 25145),
 PARTS = {233: (420, 416), 234: (424, 417), 235: (428, 418), 236: (432, 419)}
 HEAD, CHIEF, FRANK2 = 1322, 696, 193
 FEE_Q, VIAL, ONE_DROP, TWO_DROPS, SYRINGE = 209, 3957, 3958, 3959, 3552
-SHAWARMA, TOKEN = 3189, 286
+SHAWARMA, TOKEN = 3189, 60027
 MG_PATROL = list(range(301, 312))
 LUSHER = [271, 272, 273, 274, 276, 277, 278, 279, 280, 281, 282, 285, 336]
 
@@ -172,7 +172,7 @@ PAYS = {182: (5388, 200), 181: (5382, 0), 185: (None, 200), 186: (None, 250), 18
         200: (None, 400), 202: (None, 500), 203: (None, 400), 205: (None, 400),
         206: (None, 400), 207: (None, 1000), 208: (None, 5000), 211: (VIAL, 0),
         212: (ONE_DROP, 0), 213: (TWO_DROPS, 0), 215: (SYRINGE, 0), 218: (SYRINGE, 0),
-        219: (None, 300), 220: (None, 100), 221: (None, 1000), 232: (None, 1000),
+        219: (None, 300), 220: (None, 100), 221: (None, 1000), 232: (None, 75000),
         237: (None, 300)}
 PAYS.update({t: (gun, 0) for t, (_n, gun) in GUNS.items()})
 PAYS.update({t: (chapter, 0) for t, (_p, chapter) in PARTS.items()})
@@ -399,7 +399,8 @@ try:
     check("  ..each thing to bring either drops so, or is paid by the row before, or is found"
           " as loot (the rope, 6942)",
           sorted((t, o) for t, slots in drops.items() for o, _n, _ms, c in slots if not c),
-          [(182, 5382), (219, 6942), (232, 416), (232, 417), (232, 418), (232, 419)])
+          [(182, 5382), (219, 6942)] + [(t,286) for t in range(225,230)]
+          + [(232, 416), (232, 417), (232, 418), (232, 419)])
     check("  ..Умар's parcel is Бари's courier's pay, the parts the pages' quests' pay",
           (rows[181].rew_obj, [rows[t].rew_obj for t in sorted(PARTS)]),
           ([5382], [[416], [417], [418], [419]]))
@@ -411,7 +412,7 @@ try:
     # «Веселый праздник», the journal, the fee, the shawarma.
     check("«Веселый праздник»: tokens for the guns, the counts the names' tasks say",
           {t: (rows[t].wants(), rows[t].rew_obj) for t in GUNS},
-          {t: ([(TOKEN, n)], [gun]) for t, (n, gun) in GUNS.items()})
+          {t: ([(TOKEN if t == 224 else 286, n)], [gun]) for t, (n, gun) in GUNS.items()})
     check("  ..every Магриб patrol soldier of the camp carries a token for them, certain",
           {m: dict(mobs.quest_table(m)).get(TOKEN) for m in MG_PATROL}, {m: 1.0 for m in MG_PATROL})
     check("the journal: four pages into each part, the four parts into «Верблюжьи холмы»",
@@ -930,10 +931,10 @@ try:
     got232 = hand_in(c, 232)
     have = owned()
     check("  ..put together again, and «\"Верблюжьи холмы\"» handed in all the same: the four"
-          " parts taken, 1000 afro", (acks(got), acks(got232), [x for x in range(416, 420)
+          " parts taken, 75000 afro", (acks(got), acks(got232), [x for x in range(416, 420)
                                                                if have.get(x)],
                                      purse() - afro2, 232 in done()),
-          ([0], [0], [], 1000, True))
+          ([0], [0], [], 75000, True))
     c.send("userMsg;entry=@/goto 62@;group=0;")
     c.until(lambda f: f[0] == "lcall")
     arrival = arrive(c)
@@ -942,8 +943,8 @@ try:
     go.at = 62
     offers = [p.get("give_quests") or [] for n, p in arrival
               if n.startswith("userInfo") and p.get("name") == JOE]
-    check("Джо at the oasis offers the guns with numbers of their own, the Маузер C96[Q][2];"
-          " the six rows switched off are not in his list",
+    check("Джо offers the festival Mauser and five source-confirmed ordinary-token guns;"
+          " the unconfirmed level-15 Mauser remains hidden",
           [t for t in (offers[0] if offers else []) if t in GUNS],
           sorted(t for t in GUNS if t not in OFF))
     check("  ..he takes the message; the festival follows",

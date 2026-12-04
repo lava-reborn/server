@@ -209,7 +209,7 @@ class LootRebalance(unittest.TestCase):
 
     def test_centres_and_secondary_boss_places_have_diverse_existing_elites(self):
         config = json.loads((ROOT / 'data/camp_elites.json').read_text(encoding='utf-8'))
-        protected = {336, 1563, 1564, 1565, 1749, 1750, 1751, 2170}
+        protected = {336, 1562, 1563, 1564, 1565, 1749, 1750, 1751, 2170}
         for lid, record in config['locations'].items():
             room = self.manager.get(int(lid))
             ordinary = [n.type_id for n in room.npcs.values()

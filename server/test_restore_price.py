@@ -71,6 +71,38 @@ class RestorePrice(unittest.TestCase):
                 self.assertEqual(self.restore(row), [0])
                 self.assertEqual(self.store.money(self.cid), (before[0], before[1] - expected))
 
+    def test_golden_khopesh_restores_with_gold_at_repair_npc_without_reopening_cashout(self):
+        type_id = 5269
+        params = items.params_of(type_id)
+        factory = params['max_break_abs']
+        self.assertEqual((params['g_cost'], gold_trade.client_fields(type_id)['g_restore_base']), (800, 800))
+        self.assertEqual(gold_trade.client_fields(type_id)['a_restore_base'], 0)
+        for ceiling, expected in ((factory // 2, 400), (factory * 9 // 10, 80), (0, 800)):
+            with self.subTest(ceiling=ceiling):
+                row = self.give(type_id)
+                self.store.update_item(row['uniq'], brk=0, max_break_cur=ceiling)
+                self.store.set_money(self.cid, 12345, 10000)
+                self.s.char.afro, self.s.char.gold = 12345, 10000
+                self.assertEqual(restore_policy.quote(type_id, params, ceiling), ('gold', expected))
+                self.assertEqual(self.restore(row), [0])
+                restored = self.store.item(row['uniq'])
+                self.assertEqual((restored['brk'], restored['max_break_cur']), (factory, factory))
+                self.assertEqual(self.store.money(self.cid), (12345, 10000 - expected))
+                self.assertEqual(self.restore(restored), [0])
+                self.assertEqual(self.store.money(self.cid), (12345, 10000 - expected))
+                self.assertEqual(gold_trade.sale_unit(type_id, params), 0)
+        row = self.give(type_id)
+        self.store.update_item(row['uniq'], brk=0, max_break_cur=factory // 2)
+        row = self.store.item(row['uniq'])
+        self.store.set_money(self.cid, 10000000, 399)
+        self.assertEqual(self.restore(row), [inventory.RES_NO_MONEY])
+        self.assertEqual(self.store.item(row['uniq'])['max_break_cur'], factory // 2)
+        self.assertEqual(self.store.money(self.cid), (10000000, 399))
+        self.store.set_money(self.cid, 12345, 10000)
+        with patch.object(self.store, 'update_item', side_effect=RuntimeError('khopesh rollback')):
+            self.assertEqual(self.restore(row), [inventory.RES_REFUSED])
+        self.assertEqual(self.store.item(row['uniq'])['max_break_cur'], factory // 2)
+        self.assertEqual(self.store.money(self.cid), (12345, 10000))
 
     def test_full_ceiling_does_not_give_free_repair(self):
         row = self.give(26075)
@@ -256,8 +288,6 @@ class RestorePrice(unittest.TestCase):
         self.assertFalse(accounts.run_once(self.store.db, migration.MIGRATION, migration.migrate))
         self.assertEqual(self.inv.rows(), inventory_after)
         self.assertEqual(self.store.money(self.cid), purse_after)
-
-
 
 
 class RestoreClient(unittest.TestCase):

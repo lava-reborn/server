@@ -135,6 +135,10 @@ def __icEquipSend():
     this.__icEquipSendOrig()
     if operation and this.currDDOperation == operation and not lol.core.SceneShifter._ref.UIPanels.queryWithCheckBox.instance:
         # Native premium rejection unblocks the card but keeps this pointer.
+        if operation.fromItem.typeID == 25423 and operation.fromItem.getProp("premium") == 1 and lol.core.Master.getInstance().gamer.premium < 1 and operation.toSlot.id != "bag":
+            alert = lol.core.SceneShifter._ref.UIPanels.alert.instance
+            if alert:
+                alert.content.label = "Требуется действующая прописка или ВНЖ"
         this.currDDOperation = None
 
 def __icWarningAnswer(obj):

@@ -23,6 +23,7 @@ import items
 import npcs
 import orig_texts
 import quests
+import prototype
 import sets
 import setcraft
 import transport
@@ -53,6 +54,10 @@ except Exception:
 # The selected legacy patrol has only an internal asset name in the source.
 # The owner explicitly restored this type as the level-19 Magrib patrol.
 REAL_NAMES[98] = 'Патрульный Магриба'
+
+# Restored native Cobra names; mob_info supplies the unchanged 12/10 levels.
+REAL_NAMES[801] = 'Песчаная Кобра'
+REAL_NAMES[802] = 'Наемник Кобры'
 
 # Item names from the wiki over the internal ones, under the same ids, and
 # item descriptions under items.DESC_ID_OFFSET + type: the id ss_si_* puts in
@@ -136,6 +141,10 @@ ALL.update(SET_STRINGS)
 # in the same breath as the numbers that make it what it is.
 ALL[items.STRING_ID_OFFSET + items.ADMIN_GUN] = "Админский ствол"
 
+# Original Prototype identity and description.
+ALL[items.STRING_ID_OFFSET + items.PROTOTYPE] = prototype.NAME
+ALL[items.DESC_ID_OFFSET + items.PROTOTYPE] = prototype.DESCRIPTION
+
 # The cigarette (41) is what a creature with no parts of its own leaves in
 # its bag (mobs.FALLBACK_LOOT: a camel, a jackal, a goat), and neither the
 # original's text nor the wiki names it, so it reached the player as
@@ -170,6 +179,11 @@ except Exception:
 # userInfo paints (combat.mob_info); the number itself nowhere.
 ORIG_PERSON_NAMES = orig_texts.person_names()
 ALL.update(ORIG_PERSON_NAMES)
+# This exact native UFO crate is the quest find, not a Northern Alliance till.
+ALL[6521] = 'Неопознанный ящик'
+# Native caravan captions, after the old table's misbound person names.
+import caravan_loot
+ALL.update(caravan_loot.NPC_NAMES)
 
 # A safe the original names keeps its own name: the Nubian market's bank is
 # "Хранилище<br>личных вещей" there, which says more than the generic one.
@@ -215,6 +229,27 @@ for _type, (_root, _internal_name) in items.catalogue().items():
         if items.ammunition_use_error(_type):
             ALL[_did] += '<br>' + items.AMMUNITION_UNAVAILABLE + '.'
 
+for _type in items.PERSONAL_EMITTERS:
+    ALL[items.STRING_ID_OFFSET + _type] = 'Излучатель'
+# Native texts.xml 1619, 1921 and 837; pistol/shotgun prose is already in the wiki.
+ALL[items.DESC_ID_OFFSET + items.EMITTER_KNIFE] = (
+    'Излучает. Как-то, куда-то... Хммм... а это что за кнопочка? А рычажок?')
+ALL[items.DESC_ID_OFFSET + 1571] = (
+    'Автомат. Однако, судя по всему, к нему подойдут стандартные аккумуляторные элементы.')
+ALL[items.DESC_ID_OFFSET + 1572] = (
+    'Под воздействием греющего излучения раны быстро затягиваются')
+
+import caravan_cargo
+for _type, _title in caravan_cargo.TITLES.items():
+    ALL[items.STRING_ID_OFFSET + _type] = _title
+    ALL[items.DESC_ID_OFFSET + _type] = (
+        'Эддай в жилом квартале Вади-Хальфы откроет тюк за '
+        f'{caravan_cargo.OPENING_FEES[_type]:,} афро и выдаст одну случайную главу самоучителя.').replace(',', ' ')
+ALL[items.STRING_ID_OFFSET + 2186] = 'Вексель ЦСЦ'
+ALL[items.DESC_ID_OFFSET + 2186] = (
+    'Бармен Чакки в баре «Пьяный Ослик» в Донголе выплатит 10 G '
+    'при действующей прописке или ВНЖ с 12-го уровня. Один раз на персонажа.')
+
 # These four original gifts are hand items (COLD_ARM), not the MOD A0 belts.
 for _type_id, (_attribute, _amount) in items.HAND_VALENTINES.items():
     _title = ("силе", "ловкости", "телосложению", "восприятию", "интеллекту")[_attribute]
@@ -235,9 +270,10 @@ for _type in range(3468, 3477):
 for _type in (3789, 3826):
     ALL[items.DESC_ID_OFFSET + _type] = (
         'Удваивает количество выпавшего мусора и утраивает количество патронов с мобов. '
-        'Для остального обычного лута, ценностей, оружия, частей сетов и подсумков '
-        'повышает шанс выпадения на 200%, но не выше 100%. '
+        'Для золотых ценностей, оружия, частей сетов и подсумков '
+        'повышает шанс выпадения максимум в 2 раза, но не выше 100%. '
         'Количество ценностей и снаряжения не меняется. '
+        'Для другого обычного лута без прибавки количества шанс повышается на 200%, но не выше 100%. '
         'На квестовые награды и гарантированные награды боссов не влияет.')
 
 # Battle medicine states its AP cost inside the original HTML description.

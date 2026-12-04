@@ -8,6 +8,7 @@ templates, the grid maths and the depth order follow the client's classes
 the static style that world.Location reads the same.
 """
 import copy
+from contextlib import nullcontext
 import glob
 import hashlib
 import json
@@ -18,6 +19,7 @@ import sys
 import tempfile
 import time
 import xml.etree.ElementTree as ET
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -113,7 +115,10 @@ try:
             bad_et.append(f)
         # what the server reads (an overlay, data/locations, wins over RES for its id)
         if lid is not None and world.path_for(lid) == f:
-            loc = world.Location(lid)
+            # Compare the XML decoder with the native file, before the
+            # separately audited four-patrol UFO gameplay overlay is applied.
+            with patch('ufo_patrols.populate') if lid == 123 else nullcontext():
+                loc = world.Location(lid)
             W = m["width"]
             got = (loc.title, loc.fn, loc.width, loc.height, loc.war, loc.pvp,
                    loc.obstacles, loc.entries, loc.spawns)

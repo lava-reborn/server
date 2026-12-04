@@ -12689,6 +12689,148 @@
     "patrol": 132,
     "why": "As the first row of 50456501 (6159,1973)."
    }
+  ],
+  "85": [
+   {
+    "type": 1562,
+    "cell": [
+     40,
+     36
+    ],
+    "why": "RECOVERED creature, level and camp: native1562mg_GansGruber/resourcea4; texts.xml8876 [8]ГансГрубер; wikiСокровищаЗубери names him with Magrib, camp article5993:1721. DESIGNED cell40,36 in nativeBandit_Camp4, accessible and at least4hexes from every existing inhabitant. No existing boss removed, no ambush pool change."
+   }
+  ],
+  "1444": [
+   {
+    "type": 7451,
+    "cell": [
+     32,
+     26
+    ],
+    "why": "Owner-approved Wadi Halfa base: same native geometry and defender/service positions as Dongola; site-local stats and ownership."
+   },
+   {
+    "type": 4828,
+    "cell": [
+     24,
+     25
+    ],
+    "why": "Owner-approved Wadi Halfa base: same native geometry and defender/service positions as Dongola; site-local stats and ownership."
+   },
+   {
+    "type": 4828,
+    "cell": [
+     40,
+     21
+    ],
+    "why": "Owner-approved Wadi Halfa base: same native geometry and defender/service positions as Dongola; site-local stats and ownership."
+   },
+   {
+    "type": 4828,
+    "cell": [
+     39,
+     32
+    ],
+    "why": "Owner-approved Wadi Halfa base: same native geometry and defender/service positions as Dongola; site-local stats and ownership."
+   },
+   {
+    "type": 918,
+    "cell": [
+     35,
+     31
+    ],
+    "why": "Owner-approved Wadi Halfa base: same native geometry and defender/service positions as Dongola; site-local stats and ownership."
+   },
+   {
+    "type": 918,
+    "cell": [
+     35,
+     43
+    ],
+    "why": "Owner-approved Wadi Halfa base: same native geometry and defender/service positions as Dongola; site-local stats and ownership."
+   },
+   {
+    "type": 918,
+    "cell": [
+     26,
+     49
+    ],
+    "why": "Owner-approved Wadi Halfa base: same native geometry and defender/service positions as Dongola; site-local stats and ownership."
+   },
+   {
+    "type": 918,
+    "cell": [
+     5,
+     55
+    ],
+    "why": "Owner-approved Wadi Halfa base: same native geometry and defender/service positions as Dongola; site-local stats and ownership."
+   },
+   {
+    "type": 918,
+    "cell": [
+     52,
+     64
+    ],
+    "why": "Owner-approved Wadi Halfa base: same native geometry and defender/service positions as Dongola; site-local stats and ownership."
+   },
+   {
+    "type": 918,
+    "cell": [
+     12,
+     71
+    ],
+    "why": "Owner-approved Wadi Halfa base: same native geometry and defender/service positions as Dongola; site-local stats and ownership."
+   },
+   {
+    "type": 918,
+    "cell": [
+     38,
+     70
+    ],
+    "why": "Owner-approved Wadi Halfa base: same native geometry and defender/service positions as Dongola; site-local stats and ownership."
+   },
+   {
+    "type": 918,
+    "cell": [
+     24,
+     85
+    ],
+    "why": "Owner-approved Wadi Halfa base: same native geometry and defender/service positions as Dongola; site-local stats and ownership."
+   },
+   {
+    "type": 918,
+    "cell": [
+     11,
+     105
+    ],
+    "why": "Owner-approved Wadi Halfa base: same native geometry and defender/service positions as Dongola; site-local stats and ownership."
+   },
+   {
+    "type": 918,
+    "cell": [
+     51,
+     105
+    ],
+    "why": "Owner-approved Wadi Halfa base: same native geometry and defender/service positions as Dongola; site-local stats and ownership."
+   }
+  ],
+  "1445": [
+   {
+    "type": 989,
+    "cell": [
+     39,
+     48
+    ],
+    "why": "Owner-approved Wadi Halfa base: same native geometry and defender/service positions as Dongola; site-local stats and ownership."
+   },
+   {
+    "type": 2018,
+    "cell": [
+     11,
+     58
+    ],
+    "why": "Owner-approved Wadi Halfa base: same native geometry and defender/service positions as Dongola; site-local stats and ownership."
+   }
   ]
  }
 }

@@ -783,6 +783,12 @@ def salvage_rows(city, texts, parts, placed):
                 "from its parts' level up to the next class's, the cheapest in the bag and "
                 "never a gold, modified or lent one, as the start's last line says."
                 % (i, i + 1, SALVAGE_FINISH, fee, xp, level, k, lo, hi))))
+        # A veteran may carry low-level caravan salvage. Keep the weapon's
+        # native class/level bands, not the former city's character cap.
+        # The original start explicitly requires learned Recycling for XP.
+        out[-1]["level"] = 0
+        out[-1].pop("max_level", None)
+        out[-1]["requires_spec"] = ["recycling"]
     return out
 
 

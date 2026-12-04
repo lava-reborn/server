@@ -4,6 +4,34 @@ from pathlib import Path
 from functools import lru_cache
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'server'))
 
+
+def approved_spawns(loc, raw_spawns):
+    """The sole dynamic geometry overlay: four patrols in the UFO radius.
+
+    Authored patrols on other cells keep their count and coordinates. Every
+    other actor remains an exact member of the raw manifest roster.
+    """
+    import world, ufo_patrols
+    if (ufo_patrols.SITE, ufo_patrols.PATROL, ufo_patrols.RADIUS,
+            ufo_patrols.COUNT) != (123, 98, 10, 4):
+        raise ValueError('Unreviewed UFO patrol overlay contract')
+    expected = [tuple(s) for s in raw_spawns]
+    cell = world.cell_of(loc.id)
+    if cell is None:
+        candidate = world.unpack(loc.id)
+        if world.in_map(*candidate) and world.location_at(*candidate) == loc.id:
+            cell = candidate
+    if cell is None or not loc.war or not ufo_patrols.covers(*cell):
+        return expected
+    if loc.id != 123 and any(kind == 98 for _, kind in expected):
+        return expected
+    others = [(pos, kind) for pos, kind in expected if kind != 98]
+    cells = ufo_patrols.distributed_cells(loc, (pos for pos, _ in others))
+    if len(cells) != 4 or len(set(cells)) != 4:
+        raise ValueError('UFO patrol overlay must contain four distinct cells')
+    return others + [(pos, 98) for pos in cells]
+
+
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--manifest',type=Path,required=True);ap.add_argument('--out',type=Path,required=True);args=ap.parse_args()
     os.environ['LAVA_BOUNDARY_WORLD']=str(args.manifest)
@@ -22,13 +50,18 @@ def main():
             groups.append(group)
         return obstacles,max(groups,key=len)
     errors=[];counts=collections.Counter();templates=collections.Counter();ids=set();actors=0
+    patrol_overlays={}
     for n,(key,record) in enumerate(bw.manifest()['cells'].items(),1):
         cell=tuple(map(int,key.split(',')));ident=record['id'];templates[record['template']]+=1
         if ident in ids:errors.append((key,'shared_location_identity'))
         ids.add(ident)
         loc=world.location(ident);obstacles,land=geometry(world.source_path_for(record['template']))
         if loc.obstacles!=obstacles:errors.append((key,'native_collision_changed'))
-        if loc.spawns!=[tuple(s) for s in record['spawns']+record.get('scheduled_spawns',[])]:errors.append((key,'spawn_data_mismatch'))
+        raw_spawns=[tuple(s) for s in record['spawns']+record.get('scheduled_spawns',[])]
+        expected_spawns=approved_spawns(loc,raw_spawns)
+        if expected_spawns!=raw_spawns:
+            patrol_overlays[key]=[s for s in expected_spawns if s[1]==98]
+        if loc.spawns!=expected_spawns:errors.append((key,'spawn_data_mismatch'))
         if hashlib.md5(Path(world.path_for(ident)).read_bytes()).hexdigest()!=record['md5']:errors.append((key,'client_hash_mismatch'))
         if world.location_at(*cell)!=ident:errors.append((key,'binding_mismatch'))
         for c,t in loc.spawns:
@@ -68,7 +101,8 @@ def main():
         room=rooms.Room(world.location(r['id']),rooms.IdAllocator(),world.mob_types())
         if sorted((a.cell,a.type_id) for a in room.npcs.values())!=sorted(map(tuple,r['spawns'])):errors.append((cell,'service_actor_duplicate_or_missing'))
     report=dict(instances=n,counts=dict(counts),errors=errors,templates=dict(templates),unique_ids=len(ids),
-        magrib_level=mobs.stats(98).level,magrib_xp=mobs.stats(98).xp_mult)
+        magrib_level=mobs.stats(98).level,magrib_xp=mobs.stats(98).xp_mult,
+        authorised_ufo_patrol_overlays=patrol_overlays)
     args.out.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
     print(json.dumps({k:v for k,v in report.items() if k!='templates'},ensure_ascii=False),flush=True)
     if errors:raise SystemExit(1)

@@ -63,7 +63,7 @@ class DeathLootLevelGate(unittest.TestCase):
             rc = NS(mobs={}, add_to_bag=Mock(), calm=Mock())
             seat = NS(char_id=char_id, nick='DeathGate', walk=None, room=room,
                       inv=inv, pos=123, say=Mock())
-            fighter = NS(is_player=True, level=level, sess=seat, rc=rc, store=store,
+            fighter = NS(is_player=True, dead=False, level=level, sess=seat, rc=rc, store=store,
                          eid='p1', cell=123, character=lambda: character,
                          end_duels=Mock(), cancel_timers=Mock())
             fighter.drop_on_death = lambda: combat.Fighter.drop_on_death(fighter)

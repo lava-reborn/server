@@ -538,7 +538,7 @@ class WeaponModeBalance(unittest.TestCase):
                         params['h_damage_max'][mode], params['opt_range'][mode],
                         params['end_opt_range'][mode], params['max_range'][mode],
                         1, .001, 0, progression.SHOOTING,
-                        combat.SPEC_OF_WEAPON[params['weapon_type']])
+                        combat.SPEC_OF_WEAPON.get(params['weapon_type']))
                     prepared = battle_balance.weapon(weapon, character,
                         dict(type_id=source, cur_mode=mode), {})
                     self.assertEqual((prepared.dmin, prepared.dmax),

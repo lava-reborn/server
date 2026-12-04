@@ -179,9 +179,12 @@ LOXLEY = [t for g in GROUPS if g["level"] <= SOLD_UP_TO for t in g["types"]]
 print()
 print("the ladder")
 check("15 rungs, 30 sets, 150 pieces", (len(LADDER), len(GROUPS), len(ALL_TYPES)), (15, 30, 150))
-check("data/sets.json holds these sets and nothing else",
-      sorted(sets.SETS), sorted(g["key"] for g in GROUPS))
-check("..and these pieces", sorted(sets.ITEMS), sorted(ALL_TYPES))
+check("data/sets.json holds the ordinary ladder and the separate native Zuberi quest set",
+      sorted(sets.SETS), sorted([g["key"] for g in GROUPS] + [11111]))
+check("..and their pieces", sorted(sets.ITEMS), sorted(ALL_TYPES + list(range(35836, 35841))))
+check("Zuberi is Q only, with its native five mod00 types, outside the A/G ladder",
+      (sets.SETS[11111]["variant"], sets.SETS[11111]["members"]),
+      ("Q", dict(zip(PIECES, range(35836, 35841)))))
 with open(sets.PATH, encoding="utf-8") as fh:
     RAW = json.load(fh)["sets"]
 check("the file says each set's rung, variant and series as the page has it",
@@ -270,9 +273,22 @@ check("  ..over the original's words for these types, which are another set's",
        names.text(items.STRING_ID_OFFSET + by_name["helm_Set_M_LVL_8_A_mod00"]),
        names.text(items.STRING_ID_OFFSET + by_name["helm_Bs_M_LVL_0_G_mod00"])),
       ("Гоглы с фильтром", "Очки-консервы (G)", "Очки налетчика", "Панама (G)"))
+# Zuberi is a separate native quest set, not a renamed A/G ladder rung.
+# Pin all five archived strings independently of the mutable sets.json table.
+ZUBERI_WORDS = {
+    35836: ("Шлем Зубери (Q)", "Головной убор некогда принадлежавший головорезу Зубери."),
+    35837: ("Накидка Зубери (Q)", "Домотканая накидка, некогда защищавшая от песка и пыли самого Зубери."),
+    35838: ("Броня Зубери (Q)", "Данная броня подверглась серьезной доделке и модификации самим Зубери. Ведь надежную защиту он ценил не меньше золота."),
+    35839: ("Штаны Зубери (Q)", "Куда без них. Оборудованы системой экстренного сброса."),
+    35840: ("Сапоги Зубери (Q)", "Вместе с Зубери, эти ботинки прошли половину Африканского континента."),
+}
 check("  ..and the pieces' names are all names.py adds for them: sets.item_names() under the item ids",
       {items.STRING_ID_OFFSET + t: n for t, n in sets.item_names().items()},
-      {items.STRING_ID_OFFSET + t: n for t, (n, _w) in shown.items()})
+      {items.STRING_ID_OFFSET + t: n for t, (n, _w) in shown.items()} |
+      {items.STRING_ID_OFFSET + t: n for t, (n, _d) in ZUBERI_WORDS.items()})
+check("  ..all five Zuberi Q names are exactly the native archived names in the preload",
+      {t: names.text(items.STRING_ID_OFFSET + t) for t in ZUBERI_WORDS},
+      {t: n for t, (n, _d) in ZUBERI_WORDS.items()})
 
 descs = sets.item_descs()
 
@@ -283,9 +299,13 @@ def description_with_level(type_id, original):
     return original + ("<br>" if original else "") + suffix if suffix else original
 
 
-check("every piece has a description of its own in the file", sorted(descs), sorted(ALL_TYPES))
+check("every piece has a description of its own in the file", sorted(descs),
+      sorted(ALL_TYPES + list(ZUBERI_WORDS)))
+check("  ..Zuberi's five file descriptions preserve their exact native lore",
+      {t: descs[t] for t in ZUBERI_WORDS},
+      {t: d for t, (_n, d) in ZUBERI_WORDS.items()})
 check("  ..and its exact original text plus level note is under the description id",
-      [t for t in ALL_TYPES if names.text(items.DESC_ID_OFFSET + t)
+      [t for t in ALL_TYPES + list(ZUBERI_WORDS) if names.text(items.DESC_ID_OFFSET + t)
        != description_with_level(t, descs[t])], [])
 check("  ..the wiki's, where the wiki has a page for the thing on the icon",
       [names.text(items.DESC_ID_OFFSET + by_name[n]) for n in (

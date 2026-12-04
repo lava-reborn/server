@@ -9,9 +9,11 @@ import xml.etree.ElementTree as ET
 
 os.environ.setdefault('LAVA_DB', ':memory:')
 
+import combat
 import holdings
 import items
 import mobs
+import names
 import server
 import world
 
@@ -41,6 +43,8 @@ class MobWeaponVisuals(unittest.TestCase):
 
     def test_natural_attacks_objects_turrets_and_other_models_are_untouched(self):
         for key, info in mobs.TYPES.items():
+            if int(key) in (1949, 1950, 1951, 1952):
+                continue  # These four use the native seated camel, checked below.
             if info['role'] not in ('mob', 'boss') or info['resource'] not in (
                     'bich', '120', 'band_leader', '82', 'm7'):
                 with self.subTest(type_id=key):
@@ -49,6 +53,46 @@ class MobWeaponVisuals(unittest.TestCase):
             self.assertEqual(mobs.visual_type(type_id, None), type_id)
             with patch.object(items, 'root_of', return_value=items.HEAL):
                 self.assertEqual(mobs.visual_type(type_id, 1), type_id)
+
+    def test_caravan_camels_use_seated_asset_without_changing_wire_identity_or_stats(self):
+        resource = world.mob_types()[4088][2]
+        self.assertEqual(resource, '1f_Camel')
+        resources = Path(world.RES) / 'mobs'
+        xml = ET.parse(resources / (resource + '.xml')).getroot()
+        self.assertEqual(xml.get('composite'), 'false')
+        # These unarmed animals use fist, including every caHit/caMiss action.
+        # The native rifle stance has different animations and is never selected.
+        actions = xml.find('fist').findall('action')
+        self.assertTrue(actions)
+        for action in actions:
+            self.assertEqual((action.get('action'), (action.text or '').strip()),
+                             ('fist_stand', '1'), action.get('id'))
+        self.assertTrue((resources / resource / (resource + '_fist_stand.swf')).is_file())
+        self.assertFalse(mobs.is_caravan_camel(4088))
+        for type_id in (1949, 1950, 1951, 1952):
+            with self.subTest(type_id=type_id):
+                mob = mobs.Mob(123, type_id, 100)
+                before = copy.deepcopy(vars(mob.stats))
+                original_name = names.text(type_id)
+                fighter = NS(rc=NS(mobs={123: mob}))
+                sess = NS(room=NS(npc=lambda _id: (100, type_id, world.MOB), loc=NS(id=98)),
+                          combat=fighter, char_id=1, home_here=lambda _type: False, send=Mock())
+                fighter.sess = sess
+                fighter.mob_info = lambda eid: combat.Fighter.mob_info(fighter, eid)
+                fighter.after_npc_info = lambda eid: combat.Fighter.after_npc_info(fighter, eid)
+                with patch.object(holdings, 'base_for', return_value=None), \
+                        patch.object(holdings, 'guard_site', return_value=None):
+                    server.Session.send_npc_info(sess, mob.eid)
+                frames = sess.send.call_args_list
+                self.assertEqual([frame.args[0] for frame in frames], ['userInfo', 'usrUp'])
+                info, vitals = [frame.kwargs for frame in frames]
+                self.assertEqual((info['id'], info['name'], info['lvl'], info['res'], info['free_melee']),
+                                 (123, type_id, mob.stats.level, 4088, 1))
+                self.assertEqual(vitals, dict(id=123, **mob.vitals()))
+                self.assertEqual((mob.type_id, names.text(type_id)), (type_id, original_name))
+                self.assertEqual(vars(mob.stats), before)
+                self.assertFalse(mob.stats.moves)
+                self.assertIsNone(mob.weapon_oid())
 
     def npc_info(self, type_id, weapon_type_id, *, display_guard=None, root=world.MOB):
         actor = NS(stats=NS(weapon_type_id=weapon_type_id))

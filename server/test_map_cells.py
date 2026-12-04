@@ -261,7 +261,7 @@ try:
           " 5878,2015) and the three clan bases' (15801, 16057, 16314); by Абу-Хамед its cut's and its clan"
           " bases' (15039 the green mark, 15552 and 15553 ВЭС, 15554 Доктор «Д», 15806 ZEON, 15807 СМЕРШ,"
           " 15808 the abandoned base, 16062 and 16063 the nameless pair); Eden's town marker15543",
-          plan.tiles(), [12726, 12982, 13753, 13754, 14010, 14011, 14266, 14267, 14531, 14774, 14775, 14777,
+          plan.tiles(), [12726, 12982, 13753, 13754, 14010, 14011, 14266, 14267, 14268, 14531, 14774, 14775, 14777,
                          15032, 15039, 15288, 15543, 15552, 15553, 15554, 15801, 15804, 15806, 15807, 15808, 15809, 15811,
                          16054, 16055, 16057, 16062, 16063, 16064, 16311, 16314, 16569])
     # The camps across the river had each a war zone painted round them
@@ -917,6 +917,9 @@ try:
             odd.update({(5879, 2011): (0, 0, ("blue", "white")), (5881, 2005): (0, 0, ("black", "white"))})
             odd.update({c: (0, 0, ("red", "white")) for c in ((5928, 1976), (5937, 2004), (5955, 2031))})
             odd.update({c: (0, 0, ("red",)) for c in ((5955, 2030), (5956, 2030), (5956, 2031))})
+            # The two former mountain-entrance marks are dark red on the
+            # pristine tiles whose SHA-256 values were checked just above.
+            odd.update({c: (0, 0, ("red",)) for c in ((6210, 1948), (6212, 1948))})
             # Абу-Хамед's (2026-10-14): its airfield's blue with «!», its
             # butchers' black with «!», the clan bases' dark red with white
             # (ВЭС's pair a pixel left), the abandoned base's dark red a pixel

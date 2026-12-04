@@ -298,8 +298,11 @@ class Ground:
         level = selected['level']
         entries = training_supply.index(simulator)
         params = lambda t: items.params_of(training_items.copy_type(t, simulator))
+        # A quest set has no Q firearm line. Pair its ready preset with
+        # ordinary A weapons; individual gear selection remains available.
+        weapon_line = 'A' if selected['variant'] == 'Q' else selected['variant']
         guns = [e for e in entries.values() if e.category == 'weapon' and 0 < e.level <= level
-                and e.line == selected['variant'] and not e.upgrade and e.source not in contraband()
+                and e.line == weapon_line and not e.upgrade and e.source not in contraband()
                 and training_items.available(e.source, simulator) and items.root_of(e.source) == items.FIRE_ARM]
         for gun in sorted(guns, key=lambda e: (-e.level, e.weapon_class, e.source)):
             rounds = [training_items.profile_source(t) for t in params(gun.source).get('comp_array', ())]

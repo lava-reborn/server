@@ -274,6 +274,10 @@ class TrainingSupply(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({row.source for row in rows}, expected & supply.sources('supplies'))
         self.assertTrue(all(row.category == 'ammo' for row in rows))
         self.assertTrue(supply.filtered('supplies', dict(detail='w1'), g))
+        # Restored other-class weapons must not break all standard ammo filters.
+        prototype = copies.copy_type(items.PROTOTYPE)
+        proto_ammo = {copies.profile_source(t) for t in items.params_of(prototype)['comp_array']}
+        self.assertLessEqual(proto_ammo, supply.ammunition_classes()[items.params_of(prototype)['weapon_type']])
         self.assertEqual(supply.search_key('9 мм. НАТO'), supply.search_key('9мм НАТO'))
         self.assertEqual(supply.index()[1535].category, 'legacy')
         self.assertNotIn(1535, supply.sources('medical'))

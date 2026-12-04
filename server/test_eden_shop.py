@@ -47,6 +47,28 @@ class EdenShopTests(unittest.TestCase):
     def state(self):
         return self.store.money(self.cid), self.inv.rows()
 
+    def test_token_weapons_and_khopesh_refuse_nominal_gold_cashout_even_with_forged_old_quote(self):
+        import time
+        for type_id in sorted(items.NO_NPC_BUYBACK):
+            with self.subTest(type_id=type_id):
+                row = self.give(type_id)
+                before = self.state()
+                self.assertEqual(eden_shop.unit_price(type_id)[0], 0)
+                self.assertEqual(eden_shop.client_fields(type_id)['eden_sale_unit'], 0)
+                self.assertEqual(eden_shop.sale_price(row, 1)[0], 0)
+                request, quote = self.quote(row)
+                self.assertNotEqual(quote['res'], 0)
+                self.frames.clear()
+                self.inv.ss_upd(dict(s_status=2, obj=inventory.oid_of(row), param=1))
+                self.assertNotEqual(self.frames[0][1]['res'], 0)
+                self.inv.trade.sale_quote = dict(row=dict(row), n=1,
+                    price=items.params_of(type_id)['g_cost'], gold=True,
+                    token='stale-eden', expires=time.monotonic() + 30)
+                self.assertNotEqual(self.confirm(request, dict(token='stale-eden')), [0])
+                self.assertEqual(self.state(), before)
+        self.assertEqual(self.store.db.execute(
+            "SELECT COUNT(*) FROM money_ledger WHERE char_id=? AND source='eden_sale'", (self.cid,)).fetchone()[0], 0)
+
     def test_nominal_gear_uses_native_currency_factory_wear_and_single_payment(self):
         for type_id, gold in ((25636, False), (26075, True)):
             row = self.give(type_id)
@@ -67,6 +89,43 @@ class EdenShopTests(unittest.TestCase):
             self.assertIsNone(self.store.item(row['uniq']))
             self.assertNotEqual(self.confirm(p, q), [0])
             self.assertEqual(self.store.money(self.cid), after)
+
+    def test_missing_current_and_maximum_durability_use_factory_basis_in_quote_and_payment(self):
+        # A/G firearms, A/G armour and a G blade. A fully repaired reduced
+        # ceiling still pays only its remaining share of the factory resource.
+        for type_id in (25636, 26075, 11721, 10649, 6241):
+            si = items.params_of(type_id)
+            factory = si['max_break_abs']
+            nominal, gold = eden_shop.unit_price(type_id)
+            self.assertGreater(nominal, 0)
+            cases = ((factory, factory), (factory * 3 // 5, factory),
+                     (factory * 3 // 5, factory * 3 // 5),
+                     (factory * 3 // 10, factory * 3 // 5),
+                     (factory, factory // 5), (factory * 2, factory * 2),
+                     (0, factory), (factory, 0))
+            for brk, ceiling in cases:
+                with self.subTest(type_id=type_id, brk=brk, ceiling=ceiling):
+                    row = self.give(type_id)
+                    self.store.update_item(row['uniq'], brk=brk, max_break_cur=ceiling)
+                    row = self.store.item(row['uniq'])
+                    before = self.state()
+                    expected = int(nominal * Fraction(min(brk, ceiling, factory), factory))
+                    request, quote = self.quote(row)
+                    if not expected:
+                        self.assertNotEqual(quote['res'], 0)
+                        self.assertEqual(self.state(), before)
+                        self.store.delete_item(row['uniq'])
+                        continue
+                    self.assertEqual((quote['res'], quote['price'], quote['currency']),
+                                     (0, expected, int(gold)))
+                    self.assertEqual(self.confirm(request, quote), [0])
+                    self.assertEqual(self.store.money(self.cid),
+                        (before[0][0] + (0 if gold else expected),
+                         before[0][1] + (expected if gold else 0)))
+                    self.assertIsNone(self.store.item(row['uniq']))
+                    paid = self.state()
+                    self.assertNotEqual(self.confirm(request, quote), [0])
+                    self.assertEqual(self.state(), paid)
 
     def test_zero_quality_or_sub_currency_nominal_never_mints_a_minimum_payout(self):
         row = self.give(25637)

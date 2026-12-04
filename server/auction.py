@@ -287,7 +287,12 @@ def sweep(store, directory, now=None):
     now = time.time() if now is None else now
     for lot in store.auction_due(now):
         name = meta(lot["type_id"])[3]
-        if items.acquisition_blocked(lot["type_id"]):
+        if (lot["type_id"] in items.PERSONAL_EQUIPMENT
+                or lot["type_id"] in items.TRANSMUTATION_FIGURES):
+            letters = refund(lot, "Предмет стал персональным.") + give_back(
+                lot, "Аукцион: «%s» снят с продажи" % name,
+                "Предмет стал персональным и возвращается владельцу.")
+        elif items.acquisition_blocked(lot["type_id"]):
             reason = (items.WEAPON_UNAVAILABLE if items.weapon_use_error(lot['type_id'])
                       else "Оружие и броня выше 17 уровня временно недоступны.")
             letters = refund(lot, "Предмет временно недоступен.") + give_back(
@@ -463,9 +468,8 @@ class Auction:
         if row is None or row["slot"] != inventory.BAG:
             return self.refuse("Выставить можно только предмет из рюкзака")
         si = items.params_of(row["type_id"]) or {}
-        # The same transfer restrictions as barter and outgoing player mail.
-        from barter import tradable
-        if not tradable(row["type_id"]):
+        # Some original manuals allow auctions while forbidding barter/mail.
+        if not gold_trade.auctionable(row["type_id"]):
             return self.refuse("Этот предмет непередаваемый")
         cost = inventory.as_sent(gold_trade.auction_base(row["type_id"]))
         if not cost:
@@ -547,7 +551,9 @@ class Auction:
         if lot is None:
             return RES_NO_LOT, None
         kind = _int(p.get("type"), -1)
-        if kind != TAKEOFF and items.acquisition_blocked(lot["type_id"]):
+        if kind != TAKEOFF and (items.acquisition_blocked(lot["type_id"])
+                                or lot["type_id"] in items.PERSONAL_EQUIPMENT
+                                or lot["type_id"] in items.TRANSMUTATION_FIGURES):
             return RES_REFUSED, None
         if kind == BID:
             return self.bid(lot, _int(p.get("amount"), 0))
@@ -582,6 +588,8 @@ class Auction:
 
     def pay_lot(self, lot, amount, buyout=False):
         """Lock the payer and commit payment with the guarded lot write."""
+        if lot['type_id'] in items.TRANSMUTATION_FIGURES:
+            return RES_REFUSED, None
         me = self.sess.char_id
         try:
             with storage.atomic(self.store.db):
@@ -653,6 +661,8 @@ class Auction:
         return RES_OK, (lambda: notify(self.directory, sent))
 
     def sell(self, lot):
+        if lot['type_id'] in items.TRANSMUTATION_FIGURES:
+            return RES_REFUSED, None
         if lot["seller"] != self.sess.char_id:
             return RES_NO_LOT, None
         if not lot["bidder"]:

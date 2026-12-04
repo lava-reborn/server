@@ -337,7 +337,7 @@ STALLS = {(p, t): items.stock_for(t, p) for p in DONGOLA_PLACES for t in AT[p]}
 STALLS.update({(p, t): items.stock_for(t, p) for p, ts in WORLD_PUTS.items() for t in ts})
 check("Донгола is the band 12-16 of data/shop_bands.json, its places these",
       [(c[0], c[1], c[2], sorted(c[3])) for c in shop_bands.CITIES if c[0] == "Донгола"],
-      [("Донгола", LO, HI, [49, 50, 79, 103, 159, 195, 197, 445, 469, 1443])])
+      [("Донгола", LO, HI, [49, 50, 79, 103, 159, 195, 197, 445, 469, 1443, 1445])])
 check("no gun, knife or set piece out of 12-16 on a seller's stall of Донгола, no medicine out"
       " of its tiers 8_11-16_19; every one of a seller's band both ways, the ordinary for afro"
       " and the (G) for gold, but the apothecary Джут's gold alone and Абу-бакр's afro alone",
@@ -412,11 +412,11 @@ def fam(name):
 
 
 ups = fam("upgrade")
-check("Донгола's craft: output level minus three through 20; assembly/salvage keep 9-16",
-      (sorted({(r["repeatable"], r["service"], r["level"], r["max_level"]) for r in DN_ROWS}),
+check("Донгола's craft: output level minus three through 20; assembly keeps 9-16, industrial salvage is available without a character-level cap",
+      (sorted({(r["repeatable"], r["service"], r["level"], r.get("max_level", 0)) for r in DN_ROWS}),
        sorted({r["craft"]["family"] for r in DN_ROWS}),
        [r["type"] for r in DN_ROWS if quests.get(r["type"]) is None]),
-      (sorted([(1, True, level, 20) for level in range(6, 14)] + [(1, True, 9, 16)]),
+      (sorted([(1, True, level, 20) for level in range(6, 14)] + [(1, True, 9, 16), (1, True, 0, 0)]),
        ["assembly", "decode", "knife", "salvage", "upgrade"], []))
 check("the masters stand in the masters' camps the labels name: assault rifles and machine guns"
       " in 96, rifles and sub-machine guns in 97",

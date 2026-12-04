@@ -5,6 +5,7 @@ import math
 import re
 
 import items
+import cthulhu
 import mortimer
 import progression
 import quests
@@ -18,6 +19,10 @@ BLUEPRINT_SALE_MAX_LEVEL = 17
 BLUEPRINT_SALE_DISCOUNT = 3
 NPC_SALE_SHARE = Fraction(7, 10)
 BASE_SALE_SHARE = Fraction(17, 20)
+
+# Original manual articles explicitly allow auctions but prohibit barter.
+# Keep this exception limited to the eleven identified books, not quest items.
+AUCTION_ONLY_MANUALS = frozenset(range(4312, 4323))
 
 
 # Twice the agreed 175-kill afro income around the source camp. Legacy
@@ -72,6 +77,16 @@ def transferable(type_id):
     return bool(params and not protected(type_id, params)
                 and not items.acquisition_blocked(type_id)
                 and (params.get('exchang') or gold_priced(type_id, params)))
+
+
+def auctionable(type_id):
+    """Auction permission is separate from direct barter/player mail."""
+    if transferable(type_id):
+        return True
+    params = items.params_of(type_id) or {}
+    return bool((type_id in AUCTION_ONLY_MANUALS or type_id in cthulhu.AUCTION_ONLY) and params
+                and not protected(type_id, params)
+                and not items.acquisition_blocked(type_id))
 
 
 def afro_blueprint(type_id, params=None):
@@ -139,7 +154,9 @@ def effective_sale_share(type_id, share):
 def afro_sale_unit(type_id, params, share=NPC_SALE_SHARE):
     """Healthy A-gear/consumable payout; purchase and repair fields stay separate."""
     if (items.root_of(type_id) not in (*items.BREAKABLE_ROOTS, items.HEAL, items.AMMO, items.TRASH)
-            or params.get("quest") or type_id in mortimer.VALUABLES or gold_priced(type_id, params)
+            or params.get("quest") or type_id in items.PERSONAL_EQUIPMENT
+            or type_id in items.NO_NPC_BUYBACK
+            or type_id in mortimer.VALUABLES or gold_priced(type_id, params)
             or params.get("cost", 0) <= 0):
         return 0
     share = effective_sale_share(type_id, share)
@@ -155,7 +172,8 @@ def sale_unit(type_id, params, share=NPC_SALE_SHARE):
 
     A blueprint with an alternative gold purchase price stays an A item.
     """
-    if protected(type_id, params) or not gold_priced(type_id, params):
+    if (protected(type_id, params) or type_id in items.NO_NPC_BUYBACK
+            or not gold_priced(type_id, params)):
         return 0
     share = effective_sale_share(type_id, share)
     nominal = Fraction(str(params['g_cost']))
@@ -207,7 +225,16 @@ def afro_sale_cap(type_id, params):
 @lru_cache(maxsize=None)
 def auction_base(type_id):
     params = items.params_of(type_id) or {}
+    if type_id in range(60042, 60048):
+        # Huxley's service coupons have no NPC buyback value. One nominal
+        # Afro is only the minimum auction-registration basis, also sent
+        # to the client; it is not a conversion of their gold fee.
+        return 1
     if not gold_priced(type_id, params):
+        # A quest reward can be auctionable while having no NPC buyback price.
+        # Reuse its explicit nominal repair valuation for the auction fee only.
+        if type_id in items.REWARD_ONLY_EQUIPMENT:
+            return params.get('repair_cost', 0) or 0
         return params.get('cost', 0)
     matched = params.get('repair_cost')
     # Repair changes must not reprice auctions. Other collectibles keep the
@@ -254,4 +281,5 @@ def client_fields(type_id):
                 g_sale_unit=gold_sale, bp_sell=int(blueprint_sellable),
                 a_sale_cap=afro_sale_cap(type_id, params),
                 g_transfer=int(transferable(type_id)),
+                g_auction=int(auctionable(type_id)),
                 g_auction_base=auction_base(type_id))

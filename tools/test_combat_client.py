@@ -6,6 +6,11 @@ import math
 import re
 import unittest
 
+import effects
+import inventory
+import items
+import progression
+import sets
 import widescreen as w
 from avm_test import Arr, Function
 from combat_client import patches
@@ -423,6 +428,73 @@ class CombatClient(unittest.TestCase):
 
         panel.update(__bfCritCardOrig=crit, __bfArmorCardOrig=armour)
         return panel, equipment
+
+    def test_prototype_card_matches_unspecialized_server_class(self):
+        panel, equipment = self.card()
+        equipment['primaryItem']['typeID'] = 1314
+        equipment['primaryItem']['getProp'] = lambda key: 6 if key == 'weapon_type' else 0
+        equipment['secondaryItem'] = None
+        gamer = self.env['lol']['core']['Master']['getInstance']()['gamer']
+        gamer['attributes'] = dict(attrib1=dict(level=8), attrib3=dict(level=10), skill1=dict(level=13))
+        self.env['lol']['core']['Master']['getInstance'] = lambda: dict(gamer=gamer)
+        panel['getBonusFromSet'] = lambda key, item: 0
+        panel['__bfCritCardOrig'] = lambda: panel['crit_txt'].update(text='NaN %')
+        self.call('__bfCritCard', panel)
+        self.assertEqual(panel['crit_txt']['text'], '30.25 %')
+        self.assertEqual(panel['critDodge_txt']['text'], '15.5 %')
+        equipment['primaryItem']['typeID'] = 55786  # Registered sandbox copy, same class.
+        self.call('__bfCritCard', panel)
+        self.assertEqual(panel['crit_txt']['text'], '30.25 %')
+        # Its strict shooting requirement keeps the native skill label.
+        panel, _, skills, titles, props = self.level_card(0, 13, allowance=0)
+        props.pop('equip_level')
+        self.assertEqual(self.call('__bfLevelRead', panel, skills, titles), 'Стрельба 13\r')
+
+    def test_prototype_card_matches_server_sets_gear_buffs_and_repeated_refresh(self):
+        slot_map = dict(helm=('head', inventory.HEAD), armor=('armor', inventory.ARMOR),
+                        shirt=('camouflage', inventory.CAMO), pants=('legs', inventory.LEGS),
+                        boots=('boots', inventory.BOOTS))
+        for definition in sets.SETS.values():
+            if definition.get('variant') not in ('A', 'G') or not 1 <= definition['level'] <= 17:
+                continue
+            for active in (False, True):
+                ch = progression.Character()
+                ch.set_skill(progression.SHOOTING, 13)
+                for spec in ch.spec:
+                    spec[0] = 5
+                ch.effects = effects.zero()
+                if active:
+                    ch.effects['attribs'][progression.AGILITY] = 3
+                    ch.effects['attribs'][progression.PERCEPTION] = 2
+                    ch.effects['cp'], ch.effects['ce'] = 12, 17
+                fx = [dict(critical_probability=12, critical_evade=17)] if active else []
+                panel, equipment = self.card(fx)
+                rows = [dict(uniq=1, type_id=1314, root=items.FIRE_ARM, slot=inventory.PRIMARY, brk=30)]
+                equipment['secondaryItem'] = None
+                equipment['primaryItem']['getProp'] = lambda key: 6 if key == 'weapon_type' else 0
+                for index, (part, type_id) in enumerate(definition['members'].items()):
+                    slot, number = slot_map[part]
+                    params = items.params_of(type_id)
+                    props = dict(params, setTypeID=params.get('set_type'))
+                    equipment[slot]['item'] = dict(getProp=lambda key, p=props: p.get(key, 0))
+                    rows.append(dict(uniq=index+2, type_id=type_id, root=items.WEAR, slot=number, brk=100))
+                ch.set_gear(inventory.gear_bonus(rows, ch), repeat=inventory.card_repeat(rows))
+                gamer = self.env['lol']['core']['Master']['getInstance']()['gamer']
+                gamer['attributes'] = dict(attrib1=dict(level=ch.attr(progression.AGILITY)),
+                    attrib3=dict(level=ch.attr(progression.PERCEPTION)),
+                    skill1=dict(level=ch.skill_level(progression.SHOOTING)))
+                self.env['lol']['core']['Master']['getInstance'] = lambda g=gamer: dict(gamer=g)
+                def set_bonus(key, item):
+                    kind = item['getProp']('setTypeID')
+                    return sets.bonuses([r['type_id'] for r in rows
+                        if r['slot'] in inventory.SET_SLOTS and sets.set_of(r['type_id']) == kind])[key[1:]]
+                panel['getBonusFromSet'] = set_bonus
+                panel['__bfCritCardOrig'] = lambda: panel['crit_txt'].update(text='NaN %')
+                expected = progression.crit_chance(ch, 6)
+                for _ in range(2):
+                    self.call('__bfCritCard', panel)
+                    self.assertEqual(float(panel['crit_txt']['text'].rstrip(' %')), expected[0], definition)
+                    self.assertEqual(float(panel['critDodge_txt']['text'].rstrip(' %')), expected[1], definition)
 
     def test_omega_anticrit_uses_evade_without_changing_critical(self):
         effects = [dict(critical_probability=0, critical_evade=10)]

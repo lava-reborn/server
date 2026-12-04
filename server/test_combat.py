@@ -255,11 +255,11 @@ def _pull_in_loop(type_id, mode, ammo, drop=0):
 
 _wear = combat.WEAR_PER_ROUND
 combat.WEAR_PER_ROUND = 1
-check("a shotgun's pull spends one round on its full charge of shot: Сайга-12 full, "
+check("ordinary shotgun shells and per-projectile emitter batteries: Сайга-12 full, "
       "then on its last round, ИЖ-27, КС-12's third mode, the Излучатель's third",
       [_pull(25899, 0, 5), _pull(25899, 0, 1), _pull(25876, 0, 2),
        _pull(7072, 2, 4), _pull(1570, 2, 10)],
-      [(6, 6, 4, 1), (6, 6, 0, 1), (6, 6, 1, 1), (10, 10, 3, 1), (9, 9, 9, 1)])
+      [(6, 6, 4, 1), (6, 6, 0, 1), (6, 6, 1, 1), (10, 10, 3, 1), (9, 9, 1, 9)])
 check("a burst still spends a round a bullet, and a short magazine fires what it holds",
       [_pull(25636, 1, 16), _pull(25636, 1, 1), _pull(5842, 0, 14)],
       [(2, 2, 14, 2), (1, 1, 0, 1), (6, 6, 13, 1)])

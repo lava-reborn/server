@@ -63,12 +63,12 @@ def free_port():
 class Server:
     def __init__(self):
         self.port = free_port()
-        # Noon in Moscow: no box window opens or shuts on its own while the
-        # suite runs, so a box shown anew is the holder's change.
+        # Inside Halfa's reward window: release hides the box, and the next
+        # live owner restores it. No clock edge occurs while this suite runs.
         env = dict(os.environ, LAVA_PORT=str(self.port), LAVA_HOST="127.0.0.1", LAVA_DB=DB,
                    LAVA_GX="6268", LAVA_GY="1819", LAVA_CHEATS="1", LAVA_POLICY_PORT="0",
                    LAVA_CLAN_DEAF_CHECK="0", LAVA_ADMIN_POLL="0.2",
-                   LAVA_BOSS_CLOCK="2026-10-09T12:00:00")
+                   LAVA_BOSS_CLOCK="2026-10-09T19:05:00")
         env.pop("LAVA_SERVER_CHAT", None)
         self.proc = subprocess.Popen([sys.executable, "server.py"], cwd=HERE, env=env,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -246,9 +246,8 @@ try:
               [("userInfo_Trader", None, 0)])
     news = [p["newUser"] for n, p in got["carol"] + c.frames(0.8)
             if n == "lch" and "newUser" in p]
-    check("  ..and on the room's next tick the box goes and comes back under a new id",
-          (any(f == ("lch", {"lostUser": box_id}) for f in got["carol"]), len(news),
-           news[0] != box_id if news else None), (True, 1, True))
+    check("  ..and on the room's next tick the box disappears until there is a new owner",
+          (any(f == ("lch", {"lostUser": box_id}) for f in got["carol"]), news), (True, []))
     for cl in (a, b):
         cl.frames(0.5)
     check("a hold for the Шакалы, queued: done", order("hold", jackals),
@@ -263,6 +262,11 @@ try:
     check("  ..alice of the Волки the same caption, mending no more",
           [(n, p.get("clan"), p.get("can_repair")) for n, p in about(got, flag_id)
            if n == "userInfo_Trader"], [("userInfo_Trader", jackals, 0)])
+    restored = c.until(lambda f: f[0] == "userInfo_Commoner" and f[1].get("name") == BOX)
+    restored_ids = [p["id"] for name, p in restored
+                    if name == "userInfo_Commoner" and p.get("name") == BOX]
+    check("the next owner restores exactly one shared money box under a fresh id",
+          (len(restored_ids), bool(restored_ids) and restored_ids[0] != box_id), (1, True))
     check("no line of it in anybody's chat",
           [n for cl in (a, b, c) for n, _p in cl.frames(0.3) if n == "userMsg"], [])
     for cl in (a, b, c):

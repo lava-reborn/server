@@ -446,7 +446,7 @@ class StatPipeline(unittest.IsolatedAsyncioTestCase):
 
     async def test_real_fire_crit_separates_permanent_and_temporary_ratings_for_every_class_and_ammo(self):
         from types import SimpleNamespace as NS
-        guns = (25566, 25938, 25201, 25803, 24990, 26177)
+        guns = (25566, 25938, 25201, 25803, 24990, 26177, items.PROTOTYPE)
         rc = combat.RoomCombat.__new__(combat.RoomCombat)
         for gun in guns:
             params = items.params_of(gun)
@@ -532,7 +532,8 @@ class StatPipeline(unittest.IsolatedAsyncioTestCase):
                 params = items.params_of(type_id)
                 slot = inventory.HEAD + params['slot_type'] if root == items.WEAR else inventory.PRIMARY
                 row = dict(type_id=type_id, root=root, slot=slot, brk=100)
-                expected = inventory.item_bonus(params)
+                expected = (sets.zero() if items.residence_gear_use_error(type_id, ch)
+                            else inventory.item_bonus(params))
                 if slot == inventory.BELT:
                     for spec, amount in enumerate(expected['specs']):
                         attrib = progression.SPEC_ATTRIB[spec]

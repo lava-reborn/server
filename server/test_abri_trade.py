@@ -143,7 +143,7 @@ OWN = {
     AMMO_OASIS: [6104, 6105, 6106, 6108, 6107, 6110, 6111, 6115, 6116, 6117, 6118, 6120, 6119,
                  6122, 6123, 6127, 6113, 6125],
     JUT: [],
-    HUXLEY: list(COUPONS),
+    HUXLEY: [],  # Current coupons are bought and exchanged through his services.
     MCCANDLESS: list(TOOLS),
     MORTIMER: list(INGOTS),
 }

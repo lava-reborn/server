@@ -13,7 +13,14 @@ QUEST_MATERIALS = frozenset({3179, 6915, 6942})
 def records():
     path = Path(__file__).resolve().parents[1] / 'data/loot_rebalance.json'
     with path.open(encoding='utf-8') as stream:
-        return {int(k): rows for k, rows in json.load(stream)['by_type'].items()}
+        out = {int(k): rows for k, rows in json.load(stream)['by_type'].items()}
+    import caravan_loot
+    for target, source in caravan_loot.ORDINARY_LOOT_SOURCES.items():
+        if target not in out:
+            # Separate copies protect neighbouring cached profiles. These
+            # rows replace economic loot, never add a second roll/pool.
+            out[target] = [dict(row) for row in out[source]]
+    return out
 
 
 def economic(type_id):

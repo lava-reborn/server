@@ -129,6 +129,7 @@ class QuestTransactions(unittest.TestCase):
 
     def test_halfa_provisions_consumes_abu_bakr_quest_ful_and_rewards_once(self):
         self.q = quests.QUESTS[148]
+        self.store.finish_quest(0, self.cid, 147)
         self.assertIn(334, items.stock_for(155, 50))
         self.assertIn(333, items.stock_for(155, 50))
         self.assertEqual(self.q.drops, [(t, 333, 0.3) for t in range(287, 299)])
@@ -173,6 +174,7 @@ class QuestTransactions(unittest.TestCase):
 
     def test_halfa_provisions_four_sacks_cannot_be_handed_in(self):
         self.q = quests.QUESTS[148]
+        self.store.finish_quest(0, self.cid, 147)
         self.s.npc_type = lambda _id: 718
         for _ in range(4):
             self.give(333)

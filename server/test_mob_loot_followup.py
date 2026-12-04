@@ -74,9 +74,9 @@ class MobLootFollowup(unittest.TestCase):
                     patch.object(mobs, 'count_of', return_value=1), \
                     patch.object(mobs, 'one_of_groups', return_value=[]):
                 self.assertEqual(mobs.roll_table(82, FixedRandom(.099), factor, scanner_multiplier=3), [(6950, 1)])
-                for draw in (.1, .101, .299):
+                for draw in (.1, .101, .199):
                     self.assertEqual(mobs.roll_table(82, FixedRandom(draw), factor, scanner_multiplier=3), [(6950,1)])
-                self.assertEqual(mobs.roll_table(82,FixedRandom(.301),factor,scanner_multiplier=3),[])
+                self.assertEqual(mobs.roll_table(82,FixedRandom(.2),factor,scanner_multiplier=3),[])
             killer.sess.effects.clock = lambda: 10
             self.assertEqual(combat.RoomCombat.loot_multiplier(None, target, killer), 1)
 

@@ -162,6 +162,7 @@ MOB_AP_REGEN = float(os.environ.get("LAVA_MOB_AP_REGEN", os.environ.get("LAVA_AP
 
 # FireArm.as weapon types, the key the card's crit formula switches on.
 PISTOL, SHOTGUN, ASSAULT, RIFLE, MACHINEGUN, SMG = range(6)
+OTHER_FIREARM = 6
 
 
 def skill_xp_max(level):
@@ -871,6 +872,8 @@ _CRIT = {
     RIFLE: (AGILITY, 6, PERCEPTION, 6, 5),
     MACHINEGUN: (STRENGTH, 8, PERCEPTION, 4, 6),
     SMG: (AGILITY, 6, PERCEPTION, 4, 7),
+    # Restored Prototype: rifle attribute weights, no specialization term.
+    OTHER_FIREARM: (AGILITY, 6, PERCEPTION, 6, None),
 }
 
 
@@ -889,7 +892,7 @@ def crit_chance(ch, weapon_type, card=True):
         return None
     a, wa, b, wb, spec = row
     shooting = ch.skill_level(SHOOTING)
-    sp = ch.spec_level(spec)
+    sp = ch.spec_level(spec) if spec is not None else 0
     cp = (ch.attr(a) * wa + ch.attr(b) * wb) / 4 + shooting / 4 + sp
     ce = (ch.attr(AGILITY) + ch.attr(PERCEPTION)) / 2 + shooting / 2 + sp
     if card:
