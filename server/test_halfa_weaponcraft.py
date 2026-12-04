@@ -353,11 +353,11 @@ try:
           {cls: [set(items.stock_for(s)) == set().union(*(by_class[c] for c, peers in STALLS.items() if s in peers)) for s in stalls]
            for cls, stalls in STALLS.items()},
           {cls: [True] * len(stalls) for cls, stalls in STALLS.items()})
-    check("  ..the quarter's trader the [Q] Маузер's twelve, Однопальцый (1152) the valley's"
-          " and Вади-Хальфа's whetstones' blueprints; the valley's Одноглазый his knife line"
-          " alone (test_shops)",
+    check("  ..the quarter's trader the [Q] Маузер's twelve and Lewis's two native blueprints,"
+          " Однопальцый (1152) the valley's and Вади-Хальфа's whetstones' blueprints; the"
+          " valley's Одноглазый his knife line alone (test_shops)",
           (set(items.stock_for(Q_STALL)) == {r["craft"]["blueprint"] for r in ups
-                                            if r["craft"]["line"] == "Q"},
+                                            if r["craft"]["line"] == "Q"} | {867, 882},
            {r["craft"]["blueprint"] for r in family("knife")
             if r["give"][0] in (5192, WHETSTONE)} <= set(items.stock_for(1152)),
            [t for t in items.stock_for(5222) if items.root_of(t) != items.COLD_ARM]),

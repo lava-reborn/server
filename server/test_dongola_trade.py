@@ -105,6 +105,7 @@ REACHED = (49, 50, 72, 73, 74, 77, 79, 91, 93, 96, 97, 98, 99, 103, 105, 112, 11
 NUR, LUIGI, HASSIR, TARIF, ALI, ONE_LEG, DARI, GALIA = 156, 1179, 105, 678, 6513, 1153, 1213, 1233
 LOTTERY, GOLD_LOTTERY, ELIZABETH, PILOT, MORTIMER, AMMO_OASIS = 663, 712, 1965, 4676, 1188, 1230
 FOOD, SUPPLY, KHAN_SELL, JUT, SAMUEL, FLAG = 155, 2181, 2391, 207, 893, 1011
+TECHNOMASTER = 646
 BLUEPRINT_STALLS = {"assault": 580, "mg": 583, "rifle": 584, "smg": 585}
 TICKET_TO_ABRI, TICKET_TO_HALFA, TICKET_TO_DONGOLA, TICKET_FROM_DONGOLA = 6544, 6545, 6546, 6547
 KEY, GOLD_KEY, ENVELOPE = 2648, 2651, 1309
@@ -147,7 +148,7 @@ WORLD_PUTS = {MARKET: {LOTTERY}, NEW_MARKET: {LOTTERY}, BLACK: {GOLD_LOTTERY}}
 BAND, OWN_, WIKI, NONE = "band", "own", "wiki", "none"
 DECIDED = {
     STATION: {NUR: OWN_},
-    MARKET: {FOOD: BAND, 580: OWN_, 583: OWN_, 584: OWN_, 585: OWN_, LOTTERY: OWN_},
+    MARKET: {FOOD: BAND, TECHNOMASTER: OWN_, 580: OWN_, 583: OWN_, 584: OWN_, 585: OWN_, LOTTERY: OWN_},
     QUARTER: {TARIF: OWN_, ALI: OWN_},
     BLACK: {SAMUEL: NONE, ONE_LEG: BAND, 1208: BAND, 1209: BAND, 1210: BAND, 1211: BAND,
             DARI: BAND, 1214: BAND, 1215: BAND, GALIA: BAND, GOLD_LOTTERY: OWN_},
@@ -167,6 +168,7 @@ OWN = {
     LUIGI: [TICKET_TO_HALFA, TICKET_TO_DONGOLA, TICKET_FROM_DONGOLA],
     HASSIR: [TICKET_TO_ABRI, TICKET_TO_HALFA],
     TARIF: [ENVELOPE],
+    TECHNOMASTER: [6190],  # Native battery shop, separate from conversion quests.
     ALI: [],
     DARI: [],
     GALIA: POUCHES,
@@ -412,6 +414,14 @@ def fam(name):
 
 
 ups = fam("upgrade")
+mass_ups = [r for r in ups if r["craft"]["line"] in ("A", "G")]
+native_q = [r for r in ups if r["craft"]["line"] == "Q"]
+check("Lewis keeps exactly its two documented native Q services at Подмастерье Али;"
+      " its existing token exchange supplies the gun",
+      ([(r["craft"]["gun"], r["craft"]["mod"], r["craft"]["blueprint"],
+         r["give"], r["take"]) for r in native_q],
+       quests.get(227).rew_obj),
+      ([(25145, 25146, 867, [345], [345]), (25145, 25147, 882, [345], [345])], [25145]))
 check("Донгола's craft: output level minus three through 20; assembly keeps 9-16, industrial salvage is available without a character-level cap",
       (sorted({(r["repeatable"], r["service"], r["level"], r.get("max_level", 0)) for r in DN_ROWS}),
        sorted({r["craft"]["family"] for r in DN_ROWS}),
@@ -423,15 +433,15 @@ check("the masters stand in the masters' camps the labels name: assault rifles a
       ({t: t in standing(96) for t in (335, 382, 345, 385)},
        {t: t in standing(97) for t in (346, 386, 347, 387)}),
       ({t: True for t in (335, 382, 345, 385)}, {t: True for t in (346, 386, 347, 387)}))
-check("each recipe at the master of its gun's class and line, A or G, its gun of the band"
+check("each A/G recipe at the master of its gun's class and line; native Q is checked above; each gun of the band"
       " with the wiki's table, its blueprint of its own level",
-      ([r["type"] for r in ups if MASTERS.get(r["give"][0]) != (
+      ([r["type"] for r in mass_ups if MASTERS.get(r["give"][0]) != (
           craft.weapon_of(r["craft"]["gun"]), r["craft"]["line"]) or r["take"] != r["give"]],
        sorted({r["craft"]["line"] for r in ups}),
        [r["type"] for r in ups if not 9 <= r["craft"]["level"] <= 16
         or r["craft"]["gun"] not in items.wiki()
         or level_of_bp(r["craft"]["blueprint"]) != r["craft"]["level"]]),
-      ([], ["A", "G"], []))
+      ([], ["A", "G", "Q"], []))
 check("  ..every master with recipes (no shotgun master: Halfa serves the shotguns of 9-12)",
       sorted({r["give"][0] for r in ups}), sorted(MASTERS))
 worse = []
@@ -462,10 +472,10 @@ check("the stat blueprints of 9-16 drop off the chiefs of the camps of their lev
        sorted({r["craft"]["level"] for r in ups if not r["objs"][1].get("mobs")})),
       ([], [12, 13, 14, 15, 16], [9, 10, 11]))
 by_class = {}
-for r in ups:
+for r in mass_ups:
     by_class.setdefault(craft.weapon_of(r["craft"]["gun"]), set()).add(r["craft"]["blueprint"])
 check("the masters' blueprint stalls of the markets 50 and 197 (580 Самир, 583 Гафур, 584 Умар,"
-      " 585 Фахад): each the blueprints of its class's recipes of Донгола, all of them and no"
+      " 585 Фахад): each the blueprints of its class's A/G recipes of Донгола, all of them and no"
       " other, by level",
       ({cls: sorted(set(npcs.stock(s)) ^ by_class[cls]) for cls, s in BLUEPRINT_STALLS.items()},
        {cls: [level_of_bp(t) for t in npcs.stock(s)] == sorted(level_of_bp(t)
@@ -499,10 +509,10 @@ check("  ..the gold line's own blueprints (asked only by the (G) guns' rows) for
 gun_stalls = {x for s in STALLS.values() for x in s if items.root_of(x) == items.FIRE_ARM}
 city_guns = {x for _n, _lo, _hi, places in shop_bands.CITIES for p in places for t in stood(p)
              for x in items.stock_for(t, p) if items.root_of(x) == items.FIRE_ARM}
-check("  ..and every gun of a recipe on sale, the ordinary and the (G): of 12-16 in the town,"
+check("  ..and every A/G recipe gun on sale: of 12-16 in the town,"
       " of 10-11 in Абри (its band 8-12)",
-      (sorted({r["craft"]["gun"] for r in ups if r["craft"]["level"] >= LO} - gun_stalls),
-       sorted({r["craft"]["gun"] for r in ups} - city_guns)), ([], []))
+      (sorted({r["craft"]["gun"] for r in mass_ups if r["craft"]["level"] >= LO} - gun_stalls),
+       sorted({r["craft"]["gun"] for r in mass_ups} - city_guns)), ([], []))
 sal, ass, dec, kni = fam("salvage"), fam("assembly"), fam("decode"), fam("knife")
 dec.sort(key=lambda r: r["craft"]["level"])
 check("the gunsmiths of «Горные тропы» (625): salvage and assembly at the gunsmith of the class,"

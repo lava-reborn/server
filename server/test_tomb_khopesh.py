@@ -76,7 +76,7 @@ class TombKhopesh(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(gold_trade.auctionable(tm.KHOPESH))
         self.assertTrue(mail.postable(tm.KHOPESH))
         self.assertFalse(gold_trade.protected(tm.KHOPESH, p))
-        self.assertEqual(gold_trade.sale_unit(tm.KHOPESH, p), 280000)
+        self.assertEqual(gold_trade.sale_unit(tm.KHOPESH, p), 0)
         # A narrow release exception must not turn it into regular NPC stock.
         for trader in items.stock_table():
             self.assertNotIn(tm.KHOPESH, items.stock_for(trader))

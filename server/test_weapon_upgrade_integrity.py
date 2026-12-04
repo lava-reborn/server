@@ -24,6 +24,10 @@ logging.disable(logging.CRITICAL)
 import accounts  # noqa: E402
 import audit_weapon_upgrades  # noqa: E402
 import craft  # noqa: E402
+import barter  # noqa: E402
+import eden_shop  # noqa: E402
+import gold_trade  # noqa: E402
+import mail  # noqa: E402
 import inventory  # noqa: E402
 import items  # noqa: E402
 import progression  # noqa: E402
@@ -151,17 +155,34 @@ class UpgradeCatalogue(unittest.TestCase):
             self.assertTrue(changed <= allowed, (t, changed - allowed))
 
     def test_unmodified_series_are_explicitly_accounted_for(self):
+        undocumented_q = {25335: 229, 25556: 226, 25851: 228, 26087: 225}
         for row in self.audit["uncovered_base_weapons"]:
             name = row["internal"]
             self.assertTrue(name.startswith(("lamantin_", "gift_"))
                             or (name.startswith("knife_lvl") and name.endswith("_A"))
                             or row["type"] in (items.PROTOTYPE, 25423, 2943, 3552, 3941, *range(3728, 3734),
-                                               *items.GOLD_VALENTINES, *items.PERSONAL_EMITTERS), row)
+                                               *items.GOLD_VALENTINES, *items.PERSONAL_EMITTERS,
+                                               *undocumented_q), row)
             modifications = {t for t, (_root, n) in items.catalogue().items()
                              if n.startswith(name + "_mod_")}
-            native_only = {25423: {38646}, 1569: {3485}}
+            native_only = {
+                25423: {38646}, 1569: {3485},
+                25335: {26173, 26174, 26175, 26176, *range(41005, 41013)},
+                25556: {25557, 25558, 25559, 25560, *range(38648, 38656)},
+                25851: {25852, 25853, 25854, 25855, *range(41596, 41604)},
+                26087: {26088, 26089, 26090, 26091, *range(38038, 38046)},
+            }
             self.assertEqual(modifications, native_only.get(row["type"], set()))
-            if row["type"] == 1569:
+            if row["type"] in undocumented_q:
+                # Native festival guns remain available, but a base article
+                # alone does not release their undocumented Mod placeholders.
+                self.assertEqual(row["sources"], ["quest:%d" % undocumented_q[row["type"]]])
+                self.assertTrue(row["wiki"])
+                self.assertTrue(modifications)
+                self.assertFalse(modifications & items.wiki().keys())
+                self.assertFalse(any(str(t) in self.audit["sources"] for t in modifications))
+                self.assertFalse(any(r["craft"]["gun"] == row["type"] for r in RECIPES))
+            elif row["type"] == 1569:
                 # The native emitter range-mod asset is an unused placeholder,
                 # not a released blueprint. Its presence grants no source.
                 for type_id in modifications:
@@ -169,6 +190,40 @@ class UpgradeCatalogue(unittest.TestCase):
                     self.assertFalse(any(r['craft']['mod'] == type_id for r in RECIPES))
             else:
                 self.assertTrue(all(items.out_of_game(t) for t in modifications))
+
+    def test_lewis_only_restores_its_two_documented_native_services(self):
+        rows = [r for r in RECIPES if r['craft']['gun'] == 25145]
+        self.assertEqual([(r['craft']['mod'], r['craft']['blueprint'], r['craft']['effect'])
+                          for r in rows], [(25146, 867, 'shotspeed'), (25147, 882, 'weight')])
+        for row in rows:
+            c = row['craft']
+            self.assertEqual((row['give'], row['take'], c['line'], c['level']),
+                             ([345], [345], 'Q', 16))
+            self.assertEqual((row['level'], row['max_level']), (13, 20))
+            self.assertEqual(c['key'], 'upgrade:dongola:completion-25145-' + c['effect'])
+            self.assertIn(c['mod'], items.wiki())
+            self.assertIn(c['blueprint'], self.audit['obtainable_blueprints'])
+            self.assertFalse(row.get('cost_afro', 0) or row.get('cost_gold', 0))
+        a, speed, weight = (items.params_of(t) for t in (25145, 25146, 25147))
+        self.assertEqual((a['max_break_abs'], speed['max_break_abs'], weight['max_break_abs']),
+                         (3000, 3000, 3000))
+        self.assertEqual((a['fire_costs'], speed['fire_costs']), ([40, 0, 0], [32, 0, 0]))
+        self.assertEqual((a['weight'], weight['weight']), (11800, 8850))
+
+    def test_lewis_upgrades_keep_joe_no_npc_buyback_and_player_transfer_policy(self):
+        for kind in (25145, 25146, 25147):
+            with self.subTest(type_id=kind):
+                self.assertIn(kind, items.NO_NPC_BUYBACK)
+                params = items.params_of(kind)
+                self.assertEqual((params['cost'], params['g_cost'], params['max_break_abs'],
+                                  params['sell_mod'], params['exchang']), (0, 6500, 3000, 0, 1))
+                self.assertEqual(gold_trade.afro_sale_unit(kind, params), 0)
+                for share in (gold_trade.NPC_SALE_SHARE, gold_trade.BASE_SALE_SHARE):
+                    self.assertEqual(gold_trade.sale_unit(kind, params, share), 0)
+                self.assertEqual(eden_shop.unit_price(kind)[0], 0)
+                self.assertTrue(barter.tradable(kind))
+                self.assertTrue(mail.postable(kind))
+                self.assertTrue(gold_trade.auctionable(kind))
 
     def test_restored_quest_weapons_do_not_open_blueprints_or_specializations(self):
         uncovered = {r['type'] for r in self.audit['uncovered_base_weapons']}
@@ -239,8 +294,8 @@ class UpgradeOperations(unittest.TestCase):
         self.s.npc_type = lambda _id: row["take"][0]
         return qid
 
-    def test_all_512_recipes_use_real_hand_in_and_preserve_wear(self):
-        self.assertEqual(len(RECIPES), 512)
+    def test_all_514_recipes_use_real_hand_in_and_preserve_wear(self):
+        self.assertEqual(len(RECIPES), 514)
         for recipe in RECIPES:
             with self.subTest(quest=recipe["type"]):
                 c = recipe["craft"]
@@ -284,6 +339,39 @@ class UpgradeOperations(unittest.TestCase):
                 self.s.cmd_q_co(dict(mob=1, q_id=qid, obj_idx=0))
                 self.assertEqual(self.acks(), [server.RES_NO_SUCH])
                 self.assertEqual(len(self.store.items_of(self.cid)), 1)
+
+    def test_lewis_upgrades_preserve_wear_and_return_loaded_rounds_once(self):
+        rows = [r for r in RECIPES if r['craft']['gun'] == 25145]
+        self.assertEqual(len(rows), 2)
+        ammo = items.params_of(25145)['comp_array'][0]
+        for recipe in rows:
+            for count in (0, 7):
+                with self.subTest(mod=recipe['craft']['mod'], rounds=count):
+                    for table in ('items', 'char_quests', 'char_quests_done'):
+                        self.store.db.execute('DELETE FROM ' + table + ' WHERE char_id=?', (self.cid,))
+                    self.store.db.commit()
+                    self.frames.clear()
+                    gun = self.give(25145, brk=917, max_break_cur=2400,
+                                    ammo_type=ammo, ammo_count=count)
+                    blueprint = self.give(recipe['craft']['blueprint'])
+                    qid = self.take(recipe)
+                    self.s.cmd_q_co(dict(mob=1, q_id=qid, obj_idx=0))
+                    self.assertEqual(self.acks(), [0])
+                    expected = {recipe['craft']['mod']: 1}
+                    if count:
+                        expected[ammo] = count
+                    self.assertEqual(self.s.inv.bag_pieces(), expected)
+                    self.assertIsNone(self.store.item(gun['uniq']))
+                    self.assertIsNone(self.store.item(blueprint['uniq']))
+                    result = next(r for r in self.store.items_of(self.cid)
+                                  if r['type_id'] == recipe['craft']['mod'])
+                    saved = self.store.item(result['uniq'])
+                    self.assertEqual((saved['brk'], saved['max_break_cur'], saved['ammo_count']),
+                                     (917, 2400, 0))
+                    self.frames.clear()
+                    self.s.cmd_q_co(dict(mob=1, q_id=qid, obj_idx=0))
+                    self.assertEqual(self.acks(), [server.RES_NO_SUCH])
+                    self.assertEqual(self.s.inv.bag_pieces(), expected)
 
     def window(self):
         q, gun, mod, bp = craft.recipes_of(5771)[0]

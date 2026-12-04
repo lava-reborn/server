@@ -105,6 +105,7 @@ NOT_READY = 3                       # server.RES_NOT_READY: a walk between rooms
 DAILY_MAX = 10                      # server.DAILY_MAX: hand-ins a day
 TIMER_LINE = re.compile(r"^Идёт бой: отправитесь через (\d+) с$")
 HOLD = 8                            # LAVA_LEAVE_COMBAT for this run, seconds
+MANSION_REENTRY = {18446: 456, 18447: 458, 18448: 460, 18449: 461}
 RETRY = 1.0                         # server.PASSAGE_RETRY
 
 
@@ -210,8 +211,13 @@ for (key, qtype), rec in sorted(WAYS.items()):
         check("%s: quest %d is a bare ride with its agreed level gate" % (key, qtype),
               (q.kind, q.obj, q.rew_obj, q.rew_afro, q.rew_gold, q.repeatable,
                q.rew_loc, q.level, q.need_all, q.need_any),
-              (quests.DEL_OBJ, 0, [], 0, 0, 1, 0 if qtype == 18462 else 1, {276: 16, 161: 8, 162: 8}.get(qtype, 0), [],
+              (quests.DEL_OBJ, 0, [], 0, 0, 1, 0 if qtype == 18462 else 1,
+               8 if qtype in MANSION_REENTRY else {276: 16, 161: 8, 162: 8}.get(qtype, 0),
+               [MANSION_REENTRY[qtype]] if qtype in MANSION_REENTRY else [],
                [OLD_ADITS, GOLD] if qtype == DOWN else []))
+        if qtype in MANSION_REENTRY:
+            check("%s: recovery passage never repeats experience or random rewards" % key,
+                  (q.rew_xp, q.rew_spec_xp, q.rew_random), ([], [], []))
         if qtype in (161, 162):
             check("%s: prison ride also rejects levels above 12" % key, q.max_level, 12)
         check("%s: taken, it is complete at once" % key,
@@ -223,6 +229,9 @@ for (key, qtype), rec in sorted(WAYS.items()):
             or qtype == 18462 and "Owner approved free physical entrance" in rec.get("why", "")
             or qtype in (18205, 18206) and rec.get("why", "") ==
             "Owner-approved Wadi Halfa base: native lift geometry, only this base yard and bunker."
+            or qtype in MANSION_REENTRY and rec.get("why", "") ==
+            ("Recovery-only repeatable passage; identical native geometry to story passage %d. "
+             "No reward or replay of the original story step." % MANSION_REENTRY[qtype])
             or qtype in (451, 452) and rec.get("why", "").startswith("Original wiki revision"))), (True, True))
     check("%s: drawn on ground a walker can stand on" % key,
           (len(way), sorted(c for c in way if c in loc.obstacles)), (len(rec["cells"]), []))

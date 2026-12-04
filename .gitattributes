@@ -37,3 +37,7 @@ data/quests.json text eol=lf
 data/passages.json text eol=lf
 data/orig_npcs.json text eol=lf
 data/wiki_links.json text eol=lf
+
+# Original test art fixtures: hashes include their exact native bytes.
+server/fixtures/mobs/1f_Camel.xml -text -whitespace
+server/fixtures/mobs/1f_Camel/1f_Camel_fist_stand.swf -text

@@ -559,8 +559,9 @@ REWARD_ONLY_EQUIPMENT = frozenset((2185,)) | ZUBERI_EQUIPMENT
 # Owner 2026-12-04: Joe's token rewards may change hands and be auctioned,
 # but no NPC buys them. Preserve catalogue and repair valuations.
 MAGHRIB_WEAPON_REWARDS = frozenset((26087, 25556, 25145, 25851, 25335))
-# Golden khopesh: player trade and gold restoration, without NPC cashout.
-NO_NPC_BUYBACK = MAGHRIB_WEAPON_REWARDS | frozenset((5269,))
+# Golden khopesh and the two released Lewis upgrades retain player trade
+# and their own repair valuation, without NPC cashout.
+NO_NPC_BUYBACK = MAGHRIB_WEAPON_REWARDS | frozenset((5269, 25146, 25147))
 
 # Owner-approved temporary pause, separate from retirement/confiscation.
 # Exact ordinary IDs only: native MP-40 level 9, its modifications, event

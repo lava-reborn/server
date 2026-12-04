@@ -1291,8 +1291,10 @@ PRISON_REWARD_START_REPLACEMENTS = {
 }
 
 
-# Exact reviewed live narratives: quest recovery (219/224/452), the restored
-# Zuberi route (250/256), and the adapted weapon-selection quest (703).
+# Exact reviewed live narratives: quest recovery (219/224/452), Joe's
+# owner-approved token exchanges (225-229), the restored Zuberi route (250/256),
+# and the clarified Maris stone hint (573).
+# The adapted weapon-selection quest (703) keeps its original references too.
 # These hashes authorize no later text edit. The generated archive still uses
 # only the original XML strings; it never stores the adapted live narratives.
 REVIEWED_LIVE_TEXTS = {
@@ -1301,8 +1303,14 @@ REVIEWED_LIVE_TEXTS = {
     (256, 'start'): '5010f9455280e8c711075cc60175adb8c3e4de6cac35064e563b4c5db8376218',
     (219, 'start'): '5458d19860c0387929311f9dac03c7bcf8d90a62dd3a0872cd7d6a769728e37c',
     (224, 'start'): '139133aee590d9d8fdcd392eff91ab533b07d4e32bbfd48bc03ad113eaee404e',
+    (225, 'start'): '4d50f86c2de297bc470e82e901f37b366eef8e677cd31bcff1437d0cc4ec01f8',
+    (226, 'start'): 'de33c6d9e12d686c8ff1f04b80f1a8060aa6b641861d7fc0d1a0ca8500a97d70',
+    (227, 'start'): '2d910d194d2a766ff60e5e4a44010e5c3832f9f6543541c0bf013e477e9a41d3',
+    (228, 'start'): '6755a7ed9a82e4e384aba1ef5ba538b16f8e27b22b307e579d0c8cfd5bc24821',
+    (229, 'start'): '570500824e009f4a764a5929dc0a99a63c315cff5629d25ae47773ccdeaadf9b',
     (452, 'finish'): '1ef64bf8fd7c4a6ccd18c8686d303f81fd00538e956ae4e6ee8637a8b37d4181',
     (452, 'start'): '6df79b047f3ba25f146111668d05de6922b92b6972816df08ab06e9cddbfabbc',
+    (573, 'finish'): 'd4194aacbdf3e2b293d78862c203263d58fc85f829718a922a0d0a2a240ea859',
     (703, 'name'): '4f9fdfdd304b0cd3a3a0e29f8fe3e00e1e8bb4886da945e54ab5ad33626ff909',
     (703, 'start'): '14165aa5c87f8f4343acdd120fa9b5a6e60f0b89843bd5ca2b9bbac4626e4238',
 }

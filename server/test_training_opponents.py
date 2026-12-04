@@ -170,17 +170,22 @@ class Opponents(unittest.IsolatedAsyncioTestCase):
             restored.exit(notify=False)
 
     async def test_spawned_target_name_uses_only_private_string_id(self):
-        native_name = names.text(1949)
         g = self.enter()
-        g.mob_type = 1949
-        g.start('mob')
-        g.clone.send_npc_info(g.mob_eid)
-        frames = [decode(frame[:-1]) for frame in self.s.writer.frames]
-        packet = next(params for command,params in reversed(frames) if command == 'userInfo')
-        self.assertEqual(packet['name'], catalogue.NAME_BASE+1949)
-        self.assertEqual(packet['res'], 1949)
-        self.assertEqual(names.text(1949), native_name)
-        self.unchanged()
+        for kind, visual in ((82, 82), (1949, 4088), (1950, 4088),
+                             (1951, 4088), (1952, 4088)):
+            with self.subTest(target=kind):
+                native_name = names.text(kind)
+                g.mob_type = kind
+                g.start('mob')
+                g.clone.send_npc_info(g.mob_eid)
+                frames = [decode(frame[:-1]) for frame in self.s.writer.frames]
+                packet = next(p for command,p in reversed(frames) if command == 'userInfo')
+                self.assertEqual(packet['name'], catalogue.NAME_BASE+kind)
+                self.assertEqual(packet['res'], visual)
+                self.assertEqual(g.room.combat.mobs[g.mob_eid].type_id, kind)
+                self.assertEqual(g.room.npcs[g.mob_eid].type_id, kind)
+                self.assertEqual(names.text(kind), native_name)
+                self.unchanged()
 
 
 if __name__ == '__main__':
