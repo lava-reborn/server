@@ -1059,8 +1059,9 @@ try:
         loc = world.location(loc_id)
         cells = sorted(cc for cc, s in travel.exit_sides(loc).items() if s == side
                        and cc not in loc.obstacles)
-        testkit.walk_to(c, cells[len(cells) // 2])
-        c.frames(0.5)
+        # A live actor may interrupt a long walk. Re-read the authoritative
+        # stop and route again; only the exact door cell proves this crossing.
+        testkit.walk_frames(c, cells[len(cells) // 2], exact=True)
         c.send("chWorld;to=1;")
         got = c.frames(0.8)
         call = first(got, "lcall")
