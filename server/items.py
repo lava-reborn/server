@@ -556,6 +556,10 @@ ZUBERI_EQUIPMENT = frozenset(range(35836, 35841))
 # Jay's Ess ICE-2X NARO and the native Zuberi quest set.
 REWARD_ONLY_EQUIPMENT = frozenset((2185,)) | ZUBERI_EQUIPMENT
 
+# Owner 2026-12-04: Joe's token rewards may change hands and be auctioned,
+# but no NPC buys them. Preserve catalogue and repair valuations.
+MAGHRIB_WEAPON_REWARDS = frozenset((26087, 25556, 25145, 25851, 25335))
+
 # Owner-approved temporary pause, separate from retirement/confiscation.
 # Exact ordinary IDs only: native MP-40 level 9, its modifications, event
 # Schmeisser MP 43 and private simulator copies are not these models.
@@ -1385,7 +1389,7 @@ def static_info(type_id, *, player_blade_cost=True):
             info[1].update(quest=1, exchang=0)
         if type_id in PERSONAL_QUEST_REWARDS:
             info[1]["exchang"] = 0
-        if type_id in PERSONAL_EQUIPMENT:
+        if type_id in PERSONAL_EQUIPMENT or type_id in MAGHRIB_WEAPON_REWARDS:
             info[1]['sell_mod'] = 0
         if type_id in (5736, 2189):
             # Personal intermediates: Maris's stone and Jay's Cobra amulet.

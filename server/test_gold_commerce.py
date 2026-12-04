@@ -29,6 +29,53 @@ class GoldCommerce(unittest.TestCase):
         import world
         self.s.room.npc = lambda n: (0, 123, world.TRADER)
 
+    def test_joe_rewards_refuse_npc_quote_direct_and_stale_confirm_without_consuming(self):
+        import time
+        for type_id in sorted(items.MAGHRIB_WEAPON_REWARDS):
+            with self.subTest(type_id=type_id):
+                row = self.give(type_id)
+                before = self.store.money(self.cid), self.inv.rows()
+                for share in (gold_trade.NPC_SALE_SHARE, gold_trade.BASE_SALE_SHARE):
+                    self.assertEqual(gold_trade.sale_unit(type_id, items.params_of(type_id), share), 0)
+                fields = gold_trade.client_fields(type_id)
+                self.assertEqual((fields['a_sale_unit'], fields['a_base_sale_unit'],
+                                  fields['g_sale_unit'], fields['g_base_sale_unit']), (0, 0, 0, 0))
+                request, quote = self.quote(row)
+                self.assertNotEqual(quote['res'], 0)
+                self.assertNotIn('price', quote)
+                self.assertNotEqual(self.sell(row, 1), 0)
+                self.inv.trade.sale_quote = dict(row=dict(row), n=1, price=2275000,
+                    token='stale-before-policy', expires=time.monotonic() + 30)
+                self.assertNotEqual(self.confirmed(request, dict(token='stale-before-policy')), 0)
+                self.assertEqual((self.store.money(self.cid), self.inv.rows()), before)
+        self.assertEqual(self.store.db.execute(
+            "SELECT COUNT(*) FROM money_ledger WHERE char_id=? AND source='shop_sell'", (self.cid,)).fetchone()[0], 0)
+
+    def test_joe_rewards_still_allow_player_transfers_and_native_auction_return(self):
+        self.store.set_money(self.cid, 10000000, 100)
+        self.s.char.afro = 10000000
+        house = auction.Auction(self.s, self.store, NS(by_pid=lambda pid: None))
+        house.at_auctioneer = lambda p: True
+        for type_id in sorted(items.MAGHRIB_WEAPON_REWARDS):
+            with self.subTest(type_id=type_id):
+                self.assertTrue(barter.tradable(type_id))
+                self.assertTrue(mail.postable(type_id))
+                self.assertTrue(gold_trade.auctionable(type_id))
+                fields = gold_trade.client_fields(type_id)
+                self.assertEqual((fields['g_transfer'], fields['g_auction']), (1, 1))
+                self.assertGreater(fields['g_auction_base'], 0)
+                row = self.give(type_id)
+                self.assertEqual(house._create(dict(obj=inventory.oid_of(row), time=24,
+                                                   a_bid=100, a_buyout=200))[0], 0)
+                lots = self.store.auction_active(0)
+                self.assertEqual([lot['type_id'] for lot in lots], [type_id])
+                self.assertEqual(house._op(dict(obj=inventory.oid_of(row), type=auction.TAKEOFF))[0], 0)
+                self.assertFalse(self.store.auction_active(0))
+        letters = self.store.mail_inbox(self.cid)
+        self.assertEqual(len(letters), len(items.MAGHRIB_WEAPON_REWARDS))
+        self.assertEqual({json.loads(letter['items_json'])[0]['type_id'] for letter in letters},
+                         set(items.MAGHRIB_WEAPON_REWARDS))
+
     def test_all_eleven_manuals_allow_auction_but_not_barter_or_player_mail(self):
         for t in range(4312, 4323):
             with self.subTest(book=t):

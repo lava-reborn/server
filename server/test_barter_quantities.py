@@ -119,6 +119,36 @@ class BarterQuantities(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.reopened(), expected)
         self.assertEqual(sum(r['count'] for r in self.rows()), total)
 
+    async def test_all_joe_reward_weapons_transfer_natively_with_wear_ammo_and_uids_preserved(self):
+        import items
+        owned = []
+        for type_id in sorted(items.MAGHRIB_WEAPON_REWARDS):
+            row = self.a.inv.give_pieces(type_id, 1)[0]
+            si = items.params_of(type_id)
+            self.store.update_item(row['uniq'], brk=si['max_break_abs'] // 3,
+                max_break_cur=si['max_break_abs'] * 2 // 3,
+                ammo_type=si['comp_array'][0], ammo_count=2)
+            owned.append(dict(self.store.item(row['uniq'])))
+        money = [self.store.money(seat.char_id) for seat in (self.a, self.b)]
+        self.open()
+        for row in owned:
+            self.offer(self.a, row)
+        self.confirm()
+        reopened = accounts.Store(self.path)
+        try:
+            for row in owned:
+                expected = dict(row, char_id=self.b.char_id)
+                self.assertEqual(dict(self.store.item(row['uniq'])), expected)
+                self.assertEqual(dict(reopened.item(row['uniq'])), expected)
+                self.assertNotIn(row['uniq'], self.a.inv.locked)
+        finally:
+            reopened.close()
+        self.assertEqual([self.store.money(seat.char_id) for seat in (self.a, self.b)], money)
+        self.upd(self.a, barter.UPD_APPLY)
+        self.upd(self.b, barter.UPD_APPLY)
+        for row in owned:
+            self.assertEqual(dict(self.store.item(row['uniq'])), dict(row, char_id=self.b.char_id))
+
     async def test_two_separate_uids_offer_one_preserves_the_other_uid(self):
         offered, untouched = self.bars(self.a), self.bars(self.a)
         money = self.state()[1]
