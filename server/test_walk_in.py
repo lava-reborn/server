@@ -361,6 +361,7 @@ def strike(a, b, pid):
 def run_for_exit(b, pos):
     """The stayer walks for the EXIT sign: (the path, the frames up to the
     server's answer or a second past the figure's arrival)."""
+    pos = b.scene_pos  # A previous NPC contact may have moved the fixture.
     path = send_walk(b, tier1, pos, lambda cell: cell in OUT)
     echo = b.until(lambda f: f[0] == "userMove", 1)
     check("the walk for the sign is echoed like any other",
@@ -440,6 +441,9 @@ try:
     b.until(lambda f: f[0] == "userMsg")
 
     # --- a socket dropped on the way into the mine ----------------------------
+    # Return from Рудо to the original alcove before testing a dropped walk.
+    testkit.walk_frames(b, pos_b, blocked=INTO, exact=True)
+    a.frames(0.3)
     path = send_walk(b, mouth, pos_b, lambda cell: cell in INTO)
     b.drop()
     time.sleep(0.3)
@@ -594,9 +598,10 @@ try:
     # The client sends nothing but resurrect while dead; a q_st or a q_co
     # that comes anyway is a modified client's, and the dead filter answers
     # it.
-    got, _q = take_kamal(b)
-    hand_in_kamal(b, q)
-    got += b.frames(0.8)
+    # These are forged commands from a corpse, without a fixture approach.
+    b.send("q_st;mob=%d;q_idx=0;" % KAMAL_ID["id"])
+    b.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (KAMAL_ID["id"], q))
+    got = b.frames(0.8)
     check("nor does Камал's quest carry a corpse out: take and hand-in refused, nobody moves",
           ([bool(p.get("res")) for p in named(got, "cmdAck")], calls(got)), ([True, True], []))
     b.send("resurrect;res_type=2;")

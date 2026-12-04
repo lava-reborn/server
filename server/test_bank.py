@@ -177,12 +177,16 @@ class FakeStore:
 
 class FakeSession:
     char_id = 7
-    pos = 3740
+    on_map = False
+    pos = 2785  # Beside the fake banker at 2786.
 
     def __init__(self, room):
         self.room = room
         self.loc = SimpleNamespace(width=64, height=128)
         self.sent = []
+
+    def live_cell(self):
+        return self.pos
 
     def send(self, *cmd, **params):
         self.sent.append((cmd[0], params))
