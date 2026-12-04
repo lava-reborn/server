@@ -99,6 +99,22 @@ class RecoveryPages(unittest.IsolatedAsyncioTestCase):
         # Finishing the first journal never shuts ordinary passive trading drops.
         self.assertEqual(pages.loot(259,FixedRandom(0)),[(420,1),(421,1)])
 
+    async def test_native_wishes_read_escrow_only_for_relevant_grey_pages(self):
+        self.start_chapter()
+        bank = self.s.inv.create(420, 1, slot=inventory.BANK)
+        for source, restricted, expected, reads in (
+                (259, False, set(), 0), (301, True, set(), 0),
+                (259, True, {421}, 1)):
+            mob = mobs.Mob(999, source, self.s.pos)
+            mob.loot_multiplier = 0 if restricted else 1
+            with patch.object(quests, "recovery_owned_counts",
+                              wraps=quests.recovery_owned_counts) as owned:
+                wanted = self.rc.quest_wants(mob, self.s.combat)
+            self.assertEqual(wanted & pages.PAGES, expected)
+            self.assertEqual(owned.call_count, reads)
+        self.store.delete_item(bank["uniq"])
+        self.assertEqual(self.rc.quest_wants(mob, self.s.combat) & pages.PAGES, {420, 421})
+
     async def test_malformed_owned_snapshot_refuses_only_page_recovery(self):
         self.start_chapter()
         with patch.object(quests,'recovery_owned_counts',return_value=None):

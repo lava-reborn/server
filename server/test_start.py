@@ -127,6 +127,7 @@ def free_port():
         return probe_.getsockname()[1]
 
 
+@testkit.scene_client
 class Client:
     def __init__(self, sock):
         self.s = sock
@@ -308,6 +309,7 @@ def statuses(c, types):
 def take(c, here, npc_type, qtype):
     """q_st of a type from the first NPC of this type here: (acks, q_id)."""
     npc = here.get(npc_type, [0])[0]
+    testkit.contact_npc(c, npc)
     c.send("q_st;mob=%d;q_idx=%d;" % (npc, quests.given_by(npc_type).index(qtype)))
     got = c.frames(0.8)
     ids = [p["q_id"] for n, p in got if n.startswith("q_di_")]
@@ -316,6 +318,7 @@ def take(c, here, npc_type, qtype):
 
 def hand_in(c, here, npc_type, q_id):
     npc = here.get(npc_type, [0])[0]
+    testkit.contact_npc(c, npc)
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (npc, q_id))
     return acks(c.frames(0.9))
 

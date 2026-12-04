@@ -608,6 +608,7 @@ def enter_cell(c):
 def take(c, here, npc_type, qtype):
     npc = here.get(npc_type, [0])[0]
     offered = quests.given_by(npc_type)
+    testkit.contact_npc(c, npc)
     c.send("q_st;mob=%d;q_idx=%d;" % (npc, offered.index(qtype) if qtype in offered else 99))
     got = c.frames(0.8)
     ids = [p["q_id"] for n, p in got if n.startswith("q_di_")]
@@ -616,6 +617,7 @@ def take(c, here, npc_type, qtype):
 
 def hand_in(c, here, npc_type, q_id, obj_idx=0, wait=1.0):
     npc = here.get(npc_type, [0])[0]
+    testkit.contact_npc(c, npc)
     c.send("q_co;obj_idx=%d;mob=%d;q_id=%d;" % (obj_idx, npc, q_id))
     return c.frames(wait)
 
@@ -698,6 +700,7 @@ def open_stall(c, here, trader):
     assert window.get("id") == npc, (trader, window, "fixture trader did not answer")
     stall = window.get("type_list")
     stall = list(stall) if isinstance(stall, list) else ([] if stall in (None, "") else [stall])
+    testkit.contact_npc(c, npc)
     c.send("ss_create;s_type=1;target=%d;" % npc)
     return stall, acks(c.frames())
 
@@ -1063,6 +1066,7 @@ try:
         st.close()
         return got
     ticket = ticket_slots()[0][0]
+    testkit.contact_npc(c, here.get(DAVID, [0])[0])
     c.send("ss_create;s_type=3;target=%d;" % here.get(DAVID, [0])[0])
     opened = acks(c.frames())
     c.send("ss_upd;obj=x%s;s_status=%d;" % (ticket, inventory.BANK_PUT))

@@ -276,6 +276,7 @@ try:
     check("trader carries a price list", "type_list=|" in trader, True)
     first = int(trader.split("type_list=|")[1].split("|")[0])
 
+    testkit.contact_npc(c, trader_id)
     c.send("ss_create;s_type=1;target=%d;" % trader_id)
     check("trade session opens", c.names(), ["cmdAck"])
 

@@ -1160,6 +1160,7 @@ try:
     # shop_bands.py) where it stands, the black market 102 of the cell.
     head = items.stock_for(1200, 102)[0]
     stall = [p for p in named(arrival, "userInfo_Trader") if p["type_list"][:1] == [head]][0]
+    testkit.contact_npc(c, stall["id"])
     c.send("ss_create;s_type=1;target=%d;" % stall["id"])
     c.frames()
     # The gun first, then its rounds, both from the stall.
@@ -1201,6 +1202,7 @@ try:
     brk = int(fresh["break"])
 
     # --- the errand, and a home to come back to ----------------------------------
+    testkit.contact_npc(c, TECHNOGEEK)
     c.send("q_st;mob=%d;q_idx=%d;" % (TECHNOGEEK, quests.given_by(652).index(5)))
     got = c.frames()
     check("the dog quest is taken", [f for f in got if f[0] != "c_ap"],

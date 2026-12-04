@@ -64,6 +64,7 @@ def connect(timeout=None):
     return testkit.connect(PORT, srv, _log, timeout)
 
 
+@testkit.scene_client
 class Client:
     def __init__(self, sock):
         self.s = sock
@@ -221,6 +222,7 @@ try:
     check("the stall sells rounds behind the guns", STALL_ROUNDS in price_list, True)
     ammo_idx = price_list.index(STALL_ROUNDS)
 
+    testkit.contact_npc(c, npc)
     c.send("ss_create;s_type=1;target=%d;" % npc)
     got = c.frames()
     check("stall opens", got[0], ("cmdAck", {"res": 0}))

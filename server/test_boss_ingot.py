@@ -533,6 +533,7 @@ def money(char_id):
 
 
 def hand_in(c, jid, q_id):
+    testkit.contact_npc(c, jid)
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (jid, q_id))
     return c.frames(0.8)
 
@@ -581,6 +582,7 @@ try:
     check("  ..which the client shows as 2 унции (rew_gold / 100)",
           [p["rew_gold"] / 100.0 for p in si_frames], [2.0])
 
+    testkit.contact_npc(c, jid)
     c.send("q_st;mob=%d;q_idx=0;" % jid)
     got = c.frames(0.8)
     check("taking it: the ack, then the quest in the journal at nought of two",
@@ -731,6 +733,7 @@ try:
     # --- again ---------------------------------------------------------------------
     c.send("q_status;q_type=%d;" % QUEST)
     check("it is on offer again", [p["status"] for p in named(c.frames(), "q_status")], [1])
+    testkit.contact_npc(c, jid)
     c.send("q_st;mob=%d;q_idx=0;" % jid)
     got = c.frames(0.8)
     check("taken again, at nought", ([p["res"] for p in named(got, "cmdAck")], counts(got)),
@@ -763,6 +766,7 @@ try:
 
     # --- or sold at his stall ---------------------------------------------------------
     got, ingot = give(c, INGOT, 1)
+    testkit.contact_npc(c, jid)
     c.send("ss_create;s_type=1;target=%d;" % jid)
     check("his stall opens", [p["res"] for p in named(c.frames(), "cmdAck")], [0])
     c.send("ss_upd;param=1;obj=x%s;s_status=2;" % ingot)

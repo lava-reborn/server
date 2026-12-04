@@ -35,7 +35,7 @@ import quests  # noqa: E402
 import server  # noqa: E402
 import setcraft  # noqa: E402
 import upgrader  # noqa: E402
-from test_quest_state import session  # noqa: E402
+from test_quest_state import contact, session  # noqa: E402
 from testkit import run_cases  # noqa: E402
 
 DOC = json.loads((ROOT / "data/questgen_weaponcraft.json").read_text(encoding="utf-8"))
@@ -286,12 +286,12 @@ class UpgradeOperations(unittest.TestCase):
         return [p["res"] for n, p in self.frames if n == "cmdAck"]
 
     def take(self, row):
-        self.s.npc_type = lambda _id: row["give"][0]
+        contact(self.s, row["give"][0])
         self.s.cmd_q_st(dict(mob=1, q_idx=quests.given_by(row["give"][0]).index(row["type"])))
         self.assertEqual(self.acks(), [0], row["type"])
         qid = self.store.quests(self.cid)[0]["q_id"]
         self.frames.clear()
-        self.s.npc_type = lambda _id: row["take"][0]
+        contact(self.s, row["take"][0])
         return qid
 
     def test_all_514_recipes_use_real_hand_in_and_preserve_wear(self):
@@ -313,7 +313,7 @@ class UpgradeOperations(unittest.TestCase):
                 if quests.acquisition_blocked(quests.get(recipe["type"])):
                     # The recipe stays in the historical/generated catalogue,
                     # but a real player cannot take it while 18-20 are closed.
-                    self.s.npc_type = lambda _id: recipe["give"][0]
+                    contact(self.s, recipe["give"][0])
                     self.s.cmd_q_st(dict(mob=1, q_idx=quests.given_by(recipe["give"][0]).index(recipe["type"])))
                     self.assertEqual(self.acks(), [server.RES_NOT_AVAILABLE])
                     self.assertEqual(self.store.items_of(self.cid), [])

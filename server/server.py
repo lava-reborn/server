@@ -4179,6 +4179,15 @@ class Session:
         entry = self.room.npc(int(npc_id or 0)) if self.room is not None else None
         return entry[1] if entry else None
 
+    def quest_npc_reachable(self, npc_id):
+        """Quest mutations require the native contact cell, not a walk's endpoint."""
+        entry = self.room.npc(int(npc_id or 0)) if self.room is not None else None
+        if (entry and not self.on_map and progression.within_reach(
+                self.live_cell(), entry[0], self.loc.width, self.loc.height)):
+            return True
+        self.send("cmdAck", res=progression.ERR_TOO_FAR)
+        return False
+
     def cmd_q_status(self, p):
         """Availability of one type, asked once per type per NPC visit.
 
@@ -4359,6 +4368,8 @@ class Session:
             self.send("cmdAck", res=RES_NO_SUCH)
             return
         quest = quests.get(offered[idx])
+        if not self.quest_npc_reachable(p.get("mob")):
+            return
         if quest.type in quests.RECOVERABLE_CONSUMERS:
             self.recover_lost_intermediates(quest.type)
         if quest.type == 574:
@@ -4561,6 +4572,8 @@ class Session:
         if not quest or npc_type not in quest.take:
             self.send("cmdAck", res=RES_WRONG_NPC)
             return
+        if not self.quest_npc_reachable(p.get("mob")):
+            return
         # Re-read declared chain gates under quest_write's character lock.
         # An old active instance is not permission to skip an earlier stage.
         if not quest.prerequisites_met(
@@ -4612,11 +4625,6 @@ class Session:
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             self.answer(why)
             return
-        if quest.type in residence.QUESTS:
-            entry = self.room.npc(int(p.get("mob", 0))) if self.room else None
-            if not entry or not progression.within_reach(self.pos,entry[0],self.loc.width,self.loc.height):
-                self.send("cmdAck", res=progression.ERR_TOO_FAR)
-                return
         if quests.acquisition_blocked(quest) or quest.over_cap(self.skill_level()) \
                 or quest.level > self.skill_level() \
                 or not events.quest_open(quest.type, True):

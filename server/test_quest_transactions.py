@@ -26,7 +26,7 @@ import progression  # noqa: E402
 import quests  # noqa: E402
 import server  # noqa: E402
 import storage  # noqa: E402
-from test_quest_state import session  # noqa: E402
+from test_quest_state import contact, session  # noqa: E402
 from testkit import run_cases  # noqa: E402
 
 
@@ -52,7 +52,7 @@ class QuestTransactions(unittest.TestCase):
         self.s.closed = False
         self.s.room = None
         self.s.loc = NS(id=49, spawns=[])
-        self.s.npc_type = lambda _id: 1
+        contact(self.s, 1)
         self.s.over_weight = lambda *_args: False
         self.s.fee_shown, self.s.skill_shown = {}, {}
         self.frames = []
@@ -139,7 +139,7 @@ class QuestTransactions(unittest.TestCase):
         self.assertEqual(inventory.Inventory.pieces_weight(334, 1), 2000)
         self.assertIn('5 мешков фасоли', self.q.texts[1])
         self.assertIn(334, items.stock_for(81, 35))
-        self.s.npc_type = lambda _id: 718
+        contact(self.s, 718)
         for _ in range(6):
             self.give(333)
         wrong_ful = self.give(6899)
@@ -175,7 +175,7 @@ class QuestTransactions(unittest.TestCase):
     def test_halfa_provisions_four_sacks_cannot_be_handed_in(self):
         self.q = quests.QUESTS[148]
         self.store.finish_quest(0, self.cid, 147)
-        self.s.npc_type = lambda _id: 718
+        contact(self.s, 718)
         for _ in range(4):
             self.give(333)
         self.give(334)

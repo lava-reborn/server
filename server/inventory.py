@@ -2342,6 +2342,14 @@ class Inventory:
         return RES_OK, [(None, row), (None if donor['count'] else 0, donor)]
 
     # --- the stall: ss_create s_type=1, ss_upd ------------------------------
+    def npc_reachable(self, npc_id):
+        """Use the completed local step for every NPC inventory mutation."""
+        room = self.sess.room
+        entry = room.npc(npc_id) if room is not None else None
+        loc = self.sess.loc
+        return bool(entry and not self.sess.on_map and progression.within_reach(
+            self.sess.live_cell(), entry[0], loc.width, loc.height))
+
     def open_trade(self, p):
         """ss_create;s_type=1;target=<npc> -> cmdAck.
 
@@ -2349,9 +2357,12 @@ class Inventory:
         can_trade, so a refusal here means a forged frame or a stale id.
         """
         target = int(p.get("target", 0) or 0)
-        entry = self.sess.room.npc(target)
+        entry = self.sess.room.npc(target) if self.sess.room is not None else None
         if not entry or entry[2] != world.TRADER or not self.char_id:
             self.ack(RES_REFUSED)
+            return
+        if not self.npc_reachable(target):
+            self.ack(progression.ERR_TOO_FAR)
             return
         if not holdings.may_serve(self.store, self.sess.room.loc.id, entry[1], self.char_id):
             self.trade = None
@@ -2402,6 +2413,8 @@ class Inventory:
             code = -1
         if code == UPD_CLOSE:
             self.trade = None
+        elif not self.npc_reachable(self.trade.npc_id):
+            self.ack(progression.ERR_TOO_FAR)
         elif code in (UPD_BUY, UPD_BUY_GOLD, UPD_BGPOINTS_BUY):
             self.buy(p, code)
         elif code == UPD_SELL:
@@ -3173,19 +3186,9 @@ class Inventory:
         same NPC either, since the whole NPC window hangs off this answer.
         That is 2424 on the black markets, which gives and takes quests.
 
-        So nothing is refused here that the client would have let through.
-        In particular the distance is not checked. The rule is the same on
-        both sides -- the NPC's cell or one of its six neighbours
-        (Gamer.proposeContact, LocationGrid.getSiblings, and
-        progression.within_reach) -- but the cell it is applied to is not:
-        the client asks from where its walker stands at that moment, and a
-        walker animates a path one hex at a time, while the server moved
-        the player to the END of the path the moment it echoed it. A player
-        who clicks the bank on the way past is beside it on the client and
-        far off here, and a refusal would lock them out of a window their
-        own client just offered. What is checked is what only a forged frame
-        gets wrong: the target has to be a bank standing in the player's own
-        room. A distant open is logged, not refused.
+        The NPC must still be in the room and beside the completed local
+        step. live_cell follows the animated walk, not its stored endpoint,
+        so approaching and walking past use the same contact as the client.
 
         The two weights may follow at once: Bank keeps them until the window
         is drawn, and BankInterface.init reads them from there.
@@ -3205,12 +3208,9 @@ class Inventory:
                 or not self.char_id):
             self.ack(RES_NOT_FOUND)
             return
-        loc = self.sess.loc
-        if not progression.within_reach(self.sess.pos, entry[0], loc.width,
-                                        loc.height):
-            log.info("  ..    bank %d opened from cell %d, it stands on %d"
-                     " (a click on the way past, or a forged frame)",
-                     target, self.sess.pos, entry[0])
+        if not self.npc_reachable(target):
+            self.ack(progression.ERR_TOO_FAR)
+            return
         self.trade = None
         bank_storage.consolidate(self.store, self.char_id, BANK)
         self.bank = target
@@ -3287,6 +3287,9 @@ class Inventory:
             if token <= getattr(self, '_bank_last_request', 0):
                 self.ack(RES_REFUSED)
                 return
+            if not self.npc_reachable(self.bank):
+                self.ack(progression.ERR_TOO_FAR)
+                return
             result = bank_storage.transfer(self, p.get('obj'), count, expected, putting)
         except bank_storage.Refused as exc:
             self.sess.say(str(exc))
@@ -3331,6 +3334,9 @@ class Inventory:
 
     def bank_legacy_transfer(self, p, putting):
         """Old whole-row protocol: preserve its id and never predict a merge."""
+        if not self.npc_reachable(self.bank):
+            self.ack(progression.ERR_TOO_FAR)
+            return
         with storage.atomic(self.store.db):
             if not self.store.lock_quest_character(self.char_id):
                 self.ack(RES_REFUSED)
@@ -3370,6 +3376,9 @@ class Inventory:
         of its own, which Character.save does not touch, and is written
         with the purse in one transaction (Store.bank_expand).
         """
+        if not self.npc_reachable(self.bank):
+            self.ack(progression.ERR_TOO_FAR)
+            return
         afro, gold = self.money()
         if gold < BANK_STEP_GOLD:
             self.ack(RES_NO_MONEY)

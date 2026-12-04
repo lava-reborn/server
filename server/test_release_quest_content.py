@@ -16,7 +16,7 @@ import rooms
 import server
 import travel
 import world
-from test_quest_state import session
+from test_quest_state import contact, session
 from testkit import run_cases
 
 
@@ -66,7 +66,7 @@ class ReleaseQuests(unittest.TestCase):
 
     def at(self, loc, npc):
         self.s.loc = world.location(loc)
-        self.s.npc_type = lambda _eid:npc
+        contact(self.s, npc)
 
     def give(self, type_id, count=1, slot=inventory.BAG):
         fields = inventory.new_fields(type_id, count)

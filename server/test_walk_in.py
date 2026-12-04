@@ -183,6 +183,7 @@ def connect(timeout=None):
     return testkit.connect(PORT, srv, LOG, timeout)
 
 
+@testkit.scene_client
 class Client:
     def __init__(self, sock):
         self.s = sock
@@ -319,6 +320,7 @@ def into_mine(c, pos):
 def take_kamal(c):
     """"Взять задание" at Камал on his way out, the first quest he gives,
     q_idx 0: (the frames up to its q_di and a moment more, its q_id or 0)."""
+    testkit.contact_npc(c, KAMAL_ID["id"])
     c.send("q_st;mob=%d;q_idx=0;" % KAMAL_ID["id"])
     got = c.until(lambda f: f[0].startswith("q_di") or f[0] == "lcall", 2) + c.frames(0.3)
     di = [p for p in named(got, "q_di_del_obj") if p.get("q_type") == UP]
@@ -327,6 +329,7 @@ def take_kamal(c):
 
 def hand_in_kamal(c, q_id):
     """The hand-in button at Камал: q_co, as QuestInspector.takeQuest sends it."""
+    testkit.contact_npc(c, KAMAL_ID["id"])
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (KAMAL_ID["id"], q_id))
 
 
@@ -404,6 +407,7 @@ try:
     rudo = next((p["id"] for p in named(arrival, "userInfo_Commoner")
                  if p["name"] == RUDO), None)
     check("Рудо stands at the mouth", rudo is not None, True)
+    testkit.contact_npc(b, rudo)
     b.send("q_st;mob=%d;q_idx=0;" % rudo)
     got = b.until(lambda f: f[0] == "userMsg", 1) + b.frames(0.3)
     check("his quest, a way from somewhere else: refused, with a word, nobody moves",

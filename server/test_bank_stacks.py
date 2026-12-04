@@ -11,6 +11,7 @@ import bank_storage
 import combat
 import inventory
 import items
+import world
 from testkit import run_cases
 
 
@@ -23,7 +24,12 @@ class BankStacks(unittest.TestCase):
         self.frames = []
         self.sess = NS(char_id=self.cid, send=lambda c, **p: self.frames.append((c,p)),
                        say=lambda text: None, character=lambda: NS(max_weight=lambda: 1_000_000))
+        self.sess.loc = NS(id=35, width=20, height=20)
+        self.sess.on_map, self.sess.live_cell = False, lambda: 0
+        self.sess.room = NS(loc=self.sess.loc, npc=lambda eid:
+                            (0, 729, world.COMMONER) if eid == 1 else None)
         self.inv = inventory.Inventory(self.sess, self.store)
+        self.inv.bank = 1
         self.inv.bank_max = lambda: 1_000_000
 
     def make(self, count, slot=inventory.BAG, type_id=2258, **state):

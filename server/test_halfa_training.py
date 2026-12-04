@@ -194,10 +194,10 @@ try:
     orig = orig_texts.quests()
     check("the texts are the original's (data/orig_misc.json), but the ore mines' gates",
           sorted(t for t in ALL + [COURSE] + TRAININGS if t not in pinned), DESIGNED_TEXTS)
-    check("  ..laid over the table's",
+    check("  ..only the restored self-teacher hint overrides the original texts",
           [t for t in pinned if t in ALL + [COURSE] for k, key in
            enumerate(("name", "start", "notfinish", "finish"))
-           if orig.get(t, {}).get(key) and quests.get(t).texts[k] != quests.served(quests.get(t), k, orig[t][key])], [])
+           if orig.get(t, {}).get(key) and quests.get(t).texts[k] != quests.served(quests.get(t), k, orig[t][key])], [SELF_TEACHERS])
     check("  ..the course the newest edition's: free, for levels 0-5, no letter",
           (pinned[COURSE], "0- 5 Уровня" in quests.get(COURSE).texts[1],
            "письма" in "".join(quests.get(COURSE).texts), quests.get(COURSE).texts[2]),
@@ -650,6 +650,7 @@ def status(c, qtype):
 def take(c, here, npc_type, qtype):
     npc = here.get(npc_type, [0])[0]
     offered = quests.given_by(npc_type)
+    testkit.contact_npc(c, npc)
     c.send("q_st;mob=%d;q_idx=%d;" % (npc, offered.index(qtype) if qtype in offered else 99))
     got = c.sync()
     ids = [p["q_id"] for n, p in got if n.startswith("q_di_")]
@@ -658,6 +659,7 @@ def take(c, here, npc_type, qtype):
 
 def hand_in(c, here, npc_type, q_id, obj_idx=0):
     npc = here.get(npc_type, [0])[0]
+    testkit.contact_npc(c, npc)
     c.send("q_co;obj_idx=%d;mob=%d;q_id=%d;" % (obj_idx, npc, q_id))
     return c.sync()
 

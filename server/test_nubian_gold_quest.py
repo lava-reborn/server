@@ -20,7 +20,7 @@ import inventory
 import progression
 import quests
 import server
-from test_quest_state import session
+from test_quest_state import contact, session
 from testkit import run_cases
 
 
@@ -46,7 +46,7 @@ class NubianGoldQuest(unittest.TestCase):
         s.closed, s.transport, s.room = False, None, None
         s.loc = NS(id=612, spawns=[])
         s.fee_shown, s.skill_shown = {}, {}
-        s.npc_type = lambda _id: 1134
+        contact(s, 1134)
         s.over_weight = lambda *_args: False
         s.send = lambda command, **p: self.frames.append((command, p))
         return s

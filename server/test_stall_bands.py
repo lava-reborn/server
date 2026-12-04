@@ -845,6 +845,7 @@ async def main():
     seen = {}
     for place in (469, 467):
         npc = goto(sess, place)[5161]
+        sess.pos = sess.room.npcs[npc].cell
         info = window(sess, npc)
         seen[place] = as_list(info.get("type_list"))
         check("%d: the window of 5161 is %s's band, as items.stock_for at the place" % (
@@ -869,6 +870,7 @@ async def main():
 
     # Вади-Хальфа's black market: the shotguns, 4-8, both versions.
     npc = goto(sess, 102)[1201]
+    sess.pos = sess.room.npcs[npc].cell
     info = window(sess, npc)
     stall = as_list(info.get("type_list"))
     sizes = [n for (name, _p), n in zip(sess.writer.frames, sess.writer.sizes)
@@ -889,6 +891,7 @@ async def main():
 
     # Ваккас on the same market: the town's sets, then his belts, each with its (G).
     npc = goto(sess, 102)[1204]
+    sess.pos = sess.room.npcs[npc].cell
     stall = as_list(window(sess, npc).get("type_list"))
     check("102: Ваккас's window is his stall there, the belts last, each (G) after its"
           " ordinary one", (stall == items.stock_for(1204, 102), stall[-10:]),

@@ -11,6 +11,7 @@ import quests
 import server
 import world
 from test_gold_commerce import GoldCommerce
+from test_quest_state import contact
 from testkit import run_cases
 
 
@@ -30,14 +31,14 @@ class PrisonFarmEconomy(unittest.TestCase):
     def place(self, loc, npc):
         self.s.loc = world.location(loc)
         self.s.room = NS(loc=self.s.loc, npc=lambda _eid: (0, npc, world.TRADER))
-        self.s.npc_type = lambda _eid: npc
+        contact(self.s, npc, root=world.TRADER)
         self.s.gx, self.s.gy = world.cell_of(loc) or world.unpack(quests.get(167).loc)
 
     def acks(self):
         return [p['res'] for cmd, p in self.frames if cmd == 'cmdAck']
 
     def take(self, kind, npc):
-        self.s.npc_type = lambda _eid: npc
+        contact(self.s, npc, root=world.TRADER)
         self.frames.clear()
         self.s.cmd_q_st(dict(mob=1, q_idx=quests.given_by(npc).index(kind)))
         self.assertEqual(self.acks(), [0])

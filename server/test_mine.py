@@ -405,6 +405,7 @@ def take(c, npc_id, idx=0):
     sends it. Returns the frames up to the q_di or two seconds, and what
     follows in the next moment -- long enough for an lcall that should not
     come."""
+    testkit.contact_npc(c, npc_id)
     c.send("q_st;mob=%d;q_idx=%d;" % (npc_id, idx))
     return c.until(lambda f: f[0].startswith("q_di"), 2) + c.frames(0.8)
 
@@ -423,6 +424,7 @@ def hand_in(c, npc_id, q_id, wait=2):
     """The hand-in button of the NPC's window: q_co;obj_idx;mob;q_id, as
     QuestInspector.takeQuest sends it. The frames up to the lcall or wait
     seconds, and a moment more."""
+    testkit.contact_npc(c, npc_id)
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (npc_id, q_id))
     return c.until(lambda f: f[0] == "lcall", wait) + c.frames(0.4)
 
@@ -586,7 +588,10 @@ try:
     some_bandit = min(bandits) if bandits else 0
     for label, who in (("a bandit", some_bandit), ("Рудо, who is up at the mouth", rudo["id"]),
                        ("nobody at all", 999999)):
-        got = hand_in(c, who, Q, 0.6)
+        # Forged recipients are rejected before contact, without approaching
+        # a hostile bandit on the client's behalf.
+        c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (who, Q))
+        got = c.until(lambda f: f[0] == "lcall", 0.6) + c.frames(0.4)
         check("handed to %s: refused, nobody moves" % label,
               answer(got), [("cmdAck", WRONG_NPC, None)])
     check("and the quest is in the journal still", journal(c), [([Q], [UP])])
@@ -604,6 +609,8 @@ try:
     # the bandit still at his heels. His Ближний бой (50, given him at the
     # start) lands his fist every time and keeps the bandit's knife off him,
     # so the only hits are his own.
+    pos = c.scene_pos
+    bandits.update((eid, cell) for eid, cell in c.scene_cells.items() if eid in bandits)
     aggro = mobs.stats(837).aggro
     target = min(bandits, key=lambda b: mobs.hex_distance(bandits[b], pos, tier1.width))
     # Inside its aggro and nobody else's, so one bandit wakes and no other.
@@ -644,6 +651,10 @@ try:
             time.sleep(0.3)
         return None
 
+    # Reach Камал before the timed first punch; handing the quest in must
+    # not spend its countdown walking across the tier to the recipient.
+    seen += testkit.contact_npc(c, kamal["id"])
+    pos = c.scene_pos
     check("it comes up to him", beside(), True)
     struck = punch()
     check("his fist lands on it", struck is not None, True)
@@ -664,6 +675,12 @@ try:
           [(p["q_id"], p["q_types"]) for p in named(got, "q_list")], [([], [])])
     # A step in the room does not end the wait: the player may have to
     # walk to get out of reach of what keeps hitting him.
+    occupied = set(c.scene_cells.values())
+    other_bandits = [c.scene_cells.get(eid, cell) for eid, cell in bandits.items() if eid != target]
+    near = [cell for cell in progression.hex_neighbours(pos, tier1.width, tier1.height)
+            if cell not in tier1.obstacles and cell not in occupied
+            and all(mobs.hex_distance(cell, other, tier1.width) > aggro + 0.5
+                    for other in other_bandits)]
     step = next((n for n in progression.hex_neighbours(pos, tier1.width, tier1.height)
                  if n in near and n != bandit_cell()), None)
     if step is not None:
@@ -719,6 +736,7 @@ try:
     # ack its moveCmdAck waits for, and nothing moves.
     step = mobs.find_path(mouth, pos, lambda cell: cell not in POCKET
                           and mobs.hex_distance(cell, pos, mouth.width) >= 3)
+    testkit.contact_npc(c, rudo["id"])
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (rudo["id"], Q))
     testkit.walk_to(c, (step)[-1])
     got = c.until(lambda f: f[0] == "lcall", 2) + c.frames(0.6)
@@ -736,7 +754,9 @@ try:
     # --- up again, and the hand-in button pressed twice -----------------------------
     got = take(c, kamal["id"])
     Q = q_id_of(got)
+    testkit.contact_npc(c, kamal["id"])
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (kamal["id"], Q))
+    testkit.contact_npc(c, kamal["id"])
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (kamal["id"], Q))
     got = c.until(lambda f: f[0] == "lcall", 2) + c.frames(1.2)
     check("two hand-ins of one quest: one ack of each, and one lcall",
@@ -860,7 +880,9 @@ try:
     check("out on the map", [n for n, _ in got if n in ("cmdAck", "gmap")][:2],
           ["cmdAck", "gmap"])
     c.frames(0.3)
-    got = take(c, kamal["id"])
+    # This intentionally forged map request has no local NPC to approach.
+    c.send("q_st;mob=%d;q_idx=0;" % kamal["id"])
+    got = c.until(lambda f: f[0].startswith("q_di"), 2) + c.frames(0.8)
     check("Камал's quest asked from the map: refused, and nobody moves",
           ([n for n, p in got if n == "cmdAck" and p.get("res")], calls(got),
            journalled(got)), (["cmdAck"], [], []))

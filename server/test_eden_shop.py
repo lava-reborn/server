@@ -200,6 +200,7 @@ class EdenShopTests(unittest.TestCase):
             baseline = self.give(type_id, n)
             local = self.give(type_id, n)
             self.s.loc = NS(id=36, width=20, height=20)
+            self.s.pos = 0
             self.s.room = NS(loc=self.s.loc, npc=lambda n: (0, 123, world.TRADER))
             self.inv.trade = inventory.TradeSession(1, 123, 36)
             before = self.store.money(self.cid)

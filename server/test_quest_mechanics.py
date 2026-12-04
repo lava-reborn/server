@@ -433,6 +433,7 @@ def connect(timeout=None):
     return testkit.connect(PORT, srv, _log, timeout)
 
 
+@testkit.scene_client
 class Client:
     def __init__(self, sock):
         self.s = sock
@@ -537,11 +538,13 @@ def status(c, qtype):
 
 def take(c, npc, qtype, npc_type):
     """q_st for a type by its place in the NPC's give_quests."""
+    testkit.contact_npc(c, npc)
     c.send("q_st;mob=%d;q_idx=%d;" % (npc, quests.given_by(npc_type).index(qtype)))
     return c.frames(0.8)
 
 
 def hand_in(c, npc, q_id, obj_idx=0):
+    testkit.contact_npc(c, npc)
     c.send("q_co;obj_idx=%d;mob=%d;q_id=%d;" % (obj_idx, npc, q_id))
     return c.frames(0.8)
 
@@ -632,6 +635,7 @@ try:
     c.send("q_si;q_type=%d;" % AFTER_Q)
     si = named(c.until(lambda f: f[0].startswith("q_si_")), "q_si_del_obj")[0]
     check("its description names the one it needs", si["need_quest"], PARCEL_Q)
+    testkit.contact_npc(c, TECHNOGEEK)
     c.send("q_st;mob=%d;q_idx=%d;" % (TECHNOGEEK, quests.given_by(652).index(AFTER_Q)))
     got = c.frames(0.6)
     check("and taking it anyway is refused, with one ack",
@@ -660,6 +664,7 @@ try:
           owned(CID).get(PARCEL), [(BAG, 1)])
 
     # --- handed in: the parcel goes, the reward comes, before the ack --------------
+    testkit.contact_npc(c, TECHNOGEEK)
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (TECHNOGEEK, Q1))
     got = c.frames(0.6)
     check("the giver is not the taker", acks(got) != [0], True)
@@ -815,6 +820,7 @@ try:
     lent_oids = {inventory.parse_oid(o.lstrip("x"))[1]: o.lstrip("x") for o in oids(got, 1)}
     check("lent: the training pistol and its rounds into the bag",
           (sorted(lent_oids), acks(got)), (sorted([TRAINING_GUN, TRAINING_ROUNDS]), [0]))
+    testkit.contact_npc(c, npc[1200])
     c.send("ss_create;s_type=1;target=%d;" % npc[1200])
     opened = acks(c.frames())
     c.send("ss_upd;s_status=2;obj=x%s;param=1;" % lent_oids[TRAINING_GUN])
@@ -822,7 +828,7 @@ try:
     c.send("ss_upd;s_status=0;obj=x0;param=1;")
     c.frames(0.3)
     check("  ..no stall buys the lent pistol", (opened, acks(got)), ([0], [3]))
-    c.send("ss_create;s_type=0;target=%d;" % POS)
+    c.send("ss_create;s_type=0;target=%d;" % c.scene_pos)
     opened = acks(c.frames())
     c.send("ss_upd;s_status=2;obj=x%s;param=1;" % lent_oids[TRAINING_GUN])
     got = c.frames()

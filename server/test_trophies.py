@@ -488,6 +488,7 @@ def connect(timeout=None):
     return testkit.connect(PORT, srv, _log, timeout)
 
 
+@testkit.scene_client
 class Client:
     def __init__(self, sock):
         self.s = sock
@@ -700,6 +701,7 @@ def butcher(arrival):
 
 
 def register(c, eid, oid):
+    testkit.contact_npc(c, eid)
     c.send("ss_create;s_type=1;target=%d;" % eid)
     opened = acks(c.frames())
     c.send("ss_upd;s_status=6;obj=x%s;" % oid)
@@ -773,6 +775,7 @@ try:
     stall = next((p for p in named(arrival, "userInfo_Trader") if p["name"] == BORIS), {})
     check("Борис is an ordinary stall: no trophies", (stall.get("can_trade"),
                                                       stall.get("can_trophy")), (1, 0))
+    testkit.contact_npc(h, stall.get("id", 0))
     h.send("ss_create;s_type=1;target=%d;" % stall.get("id", 0))
     h.frames()
     h.send("ss_upd;s_status=2;obj=x%s;param=1;" % OID1)
@@ -1128,16 +1131,17 @@ try:
     # register anything once the player stands somewhere else.
     _pos, arrival = goto(h, BUTCHERS)
     eid, _info = butcher(arrival)
+    testkit.contact_npc(h, eid)
     h.send("ss_create;s_type=1;target=%d;" % eid)
     opened = acks(h.frames())
     goto(h, MARKET)
     h_before = db_rows("SELECT afro, rep FROM characters WHERE id = ?", (H,))[0]
     h.send("ss_upd;s_status=6;obj=x%s;" % inventory.oid_of(away))
     got = h.until(lambda f: f[0] == "cmdAck", 3) + h.frames(0.6)
-    check("the butchers' stall carried to Нубийский рынок registers nothing: refused,"
-          " the chat says where",
-          (opened, acks(got), [("Мясник" in t) for t in said(got)],
-           named(got, "ss_obj_status")), ([0], [inventory.RES_UNWORDED], [True], []))
+    check("the butchers' stall carried to Нубийский рынок registers nothing:"
+          " live NPC contact is required before registration",
+          (opened, acks(got), said(got), named(got, "ss_obj_status")),
+          ([0], [progression.ERR_TOO_FAR], [], []))
     check("  ..the trophy still his, in the bag, unregistered; purse and skill as they were",
           ((with_store(lambda s: s.item(away["uniq"])) or {}).get("slot"),
            (with_store(lambda s: s.trophy(away["uniq"])) or {}).get("registered_at", 0),

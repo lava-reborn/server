@@ -449,6 +449,7 @@ def connect(timeout=None):
     return testkit.connect(PORT, srv, _log, timeout)
 
 
+@testkit.scene_client
 class Client:
     def __init__(self, sock):
         self.s = sock
@@ -682,6 +683,7 @@ try:
           {master: (True, []), pupil: (True, [])})
     npc = here.get(master, ("", {}))[1].get("id", 0)
     gold2 = purse()[1]
+    testkit.contact_npc(c, npc)
     c.send("q_st;mob=%d;q_idx=0;" % npc)
     got = c.frames(0.8)
     check("  ..a take sent all the same: no such quest (1), nothing in the journal, the gold stays",

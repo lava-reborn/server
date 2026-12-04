@@ -374,6 +374,7 @@ srv = subprocess.Popen([sys.executable, "server.py"], cwd=HERE, env=env,
                        stdout=open(LOG, "w"), stderr=subprocess.STDOUT, text=True)
 
 
+@testkit.scene_client
 class Client:
     def __init__(self, sock):
         self.s = sock
@@ -489,6 +490,7 @@ def login(first=False):
 
 
 def take(c, here, npc_type, qtype):
+    testkit.contact_npc(c, here[npc_type][0])
     c.send("q_st;mob=%d;q_idx=%d;" % (here[npc_type][0], quests.given_by(npc_type).index(qtype)))
     got = c.frames(0.8)
     ids = [p["q_id"] for n, p in got if n.startswith("q_di_")]
@@ -496,6 +498,7 @@ def take(c, here, npc_type, qtype):
 
 
 def hand_in(c, here, npc_type, q_id):
+    testkit.contact_npc(c, here[npc_type][0])
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (here[npc_type][0], q_id))
     return c.frames(1.0)
 

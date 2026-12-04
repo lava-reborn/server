@@ -763,6 +763,7 @@ def sell(sess, type_id):
 
 def open_stall(sess, place, trader):
     npc = goto(sess, place)[trader]
+    sess.pos = sess.room.npcs[npc].cell
     stall = window(sess, npc)
     opened = acks(run(sess, "ss_create;s_type=1;target=%d;" % npc))
     return stall, opened

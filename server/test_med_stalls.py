@@ -732,6 +732,7 @@ async def main():
     run(sess, "userMsg;entry=@/money 200000 20000@;group=0;")
 
     npc = goto(sess, 102)[1206]
+    sess.pos = sess.room.npcs[npc].cell
     stall = window(sess, npc)
     check("102: Люций's window is his stall there, Вади-Хальфа's tiers 0_3-8_11 of battle medicine",
           (stall == items.stock_for(1206, 102), stall), (True, PINNED[(102, 1206)]))
@@ -757,6 +758,7 @@ async def main():
     bought = {}
     for place in (76, 195):
         npc = goto(sess, place)[207]
+        sess.pos = sess.room.npcs[npc].cell
         stall = window(sess, npc)
         run(sess, "ss_create;s_type=1;target=%d;" % npc)
         bought[place] = (stall == items.stock_for(207, place), buy(sess, 0, inventory.UPD_BUY_GOLD),
@@ -771,6 +773,7 @@ async def main():
     for place, trader, type_id, price in ((188, 1013, 3113, 105), (197, 1013, 3114, 210),
                                         (127, 1013, 3561, 630)):
         npc = goto(sess, place)[trader]
+        sess.pos = sess.room.npcs[npc].cell
         stall = window(sess, npc)
         check("INTUX %d: medicine trader opens" % type_id,
               acks(run(sess, "ss_create;s_type=1;target=%d;" % npc)), [0])

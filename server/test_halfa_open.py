@@ -323,6 +323,7 @@ def status(c, qtype):
 def take(c, here, npc_type, qtype):
     npc = here.get(npc_type, [0])[0]
     offered = quests.given_by(npc_type)
+    testkit.contact_npc(c, npc)
     c.send("q_st;mob=%d;q_idx=%d;" % (npc, offered.index(qtype) if qtype in offered else 99))
     got = c.frames(0.8)
     ids = [p["q_id"] for n, p in got if n.startswith("q_di_")]
@@ -331,6 +332,7 @@ def take(c, here, npc_type, qtype):
 
 def hand_in(c, here, npc_type, q_id, obj_idx=0, wait=0.9):
     npc = here.get(npc_type, [0])[0]
+    testkit.contact_npc(c, npc)
     c.send("q_co;obj_idx=%d;mob=%d;q_id=%d;" % (obj_idx, npc, q_id))
     return c.frames(wait)
 

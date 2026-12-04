@@ -509,6 +509,7 @@ async def main():
     run(sess, "lenter;accept=1;")
     npc = {n.type_id: eid for eid, n in sess.room.npcs.items()}.get(GALI)
     check("Гали stands at Портовый рынок Абри", npc is not None, True)
+    sess.pos = sess.room.npcs[npc].cell
     info = of(run(sess, "getInfo;lvl=0;id=%d;type=0;" % npc), "userInfo_Trader")
     window = list(info[0]["type_list"]) if info else []
     check("  ..his window is his stall there, the thirty", (window == stall, len(window)), (True, 30))

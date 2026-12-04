@@ -708,6 +708,7 @@ try:
     # --- at Мортимер's stall -----------------------------------------------------------------
     arrival, pos = goto(c, BLACK_MARKET)
     mid = npc(arrival, MORTIMER).get("id", 0)
+    testkit.contact_npc(c, mid)
     c.send("ss_create;s_type=1;target=%d;" % mid)
     check("his stall opens", acks(c.frames()), [0])
     purse0 = money(CHAR)
@@ -740,9 +741,11 @@ try:
     cashed = []
     for t in (I1, I10):
         before = money(CHAR)
+        testkit.contact_npc(c, mid)
         c.send("q_st;mob=%d;q_idx=%d;" % (mid, quests.given_by(MORTIMER).index(CASH[t])))
         got = c.frames(0.8)
         q_id = [p["q_id"] for n, p in got if n.startswith("q_di_")][:1]
+        testkit.contact_npc(c, mid)
         c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (mid, (q_id or [0])[0]))
         got = c.frames(0.8)
         after = money(CHAR)

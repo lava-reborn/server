@@ -569,6 +569,7 @@ def connect(timeout=None):
     return testkit.connect(PORT, srv, _log, timeout)
 
 
+@testkit.scene_client
 class Client:
     def __init__(self, sock):
         self.s = sock
@@ -654,6 +655,7 @@ def wire(oid):
 
 
 def take(c, here, npc_type, qtype):
+    testkit.contact_npc(c, here[npc_type][0])
     c.send("q_st;mob=%d;q_idx=%d;" % (here[npc_type][0], quests.given_by(npc_type).index(qtype)))
     got = c.frames(0.9)
     ids = [p["q_id"] for n, p in got if n.startswith("q_di_")]
@@ -661,6 +663,7 @@ def take(c, here, npc_type, qtype):
 
 
 def hand_in(c, here, npc_type, q_id, wait=0.9):
+    testkit.contact_npc(c, here[npc_type][0])
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (here[npc_type][0], q_id))
     return c.frames(wait)
 
@@ -873,6 +876,7 @@ try:
     here = goto(c, PORT_MARKET)
     c.send("userMsg;entry=@/money 0 1000@;group=0;")
     c.frames()
+    testkit.contact_npc(c, here[SHOTGUN_STALL][0])
     c.send("ss_create;s_type=1;target=%d;" % here[SHOTGUN_STALL][0])
     check("the shotgun blueprints' stall (576) opens at the port market",
           acks(c.frames()), [0])

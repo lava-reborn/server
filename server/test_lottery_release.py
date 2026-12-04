@@ -21,7 +21,7 @@ import quests
 import rooms
 import server
 import world
-from test_quest_state import session
+from test_quest_state import contact, session
 from testkit import run_cases
 
 
@@ -107,7 +107,7 @@ class LotteryRelease(unittest.TestCase):
         self.s.char.recalc()
         self.s.char.save(self.store)
         self.s.loc = world.location(loc)
-        self.s.npc_type = lambda _id:self.q.give[0]
+        contact(self.s, self.q.give[0])
         if tickets:
             fields = inventory.new_fields(ticket, tickets)
             root = fields.pop('root')

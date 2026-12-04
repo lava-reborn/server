@@ -256,6 +256,7 @@ def connect(timeout=None):
     return testkit.connect(PORT, srv, _log, timeout)
 
 
+@testkit.scene_client
 class Client:
     def __init__(self, sock):
         self.s = sock
@@ -350,11 +351,13 @@ def given_by(npc_type):
 
 
 def take(c, npc, qtype, npc_type):
+    testkit.contact_npc(c, npc)
     c.send("q_st;mob=%d;q_idx=%d;" % (npc, given_by(npc_type).index(qtype)))
     return c.frames(0.8)
 
 
 def hand_in(c, npc, q_id):
+    testkit.contact_npc(c, npc)
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (npc, q_id))
     return c.frames(0.8)
 
@@ -449,6 +452,7 @@ try:
 
     # --- a thing priced in gold alone, sold at Хассир's ----------------------------------
     oid = give(c, GOLD_GOGGLES)[0]
+    testkit.contact_npc(c, hassir["id"])
     c.send("ss_create;s_type=1;target=%d;" % hassir["id"])
     check("Хассир's stall opens", acks(c.frames()), [0])
     afro2 = purse()[0]

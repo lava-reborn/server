@@ -332,6 +332,7 @@ def take(c, here, qtype):
     """q_st of a type from the first NPC of its giver's type here."""
     npc_type = GIVE_TAKE[qtype][0]
     npc = here.get(npc_type, [0])[0]
+    testkit.contact_npc(c, npc)
     c.send("q_st;mob=%d;q_idx=%d;" % (npc, quests.given_by(npc_type).index(qtype)))
     got = c.frames(0.8)
     ids = [p["q_id"] for n, p in got if n.startswith("q_di_")]
@@ -340,6 +341,7 @@ def take(c, here, qtype):
 
 def hand_in(c, here, qtype, q_id, obj_idx=0):
     npc = here.get(GIVE_TAKE[qtype][1], [0])[0]
+    testkit.contact_npc(c, npc)
     c.send("q_co;obj_idx=%d;mob=%d;q_id=%d;" % (obj_idx, npc, q_id))
     return c.frames(0.9)
 
@@ -482,6 +484,7 @@ try:
           " lesson are offered; what follows them is not",
           [status(c, t) for t in (WELCOME_N, FRIENDS_N, FINANCE_N, COW_Q, WISDOM, SHOOT,
                                   WELCOME_W, BOX_Q)], [1, 0, 0, 1, 1, 0, 1, 1])
+    testkit.contact_npc(c, here[ZULA][0])
     c.send("q_st;mob=%d;q_idx=0;" % here[ZULA][0])
     got = c.frames(0.6)
     check("«Друзья» taken before its time is refused, with one ack",
@@ -646,6 +649,7 @@ try:
     # --- the silk ----------------------------------------------------------------------------
     got, q = take(c, here, SILK_Q)
     check("«Шелковый путь» taken from Амина", acks(got), [0])
+    testkit.contact_npc(c, here[LOXLEY][0])
     c.send("ss_create;s_type=1;target=%d;" % here[LOXLEY][0])
     check("Локсли's stall opens", acks(c.frames()), [0])
     c.send("ss_upd;param=1;obj=x%x;s_status=1;" % items.stock_for(LOXLEY, MARKET).index(SILK))
@@ -704,6 +708,7 @@ try:
     # --- the west is not his: the branches exclude each other ---------------------------
     check("the north walked: nothing of the west is offered to him",
           [status(c, t) for t in WEST_Q], [0, 0, 0, 0])
+    testkit.contact_npc(c, here[JERRAH][0])
     c.send("q_st;mob=%d;q_idx=%d;" % (here[JERRAH][0], quests.given_by(JERRAH).index(WELCOME_W)))
     got = c.frames(0.6)
     check("  ..and Джеррах's welcome asked for anyway is refused, one ack, no journal",

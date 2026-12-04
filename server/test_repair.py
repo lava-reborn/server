@@ -496,6 +496,7 @@ def connect(timeout=None):
     return testkit.connect(PORT, srv, _log, timeout)
 
 
+@testkit.scene_client
 class Client:
     def __init__(self, sock):
         self.s = sock
@@ -631,6 +632,7 @@ try:
         cmd = SI_OF[items.root_of(t)]
         c.send("ss_get_si;type=%d;" % t)
         si[t] = (named(c.until(cmd), cmd) or [{}])[0]
+    testkit.contact_npc(c, shop.get("id", 0))
     c.send("ss_create;s_type=1;target=%d;" % shop.get("id", 0))
     check("the stall opens", named(c.frames(), "cmdAck"), [{"res": 0}])
 

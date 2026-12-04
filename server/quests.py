@@ -1600,7 +1600,7 @@ def kill_progress(store, char_id, mob_type):
     return out
 
 
-def wanted_things(store, char_id, have):
+def wanted_things(store, char_id, have, *, natty_recovery_pages=None):
     """The types an open instance in this character's log asks for (Quest.
     wants: a slot of a quest that asks for things, the thing a delivery
     carries) and the bag (have: type -> pieces, Inventory.bag_pieces) holds
@@ -1616,6 +1616,10 @@ def wanted_things(store, char_id, have):
                 out.add(obj)
     import natty_pages
     pages = out & natty_pages.PAGES
+    if natty_recovery_pages is not None:
+        relevant = pages & set(natty_recovery_pages)
+        out -= pages - relevant
+        pages = relevant
     if pages:
         # Only the unfinished first journal can recover pages through the
         # grey cutoff. Normal passive drops do not use wanted_things.

@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 import inventory,items,progression,quests,server
 from test_quest_transactions import QuestTransactions
+from test_quest_state import contact
 from testkit import run_cases
 scope = dict(changed_types=list(range(379,401)),
              all_paid_pure_xp_services=[q.type for q in quests.QUESTS.values()
@@ -25,7 +26,7 @@ class PaidExamCaps(unittest.TestCase):
         for i in range(progression.SPECS):self.s.char.set_spec(i,4)
         self.s.char.save(self.store)
     def select(self,t):
-        self.q=quests.get(t);self.s.npc_type=lambda _id:self.q.give[0]
+        self.q=quests.get(t);contact(self.s, self.q.give[0])
         self.s._quest_status_snapshot=None
         return self.q
     def ready(self):

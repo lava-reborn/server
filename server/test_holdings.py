@@ -625,6 +625,7 @@ async def main():
         row = sess.inv.create(WALTHER)
         STORE.update_item(row["uniq"], brk=100, max_break_cur=2800)
         take(sess)
+        sess.pos = sess.room.npcs[eid].cell
         sess.inv.open_trade({"target": eid})
         sess.inv.repair({"obj": inventory.oid_of(row)}, inventory.UPD_REPAIR)
         got = acks(take(sess))
@@ -666,6 +667,7 @@ async def main():
     check("retired personal payout is hidden even from the current holder",
           [s.quest_available(BOX_ROW) for s in (alice, bob, carl)], [False] * 3)
     before = (STORE.money(alice.char_id), alice.inv.rows())
+    alice.pos = room.npcs[box()].cell
     run(alice, "q_st;mob=%d;q_idx=0;" % box())
     check("forged old quest index cannot take a retired personal payout",
           acks(take(alice)), [server.RES_NOT_AVAILABLE])
@@ -841,6 +843,7 @@ async def main():
     before_personal = (STORE.money(dora.char_id), dora.inv.rows())
     legacy_qid = STORE.take_quest(dora.char_id, AH_ROW.type, {}, True)
     take(dora)
+    dora.pos = ah_room.npcs[ah_box()].cell
     run(dora, "q_co;q_id=%d;mob=%d;obj_idx=0;" % (legacy_qid, ah_box()))
     check("Abu's old journal cannot add a personal payout beside the shared ingots",
           (acks(take(dora)), STORE.money(dora.char_id), dora.inv.rows()),
@@ -852,6 +855,7 @@ async def main():
                                       events.quest_open(BOX_ROW.type, False)),
           (False, False, True))
     take(dick)
+    dick.pos = ah_room.npcs[ah_box()].cell
     run(dick, "q_st;mob=%d;q_idx=0;" % ah_box())
     check("  ..and his take refused", acks(take(dick))[:1] != [0], True)
 

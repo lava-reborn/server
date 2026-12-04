@@ -389,6 +389,19 @@ def walk_frames(client, target, blocked=(), attempts=4, exact=False):
     raise AssertionError((client.scene_id, client.scene_pos, target, 'fixture walk stopped'))
 
 
+def contact_npc(client, npc_id):
+    """Explicit fixture approach; preserve deliberately invalid NPC requests."""
+    import progression
+    import world
+    target = getattr(client, 'scene_cells', {}).get(npc_id)
+    if target is None:
+        return []
+    loc = world.location(client.scene_id)
+    if progression.within_reach(client.scene_pos, target, loc.width, loc.height):
+        return []
+    return walk_frames(client, target)
+
+
 def scene_positions(frames):
     """Observed current cells, including the final stop before death."""
     cells = {}

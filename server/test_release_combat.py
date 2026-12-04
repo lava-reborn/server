@@ -1013,7 +1013,7 @@ class ReleaseCatalogue(unittest.TestCase):
             self.assertEqual(combat.RoomCombat.loot_multiplier(None, mob, fighter), .75)
             mob.stats.role = 'object'
             self.assertEqual(combat.RoomCombat.loot_multiplier(None, mob, fighter), 1)
-        st = NS(role='mob', level=10)
+        st = NS(role='mob', level=10, type_id=82)
         with patch.object(mobs, 'carried') as carried:
             self.assertEqual(mobs.loot_for(st, None, killer_level=15, multiplier=3), [])
             carried.assert_not_called()

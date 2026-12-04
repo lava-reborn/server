@@ -24,7 +24,7 @@ In process:
   * a season on a table of its own, switched on and off by the date.
 On a socket:
   * a server whose clock starts just before noon, on a table where the
-    combat lasts sixty seconds plus thirty for settlement (the real one's rows, shorter windows) and
+    combat lasts sixty seconds plus sixty for settlement (the real one's rows, shorter windows) and
     a season holds Савин's stall in the black market: the stall in season,
     the gate shut and then open to a client that asks q_status as the real
     one does (on first sight of an NPC id, never by hand), the way down,
@@ -711,6 +711,7 @@ def free_port():
         return probe_.getsockname()[1]
 
 
+@testkit.scene_client
 class Client:
     def __init__(self, sock):
         self.s = sock
@@ -915,11 +916,13 @@ def status(c, qtype):
 
 
 def take(c, npc, qtype, npc_type):
+    testkit.contact_npc(c, npc)
     c.send("q_st;mob=%d;q_idx=%d;" % (npc, quests.given_by(npc_type).index(qtype)))
     return c.frames(0.8)
 
 
 def hand_in(c, npc, q_id, obj_idx=0):
+    testkit.contact_npc(c, npc)
     c.send("q_co;obj_idx=%d;mob=%d;q_id=%d;" % (obj_idx, npc, q_id))
     return c.frames(0.8)
 
@@ -933,22 +936,24 @@ def complete_of(frames):
     return [p["complete"] for n, p in frames if n.startswith("q_di_")]
 
 
-# The first server: the real table's rows, the combat at 13:00 for sixty
-# seconds plus thirty for settlement, its gates half a minute before, its medics the last thirty; and a
-# season holding Савин's stall in the black market, the clock in it.
+# The first server: the real table's rows, sixty seconds of combat and
+# sixty for settlement, gates half a minute before, medics during settlement.
+# The compressed window includes native NPC approach and the combat exit
+# timer, leaving time to observe the closing gates from the yard.
+# A season holds Савин's stall in the black market, the clock in it.
 with open(os.path.join(DATA, "schedule.json"), encoding="utf-8") as _fh:
     SHORT = json.load(_fh)
 SHORT["windows"]["prison_wh"].update(daily=["13:00"], minutes=1.0)
-SHORT["windows"]["prison_wh_finish"].update({"from": 0, "to": 1.5})
-SHORT["windows"]["prison_wh_gates"].update({"from": -0.5, "to": 1.5})
-SHORT["windows"]["prison_wh_medics"].update({"from": 1.0, "to": 1.5})
+SHORT["windows"]["prison_wh_finish"].update({"from": 0, "to": 2.0})
+SHORT["windows"]["prison_wh_gates"].update({"from": -0.5, "to": 2.0})
+SHORT["windows"]["prison_wh_medics"].update({"from": 1.0, "to": 2.0})
 SHORT["windows"].update(VALENTINE["windows"])
 SHORT["spawns"] += VALENTINE["spawns"]
 SHORT_FILE = os.path.join(tempfile.mkdtemp(), "schedule.json")
 with open(SHORT_FILE, "w", encoding="utf-8") as _fh:
     json.dump(SHORT, _fh, ensure_ascii=False)
 NOON = at(13, day=14, month=2, year=2027)
-GATES, MEDIC_TIME, END = NOON - 30, NOON + 60, NOON + 90
+GATES, MEDIC_TIME, END = NOON - 30, NOON + 60, NOON + 120
 
 srv = Server(NOON - 55, SHORT_FILE, "warden")
 try:
@@ -982,6 +987,7 @@ try:
     open_west = marks.npc(WEST_GUARD)
     got = take(c, open_west, GATE_W, WEST_GUARD)
     check("  ..taken, it is complete at once", (acks(got), complete_of(got)), ([0], [1]))
+    testkit.contact_npc(c, open_west)
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (open_west, q_id_of(got)))
     got = c.until(lambda f: f[0] == "lcall", 3)
     check("  ..handed back: the ack, then down into the western block",
@@ -1014,7 +1020,7 @@ try:
     got = c.until(lambda f: f[0] == "lch" and "newUser" in f[1], 6)
     got += c.frames(1.0)
     medics = infos(got)
-    check("for the last half minute (the test's table) the three medics come",
+    check("for settlement (the test's table) the three medics come",
           sorted(t for t in medics if t in MEDICS), MEDICS)
     check("  ..offering no «Прописка» either",
           sorted(p.get("can_set_home") for n, p in got if n == "userInfo_Commoner"
@@ -1029,8 +1035,12 @@ try:
     check("  ..handed in: ten armbands out, 23,500 afro in",
           (acks(got), srv.purse()[0] - afro0, srv.owned().get(BAND)), ([0], 23500, 5))
     got = take(c, centre[TOMAS], EXIT, TOMAS)
+    testkit.contact_npc(c, centre[TOMAS])
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (centre[TOMAS], q_id_of(got)))
-    got = c.until(lambda f: f[0] == "lcall", 3)
+    # The accepted way waits for real combat to end: leave the chief's
+    # fire by walking back to the native entry, without cancelling the way.
+    testkit.walk_to(c, world.location(CENTRE).entry_cell())
+    got = c.until(lambda f: f[0] == "lcall", combat.LEAVE_COMBAT_TIMEOUT + 5)
     c.send("lenter;accept=1;")
     c.frames(1.5)
     check("Томас's way out: up in the yard, the five armbands left below",

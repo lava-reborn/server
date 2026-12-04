@@ -26,6 +26,10 @@ def session(store, level=10, char_id=1):
     s = server.Session.__new__(server.Session)
     s.char_id = char_id
     s.account = None
+    s.on_map = False
+    s._pos, s.walk, s._completed_walk = 0, None, None
+    s.room = None
+    s.live_cell = lambda: s.pos
     s.char = progression.Character()
     for skill in s.char.skill:
         skill[0] = level
@@ -36,6 +40,19 @@ def session(store, level=10, char_id=1):
     s.inv = inventory.Inventory(s, store)
     s.send = lambda *a, **kw: None
     return s
+
+def contact(s, npc_type, npc_id=1, root=world.COMMONER):
+    """Position a static quest fixture at its explicit NPC; native walking is separate."""
+    if not hasattr(getattr(s, 'loc', None), 'width'):
+        s.loc = world.location(s.loc.id if hasattr(s, 'loc') else 49)
+    cell = s.loc.entry_cell() if hasattr(s.loc, 'entry_cell') else 0
+    entry = (cell, npc_type, root)
+    s.on_map, s._pos, s.walk, s._completed_walk = False, cell, None, None
+    s.live_cell = lambda: s.pos
+    s.room = NS(loc=s.loc, npc=lambda target: entry if int(target) == npc_id else None,
+                npcs={npc_id: NS(cell=cell, type_id=npc_type, root=root)})
+    s.npc_type = server.Session.npc_type.__get__(s)
+
 
 class QuestStateTests(unittest.TestCase):
 
@@ -62,7 +79,7 @@ class QuestStateTests(unittest.TestCase):
             self.s = session(self.store, level=15)
             self.s.loc = world.location(49)
             self.s.room = None
-            self.s.npc_type = lambda _: 156
+            contact(self.s, 156, npc_id=156)
             self.s.answer = lambda _: None
             frames = []
             self.s.send = lambda cmd, **p: frames.append((cmd, p))

@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import items
 import names
+import progression
 import quests
 import rooms
 import server
@@ -12,6 +13,14 @@ import travel
 import world
 from test_release_battle import BattleFixes
 from testkit import run_cases
+
+
+def contact_npc(sess, eid):
+    """Local approach is a fixture here; quest rights and mutations remain native."""
+    entry, loc = sess.room.npc(eid), sess.loc
+    blocked = loc.obstacles | {n.cell for n in sess.room.npcs.values()}
+    sess.pos = next(cell for cell in progression.hex_neighbours(entry[0], loc.width, loc.height)
+                    if cell not in blocked)
 
 
 class BarRecovery(unittest.IsolatedAsyncioTestCase):
@@ -54,6 +63,7 @@ class BarRecovery(unittest.IsolatedAsyncioTestCase):
         return next(n for n, rec in self.s.room.npcs.items() if rec.type_id == kind)
 
     def take(self, kind, npc):
+        contact_npc(self.s, self.npc(npc))
         self.frames.clear()
         self.s.cmd_q_st(dict(mob=self.npc(npc), q_idx=quests.given_by(npc).index(kind)))
         acks = [p['res'] for c, p in self.frames if c == 'cmdAck']
@@ -61,6 +71,7 @@ class BarRecovery(unittest.IsolatedAsyncioTestCase):
                      if r['type'] == kind), None), acks
 
     def finish(self, qid, npc):
+        contact_npc(self.s, self.npc(npc))
         self.frames.clear()
         self.s.cmd_q_co(dict(mob=self.npc(npc), q_id=qid, obj_idx=0))
         return [p['res'] for c, p in self.frames if c == 'cmdAck']

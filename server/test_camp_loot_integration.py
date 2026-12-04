@@ -76,6 +76,7 @@ class CampLootIntegration(unittest.TestCase):
                             patch.object(mobs, 'carried', return_value=[]), \
                             patch.object(mobs, 'roll_table', return_value=[]), \
                             patch.object(mobs, 'quest_roll', return_value=[]), \
+                            patch.object(mobs.natty_pages, 'loot', return_value=[]), \
                             patch.object(bosses, 'blueprint_for', return_value=None):
                         drops = mobs.loot_for(stats, FixedRandom(value), loc_id=loc_id,
                                               ambush_camp=ambush_camp, killer_level=stats.level,

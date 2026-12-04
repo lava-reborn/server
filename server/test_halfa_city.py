@@ -89,6 +89,7 @@ import combat  # noqa: E402
 import inventory  # noqa: E402
 import items  # noqa: E402
 import mobs  # noqa: E402
+import natty_pages  # noqa: E402
 import names  # noqa: E402
 import orig_texts  # noqa: E402
 import progression  # noqa: E402
@@ -387,10 +388,27 @@ try:
     drops = {t: [(o, n, ms, c) for (o, n, ms), c in
                  zip(q.objs, [s.get("drop") for s in REAL_ROWS[t]["objs"]])]
              for t, q in rows.items() if q.kind == quests.BRING_L_OBJ}
+    # Passive magazine pages use their approved factions, independently of
+    # an active quest. Verify actual MOB placements on enterable world cells.
+    passive_carriers = {}
+    for lid, entries in world.placements().items():
+        if not any(row["type"] in natty_pages.SOURCES for row in entries):
+            continue
+        cell = world.unpack(lid)
+        if not world.in_map(*cell) or world.location_at(*cell) != lid:
+            continue
+        source_room = rooms.Room(world.location(lid), rooms.IdAllocator(), MT)
+        for npc in source_room.npcs.values():
+            pages, chance = natty_pages.SOURCES.get(npc.type_id, ((), 0))
+            if npc.root == world.MOB and chance > 0:
+                for page in pages:
+                    passive_carriers.setdefault(page, set()).add(npc.type_id)
     carried = {t: [o for o, _n, ms, c in slots
-                   if c and not [m for m in ms if o in dict(mobs.quest_table(m))
-                                 and any(l in reach for l, r in stand.get(m, ())
-                                         if r == world.MOB)]]
+                   if c and not [m for m in ms
+                       if m in passive_carriers.get(o, ())
+                       or (o in dict(mobs.quest_table(m))
+                           and any(l in reach for l, r in stand.get(m, ())
+                                   if r == world.MOB))]]
                for t, slots in drops.items()}
     check("every thing a slot drops is carried by a creature standing where a player gets --"
           " on the map, or through a door, a side or a quest way from it (the ring of 208:"
@@ -419,9 +437,8 @@ try:
           ({t: (rows[t].wants(), rows[t].rew_obj) for t in PARTS}, rows[232].wants()),
           ({t: ([(p, 1) for p in range(page, page + 4)], [ch]) for t, (page, ch) in PARTS.items()},
            [(416, 1), (417, 1), (418, 1), (419, 1)]))
-    check("  ..the sect's men carry all sixteen pages for them",
-          sorted({t for m in LUSHER for t, _c in mobs.quest_table(m) if 420 <= t <= 435}),
-          list(range(420, 436)))
+    check("  ..all sixteen pages have passive faction sources on enterable world cells",
+          sorted(passive_carriers), list(range(420, 436)))
     check("«Блудный сын» asks the original's thousand afro of the purse, paying nothing",
           (rows[FEE_Q].has_fee, rows[FEE_Q].cost_afro, rows[FEE_Q].rew_afro), (True, 1000, 0))
     check("«Просьба о помощи» lends the shawarma, sold by no stall: it cannot get away",
@@ -539,6 +556,7 @@ def connect(timeout=None):
     return testkit.connect(PORT, srv, LOG, timeout)
 
 
+@testkit.scene_client
 class Client:
     def __init__(self, sock):
         self.s = sock
@@ -640,6 +658,7 @@ def take(c, qtype):
     """q_st of a type from its giver here: (ack, the journal's complete flag)."""
     npc_type = GIVE_TAKE[qtype][0]
     npc = HERE_NOW.get(npc_type, [0])[0]
+    testkit.contact_npc(c, npc)
     c.send("q_st;mob=%d;q_idx=%d;" % (npc, quests.given_by(npc_type).index(qtype)))
     got = c.frames(0.8)
     ids = [p["q_id"] for n, p in got if n.startswith("q_di_")]
@@ -650,6 +669,7 @@ def take(c, qtype):
 
 def hand_in(c, qtype, obj_idx=0):
     npc = HERE_NOW.get(GIVE_TAKE[qtype][1], [0])[0]
+    testkit.contact_npc(c, npc)
     c.send("q_co;obj_idx=%d;mob=%d;q_id=%d;" % (obj_idx, npc, TAKEN.get(qtype, 0)))
     return c.frames(0.9)
 

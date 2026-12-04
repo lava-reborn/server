@@ -13,6 +13,7 @@ import progression
 import quests
 import world
 from test_gold_commerce import GoldCommerce
+from test_quest_state import contact
 from testkit import run_cases
 
 
@@ -24,7 +25,7 @@ class BuffEconomy(unittest.TestCase):
         GoldCommerce.setUp(self)
         self.s.loc = world.location(261)
         self.s.room = NS(loc=self.s.loc, npc=lambda _eid: (0, self.inv.trade.trader_type, world.TRADER))
-        self.s.npc_type = lambda _eid: 5766
+        contact(self.s, 5766, root=world.TRADER)
         self.s.gx, self.s.gy = world.unpack(quests.get(500).loc)
         for skill in self.s.char.skill:
             skill[0] = 12
@@ -91,7 +92,7 @@ class BuffEconomy(unittest.TestCase):
         self.s.cmd_q_co(dict(mob=1, q_id=qid, obj_idx=0))
         self.assertNotIn(0, self.acks())
         self.s.loc = NS(id=36, width=20, height=20)
-        self.s.room.loc = self.s.loc
+        contact(self.s, 123, root=world.TRADER)
         self.inv.trade = inventory.TradeSession(1, 123, 36)
         request, quote = self.quote(ammo, 5000)
         # Minimum one-cent base rounds must not be bought and resold for

@@ -3932,9 +3932,9 @@ class RoomCombat:
             killer.count_kill(mob.type_id)
         # Before the ledger is settled and emptied: who brought it down is
         # who its quest rows of loot are rolled for (quest_wants).
-        mob.quest_wants = self.quest_wants(mob, killer)
         mob.loot_multiplier = RoomCombat.loot_multiplier(self, mob, killer)
         mob.gold_loot_multiplier = RoomCombat.loot_multiplier(self, mob, killer, include_scanner=False)
+        mob.quest_wants = self.quest_wants(mob, killer)
         mob.scanner_multiplier = (effects.multiplier(killer.sess, 'mob_drop')
                                   if killer is not None and killer.is_player else 1)
         RoomCombat.materialize_loot(self, mob)
@@ -4077,12 +4077,18 @@ class RoomCombat:
                          if getattr(f, "sess", None) in self.room.players]
         if killer is not None and killer.is_player and killer not in fighters:
             fighters.append(killer)
+        import natty_pages
+        # Only a grey source of this page needs the all-storage recovery
+        # check. Ordinary passive drops ignore the quest wish list.
+        recovery_pages = (natty_pages.SOURCES.get(mob.type_id, ((), 0))[0]
+                          if getattr(mob, "loot_multiplier", 1) <= 0 else ())
         out = set()
         for f in fighters:
             sess = f.sess
             if sess.char_id:
                 out |= quests.wanted_things(self.store, sess.char_id,
-                                            sess.inv.bag_pieces())
+                                            sess.inv.bag_pieces(),
+                                            natty_recovery_pages=recovery_pages)
         return frozenset(out)
 
     def materialize_loot(self, mob):

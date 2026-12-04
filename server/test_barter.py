@@ -447,6 +447,7 @@ try:
     check("Carol hears nothing of it", view(c.frames()), [])
     testkit.walk_to(c, pos_c)
     drain(a, b, c)
+    testkit.contact_npc(c, traders[0])
     c.send("ss_create;target=%d;s_type=1;" % traders[0])
     check("Carol opens a stall", view(c.frames()), [("cmdAck", 0)])
     propose(a, pid_c)
@@ -456,6 +457,8 @@ try:
     check("and the stall is left alone", view(c.frames()), [])
     upd(c, 0)
     check("Carol shuts the stall, unanswered as ever", view(c.frames()), [])
+    testkit.walk_to(c, pos_c)
+    drain(a, b, c)
 
     # --- an invitation, and a no ------------------------------------------------------
     propose(a, pid_b)
@@ -845,11 +848,14 @@ try:
           view(got_b), [("cmdAck", 0), ("ss_upd", 0, "0"), ("ss_obj_status", 1, gun_1),
                         ("ss_obj_status", 1, gun_2), ("say",)])
     check("nothing changed hands", (owner(gun_1), owner(gun_2)), (B_ID, B_ID))
+    testkit.contact_npc(a, traders[0])
     a.send("ss_create;target=%d;s_type=1;" % traders[0])
     check("and Alice's next stall opens at once, no barter in the way",
           view(a.frames()), [("cmdAck", 0)])
     upd(a, 0)
     a.frames()
+    testkit.walk_to(a, pos)
+    drain(a, b, c)
 
     # An honest fast trade: Bob puts the second one up and is ready again at
     # once, and Alice, who saw both, clicks inside the settle time. Her
@@ -943,10 +949,13 @@ try:
     check("Alice's waiting alert closes, and she is told he is busy",
           (view(got), ["занят" in t for t in said(got)]),
           ([("ss_upd", 0, "0"), ("say",)], [True]))
+    testkit.contact_npc(b, traders[0])
     b.send("ss_create;target=%d;s_type=1;" % traders[0])
     check("his next click opens the stall", view(b.frames()), [("cmdAck", 0)])
     upd(b, 0)
     b.frames()
+    testkit.walk_to(b, pos_b)
+    drain(a, b, c)
 
     # --- a transfer slower than LEFTOVERS, overtaken by a new invitation ------------------
     open_barter(a, b, pid_b, pid_a)

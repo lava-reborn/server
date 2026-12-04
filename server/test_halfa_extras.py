@@ -641,6 +641,7 @@ def connect(timeout=None):
     return testkit.connect(PORT, srv, LOG, timeout)
 
 
+@testkit.scene_client
 class Client:
     """A socket that also keeps the two flags the client's loader caption
     hangs on (Master.as): userCallChangeWorld, up from its own chWorld
@@ -870,16 +871,19 @@ try:
     d.frames(0.3)
 
     here = goto(d, 60)
+    testkit.contact_npc(d, here[WARHOL][0])
     d.send("q_st;mob=%d;q_idx=%d;" % (here[WARHOL][0], quests.given_by(WARHOL).index(270)))
     took = d.frames(0.8)
     coll_id = [p["q_id"] for n, p in took if n.startswith("q_di_")]
     check("Энди Уорхол gives his Ламантин collection", acks(took), [0])
 
     here = goto(d, 36)
+    testkit.contact_npc(d, here[BARI][0])
     d.send("q_st;mob=%d;q_idx=%d;" % (here[BARI][0], quests.given_by(BARI).index(250)))
     took = d.frames(0.8)
     map_id = [p["q_id"] for n, p in took if n.startswith("q_di_")]
     # Conductor's map of the camel stables is first in rew_obj.
+    testkit.contact_npc(d, here[BARI][0])
     d.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (here[BARI][0], map_id[0] if map_id else 0))
     bought = d.frames(1.0)
     have = owned("Digger")
@@ -889,10 +893,12 @@ try:
 
     here = goto(d, 5972, 1735)
     check("  ..the native skull stands at the camel stables, 5972,1735", SKULL4 in here, True)
+    testkit.contact_npc(d, here[SKULL4][0])
     d.send("q_st;mob=%d;q_idx=%d;" % (here[SKULL4][0], quests.given_by(SKULL4).index(263)))
     took = d.frames(0.8)
     dig_id = [p["q_id"] for n, p in took if n.startswith("q_di_")]
     dig_di = [p for n, p in took if n.startswith("q_di_")]
+    testkit.contact_npc(d, here[SKULL4][0])
     d.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (here[SKULL4][0], dig_id[0] if dig_id else 0))
     dug = d.frames(1.0)
     have = owned("Digger")
@@ -912,6 +918,7 @@ try:
             d.until(lambda f: f[0] == "userMsg")
     d.frames(0.5)
     here = goto(d, 60)
+    testkit.contact_npc(d, here[WARHOL][0])
     d.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (here[WARHOL][0], coll_id[0] if coll_id else 0))
     done = d.frames(1.0)
     have = owned("Digger")
