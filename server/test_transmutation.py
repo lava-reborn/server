@@ -1,6 +1,6 @@
 """Approved Transmutation core through native quest and shared caravan requests.
 
-Tests include the native public passage and one-time activation.
+Tests include the native passage gated by one-time activation.
 Guard profiles and golden khopesh drops are separate pending reconstruction.
 """
 import json
@@ -96,7 +96,7 @@ class TransmutationCore(unittest.IsolatedAsyncioTestCase):
         self.s.gx, self.s.gy = 6001, 1707
         return room, eid
 
-    async def test_public_map_free_entry_native_exit_and_permanent_eye_activation(self):
+    async def test_public_map_activation_gates_entry_and_preserves_native_exit(self):
         self.assertEqual(world.location_at(*tm.NECROPOLIS_CELL),tm.NECROPOLIS)
         self.at(tm.NECROPOLIS)
         self.s.gx,self.s.gy=tm.NECROPOLIS_CELL
@@ -106,18 +106,14 @@ class TransmutationCore(unittest.IsolatedAsyncioTestCase):
             ch.set_skill(skill,1)
         ch.save(self.store)
         before=self.store.money(self.s.char_id)
-        qid=self.accept(tm.REENTRY,tm.PRIEST)
-        self.assertEqual(self.finish(qid,tm.PRIEST),[0])
-        self.assertEqual(self.s.loc.id,tm.TOMB)
+        entry=quests.get(tm.REENTRY)
+        self.assertFalse(self.s.quest_available(entry))
+        self.assertNotEqual(self.take(tm.REENTRY,tm.PRIEST)[1],[0])
+        # A saved passage taken before this gate cannot bypass activation.
+        old_entry=self.store.take_quest(self.s.char_id,tm.REENTRY,entry.fresh_progress(),True)
+        self.assertNotEqual(self.finish(old_entry,tm.PRIEST),[0])
+        self.assertEqual(self.s.loc.id,tm.NECROPOLIS)
         self.assertEqual(self.store.money(self.s.char_id),before)
-        self.assertFalse(any(n.root==world.MOB for n in self.s.room.npcs.values()))
-        self.assertIn(tm.ALTAR,{n.type_id for n in self.s.room.npcs.values()})
-        self.assertTrue(travel.no_map(tm.TOMB))
-        self.assertFalse(self.s.quest_available(quests.get(tm.TRANSMUTATION)))
-        rec=travel.door(tm.TOMB,'a')
-        self.assertEqual(rec['target_loc_id'],tm.NECROPOLIS)
-        self.assertNotIn(self.s.pos,self.s.loc.obstacles)
-        self.at(tm.NECROPOLIS)
         qid=self.accept(tm.ENTRANCE,tm.PRIEST)
         self.assertNotEqual(self.finish(qid,tm.PRIEST),[0])
         self.s.inv.give_pieces(tm.EYE,1)
@@ -125,6 +121,20 @@ class TransmutationCore(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(tm.EYE,self.s.inv.bag_pieces())
         self.assertTrue(self.store.quest_done(self.s.char_id,tm.ENTRANCE))
         self.assertNotEqual(self.take(tm.ENTRANCE,tm.PRIEST)[1],[0])
+        self.assertTrue(self.s.quest_available(entry))
+        self.assertEqual(self.finish(old_entry,tm.PRIEST),[0])
+        self.assertEqual(self.s.loc.id,tm.TOMB)
+        self.assertEqual(self.store.money(self.s.char_id),before)
+        self.assertFalse(any(n.root==world.MOB for n in self.s.room.npcs.values()))
+        self.assertIn(tm.ALTAR,{n.type_id for n in self.s.room.npcs.values()})
+        self.assertTrue(travel.no_map(tm.TOMB))
+        rec=travel.door(tm.TOMB,'a')
+        self.assertEqual(rec['target_loc_id'],tm.NECROPOLIS)
+        self.assertNotIn(self.s.pos,self.s.loc.obstacles)
+        self.at(tm.NECROPOLIS)
+        self.s.pos=self.s.room.npc(self.npc(tm.PRIEST))[0]
+        qid=self.accept(tm.REENTRY,tm.PRIEST)
+        self.assertEqual(self.finish(qid,tm.PRIEST),[0])
         self.altar()
         self.assertFalse(self.s.quest_available(quests.get(tm.TRANSMUTATION)))
         ch.set_skill(progression.SHOOTING,15)

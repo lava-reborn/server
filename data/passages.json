@@ -737,7 +737,7 @@
     "confidence": "high",
     "source": "native tomb outzone and restored reciprocal entrance",
     "target_loc_id": 277,
-    "why": "Native tomb716 door a returns to its Necropolis277. The recovered entrance quest places the tomb at6037:2068; free public entrance uses the same scene."
+    "why": "Native tomb716 door a returns to its Necropolis277. The recovered entrance quest places the tomb at6037:2068; entry after permanent Eye activation uses the same scene."
    }
   }
  },
@@ -5971,7 +5971,7 @@
      ]
     ],
     "target_loc_id": 716,
-    "why": "Native Necropolis277 priest2041 at35,68 and tomb716. Owner approved free physical entrance at any level. Adjacent unblocked passage cells are designed, not an archived quest condition."
+    "why": "Native Necropolis277 priest2041 at35,68 and tomb716. Owner approved2026-12-04: one-time Eye activation permanently unlocks entry, with no level minimum. The quest's need_quest gate is checked at take and hand-in. Adjacent unblocked passage cells are designed."
    }
   ],
   "1444": [

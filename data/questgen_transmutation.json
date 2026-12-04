@@ -62,7 +62,7 @@
       "num_rew_obj": [],
       "loc": 49457172,
       "finish_loc": 49457172,
-      "why": "Original Transmutation22877: five DISTINCT native figures+10fragments for3ounces once daily. Permanent Eye activation is separate from free physical entry. No kill requirement, Tefnut prayer or2186identity change. Owner recalls combat quest15+. Active Transmutation activates native guards; no added kill requirement or separate combat reward. Physical entry remains free at any level.",
+      "why": "Original Transmutation22877: five DISTINCT native figures+10fragments for3ounces once daily. Permanent Eye activation unlocks physical entry. No kill requirement, Tefnut prayer or2186identity change. Owner recalls combat quest15+. Active Transmutation activates native guards; no added kill requirement or separate combat reward. Entry has no level minimum after activation.",
       "need_quest": 18461
     },
     {
@@ -110,9 +110,9 @@
       "type": 18461,
       "kind": "bring_l_obj",
       "name": "Активация алтаря",
-      "start": "А, путешественник... Здесь стоит древнее устройство, способное превращать металл в золото. В гробницу можешь заглянуть свободно, но для алтаря нужен особый камень — Глаз Гора. Принеси его мне: установим камень один раз, и больше искать его не придётся. Трансмутацией можно заняться у алтаря с 15-го уровня.<Br><Br>Поищи Глаз Гора в астроблеме у каравана. К раскопкам можно приступать после гибели его главаря.",
-      "notfinish": "Без Глаза Гора алтарь не запустить. Осмотреть гробницу можешь и сейчас, а когда найдёшь камень — приноси его мне.",
-      "finish": "Глаз Гора! Неужели это он?<Br><i>Жрец бережно устанавливает камень в алтарь.</i><Br>Готово. Камень останется здесь — в следующий раз искать его уже не придётся. За «Трансмутацией» обращайся к алтарю с 15-го уровня.",
+      "start": "А, путешественник... Здесь стоит древнее устройство, способное превращать металл в золото. Принеси мне Глаз Гора — тогда я открою тебе вход в гробницу и активирую алтарь. Камень потребуется только один раз. Трансмутацией можно заняться у алтаря с 15-го уровня.<Br><Br>Поищи Глаз Гора в астроблеме у каравана. К раскопкам можно приступать после гибели его главаря.",
+      "notfinish": "Без Глаза Гора алтарь не запустить. Найди камень в астроблеме у каравана и принеси его мне — тогда я проведу тебя в гробницу.",
+      "finish": "Глаз Гора! Неужели это он?<Br><i>Жрец бережно устанавливает камень в алтарь.</i><Br>Готово. Вход в гробницу теперь открыт. Камень останется здесь — в следующий раз искать его уже не придётся. За «Трансмутацией» обращайся к алтарю с 15-го уровня.",
       "own_texts": [
         "name",
         "start",
@@ -141,15 +141,15 @@
       "num_rew_obj": [],
       "loc": 49457172,
       "finish_loc": 49457172,
-      "why": "Native texts49751-49754, priest2041 and wiki Entrance14306. Eye5267 is consumed once and completion permanently activates Transmutation. This is not a physical entry restriction or an invented combat quest."
+      "why": "Native texts49751-49754, priest2041 and wiki Entrance14306: the priest promises entry after receiving the Eye. Owner approved2026-12-04 activation before physical entry. Eye5267 is consumed once; completion permanently unlocks entry and Transmutation. No daily Eye requirement or invented combat quest."
     },
     {
       "type": 18462,
       "kind": "del_obj",
       "obj": 0,
       "name": "Войти в гробницу",
-      "start": "Проходи, путешественник. Осмотреть гробницу можно свободно. Если ты ещё не активировал алтарь, принеси мне Глаз Гора — это отдельное поручение. Алтарь предложит «Трансмутацию» с 15-го уровня.",
-      "notfinish": "Вход свободен. Подойди ближе, и я покажу дорогу.",
+      "start": "Глаз Гора уже установлен в алтарь. Проходи в гробницу, путешественник. Алтарь предложит «Трансмутацию» с 15-го уровня.",
+      "notfinish": "Подойди ближе, и я покажу дорогу в гробницу.",
       "finish": "<i>Жрец указывает на тёмный проход.</i><Br>Вы спускаетесь в гробницу.",
       "own_texts": [
         "name",
@@ -172,7 +172,8 @@
       "num_rew_obj": [],
       "loc": 49457172,
       "finish_loc": 49457172,
-      "why": "Owner historical clarification: physical tomb entry on any level, independently of quest or Eye. Native priest and716 reused; adjacent passage cells designed. No fee, daily limit or reward."
+      "why": "Owner approved2026-12-04: entry requires completed one-time Eye activation, matching the priest's promise in wiki Entrance14306. Native priest and716 reused; adjacent passage cells designed. No level minimum, fee, daily entry limit or reward.",
+      "need_quest": 18461
     }
   ]
 }
