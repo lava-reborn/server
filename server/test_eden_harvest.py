@@ -687,12 +687,12 @@ class EdenHarvestTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.palm.hp, 0)
 
     async def test_ground_shots_do_not_include_palms_as_damageable_bodies(self):
-        weapon = NS(at_players=True)
+        # Use the native complete attack contract, including accuracy defaults.
+        # Positive damage makes accidental inclusion of a palm observable.
+        weapon = combat.Weapon(3, 100, 100, 1, 30, 30, 1, 0, 0, 0, 0)
         self.assertFalse(self.palm.stats.can_attack)
         self.assertNotIn(self.palm, self.rc.bodies(self.f, None, weapon).values())
         # Pure real shot resolution at a palm hex has no target or collateral.
-        weapon = NS(num_shots=3, max_range=30, cone=0, hit_cap=1,
-                    through=False, at_players=True)
         pairs, struck = self.rc.resolve(self.f, None, self.palm.cell, weapon, 3)
         self.assertEqual(struck, {})
         self.assertEqual(len(pairs), 3)

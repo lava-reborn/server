@@ -44,7 +44,8 @@ ch.skill[progression.SHOOTING][0] = 20
 
 def row(t, slot=inventory.PRIMARY):
     return dict(uniq=1, char_id=7, type_id=t, root=items.root_of(t), slot=slot,
-                brk=100, ammo_count=10)
+                brk=100, ammo_count=10,
+                ammo_type=next(iter(items.params_of(t).get("comp_array", ())), 0))
 
 # --- machine-gun specialisation, ordinary/gold and their modifications ------
 machineguns = []

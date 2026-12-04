@@ -95,7 +95,7 @@ class _Store(object):
     def __init__(self):
         self.row = dict(uniq=0, char_id=0, type_id=25566,
                         root=items.FIRE_ARM, slot=inventory.PRIMARY,
-                        ammo_count=0, brk=100)
+                        ammo_count=0, ammo_type=items.params_of(25566)["comp_array"][0], brk=100)
 
     def item(self, uniq):
         return dict(self.row) if uniq == 0 else None
