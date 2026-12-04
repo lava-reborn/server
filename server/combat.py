@@ -933,6 +933,7 @@ class LootBag:
         # was put down); expiry is the timer for the first of them.
         self.until = {}
         self.expiry = None
+        self.published = False
 
 
 INTERCEPT_PREPARE = 15.0
@@ -2383,6 +2384,14 @@ class Fighter:
         if target.dead:
             self.sess.send("actionCancel", release=1)
             return
+        if target is not self:
+            rc = self.rc
+            if (rc is None or target.sess.room is not rc.room
+                    or not target.present(rc)
+                    or not progression.within_reach(
+                        self.cell, target.cell, rc.room.loc.width, rc.room.loc.height)):
+                self.sess.send("actionCancel", release=1)
+                return
         si = items.params_of(row["type_id"]) or {}
         peace = items.no_combat(row["type_id"])
         if Fighter.medicine_blocked(self, peace):
@@ -3898,6 +3907,8 @@ class RoomCombat:
             self.calm()
             return
         mob = victim
+        if not mob.alive:
+            return
         # Player attacks pass their level before any XP from this attack,
         # including collateral hits. The corpse materializes its loot later.
         mob.blueprint_killer_level = (
@@ -3937,7 +3948,21 @@ class RoomCombat:
         mob.quest_wants = self.quest_wants(mob, killer)
         mob.scanner_multiplier = (effects.multiplier(killer.sess, 'mob_drop')
                                   if killer is not None and killer.is_player else 1)
-        RoomCombat.materialize_loot(self, mob)
+        # Arm cleanup before loot writes: a rollback must not strand the
+        # corpse or require everybody to leave before another attempt.
+        witnesses = list(self.room.players)
+        ticket = mob._death_ticket = object()
+        mob._corpse_done = False
+        mob._corpse_retry_delay = 1.0
+        mob._corpse_timer = asyncio.get_running_loop().call_later(
+            pace.paced(CORPSE_DELAY), self.corpse_gone, mob, witnesses, ticket)
+        loot_ready = False
+        try:
+            RoomCombat.materialize_loot(self, mob)
+            loot_ready = True
+        except Exception:
+            log.exception("Loot for dead mob %s in %s awaits corpse retry",
+                          mob.eid, self.room.loc.title)
         # A warehouse's boss (holdings.py): who brought it down and for which
         # clan, as they stand now; the holding is settled when the corpse
         # fades (corpse_gone). A failed base settlement keeps its snapshot
@@ -3963,7 +3988,8 @@ class RoomCombat:
         except Exception:
             log.exception("  !!    mob %d (%s) killed in %s: capture not recorded",
                           mob.eid, mob.stats.name, self.room.loc.title)
-        self.settle_xp(mob)
+        if loot_ready:
+            self.settle_xp(mob)
         # The killer's held rp_info goes out here, before calm() below can
         # end the war: the client keeps the awards of a fight and prints
         # them as one line on lch;ws=0, and an award that lands after that
@@ -3973,9 +3999,6 @@ class RoomCombat:
         # Out of the room's inhabitants until it respawns, so an arrival in
         # the meantime is not handed a corpse as a newUser.
         self.room.npcs.pop(mob.eid, None)
-        witnesses = list(self.room.players)
-        asyncio.get_running_loop().call_later(pace.paced(CORPSE_DELAY),
-                                              self.corpse_gone, mob, witnesses)
         log.info("  ..    mob %d (%s) killed by %s", mob.eid, mob.stats.name,
                  "nobody" if killer is None else killer.eid)
         # If it was the last one after anybody here, the fight is over now.
@@ -4092,35 +4115,99 @@ class RoomCombat:
         return frozenset(out)
 
     def materialize_loot(self, mob):
-        """One loot creation per life, committed before its visible marker."""
-        if getattr(mob, '_loot_materialized', False):
-            return
+        """Commit once; retry publication separately without re-rolling loot."""
         manager = getattr(self.room, 'caravans', None)
-        with storage.atomic(self.store.db):
-            eligible = (manager is None or manager.checkpoint(self, mob))
-            eligible = eligible and transmutation.checkpoint(self, mob)
-            loot = self.drop_loot(mob) if eligible else []
-            until = {r['uniq']: time.time() + LOOT_LIFETIME for r in loot}
-            if loot:
-                self.store.lay_down(until, self.place, mob.cell)
-        mob._loot_materialized = True
-        if not eligible and transmutation.is_guard(self.room, mob):
-            # A stale duplicate actor has already paid this character's
-            # daily death, so it cannot settle a second experience ledger.
-            mob.xp_ledger = {}
+        if getattr(mob, '_loot_materialized', False):
+            if not getattr(mob, '_loot_publish_pending', False):
+                return
+            loot = None
+        elif getattr(mob, '_loot_commit_uncertain', False):
+            # Ordinary mobs have no durable life checkpoint. Recover only what
+            # actually reached the ground; never create a second random reward.
+            self.recover_ground(mob.cell)
+            mob._loot_materialized = True
+            mob._loot_commit_uncertain = False
+            return
+        else:
+            try:
+                with storage.atomic(self.store.db):
+                    eligible = (manager is None or manager.checkpoint(self, mob))
+                    eligible = eligible and transmutation.checkpoint(self, mob)
+                    loot = self.drop_loot(mob) if eligible else []
+                    until = {r['uniq']: time.time() + LOOT_LIFETIME for r in loot}
+                    if loot:
+                        self.store.lay_down(until, self.place, mob.cell)
+            except storage.CommitError:
+                durable = (manager is not None and manager.is_actor(mob)
+                           or transmutation.is_guard(self.room, mob))
+                if not durable:
+                    mob._loot_commit_uncertain = True
+                raise
+            mob._loot_materialized = True
+            mob._loot_publish_pending = True
+            if not eligible and transmutation.is_guard(self.room, mob):
+                # Another actor already paid this character's daily death.
+                mob.xp_ledger = {}
+            if not eligible:
+                loot = None
         if manager is not None:
             manager.after_checkpoint(self)
-            if not eligible:
-                manager.recover_ground(self, mob.cell)
-        self.add_to_bag(mob.cell, loot, until)
+        if loot is None:
+            self.recover_ground(mob.cell)
+        else:
+            self.add_to_bag(mob.cell, loot, until)
+        mob._loot_publish_pending = False
 
-    def corpse_gone(self, mob, witnesses):
+    def recover_ground(self, cell):
+        """Publish committed, still-unclaimed loot at this exact room and cell."""
+        loc, gx, gy = self.place
+        where = ['i.char_id=0', 'g.loc=?', 'g.cell=?', 'g.expires_at>?']
+        args = [loc, cell, time.time()]
+        for column, value in (('gx', gx), ('gy', gy)):
+            if value is None:
+                where.append('g.%s IS NULL' % column)
+            else:
+                where.append('g.%s=?' % column)
+                args.append(value)
+        rows = list(self.store.db.execute(
+            'SELECT i.*,g.expires_at FROM ground g JOIN items i ON i.uniq=g.uniq '
+            'WHERE ' + ' AND '.join(where), args))
+        if rows:
+            self.add_to_bag(cell, rows, {r['uniq']: r['expires_at'] for r in rows})
+
+    def corpse_gone(self, mob, witnesses, ticket=None):
         """The figure fades (only for those who saw it: a lostUser about an
         id the client never met logs an event with no name), the bag drops
         where it fell, and the respawn clock starts -- for a boss, the clock
         on the wall: it is back at its next hour and not before
         (keep_hours)."""
-        RoomCombat.materialize_loot(self, mob)
+        if (mob.alive or self.mobs.get(mob.eid) is not mob
+                or getattr(mob, '_corpse_done', False)
+                or ticket is not None and ticket is not getattr(mob, '_death_ticket', None)):
+            return
+        handle = getattr(mob, '_corpse_timer', None)
+        if handle is not None:
+            handle.cancel()
+        mob._corpse_timer = None
+        try:
+            RoomCombat.materialize_loot(self, mob)
+        except Exception:
+            delay = getattr(mob, '_corpse_retry_delay', 1.0)
+            mob._corpse_retry_delay = min(30.0, delay * 2)
+            mob._corpse_timer = asyncio.get_running_loop().call_later(
+                delay, self.corpse_gone, mob, witnesses, ticket)
+            log.exception("Loot retry for mob %s in %s in %.1f seconds",
+                          mob.eid, self.room.loc.title, delay)
+            return
+        try:
+            # settle_xp consumes its ledger before crediting; the normal
+            # kill has already emptied it. Never replay kill/capture here.
+            self.settle_xp(mob)
+        except Exception:
+            log.exception("XP settlement for mob %s in %s failed",
+                          mob.eid, self.room.loc.title)
+        self.room.npcs.pop(mob.eid, None)
+        mob._corpse_done = True
         for sess in witnesses:
             if sess in self.room.players:
                 rooms.send_to(sess, "lch", dict(lostUser=mob.eid))
@@ -4195,8 +4282,9 @@ class RoomCombat:
         eden_ground.remember(self, bag, rows)
         prison_armbands.register_ground(self)
         self.arm_bag(bag)
-        if created:
+        if created or not getattr(bag, 'published', True):
             self.room.broadcast(("ss_loot", dict(s_status=1, hex=[cell])))
+            bag.published = True
 
     def arm_bag(self, bag):
         """The bag's timer, set for the first of its things to run out.
@@ -4403,9 +4491,16 @@ class RoomCombat:
                 mob.away = True
         if mob.alive or mob.away:
             return
+        handle = getattr(mob, '_corpse_timer', None)
+        if handle is not None:
+            handle.cancel()
+        mob._corpse_timer = None
+        mob._death_ticket = None
         mob.reset()
         battle_balance.prepare_world_boss_defence(self, mob)
         mob._loot_materialized = False
+        mob._loot_publish_pending = False
+        mob._loot_commit_uncertain = False
         mob.cell = movement.get(self.room).free_cell(mob.home, exclude=mob)
         self.room.npcs[mob.eid] = rooms.NPC(mob.cell, mob.type_id, world.MOB)
         for sess in list(self.room.players):

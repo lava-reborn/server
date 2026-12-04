@@ -74,7 +74,11 @@ class MedicalProgression(unittest.IsolatedAsyncioTestCase):
     async def test_low_hp_patient_trains_doctor_surgery_even_when_doctor_is_healthy(self):
         patient = p.Character()
         patient.hp = 10
-        target = NS(character=lambda: patient, dead=False, eid=2)
+        patient_session = NS(room=self.room, pos=1, pid=2, character=lambda: patient)
+        target = combat.Fighter(patient_session)
+        self.room.loc = self.sess.loc = NS(width=20, height=20)
+        self.room.players = [self.sess, patient_session]
+        self.f.cell = 0
         self.ch.hp = self.ch.hp_max
         self.complete(target)
         self.assertGreater(self.ch.spec[8][1], 0)

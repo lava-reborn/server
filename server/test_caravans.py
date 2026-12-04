@@ -118,6 +118,134 @@ class Caravans(unittest.IsolatedAsyncioTestCase):
             return [self.store.create_item(0,4881,3,count=1)]
         rc.drop_loot = drop
 
+    def death_payee(self, sess, room, mob):
+        # Observe the real settle_xp ledger consumption without manufacturing
+        # a persisted character or invoking an unrelated level-up policy.
+        awards = []
+        class Payee:
+            is_player, level = True, 8
+            dead, aim, strike, duels = False, None, None, {}
+            def credit_xp(self, skill, spec, fraction, victim, *, reward):
+                awards.append((skill, spec, fraction, victim.eid, reward))
+            def character(self):
+                return NS(char_id=None)
+        sess.combat = Payee()
+        sess.combat.sess = sess
+        sess.inv = NS(bag_pieces=lambda: {})
+        sess.pid, sess.writer, sess.frames = 12345, object(), []
+        sess.send = lambda cmd, **params: sess.frames.append((cmd, params))
+        sess.send_npc_info = lambda eid: None
+        room.players[sess] = True
+        mob.xp_ledger = {sess.char_id: [1, 0, 0, None,
+                            {(0, None): [1, 10]}, sess.char_id]}
+        mob.hp = 0  # The native lethal impact precedes rc.kill, alive is still True.
+        return awards
+
+    async def test_native_kill_retries_rolled_back_ground_with_one_reward_and_xp(self):
+        sess, room, rc = self.start()
+        mob = next(m for m in rc.mobs.values() if self.manager.is_guard(m)
+                   and m.type_id not in caravans.placement.BASHI_TYPES)
+        awards = self.death_payee(sess, room, mob)
+        self.fixed_loot(rc)
+        clock, writes = ClockLoop(), []
+        before, lay_down = self.row()['state_json'], self.store.lay_down
+        def faulty_ground(*args):
+            lay_down(*args)
+            writes.append(args)
+            if len(writes) <= 3:
+                raise RuntimeError('transient ground rollback')
+        with patch('asyncio.get_running_loop', return_value=clock), \
+                patch.object(self.store, 'lay_down', side_effect=faulty_ground), \
+                patch.object(combat.holdings, 'snapshot', wraps=combat.holdings.snapshot) as snapshot:
+            rc.kill(mob, None)
+            self.assertEqual(self.row()['state_json'], before)
+            self.assertEqual(self.store.on_ground(0), [])
+            self.assertEqual(self.store.items_of(0), [])
+            self.assertEqual(awards, [])
+            self.assertTrue(mob.xp_ledger)
+            first = mob._corpse_timer
+            clock.fire(first)
+            one = mob._corpse_timer
+            self.assertAlmostEqual(one.when_value - clock.now, 1.)
+            self.assertEqual(sum(not h.cancelled for h in clock.handles), 1)
+            clock.fire(one)
+            two = mob._corpse_timer
+            self.assertAlmostEqual(two.when_value - clock.now, 2.)
+            self.assertEqual(self.store.on_ground(0), [])
+            self.assertEqual(awards, [])
+            clock.fire(two)
+            self.assertIsNone(mob._corpse_timer)
+            self.assertTrue(mob._corpse_done)
+            self.assertNotIn(mob.eid, room.npcs)
+            self.assertEqual(awards, [(0, None, 1., mob.eid, 10.)])
+            self.assertEqual(mob.xp_ledger, {})
+            self.assertEqual(len(self.store.on_ground(0)), 1)
+            self.assertEqual(len(self.store.items_of(0)), 1)
+            self.assertEqual(len(rc.published), 1)
+            # A queued old callback and another lethal report cannot pay again.
+            two.callback(*two.args)
+            rc.kill(mob, None)
+            self.assertEqual(len(writes), 4)
+            self.assertEqual(len(awards), 1)
+            self.assertEqual(len(rc.published), 1)
+            self.assertEqual(snapshot.call_count, 1)
+
+    async def test_native_death_retries_committed_but_unpublished_bag_without_reroll(self):
+        sess, room, rc = self.start()
+        mob = next(m for m in rc.mobs.values() if self.manager.is_guard(m)
+                   and m.type_id not in caravans.placement.BASHI_TYPES)
+        awards = self.death_payee(sess, room, mob)
+        self.fixed_loot(rc)
+        rc.add_to_bag = combat.RoomCombat.add_to_bag.__get__(rc)
+        clock = ClockLoop()
+        with patch('asyncio.get_running_loop', return_value=clock), \
+                patch.object(rc, 'drop_loot', wraps=rc.drop_loot) as drops, \
+                patch.object(rc, 'recover_ground', wraps=rc.recover_ground) as recover:
+            # The bag already exists when publication fails. Its marker must
+            # still be sent on recovery, despite created=False on add_to_bag.
+            with patch.object(rc, 'arm_bag', side_effect=RuntimeError('publish failed')):
+                rc.kill(mob, None)
+            self.assertTrue(mob._loot_materialized)
+            self.assertTrue(mob._loot_publish_pending)
+            self.assertFalse(rc.loot[mob.cell].published)
+            self.assertEqual(awards, [])
+            original = self.store.on_ground(0)[0]
+            clock.fire(mob._corpse_timer)
+            self.assertEqual(recover.call_count, 1)
+            self.assertEqual(drops.call_count, 1)
+            self.assertFalse(mob._loot_publish_pending)
+            self.assertTrue(rc.loot[mob.cell].published)
+            self.assertEqual(rc.loot[mob.cell].uniqs, [original['uniq']])
+            restored = self.store.on_ground(0)[0]
+            self.assertEqual((restored['uniq'], restored['expires_at']),
+                             (original['uniq'], original['expires_at']))
+            self.assertEqual(len(self.store.items_of(0)), 1)
+            self.assertEqual(len(awards), 1)
+            markers = [p for c, p in sess.frames if c == 'ss_loot' and p.get('s_status') == 1]
+            self.assertEqual(markers, [dict(s_status=1, hex=[mob.cell])])
+            rc.kill(mob, None)
+            self.assertEqual(drops.call_count, 1)
+            self.assertEqual(len(awards), 1)
+
+    async def test_pending_dead_actor_callback_cannot_touch_replacement_actor(self):
+        _sess, _room, rc = self.start()
+        mob = next(iter(rc.mobs.values()))
+        mob.hp = 0
+        self.fixed_loot(rc)
+        clock = ClockLoop()
+        with patch('asyncio.get_running_loop', return_value=clock), \
+                patch.object(self.store, 'lay_down', side_effect=RuntimeError('rollback')):
+            rc.kill(mob, None)
+        pending = mob._corpse_timer
+        replacement = mobs.Mob(mob.eid, mob.type_id, mob.home)
+        rc.mobs[mob.eid] = replacement
+        with patch('asyncio.get_running_loop', return_value=clock):
+            clock.fire(pending)
+        self.assertTrue(replacement.alive)
+        self.assertEqual(self.store.on_ground(0), [])
+        self.assertEqual(self.store.items_of(0), [])
+        self.assertEqual(len(clock.handles), 1)
+
     async def test_one_shared_research_site_claim_is_atomic_and_survives_reopen(self):
         sess, room, rc = self.start()
         self.fixed_loot(rc)

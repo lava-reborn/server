@@ -49,7 +49,8 @@ def contact(s, npc_type, npc_id=1, root=world.COMMONER):
     entry = (cell, npc_type, root)
     s.on_map, s._pos, s.walk, s._completed_walk = False, cell, None, None
     s.live_cell = lambda: s.pos
-    s.room = NS(loc=s.loc, npc=lambda target: entry if int(target) == npc_id else None,
+    s.room = NS(loc=s.loc,
+                npc=lambda target: entry if target is not None and int(target) == npc_id else None,
                 npcs={npc_id: NS(cell=cell, type_id=npc_type, root=root)})
     s.npc_type = server.Session.npc_type.__get__(s)
 

@@ -48,7 +48,7 @@ class Finisher:
 
 
 def victim(eid, level):
-    return NS(is_player=False, eid=eid, type_id=269, level=level, hp=100,
+    return NS(is_player=False, alive=True, eid=eid, type_id=269, level=level, hp=100,
               cell=1, aim=None, slot=None, stats=NS(name='test boss', hp_max=100,
               sp_max=0, xp_mult=1, level=level, role='boss'), xp_ledger={}, armor=lambda: 0, present=lambda rc: True,
               dodge_melee=lambda: 0, crit_evade_melee=lambda: 0,

@@ -121,7 +121,7 @@ class SalvageConditions(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(self.acks(),[0])
         self.assertEqual((self.s.inv.rows(),self.store.money(self.s.char_id)),before)
 
-    def test_all_current_caravan_firearms_have_a_native_open_bench_but_other_crafting_stays_closed(self):
+    def test_caravan_salvage_and_assembly_open_but_other_master_services_stay_closed(self):
         benches=[(quests.get(t),craft.salvage_of(quests.get(t)))for t in range(10500,10528)]
         for carrier in caravan_loot.BROKEN_WEAPON_CARRIERS:
             for gun in caravan_loot.weapon_types(mobs.stats(carrier)):
@@ -133,9 +133,39 @@ class SalvageConditions(unittest.IsolatedAsyncioTestCase):
         closed=0
         for kind,spec in craft.rows().items():
             q=quests.get(kind)
-            if q and spec.get('family')!='salvage'and quests.DISABLED_MOUNTAIN_TRAIL_NPCS.intersection(q.give+q.take):
+            if q and spec.get('family')=='assembly':
+                self.assertEqual(quests.acquisition_blocked(q), items.acquisition_blocked(spec['gun']))
+            elif q and spec.get('family')!='salvage'and quests.DISABLED_MOUNTAIN_TRAIL_NPCS.intersection(q.give+q.take):
                 self.assertTrue(quests.acquisition_blocked(q));closed+=1
         self.assertGreater(closed,0)
+
+    async def test_native_assembly_needs_every_part_and_cannot_pay_twice(self):
+        q = quests.get(10600)
+        self.level(8)
+        eid, npc = self.bench(q.type)
+        parts = [(t, n) for t, n, _mobs in q.objs]
+        for type_id, count in parts[:-1]:
+            self.s.inv.give_pieces(type_id, count)
+        self.s.writer.frames.clear()
+        self.s.cmd_q_st(dict(mob=eid, q_idx=quests.given_by(npc).index(q.type)))
+        self.assertEqual(self.acks(), [0])
+        qid = next(r['q_id'] for r in self.store.quests(self.s.char_id) if r['type'] == q.type)
+        before = self.s.inv.bag_pieces()
+        self.s.writer.frames.clear()
+        self.s.cmd_q_co(dict(mob=eid, q_id=qid, obj_idx=0))
+        self.assertNotEqual(self.acks(), [0])
+        self.assertEqual(self.s.inv.bag_pieces(), before)
+        self.s.inv.give_pieces(*parts[-1])
+        self.s.writer.frames.clear()
+        self.s.cmd_q_co(dict(mob=eid, q_id=qid, obj_idx=0))
+        self.assertEqual(self.acks(), [0])
+        after = self.s.inv.bag_pieces()
+        self.assertEqual(after.get(q.rew_obj[0]), 1)
+        self.assertTrue(all(not after.get(t) for t, _n in parts))
+        self.s.writer.frames.clear()
+        self.s.cmd_q_co(dict(mob=eid, q_id=qid, obj_idx=0))
+        self.assertNotEqual(self.acks(), [0])
+        self.assertEqual(self.s.inv.bag_pieces(), after)
 
 
 if __name__=='__main__':run_cases(SalvageConditions)

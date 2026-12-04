@@ -588,18 +588,8 @@ class Caravans:
             self.restore_room(combat.room)
 
     def recover_ground(self, combat, cell):
-        """Re-publish durable loot after a lost COMMIT acknowledgement.
-
-        Only this shared room/hex is read. add_to_bag deduplicates serials;
-        there is no second item creation and the original expiry is retained.
-        """
-        rows = list(self.store.db.execute(
-            'SELECT i.*,g.expires_at FROM ground g JOIN items i ON i.uniq=g.uniq '
-            'WHERE i.char_id=0 AND g.loc=? AND g.gx IS NULL AND g.gy IS NULL '
-            'AND g.cell=? AND g.expires_at>?',
-            (combat.room.loc.id, cell, time.time())))
-        if rows:
-            combat.add_to_bag(cell, rows, {r['uniq']:r['expires_at'] for r in rows})
+        """Re-publish durable loot without another creation or expiry reset."""
+        combat.recover_ground(cell)
 
     def save_room(self, combat):
         room = combat.room

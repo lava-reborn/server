@@ -1161,10 +1161,10 @@ def check_items(table=None):
 # intact. Both taking and handing in call acquisition_blocked before writes.
 # 943-947 award Paladin components; 960-964 assemble the five armour pieces.
 TEMPORARILY_DISABLED_QUESTS = frozenset(range(943, 948)) | frozenset(range(960, 965))
-# Owner's temporary closure of masters' crafting on the mountain trails
-# (locations 599, 624, 625). The 28 native salvage services alone reopened
-# with caravan broken-weapon loot (owner, 2026-12-02); keep other rows closed.
+# Reopen native weapon salvage and assembly on the mountain trails.
+# Other master services stay closed; reward acquisition caps still apply.
 MOUNTAIN_SALVAGE_QUESTS = frozenset(range(10500, 10528))
+MOUNTAIN_ASSEMBLY_QUESTS = frozenset(range(10600, 10648))
 DISABLED_MOUNTAIN_TRAIL_NPCS = frozenset((238, 239, 242, 243, 244, 246,
                                          247, 249, 730, 732, 733))
 # Preserve lesson definitions and journal ids, but close all paid academy XP.
@@ -1196,8 +1196,10 @@ def acquisition_blocked(quest):
     mountain = (DISABLED_MOUNTAIN_TRAIL_NPCS.intersection(quest.give)
                 or DISABLED_MOUNTAIN_TRAIL_NPCS.intersection(quest.take))
     salvage = quest.type in MOUNTAIN_SALVAGE_QUESTS and recipe.get('family') == 'salvage'
+    assembly = quest.type in MOUNTAIN_ASSEMBLY_QUESTS and recipe.get('family') == 'assembly'
     if (quest.type in TEMPORARILY_DISABLED_QUESTS or quest.type in DISABLED_ACADEMY_LESSONS
-            or quest.type in REPLACED_WAREHOUSE_REWARDS or (mountain and not salvage)):
+            or quest.type in REPLACED_WAREHOUSE_REWARDS
+            or (mountain and not (salvage or assembly))):
         return True
     import items
     if recipe.get("family") in ("upgrade", "knife") and any(

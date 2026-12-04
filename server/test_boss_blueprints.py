@@ -294,7 +294,7 @@ class BossBlueprints(unittest.TestCase):
         async def exercise():
             killer = SimpleNamespace(is_player=True, level=4, eid=1, sess=SimpleNamespace(),
                                      count_kill=lambda t: None, release_stats=lambda: None)
-            mob = SimpleNamespace(is_player=False, eid=2, type_id=269,
+            mob = SimpleNamespace(is_player=False, alive=True, eid=2, type_id=269,
                                   stats=SimpleNamespace(name='test', role='boss', level=1), aim=None, slot=None, xp_ledger={})
             rc = SimpleNamespace(room=SimpleNamespace(broadcast=lambda f: None,
                 npcs={2: mob}, players=[], loc=SimpleNamespace(id=82, title='test')),
