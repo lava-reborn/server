@@ -516,10 +516,14 @@ class GlobalMapRoom:
         stop = None
         leg = self.legs.pop(sess, None)
         if leg is not None:
-            started, sx, sy, vx, vy = leg
-            dt = asyncio.get_running_loop().time() - started
-            stop = dict(id=sess.pid, dx=sx + vx * dt, dy=sy + vy * dt,
-                        vx=0, vy=0, t=0)
+            started, sx, sy, vx, vy = leg[:5]
+            dt = max(0, asyncio.get_running_loop().time() - started)
+            x, y = sx + vx * dt, sy + vy * dt
+            end = leg[5] if len(leg) > 5 else None
+            speed2 = vx * vx + vy * vy
+            if end is not None and (not speed2 or dt * speed2 >= (end[0] - sx) * vx + (end[1] - sy) * vy):
+                x, y = end
+            stop = dict(id=sess.pid, dx=x, dy=y, vx=0, vy=0, t=0)
         for other, shown in self.seen.items():
             if sess in shown:
                 shown.discard(sess)
@@ -540,7 +544,7 @@ class GlobalMapRoom:
         does."""
         if sess in self.seen:
             if sess.leg:
-                self.legs[sess] = sess.leg
+                self.legs[sess] = sess.leg + (getattr(sess, '_map_leg_end', None),)
             else:
                 self.legs.pop(sess, None)
         for other, shown in self.seen.items():
@@ -641,8 +645,14 @@ class GlobalMapRoom:
             return False
         _vx, _vy, x, y = positions
         speed_x, speed_y = (other.leg[3], other.leg[4]) if other.leg else (0, 0)
-        return send_to(viewer, "userMove", dict(id=other.pid, dx=x, dy=y,
-                    vx=speed_x, vy=speed_y, t=0))
+        fields = dict(id=other.pid, dx=x, dy=y, vx=speed_x, vy=speed_y, t=0)
+        end = getattr(other, '_map_leg_end', None) if other.leg else None
+        if end is not None:
+            if (x, y) == end:
+                fields.update(vx=0, vy=0)
+            else:
+                fields.update(end_x=end[0], end_y=end[1])
+        return send_to(viewer, "userMove", fields)
 
     def _arm(self):
         self._timer = asyncio.get_running_loop().call_later(

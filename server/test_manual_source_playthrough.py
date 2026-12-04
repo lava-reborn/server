@@ -144,6 +144,40 @@ class ManualsFromCaravans(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([p['res'] for c,p in self.s.writer.frames if c=='cmdAck'],[0])
         return len(camels)
 
+    def bank_duplicate_pages(self):
+        # Keep both copies needed by the real book/exam hand-ins. Natural
+        # duplicate draws go to the actual town bank before another trip.
+        kept, duplicates = {}, []
+        for row in self.s.inv.rows():
+            kind, count = row['type_id'], row['count']
+            if row['slot'] != inventory.BAG or not 5041 <= kind <= 5106:
+                continue
+            needed = min(count, max(0, 2 - kept.get(kind, 0)))
+            kept[kind] = kept.get(kind, 0) + needed
+            if count > needed:
+                duplicates.append((row, count - needed))
+        if not duplicates:
+            return
+        self.visit(35)
+        banker = self.npc(729)
+        self.s.writer.frames.clear()
+        self.s.cmd_ss_create(dict(target=banker, s_type=inventory.SESSION_BANK))
+        self.assertEqual([p['res'] for c,p in self.s.writer.frames if c=='cmdAck'], [0])
+        for row, count in duplicates:
+            weight = self.s.inv.pieces_weight(row['type_id'], count)
+            while self.s.inv.bank_weight() + weight > self.s.inv.bank_max():
+                capacity = self.s.inv.bank_max()
+                self.s.writer.frames.clear()
+                self.s.cmd_ss_upd(dict(s_status=inventory.BANK_INCREASE))
+                self.assertEqual([p['res'] for c,p in self.s.writer.frames if c=='cmdAck'], [0])
+                self.assertEqual(self.s.inv.bank_max(), capacity + inventory.BANK_STEP)
+            self.s.writer.frames.clear()
+            self.s.cmd_ss_upd(dict(s_status=inventory.BANK_PUT, obj=inventory.oid_of(row),
+                bank_count=count, bank_expected=row['count'],
+                bank_request=getattr(self.s.inv, '_bank_last_request', 0) + 1))
+            self.assertEqual([p['res'] for c,p in self.s.writer.frames if c=='cmdAck'], [0])
+        self.s.cmd_ss_upd(dict(s_status=inventory.BANK_CLOSE))
+
     async def test_native_sources_supply_all_66_chapters_and_all_22_exams_consume_real_books(self):
         self.visit_base();intro=self.take(367,72);self.finish(intro,72)
         pages=set(range(5041,5107))
@@ -159,6 +193,7 @@ class ManualsFromCaravans(unittest.IsolatedAsyncioTestCase):
                 while self.s.inv.bag_pieces().get(pack,0):
                     qid=self.take(opening,quests.get(opening).give[0])
                     self.finish(qid,quests.get(opening).take[0])
+                self.bank_duplicate_pages()
         self.assertTrue(all(self.s.inv.bag_pieces().get(p,0)>=2 for p in pages))
         self.visit_base()
         # Later student: machine-gun exams require level 16.

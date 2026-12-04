@@ -3793,15 +3793,16 @@
       ],
       "rew_obj": [],
       "num_rew_obj": [],
-      "rew_afro": 200,
+      "rew_afro": 15000,
       "rew_gold": 0,
+      "rew_xp": {"shooting": 2500, "melee": 2500},
       "repeatable": 0,
       "level": 0,
       "q_type": 0,
       "need_quest": 26,
       "loc": 51365671,
       "finish_loc": 51300129,
-      "why": "RECOVERED texts, DESIGNED giver, reward and chain. 'Слава или смерть' names no giver; its lines stand right after Джеррах's (59819-59822) and it speaks as the camp's head does ('я всегда вижу воина в толпе'), so Джеррах (5206) gives and takes it -- inferred. Bring one Ухо (1495, tr_Ear): the trophy a player leaves in his death bag when killed by one at his level or below (server/trophies.py; below the fourth level it is always an ear), on the Арена Нубии (167, pvp) the start sends the player to. 'Я хорошо вознагражу' names no amount; DESIGNED: 200 afro. A one-off and after the report (26), both DESIGNED. Texts: 59823-59826. Map marks: the arena, then Джеррах's."
+      "why": "RECOVERED texts, DESIGNED giver, reward and chain. 'Слава или смерть' names no giver; its lines stand right after Джеррах's (59819-59822) and it speaks as the camp's head does ('я всегда вижу воина в толпе'), so Джеррах (5206) gives and takes it -- inferred. Bring one Ухо (1495, tr_Ear): the trophy a player leaves in his death bag when killed by one at his level or below (server/trophies.py; below the fourth level it is always an ear), on the Арена Нубии (167, pvp) the start sends the player to. 'Я хорошо вознагражу' names no amount; OWNER-APPROVED 2026-12-04: 15,000 afro and 2,500 experience each in shooting and melee. A one-off and after the report (26), both DESIGNED. Texts: 59823-59826. Map marks: the arena, then Джеррах's."
     },
     {
       "type": 28,

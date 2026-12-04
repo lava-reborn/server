@@ -180,13 +180,25 @@ def stimulants(top, currency=None):
     return result
 
 
+def _stimulant_order(type_id):
+    import effects
+    value = effects.definition(type_id)
+    return value['family'], effects.strength(value), value['duration'], type_id
+
+
+def _base_medicine_order(type_id):
+    _kind, level, line, gold = wares()[type_id]
+    return line, level, gold, type_id
+
+
 @lru_cache(maxsize=2)
 def base_stimulants(currency):
     """Every released city stimulant, split between the two base counters."""
     import items
     chosen = set().union(*(stimulants(top) for top in BUFF_RANKS))
-    return sorted(t for t in chosen
-                  if bool(items.params_of(t).get('g_cost')) == (currency == 'gold'))
+    return sorted((t for t in chosen
+                   if bool(items.params_of(t).get('g_cost')) == (currency == 'gold')),
+                  key=_stimulant_order)
 
 
 @lru_cache(maxsize=1)
@@ -669,8 +681,8 @@ def apply(trader_type, loc_id, own):
     low, top = b
     if loc_id in BASE_INTERIORS and trader_type in BASE_MEDICS:
         currency = BASE_MEDICS[trader_type]
-        return (goods(("combat_meds",), 0, TOP_LEVEL, currency)
-                + goods(("peace_meds",), low, top, currency)
+        return (sorted(goods(("combat_meds",), 0, TOP_LEVEL, currency), key=_base_medicine_order)
+                + sorted(goods(("peace_meds",), low, top, currency), key=_base_medicine_order)
                 + base_stimulants(currency))
     # Halfa's knife merchant also serves players arriving at level one.
     # Keep every other seller and city band unchanged.

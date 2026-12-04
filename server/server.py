@@ -537,6 +537,7 @@ class Session:
         self.arrival = None
         # a leg in flight: (start time, from x, from y, vx, vy)
         self.leg = None
+        self._map_leg_end = None  # accepted terrain-clipped endpoint of this leg
         # the player id being run down on the map, and the timer that keeps
         # re-aiming at them: the global map's "перехват".
         self.chase = None
@@ -2944,6 +2945,7 @@ class Session:
             self.arrival.cancel()
             self.arrival = None
         self.leg = None
+        self._map_leg_end = None
         self._eden_leg_end = None
 
     def cmd_moveTo(self, p):
@@ -2955,9 +2957,9 @@ class Session:
     def move_on_map(self, p):
         """dx and dy are hundredths of a cell, measured from where we stand.
 
-        moveAck only sets a velocity; the client extrapolates from its own
-        position and never asks again, so arrival has to be timed here and
-        confirmed with a userMove carrying zero speed.
+        Native clients only read moveAck velocity. Updated clients also use
+        its authoritative origin/endpoint to bound the same interpolation.
+        Arrival still uses the original userMove carrying zero speed.
 
         The ground is the server's to keep: the client walks wherever it is
         pointed and asks nothing, so a leg that runs into the lake or off the
@@ -2972,16 +2974,33 @@ class Session:
             return
         # Any ordinary order gives up the pursuit: the player pointed
         # somewhere else, and that is an answer.
+        target = None
+        try:
+            if "tx" in p or "ty" in p:
+                target = float(p["tx"]), float(p["ty"])
+                if not all(math.isfinite(value) for value in target):
+                    return
+                dx, dy = 0, 0
+            else:
+                dx, dy = float(p.get("dx", 0)) / 100.0, float(p.get("dy", 0)) / 100.0
+                if not math.isfinite(dx) or not math.isfinite(dy):
+                    return
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return
         self.stop_chase()
-        self.step_on_map(float(p.get("dx", 0)) / 100.0,
-                         float(p.get("dy", 0)) / 100.0)
+        if target is None:
+            self.step_on_map(dx, dy)
+        else:
+            self.step_on_map(dx, dy, destination=target)
 
-    def step_on_map(self, dx, dy):
-        """Lay one leg from where we stand, dx and dy in whole cells."""
+    def step_on_map(self, dx, dy, *, destination=None):
+        """Lay one leg; optional absolute targets avoid latency shifting a click."""
         # Offsets are measured from where the player is standing right now, and
         # the client has been extrapolating since the last moveAck, so a stale
         # origin here sends them somewhere neither side expects.
         self.gx, self.gy = self.current_pos()
+        if destination is not None:
+            dx, dy = destination[0] - self.gx, destination[1] - self.gy
         sentence = getattr(self, 'eden_sentence', None)
         if not sentence and eden_map.inside_cell(self.gx, self.gy):
             self.go_home()
@@ -3018,14 +3037,17 @@ class Session:
         # it stops it (world.md 4: the client computes no speed of its own).
         speed = TRAVEL_SPEED * self.travel_speed()
         vx, vy = dx / dist * speed, dy / dist * speed
-        self.send("moveAck", vx=vx, vy=vy, t=0)
-
         loop = asyncio.get_running_loop()
         self.leg = (loop.time(), self.gx, self.gy, vx, vy)
+        self._map_leg_end = (tx, ty)
         self._eden_leg_end = (tx, ty) if sentence else None
         if self.arrival:
             self.arrival.cancel()
         self.arrival = loop.call_later(dist / speed, self.arrive, tx, ty)
+        # Optional bounds are ignored by native older clients. Patched clients
+        # use the same 100ms tick and cannot draw beyond this accepted leg.
+        self.send("moveAck", dx=self.gx, dy=self.gy, vx=vx, vy=vy, t=0,
+                  end_x=tx, end_y=ty)
         # A pack of the wasteland may be waiting on a cell of it.
         ENCOUNTERS.arm(self, self.gx, self.gy, tx, ty, speed)
         CARAVANS.arm(self, self.gx, self.gy, tx, ty, speed)
@@ -3040,35 +3062,34 @@ class Session:
         return transport.speed_mod(type_id) if type_id is not None else 1.0
 
     def current_pos(self):
-        """Where the player is now, matching the client's own extrapolation."""
+        """Sample a map leg without extrapolating past its accepted endpoint."""
+        sentence = self.on_map and getattr(self, 'eden_sentence', None)
         if not self.leg:
             position = self.gx, self.gy
         else:
             started, sx, sy, vx, vy = self.leg
-            dt = asyncio.get_running_loop().time() - started
-            if self.on_map and getattr(self, 'eden_sentence', None):
-                dt = max(0, dt)
+            dt = max(0, asyncio.get_running_loop().time() - started)
+            end = getattr(self, '_map_leg_end', None)
+            if end is None and sentence:
                 end = getattr(self, '_eden_leg_end', None)
-                if end is None:
-                    # A legacy leg has no saved endpoint. Traversing its ray
-                    # still stops at the first closed edge, even if a delayed
-                    # callback would extrapolate across a concave gap.
-                    return eden_map.walk(sx, sy, vx * dt, vy * dt, self.loc.id)
+            if end is not None:
                 speed = math.hypot(vx, vy)
                 duration = math.hypot(end[0] - sx, end[1] - sy) / speed if speed else 0
                 if dt >= duration:
-                    # The event loop can process a command before an overdue
-                    # arrival callback. Never overshoot then clamp back to the
-                    # source scene (or jump through a closed gap to open land).
-                    return eden_map.clamp(*end, self.loc.id)
-            position = sx + vx * dt, sy + vy * dt
-        if self.on_map and getattr(self, 'eden_sentence', None):
-            return eden_map.clamp(*position, self.loc.id)
-        return position
-
+                    position = end
+                else:
+                    position = sx + vx * dt, sy + vy * dt
+            elif sentence:
+                # Legacy saved/test legs have no endpoint. Their ray still
+                # stops at the first closed edge of the confined region.
+                return eden_map.walk(sx, sy, vx * dt, vy * dt, self.loc.id)
+            else:
+                position = sx + vx * dt, sy + vy * dt
+        return eden_map.clamp(*position, self.loc.id) if sentence else position
     def arrive(self, tx, ty):
         self.arrival = None
         self.leg = None
+        self._map_leg_end = None
         self._eden_leg_end = None
         if getattr(self, 'eden_sentence', None):
             tx, ty = eden_map.clamp(tx, ty, self.loc.id)

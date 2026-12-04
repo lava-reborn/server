@@ -3387,6 +3387,11 @@ def injected(training=None):
     wraps += lifecycle['wraps']
     from effects_client import patches as effect_patches
     wraps += effect_patches(Asm, UNDEF)['wraps']
+    from globalmap_client import patches as globalmap_patches
+    motion = globalmap_patches(Asm, UNDEF)
+    for name, params, body in motion['globals']:
+        a.var('_global').push(name).function(params, body).op('setmember')
+    wraps += motion['wraps']
     from trophy_client import patches as trophy_patches
     trophy = trophy_patches(Asm, UNDEF)
     for name, params, body in trophy['globals']:

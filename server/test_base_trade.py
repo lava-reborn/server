@@ -552,6 +552,37 @@ class BaseTrade(unittest.TestCase):
         self.assertEqual(self.store.money(self.cid), before)
         self.assertFalse(self.inv.rows())
 
+    def test_base_medic_goods_are_grouped_by_family_and_increasing_strength(self):
+        import shop_bands
+        for loc in (609, 1443, 1445):
+            for trader, gold in ((1013, True), (2018, False)):
+                stock = items.stock_for(trader, loc)
+                groups, seen = [], set()
+                previous = {}
+                for tid in stock:
+                    effect = effects.definition(tid)
+                    if effect:
+                        group = ('buff', effect['family'])
+                    else:
+                        kind, level, line, currency = shop_bands.ware(tid)
+                        group = (kind, line)
+                        self.assertGreaterEqual(level, previous.get(group, -1))
+                        previous[group] = level
+                    if not groups or groups[-1] != group:
+                        self.assertNotIn(group, seen, (loc, trader, group))
+                        seen.add(group)
+                        groups.append(group)
+                # Native family contracts: every strength appears beside its neighbours.
+                health = [effects.definition(t)['bonuses']['hp'] for t in stock
+                          if effects.definition(t) and effects.definition(t)['family'] == 'max_health']
+                self.assertEqual(health, sorted(health))
+                critical = [effects.definition(t)['bonuses']['cp'] for t in stock
+                            if effects.definition(t) and effects.definition(t)['family'] == 'critical_probability']
+                self.assertEqual(critical, [6, 12, 18, 30] if gold else [4, 8, 12, 20])
+                reducers = [t for t in stock if t in effects.EXPERIENCE_DOWN]
+                self.assertEqual(reducers, [3205, 3206, 3207] if gold else [3201, 3202, 3203])
+                self.assertEqual(len(stock), len(set(stock)))
+
     def test_base_medics_split_all_released_buffs_and_every_battle_medicine_tier(self):
         import shop_bands
         expected_buffs = set().union(*(shop_bands.stimulants(top) for top in shop_bands.BUFF_RANKS))
