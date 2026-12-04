@@ -220,7 +220,12 @@ async def main():
             combat.prepare_interception(a.combat, b.combat)
             grace = a.combat.interception
             b.close()
-            check("disconnect cancels the shared callback and leaves no stale immunity",
+            check("disconnect preserves the original shared preparation deadline",
+                  (grace.until, a.combat.interception is grace,
+                   b.combat.interception is grace, b.linger is not None),
+                  (315, True, True, True))
+            b.close(force=True)
+            check("final body removal cancels the shared callback and immunity",
                   (grace.timer, a.combat.interception, b.combat.interception),
                   (None, None, None))
             a.go_to(102)
