@@ -152,6 +152,8 @@ for _lid, _cells in {
 }.items():
     HAND[_lid] = [(1790, list(cell), False) for cell in _cells]
 HAND[267] = [(60020, [20, 110], False)]
+# Restored Maghrib quest carrier, protected from elite replacement.
+HAND[85] = [(1562, [40, 36], False)]
 
 
 def ring(camp):

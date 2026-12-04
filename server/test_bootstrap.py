@@ -173,6 +173,8 @@ try:
             if root == items.AMMO}
     # The finite PvP quest reward has an explicit description of its own.
     ids.add(items.DESC_ID_OFFSET + items.POISON_SYRINGE)
+    # Restored native descriptions absent from both cached source tables.
+    ids |= {items.DESC_ID_OFFSET + t for t in (1314, 1571, 2186, 4881, 4882, 4883, 4884)}
     # Blueprint applicability descriptions are generated even where the
     # original client had no bonus description for that type.
     import craft
@@ -269,7 +271,7 @@ try:
                                            for s in ("helm", "shirt", "armor", "pants", "boots")]
                                           + ["classes/ColdArm/eden_banana_cleaver/ico.swf"]
                                           + [own_items.icon_path(*own_items.rows(own_items.table(here))[t])
-                                             for t in range(60011, 60027)],
+                                             for t in list(range(60011, 60028)) + list(range(60040, 60048))],
                                           True))
     else:
         print("  --  no quest pieces' icons in %s; the check of ours is skipped" % world.RES)

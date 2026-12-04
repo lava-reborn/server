@@ -1,5 +1,11 @@
 """Encounters: the open wasteland around a town is not empty.
 
+Guaranteed Magrib patrols use existing shared rooms, independently of
+the random encounter chance, vehicle aggression modifier, grace, cooldown and
+daily quota. The current UFO site has four distributed guards; its ten-cell
+radius fills missing patrol cells without duplicating already authored packs.
+Only live guards intercept; death and ordinary respawn are still combat-owned.
+
 DESIGNED, on the original's own traces. Every desert template the map falls
 back to (res/locations/desert/0001-0011.xml) keeps a <mobs> of two or three
 four-hex cells and no creature type -- "nests" the dead server filled, by
@@ -65,6 +71,7 @@ import progression
 import rooms
 import transport
 import travel
+import ufo_patrols
 import world
 
 log = logging.getLogger("lava")
@@ -184,6 +191,28 @@ def near_town(gx, gy):
                for dx in (-1, 0, 1) for dy in (-1, 0, 1))
 
 
+def patrol_at(gx, gy):
+    """The existing shared Magrib patrol on this global cell, if any."""
+    x, y = math.floor(gx), math.floor(gy)
+    if (not world.in_map(x, y) or not world.passable(x, y)
+            or world.in_noob_valley(x, y) or eden_map.inside_cell(x, y)):
+        return None
+    import boundary_world
+    loc_id = world.location_at(x, y)
+    if ufo_patrols.covers(x, y):
+        return {'id': loc_id}
+    record = boundary_world.cell_row(x, y)
+    if record and any(t == 98 for c, t in record['spawns']):
+        return record
+    if any(int(r.get('type', 0)) == 98 for r in world.placed_in(loc_id)):
+        return {'id': loc_id}
+    if loc_id != world.pack(x, y):
+        loc = world.location(loc_id)
+        if loc.war and any(t == 98 for c, t in loc.spawns):
+            return {'id': loc_id}
+    return None
+
+
 def band_at(gx, gy):
     """The Band whose wasteland a map cell is, or None: open desert only (no
     settlement, no rock of the rim, not beside a settlement), outside the
@@ -191,12 +220,8 @@ def band_at(gx, gy):
     x, y = int(math.floor(gx)), int(math.floor(gy))
     if not world.in_map(x, y) or not world.passable(x, y) or world.in_noob_valley(x, y):
         return None
-    # Explicit level-19 patrol marks are independent of the old camp rings.
-    # Intercept on the marked cell itself, never invent extra neighbour rooms.
-    import boundary_world
-    record = boundary_world.cell_row(x, y)
-    if (record and not eden_map.inside_cell(x, y)
-            and any(t == 98 for c, t in record['spawns'])):
+    record = patrol_at(x, y)
+    if record:
         return Band(record['id'], (x, y), 19, 19, (98,))
     if world.location_at(x, y) != world.pack(x, y) or near_town(x, y):
         return None
@@ -302,6 +327,7 @@ class Encounters:
     def __init__(self, rooms_):
         self.rooms = rooms_
         self.armed = weakref.WeakKeyDictionary()     # session -> TimerHandle
+        self.pending = weakref.WeakKeyDictionary()   # queued cells of this exact leg
         self.met = weakref.WeakKeyDictionary()       # session -> Meeting
         self.origin = weakref.WeakKeyDictionary()    # session -> cell stepped onto the map on
         self.rolled = weakref.WeakKeyDictionary()    # session -> {cell: hit} of this visit
@@ -311,7 +337,7 @@ class Encounters:
         self.stationary = weakref.WeakSet()          # interceptions by existing patrols
 
     # --- who may be waylaid ------------------------------------------------
-    def allowed(self, sess):
+    def allowed(self, sess, *, mandatory=False):
         cid = sess.char_id
         if not cid or sess.closed:
             return False
@@ -319,6 +345,8 @@ class Encounters:
                 eden_map.cell_of(getattr(getattr(sess, 'loc', None), 'id', None)) is not None
                 or eden_map.inside_cell(getattr(sess, 'gx', None), getattr(sess, 'gy', None))):
             return False
+        if mandatory:
+            return True
         if time.time() < self.rest_until.get(cid, 0):
             return False
         when, n = self.today.get(cid, (None, 0))
@@ -339,58 +367,98 @@ class Encounters:
 
     # --- the legs ------------------------------------------------------------
     def arm(self, sess, sx, sy, tx, ty, speed):
-        """A leg has been laid on the map (server.py Session.step_on_map): roll
-        for every cell it enters, and time the first hit."""
+        """Queue crossed cells; a cleared patrol cannot mask the next one."""
         self.disarm(sess)
-        if CHANCE <= 0 or not self.allowed(sess):
+        if speed <= 0 or not self.allowed(sess, mandatory=True):
             return
-        origin = self.origin.get(sess)
-        if origin is None:
-            origin = self.origin[sess] = (int(math.floor(sx)), int(math.floor(sy)))
+        ordinary = CHANCE > 0 and self.allowed(sess)
+        origin = self.origin.setdefault(sess, (math.floor(sx), math.floor(sy)))
         chance = min(1.0, max(0.0, CHANCE * self.aggro(sess)))
-        leg = sess.leg
-        total = math.hypot(tx - sx, ty - sy) / speed if speed > 0 else 0
-        # One roll a cell a visit to the map, however many legs are laid over
-        # it: a player who clicks ahead every second, or a pursuit re-aiming,
-        # does not roll the cells in front of him again and again.
+        total = math.hypot(tx-sx, ty-sy) / speed
+        crossed = crossings(sx, sy, tx, ty, speed)
+        start_cell = (math.floor(sx), math.floor(sy))
+        if patrol_at(*start_cell) is not None:
+            # Rerouting just after crossing must not erase a guaranteed hit.
+            # This also covers a short leg staying inside the same patrol cell.
+            crossed.insert(0, (0., start_cell))
         rolled = self.rolled.setdefault(sess, {})
-        for seconds, cell in crossings(sx, sy, tx, ty, speed):
-            if max(abs(cell[0] - origin[0]), abs(cell[1] - origin[1])) < GRACE:
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        queue = []
+        for index, (seconds, cell) in enumerate(crossed):
+            mandatory = patrol_at(*cell) is not None
+            if not mandatory and (not ordinary or
+                    max(abs(cell[0]-origin[0]), abs(cell[1]-origin[1])) < GRACE):
                 continue
             band = band_at(*cell)
-            if band is None or self.grey(sess, band):
+            if band is None or (not mandatory and self.grey(sess, band)):
                 continue
-            if cell not in rolled:
-                rolled[cell] = RNG.random() < chance
-            if not rolled[cell]:
-                continue
-            delay = min(total, seconds + INSIDE / speed)
-            self.armed[sess] = asyncio.get_running_loop().call_later(
-                delay, self.spring, sess, leg, cell, band)
+            if not mandatory:
+                if cell not in rolled:
+                    rolled[cell] = RNG.random() < chance
+                if not rolled[cell]:
+                    continue
+            left = crossed[index+1][0] if index+1 < len(crossed) else total
+            if left <= seconds:
+                if cell != (math.floor(tx), math.floor(ty)):
+                    continue
+                delay = total
+            else:
+                delay = seconds + min(INSIDE / speed, (left-seconds)/2)
+            queue.append((started+delay,cell,band))
+        if queue:
+            state = dict(leg=sess.leg, queue=queue, endpoint=(tx,ty),
+                         deadline=started+total)
+            self.pending[sess] = state
+            self._schedule(sess, state)
+
+    def _schedule(self, sess, state):
+        if self.pending.get(sess) is not state:
             return
+        if not state['queue']:
+            self.disarm(sess)
+            return
+        when, cell, band = state['queue'].pop(0)
+        loop = asyncio.get_running_loop()
+        self.armed[sess] = loop.call_later(max(0,when-loop.time()),
+            self.spring,sess,state,cell,band)
 
     def disarm(self, sess):
-        """The leg is over or given up (server.py Session.cancel_travel)."""
-        handle = self.armed.pop(sess, None)
+        """Forget the exact old leg, including callbacks already queued to run."""
+        self.pending.pop(sess,None)
+        handle = self.armed.pop(sess,None)
         if handle is not None:
             handle.cancel()
 
-    def spring(self, sess, leg, cell, band):
-        """The timer of an armed leg: the player is on the cell now."""
-        self.armed.pop(sess, None)
+    def spring(self, sess, state, cell, band):
+        if self.pending.get(sess) is not state:
+            return
+        self.armed.pop(sess,None)
         try:
-            if sess.closed or not sess.on_map or sess.leg is not leg or not self.allowed(sess):
+            endpoint = (sess.leg is None and getattr(sess,'arrival',None) is None
+                and asyncio.get_running_loop().time() >= state['deadline']
+                and all(abs(a-b) < 1e-8 for a,b in zip(sess.current_pos(),state['endpoint'])))
+            if (not sess.on_map or not self.allowed(sess, mandatory=True)
+                    or (sess.leg is not state['leg'] and not endpoint)):
+                self.disarm(sess)
                 return
-            self.start(sess, cell, band, leg)
+            mandatory = patrol_at(*cell) is not None
+            if (self.allowed(sess, mandatory=mandatory)
+                    and tuple(map(math.floor,sess.current_pos())) == cell
+                    and self.start(sess,cell,band,state['leg']) is not None):
+                self.disarm(sess)
+                return
+            self._schedule(sess,state)
         except Exception:
-            log.exception("  !!    encounter on %s failed", cell)
+            self.disarm(sess)
+            log.exception("  !!    encounter on %s failed",cell)
 
     # --- the pack ------------------------------------------------------------
     def start(self, sess, cell, band, leg=None):
         """Waylay the player on a map cell: the pack's room, the pack on its
         nests, and the player into it over the edge he came in by."""
         import boundary_world
-        record = boundary_world.cell_row(*cell)
+        record = patrol_at(*cell)
         if record and band.types == (98,):
             return self.start_patrol(sess, cell, record, leg)
         loc_id = world.pack(*cell)
@@ -434,7 +502,11 @@ class Encounters:
                                            if c not in loc.obstacles}:
             return None  # Never fall back to an unrelated entry behind a closed face.
         pos = arrival_cell(loc, side, guards)
-        if pos is None:
+        if pos is None and patrol_at(*cell) is not None:
+            # The mandatory danger zone does not grant immunity because a
+            # long-range patrol covers the entry. Keep the actual open face.
+            pos = travel.arrival_cell(loc, side)
+        if pos is None or pos in loc.obstacles:
             return None
         # A short diagonal crossing or a delayed callback may already have
         # carried the walker out. Only this marked cell may intercept them.
@@ -445,8 +517,6 @@ class Encounters:
         if not hasattr(room, 'patrol_interceptions'):
             room.patrol_interceptions = set()
         room.patrol_interceptions.add(sess.char_id)
-        when, n = self.today.get(sess.char_id, (None, 0))
-        self.today[sess.char_id] = (day(), (n if when == day() else 0) + 1)
         sess.meet(loc.id, pos, *cell)
         return room
 

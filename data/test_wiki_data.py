@@ -74,7 +74,17 @@ class Data(unittest.TestCase):
         """A _pm/_gold copy must have been read off the (P)/(G) column."""
         for k, si in self.si.items():
             name = self.objects[int(k)][1]
-            col = si["_wiki"]["column"]
+            provenance = si["_wiki"]
+            if int(k) in (1547, 1572):
+                # Native emitter identities were restored from single-item
+                # articles, not an A/P/G table column. No other omission is legal.
+                self.assertEqual(provenance["method"], "native_identity_manual")
+                self.assertEqual(provenance["variant"], "A")
+                self.assertEqual(provenance["page"], {
+                    1547: "Излучатель (нож)", 1572: "Излучатель (Лекалка)"}[int(k)])
+                self.assertNotIn("column", provenance)
+                continue
+            col = provenance["column"]
             if name.endswith(("_pm", "_P")) and "(P)" in col.replace("Р", "P"):
                 self.assertEqual(si.get("premium"), 1, name)
             if name.endswith(("_gold", "_G", "_Gold")) and "(A)" in col.replace("А", "A"):
@@ -142,6 +152,62 @@ class Data(unittest.TestCase):
         for title, rec in self.mods["mod_pages"].items():
             for t in rec["type_ids"]:
                 self.assertIn(t, self.objects, title)
+
+    def test_emitter_grouped_numbers_survive_extraction(self):
+        """The emitter's published price/durability must not become defaults."""
+        import copy
+        import wiki_extract as extract
+
+        title = "Излучатель (Дробовик)"
+        raw = load_json(os.path.join(HERE, "wiki/pages.json"))[title]
+        tables = [extract.typed_table(t) for t in extract.parse_tables(raw["wikitext"])]
+        extract.repair_cells(title, tables)
+        profile, _ = extract.build_si(FIRE_ARM, tables, {}, {},
+                                      extract.pick_column(tables, "A"), "A", "shotgun")
+        self.assertEqual((profile["cost"], profile["max_break_abs"]), (12000, 10000))
+        self.assertEqual(self.objects[1570], (FIRE_ARM, "ufo_gun_1"))
+        stored = copy.deepcopy(self.si["1570"])
+        self.assertEqual((stored.pop("cost"), stored.pop("max_break_abs")), (12000, 10000))
+        for field in ("h_damage_min", "h_damage_max", "fire_mods", "fire_costs",
+                      "clip_size", "weight", "exchang"):
+            self.assertEqual(stored[field], profile[field], field)
+        # The agreed live range is 9 m; retain the archive's spread per metre
+        # instead of requiring its larger range-dependent target_size values.
+        self.assertEqual(profile["target_size"], [0.7, 1.0, 1.1])
+        self.assertEqual(stored["max_range"], [9, 9, 9])
+        for original_size, original_range, size, distance in zip(
+                profile["target_size"], profile["max_range"],
+                stored["target_size"], stored["max_range"]):
+            self.assertAlmostEqual(size / distance, original_size / original_range)
+
+    def test_original_emitter_pistol_has_its_own_profile(self):
+        """The old wiki image must not resolve to an unrelated level-7 gun."""
+        import wiki_extract as extract
+        import wiki_links as linker
+
+        title = "Излучатель пистолет"
+        cat = linker.Catalogue(self.objects)
+        found = linker.link_manual(cat, title)
+        self.assertEqual([i for link in found for i in link["type_ids"]], [1569])
+        self.assertEqual(self.links["by_type"]["1569"], [title])
+        self.assertEqual(self.objects[1569], (FIRE_ARM, "ufo_gun_0"))
+        self.assertNotIn(title, self.links["by_type"].get("6023", []))
+        self.assertNotIn(title, self.links["by_type"].get("6214", []))
+        profile = self.si["1569"]
+        self.assertEqual((profile["h_damage_min"], profile["h_damage_max"]),
+                         ([200, 0, 0], [600, 0, 0]))
+        self.assertEqual((profile["fire_mods"], profile["fire_costs"], profile["clip_size"]),
+                         ([1, 0, 0], [11, 0, 0], 10))
+        self.assertEqual((profile["cost"], profile["max_break_abs"], profile["weight"]),
+                         (12000, 10000, 1531))
+        self.assertEqual(profile["ammo_calibre"], "Блок питания ЭК")
+        self.assertEqual((profile["need_skills_m"], profile["need_skills"], profile["exchang"]),
+                         (2, [7], 0))
+        page = load_json(os.path.join(HERE, "wiki/pages.json"))[title]
+        tables = [extract.typed_table(t) for t in extract.parse_tables(page["wikitext"])]
+        actual, _ = extract.build_si(FIRE_ARM, tables, {}, {},
+                                     extract.pick_column(tables, "A"), "A", "pistols")
+        self.assertEqual({k: profile[k] for k in actual}, actual)
 
 
 if __name__ == "__main__":

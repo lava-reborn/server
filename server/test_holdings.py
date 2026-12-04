@@ -649,7 +649,8 @@ async def main():
 
     NOW[0] = at(18, 59, day=40)
     rc.keep_hours()
-    shut_id = box()
+    order("hold", clan=wolves, site="wh_sever")
+    check("18:59: the money box itself is absent", [n for n in room.npcs.values() if n.type_id == BOX], [])
     for s in everybody:
         take(s)
     check("18:59: the box's row is nobody's, the holders' neither",
@@ -657,12 +658,10 @@ async def main():
     NOW[0] = at(19, 0, day=40)
     rc.keep_hours()
     open_id = box()
-    seen = [p for n, p in take(alice) if n == "lch"
-            and (p.get("lostUser") in (shut_id, open_id) or p.get("newUser") in (shut_id, open_id))]
-    check("19:00: the window opens, and the box is shown under a new id, so the client"
-          " asks its rows again", (open_id != shut_id, seen),
-          (True, [{"lostUser": shut_id}, {"newUser": open_id, "pos": room.npcs[open_id].cell,
-                                          "rtype": room.npcs[open_id].root}]))
+    seen = [p for n, p in take(alice) if n == "lch" and p.get("newUser") == open_id]
+    check("19:00: the money box appears once through the native NPC lifecycle", seen,
+          [{"newUser": open_id, "pos": room.npcs[open_id].cell,
+            "rtype": room.npcs[open_id].root}])
     NOW[0] = at(19, 30, day=40)
     check("retired personal payout is hidden even from the current holder",
           [s.quest_available(BOX_ROW) for s in (alice, bob, carl)], [False] * 3)
@@ -699,8 +698,8 @@ async def main():
     NOW[0] = at(20, 0, day=40)
     before_id = box()
     rc.keep_hours()
-    check("20:00 still refreshes the box at the end of its reward window",
-          box() != before_id, True)
+    check("20:00 removes the money box at the end of its reward window",
+          before_id not in room.npcs and not any(n.type_id == BOX for n in room.npcs.values()), True)
     check("the day turns at 00:00 UTC, three in the morning in Moscow",
           (server.Session.day_start(at(2, 59, day=41)), server.Session.day_start(at(3, day=41)),
            datetime.fromtimestamp(at(3, day=41), timezone.utc).hour),
@@ -744,7 +743,7 @@ async def main():
           ("склад «Северный склад Вади-Хальфы» уже не за кланом «Шакалы»", 0))
     check("a site that is not: said so, with the ones there are",
           order("hold", clan=wolves, site="склад"),
-          "склада «склад» нет (есть: base_ah, base_dn, wh_ah_center, wh_dn_sever, wh_dn_ug, wh_dn_vostok,"
+          "склада «склад» нет (есть: base_ah, base_dn, base_halfa, wh_ah_center, wh_dn_sever, wh_dn_ug, wh_dn_vostok,"
           " wh_sever, wh_ug, wh_vostok)")
 
     # --- a disband ------------------------------------------------------------------------------
@@ -775,7 +774,7 @@ async def main():
     code, out = tool("clan-hold", "Шакалы", "--wait", "0.5")
     check("tool: clan-hold without --site is refused, nothing queued",
           (code, list(STORE.admin_pending())),
-          ("clan-hold needs --site, one of: base_ah, base_dn, wh_ah_center, wh_dn_sever, wh_dn_ug, wh_dn_vostok,"
+          ("clan-hold needs --site, one of: base_ah, base_dn, base_halfa, wh_ah_center, wh_dn_sever, wh_dn_ug, wh_dn_vostok,"
            " wh_sever, wh_ug, wh_vostok", []))
     code, out = tool("clan-hold", "Шакалы", "--site", "wh_sever", "--wait", "0.5")
     pending = [json.loads(r["args_json"]) for r in STORE.admin_pending()]
@@ -791,7 +790,7 @@ async def main():
           [("admin", None, jackals), ("admin", jackals, wolves)])
 
     # --- Абу-Хамед's Центр (128): a box of a quarter of an hour ----------------------------------
-    # The one site whose box keeps a window of its own, wh_box_ah, the label's
+    # Abu-Hamed keeps wh_box_ah; Dongola now has its own 15-minute wh_box_dn. The label's
     # «Дележ добычи с 19:00 до 19:15» (L327), a quarter of wh_box's hour: taken
     # by the kill of its master at 20:00 by two members of level 17, its box
     # paid 19:00-19:15 and not at 19:20, when the Северный склад's still pays.
@@ -943,7 +942,8 @@ async def main():
     # its native quest transaction in this PG-capable suite as well as the
     # isolated SQLite race/unit cases of test_laborant.
     lab_now = [time.time()]
-    with patch.object(time, "time", lambda: lab_now[0]):
+    with patch.object(time, "time", lambda: lab_now[0]), \
+            patch.object(bosses, "clock", lambda: lab_now[0]):
         STORE.holding_set("wh_ah_center", wolves, "admin")
         into(payer, quests.LABORANT_LOC)
         lab_room = payer.room
@@ -973,18 +973,25 @@ async def main():
         finally:
             STORE.finish_quest = finish
         check("native laboratory failed history rolls back its CAS, inputs and output together",
-              (acks(take(payer)), quests.laborant_available(STORE, payer.day_start()),
+              (acks(take(payer)), quests.laborant_available(STORE, quests.laborant_cycle()),
                payer.inv.bag_pieces(), STORE.quest(lab_qid) is not None, lab_id()),
               ([1], True, before_lab, True, first_lab))
         run(payer, "q_co;q_id=%d;mob=%d;" % (lab_qid, first_lab))
         paid = acks(take(payer))
         run(payer, "q_co;q_id=%d;mob=%d;" % (lab_qid, first_lab))
         check("native laboratory retry, replay and same-day CAS create only one output",
-              (paid, acks(take(payer)), STORE.boss_claim(quests.LABORANT_SPOT, payer.day_start()),
+              (paid, acks(take(payer)), STORE.boss_claim(quests.LABORANT_SPOT, quests.laborant_cycle()),
                payer.inv.bag_pieces().get(3735, 0) - before_lab.get(3735, 0),
                any(npc.type_id == quests.LABORANT_NPC for npc in lab_room.npcs.values())),
               ([0], [server.RES_NO_SUCH], False, 1, False))
-        lab_now[0] = payer.day_start() + 86400
+        lab_now[0] = quests.laborant_cycle() + 86400
+        events.keep(lab_rc)
+        check("native laboratory stays hidden at 20:00 until a new warehouse capture",
+              (any(npc.type_id == quests.LABORANT_NPC for npc in lab_room.npcs.values()),
+               payer.quest_available(quests.get(18307))), (False, False))
+        holdings.reset_warehouses(STORE)
+        STORE.holding_capture('wh_ah_center', wolves, quests.laborant_cycle(),
+                              payer.char_id, lab_now[0] + 1)
         second_qid = experiment(18307)
         second_lab = lab_id()
         before_next = payer.inv.bag_pieces().get(3738, 0)
@@ -996,7 +1003,7 @@ async def main():
                payer.inv.bag_pieces().get(3738, 0) - before_next,
                STORE.boss_kills([quests.LABORANT_SPOT])),
               ([0], [server.RES_NO_SUCH], True, 1,
-               {quests.LABORANT_SPOT: float(payer.day_start())}))
+               {quests.LABORANT_SPOT: float(quests.laborant_cycle())}))
 
     check("no clan command was answered twice", CLANS.double_acks, [])
     for s in list(server.SESSIONS):

@@ -646,7 +646,7 @@ async def _rooms():
               " warehouses' three money boxes by their share-out's (wh_box, server/"
               "holdings.py): nobody in the blocks (Томас's way and the medics' rows are no"
               " window's); since 2026-10-13 Донгола's the same: Нур-ад-Дин and its two"
-              " guards by its gates' window, its three boxes by wh_box; since 2026-10-14"
+              " guards by its gates' window, its three boxes by wh_box_dn; since 2026-10-14"
               " Абу-Хамед's: Веласкес and its two guards by its gates' window, the box of"
               " the Центр by its own quarter of an hour, wh_box_ah; the two restored"
               " clan-base flags keep their separate payment window",
@@ -654,8 +654,8 @@ async def _rooms():
               {HASSIR: ["prison_wh_gates"], WEST_GUARD: ["prison_wh_gates"],
                SOUTH_GUARD: ["prison_wh_gates"], 6824: ["wh_box"], 6825: ["wh_box"],
                6826: ["wh_box"], 156: ["prison_dn_gates"], 1792: ["prison_dn_gates"],
-               1795: ["prison_dn_gates"], 6827: ["wh_box"], 6828: ["wh_box"],
-               6829: ["wh_box"], 740: ["prison_ah_gates"], 1793: ["prison_ah_gates"],
+               1795: ["prison_dn_gates"], 6827: ["wh_box_dn"], 6828: ["wh_box_dn"],
+               6829: ["wh_box_dn"], 740: ["prison_ah_gates"], 1793: ["prison_ah_gates"],
                1796: ["prison_ah_gates"], 6830: ["wh_box_ah"],
                4427: ["clan_base_payment"], 4428: ["clan_base_payment"]})
     finally:

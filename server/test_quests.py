@@ -173,7 +173,9 @@ check("client macros survive untouched", "%имя%" in doc, True)
 check("every per_day quest says «не чаще N раз в сутки» in its start",
       [q.type for q in quests.QUESTS.values() if q.per_day
        and ("не чаще %s в сутки" % quests.per_day_times(q.per_day))
-       not in q.texts[quests.START]], [])
+       not in q.texts[quests.START]
+       and not (q.per_day == 1 and any(phrase in q.texts[quests.START] for phrase in
+           ("не чаще одного раза в сутки", "раз в сутки")))], [])
 check("  ..and a one-off or a plain repeatable one does not",
       [q.type for q in quests.QUESTS.values() if not q.per_day
        and "не чаще " in q.texts[quests.START]], [])

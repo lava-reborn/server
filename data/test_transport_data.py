@@ -99,10 +99,10 @@ def main():
 
     assert (types[4]["cost"],types[4]["g_cost"],types[4]["required_status"]) == (0,70,0)
     assert (types[5]["cost"],types[5]["g_cost"],types[5]["required_status"]) == (0,90,0)
-    for offer, base, cost, status in ((17,4,22500,1),(18,5,35000,2)):
+    for offer, base, cost, status in ((17,4,45000,1),(18,5,75000,2),(19,3,35000,0)):
         rec = transport.get(offer)
         assert (rec["base_type"],rec["cost"],rec["g_cost"],rec["required_status"]) == (base,cost,0,status)
-        # Status rentals have their own discounted afro price, not a conversion.
+        # Afro offers have explicit prices, independent of gold conversion.
         assert transport.price(offer, 3) == (3 * cost, 0)
         assert transport.si_frame(offer)["premium"] == status
         assert names.known(transport.NAME_ID_OFFSET + offer)
@@ -116,7 +116,7 @@ def main():
             assert base in expected, (npc,vehicle)
             assert transport.si_frame(vehicle)["res"] == expected[base][1], (npc,vehicle)
             assert transport.get(vehicle)["name"].split(" (")[0].split("$")[0] == expected[base][0], (npc,vehicle)
-        for base, offer in ((4,17),(5,18)):
+        for base, offer in ((4,17),(5,18),(3,19)):
             assert (base in transport.offered_by(npc)) == (offer in transport.offered_by(npc))
     print("all %d lessor types checked, including fallback/clan lists" % len(lessors_all))
 

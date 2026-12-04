@@ -409,6 +409,12 @@ def entity(eid):
 
 # Every creature the client was shown on the way: type -> the place first seen.
 SEEN = {}
+SHOWN_NAMES = {}
+
+
+def creature_type(params):
+    # Location captions are text IDs, while res remains the native creature.
+    return params["name"] if params["name"] in MT else params["res"]
 
 
 def inhabitants(frames, where=None):
@@ -417,7 +423,9 @@ def inhabitants(frames, where=None):
     out = {}
     for n, p in frames:
         if n.startswith("userInfo") and n != "userInfo_Player" and "name" in p:
-            out.setdefault(p["name"], []).append(p["id"])
+            kind = creature_type(p)
+            out.setdefault(kind, []).append(p["id"])
+            SHOWN_NAMES.setdefault(kind, set()).add(p["name"])
     for t in out:
         SEEN.setdefault(t, where)
     return out
@@ -428,14 +436,16 @@ def infos(frames):
     out = {}
     for n, p in frames:
         if n.startswith("userInfo") and n != "userInfo_Player" and "name" in p:
-            out.setdefault(p["name"], (n, p))
+            out.setdefault(creature_type(p), (n, p))
     return out
 
 
 def internal(here):
     """The types of an arrival shown by no name the client has, or by their
     mobs.xml one."""
-    return sorted(t for t in here if not names.known(t) or names.ALL.get(t) == MT[t][1])
+    return sorted(t for t in here if t not in MT or any(
+        not names.known(sid) or names.ALL.get(sid) == MT[t][1]
+        for sid in SHOWN_NAMES.get(t, {t})))
 
 
 def arrive(c):
@@ -1205,8 +1215,7 @@ finally:
     LOG_NOON = SRV.stop()
 
 # --- names along the whole path -----------------------------------------------------------
-shown = {t: (MT.get(t, ("", "?"))[1], where) for t, where in SEEN.items()
-         if names.ALL.get(t) in (None, MT.get(t, ("", None))[1])}
+shown = {t: (MT.get(t, ("", "?"))[1], SEEN[t]) for t in internal(SEEN)}
 check("nobody along the whole path stands by his mobs.xml name (%d types seen), the remainder"
       " data/orig_names_manual.json lists under \"none\" included (%d types, none of them"
       " standing in Донгола)" % (len(SEEN), len(REMAINDER)), sorted(shown), [])

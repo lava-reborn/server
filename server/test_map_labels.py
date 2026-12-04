@@ -28,20 +28,25 @@ SPECIALISTS = {(5857, 1929): 'Плантация Эдем<br>Сортировщ�
 COMPATIBILITY = OLD_COMPATIBILITY | {
     (*cell, 'Плантация Эдем<br>Сортировщик бананов') for cell in SPECIALISTS}
 with open(os.path.join(os.path.dirname(HERE),'data','map_labels.json'),encoding='utf-8') as _fh:
-    _WITHDRAWN = [r for r in json.load(_fh)['labels'] if 'withdrawn_coastal_location' in r]
+    _ROWS = json.load(_fh)['labels']
+    _WITHDRAWN = [r for r in _ROWS if 'withdrawn_coastal_location' in r]
+DONGOLA_COMPATIBILITY = {(r['x'],r['y'],r['was']) for r in _ROWS
+                         if r.get('dongola_reward_compatibility')}
 COAST_COMPATIBILITY = {(r['x'],r['y'],r['was']) for r in _WITHDRAWN}
-COMPATIBILITY |= COAST_COMPATIBILITY
+COMPATIBILITY |= COAST_COMPATIBILITY | DONGOLA_COMPATIBILITY
 check("the six Eden compatibility rules hide only exact obsolete overlay rows",
       {(x, y, was) for x, y, was, new in edits
        if was is not None and was.startswith('Плантация Эдем<br>Сортировщик') and new is None},
       OLD_COMPATIBILITY)
 check("the three exact generic overlay labels become specialist names on the current cells",
       {(x, y): new for x, y, was, new in edits
-       if (x, y, was) in COMPATIBILITY and new is not None}, SPECIALISTS)
+       if (x, y, was) in COMPATIBILITY and new is not None
+       and (x, y) in SPECIALISTS}, SPECIALISTS)
 
 WAREHOUSE_LEVELS = {(5998, 1697): 8, (6002, 1738): 8, (5957, 1743): 12,
                     (5913, 1976): 12, (5931, 2031): 16, (5883, 2060): 16,
                     (6183, 1976): 17}
+DONGOLA_WAREHOUSES = {(5913, 1976), (5931, 2031), (5883, 2060)}
 PRISONS = {(5985, 1744): "Тюрьма Вади-Хальфы", (5903, 1996): "Тюрьма Донголы",
            (6193, 1966): "Тюрьма Абу-Хамеда"}
 PRISON_LEVELS = {(5985, 1744): (8, 12), (5903, 1996): (13, 15),
@@ -60,6 +65,8 @@ def prison_wording(text, cell):
 
 def warehouse_wording(text, cell):
     old_level = 19 if cell == (6183, 1976) else WAREHOUSE_LEVELS[cell]
+    if cell in DONGOLA_WAREHOUSES:
+        text = text.replace("Дележ добычи с 19:00 до 20:00", "Дележ добычи с 19:00 до 19:15")
     return text.replace("игроками %d уровня" % old_level,
                         "игроками %d+ уровня" % WAREHOUSE_LEVELS[cell])
 
@@ -463,9 +470,11 @@ check("  ..(the helper says the old three windows as they were written)",
       windows_said([840, 1080, 1320], 60), "с 14:00 до 15:00, с 18:00 до 19:00 и с 22:00 до 23:00")
 check("the seven warehouses' names say the master's one window, the default's",
       say(WAREHOUSES, MASTER_SAYS), one_each(WAREHOUSES))
-check("warehouse labels change only minimum-level wording, not hours or other conditions",
+check("warehouse labels change only minimum-level wording and Dongola reward cutoff",
       ({c: texts_at(out, *c) for c in WAREHOUSES},
-       sorted((e["x"], e["y"]) for e in LABELS if (e["x"], e["y"]) in WAREHOUSES)),
+       sorted((e["x"], e["y"]) for e in LABELS
+              if (e["x"], e["y"]) in WAREHOUSES
+              and not e.get("dongola_reward_compatibility"))),
       ({c: [warehouse_wording(t, c) for t in texts_at(raw, *c)] for c in WAREHOUSES},
        sorted(WAREHOUSE_LEVELS)))
 check("  ..and none of them names the bosses' hours any more",
@@ -475,6 +484,22 @@ check("  ..and Вади-Хальфа's three still share the box from 19:00 to 2
       (say(HALFA_WAREHOUSES, "Дележ добычи с 19:00 до 20:00"),
        WINDOWS["wh_box"]["daily"], WINDOWS["wh_box"]["minutes"]),
       (one_each(HALFA_WAREHOUSES), ["19:00"], 60))
+
+check("Dongola's three boxes share only the first 15 minutes, matching Abu-Hamed",
+      (say(sorted(DONGOLA_WAREHOUSES), "Дележ добычи с 19:00 до 19:15"),
+       WINDOWS["wh_box_dn"]["daily"], WINDOWS["wh_box_dn"]["minutes"],
+       WINDOWS["wh_box_ah"]["daily"], WINDOWS["wh_box_ah"]["minutes"]),
+      (one_each(sorted(DONGOLA_WAREHOUSES)), ["19:00"], 15, ["19:00"], 15))
+
+# Previously installed clients already have the minimum-level wording.
+prior_dongola = out
+for cell in sorted(DONGOLA_WAREHOUSES):
+    current = texts_at(out, *cell)[0]
+    prior = current.replace("Дележ добычи с 19:00 до 19:15", "Дележ добычи с 19:00 до 20:00")
+    prior_dongola = prior_dongola.replace(M.escape(current).encode(), M.escape(prior).encode(), 1)
+check("previously patched Dongola labels update in place without duplicate rows",
+      (M.apply(prior_dongola), {(x, y) for x, y, _ in DONGOLA_COMPATIBILITY}),
+      ((out, 3), DONGOLA_WAREHOUSES))
 
 # Left as the original's (UNDONE «подписи-без-механики»): the prisons keep
 # their own window (data/schedule.json prison_wh); the МКС helicopter has no
@@ -500,11 +525,11 @@ def rows_bytes(doc, cell):
     return out_
 
 
-check("other timed names are the retained original places plus the two restored weekly bases",
+check("other timed names are the retained original places plus the three restored weekly bases",
       sorted({(x, y) for x, y, t in rows_of(out, EVERYWHERE) if TIMED.search(t)}
              - set(CLOCK_CELLS) - set(WAREHOUSES)),
-      sorted(set(ORIGINAL) | set(PRISONS) | {(5926, 2068), (6083, 1957)}))
-check("  ..warehouse bytes change only the agreed minimum-level wording",
+      sorted(set(ORIGINAL) | set(PRISONS) | {(5926, 2068), (6083, 1957), (6041, 1764)}))
+check("  ..warehouse bytes change only agreed levels and Dongola reward cutoff",
       [rows_bytes(out, c) for c in WAREHOUSES],
       [[warehouse_wording(r.decode('utf-8'), c).encode('utf-8')
         for r in rows_bytes(raw, c)] for c in WAREHOUSES])

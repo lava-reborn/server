@@ -111,14 +111,15 @@ class Client:
         self.sock = connect(PORT, srv, log)
         clients.append(self)
         self.buf = b""
+        self.feature = feature
         self.send("hello;minor=2;major=0;" + ("online=%d;" % level if feature else ""))
         self.send(command(login))
-        self.frames()
+        self.frames(5, until="accountInfo")
 
     def send(self, text):
         self.sock.sendall(text.encode("utf-8") + b"\0")
 
-    def frames(self, seconds=0.25):
+    def frames(self, seconds=0.25, *, until=None):
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             self.sock.settimeout(max(0.001, end - time.monotonic()))
@@ -129,6 +130,13 @@ class Client:
             if not data:
                 break
             self.buf += data
+            # Completion is a protocol frame, not a quarter-second sleep.
+            # Keep every complete frame in wire order, including ones from
+            # the same TCP read after the terminator. The deadline stays bounded.
+            if until is not None and any(
+                    part.startswith((until + ";").encode("utf-8"))
+                    for part in self.buf.split(b"\0")[:-1]):
+                break
         parts = self.buf.split(b"\0")
         self.buf = parts.pop()
         return [decode(p.decode("utf-8")) for p in parts if p]
@@ -136,11 +144,14 @@ class Client:
     def enter(self, name=None):
         if name:
             self.send("newPers;res=1;sex=0;name=@%s@;" % name)
-            self.frames()
+            self.frames(5, until="cmdAck")
             self.send("actPlayer;")
         else:
             self.send("selPers;num=0;")
-        result = self.frames()
+        result = self.frames(5, until="lcall")
+        expected = (["cmdAck"] if name else []) + (["online"] if self.feature else []) + ["lcall"]
+        check("activation replies finish in wire order (%s)" % (name or "selected"),
+              [kind for kind, _ in result], expected)
         self.send("lenter;accept=1;")
         self.frames()
         return result

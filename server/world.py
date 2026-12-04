@@ -99,8 +99,9 @@ def entity_root(type_id, root):
     # original Trader class must not expose an unrelated shop or repair tab.
     if type_id in INACTIVE_SET_EXCHANGERS or type_id in (688, 689):
         return COMMONER
-    # Alma's unused upgrade service now offers the approved golden gifts.
-    return TRADER if type_id in TROPHY_REGISTRARS or type_id == 1797 else root
+    # Alma offers golden gifts; Technomaster sells emitter batteries in the
+    # native shop. A Commoner has no Trader.loadSellList in the client.
+    return TRADER if type_id in TROPHY_REGISTRARS or type_id in (1797, 646) else root
 
 
 def _read(path):
@@ -493,6 +494,8 @@ class Location:
         if loc_id == 161 and self.fn == "DN_mine_entrance3":
             self.spawns = [(cell, 406 if type_id == 312 else type_id)
                            for cell, type_id in self.spawns]
+        import ufo_patrols
+        ufo_patrols.populate(self)
 
     def _cell(self, chunk):
         gx, gy = int(chunk[0:2], 16), int(chunk[2:4], 16)
@@ -1124,6 +1127,10 @@ def belongs_here(type_id, name, root, war, loc_id=None):
     data/schedule.json stands in and sends away itself, or keeps out for
     good (events.owns): not the room's.
     """
+    # The owner confirms an empty public tomb without an active combat
+    # quest. Guarded encounters require a separate explicit activation.
+    if loc_id == 716 and root == MOB:
+        return False
     if retired_creature(type_id):
         return False
     import events                   # late: it imports this module

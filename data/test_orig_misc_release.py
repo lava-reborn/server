@@ -93,6 +93,15 @@ class ReleaseTexts(unittest.TestCase):
             rows += json.loads(path.read_text(encoding="utf-8"))["quests"]
         self.assertEqual(builder.build_quests(texts, rows)[0], self.originals)
 
+    def test_reviewed_live_narratives_keep_archive_and_reject_further_edits(self):
+        for quest_type, key in builder.REVIEWED_LIVE_TEXTS:
+            with self.subTest(quest=quest_type, field=key):
+                self.assertEqual(self.build(quest_type), self.originals[str(quest_type)])
+                changed = copy.deepcopy(self.rows[quest_type])
+                changed[key] += " Несогласованная награда 10 голд."
+                with self.assertRaises(SystemExit):
+                    self.build(quest_type, changed)
+
     def test_prison_reward_starts_preserve_original_archive(self):
         for quest_type, old, new in (
                 (167, '<b>2 талона</b>', '<b>1 талон</b>'),

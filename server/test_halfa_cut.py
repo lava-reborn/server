@@ -645,9 +645,9 @@ try:
     # the quests
     FSC_WORDS = re.compile(r"ФСЦ|ЦСЦ|Фонд\w* спасения|аэроплощадк|аэродром|авиабаз|НИЛ-?\d|"
                            r"вертол[её]т", re.IGNORECASE)
-    check("no quest anybody gives or takes speaks of the ФСЦ, its airfield or a base НИЛ",
+    check("only the restored bar residence descriptions refer to the former ФСЦ",
           sorted(t for t, q in quests.QUESTS.items()
-                 if (q.give or q.take) and any(s and FSC_WORDS.search(s) for s in q.texts)), [])
+                 if (q.give or q.take) and any(s and FSC_WORDS.search(s) for s in q.texts)), [18404, 18405])
     check("  ..the words the map had for them, as this test looks for them",
           [bool(FSC_WORDS.search(w)) for w in ("Аэроплощадка ФСЦ", "База ФСЦ \"НИЛ-1\"")],
           [True, True])

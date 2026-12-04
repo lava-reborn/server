@@ -1,0 +1,365 @@
+"""Bounded native camel spit: same-group targets, actual movement and action gates.
+
+Scene placement, money and victories are not benchmarked here. We create a real
+persisted caravan and use actual Fighters/SQLite, with a clear 20x20 geometry and
+controlled hit/interval endpoints to check safety rather than farm difficulty.
+"""
+import asyncio
+import random
+from types import SimpleNamespace as NS
+import unittest
+from unittest.mock import patch
+
+import camel_spit
+import caravans
+import combat
+import inventory
+import mobs
+import movement
+import rooms
+import world
+from test_caravans import Session, CountRandom, CELL, MARKS
+from test_release_battle import BattleFixes
+from testkit import run_cases, attack_fixture, healing_fixture
+
+
+class FixedRandom:
+    def __init__(self, interval=5., duration=3., hit=True):
+        self.interval, self.duration, self.hit = interval, duration, hit
+    def uniform(self, low, high):
+        return self.interval if (low, high) == camel_spit.INTERVAL else self.duration
+    def random(self):
+        return 0. if self.hit else .999999
+
+
+class CamelSpit(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.fixture = BattleFixes()
+        await self.fixture.asyncSetUp()
+        self.store = self.fixture.store
+        self.s = self.fixture.players[0]
+        self.s.room.leave(self.s)
+        self.catalogue = rooms.Rooms(world.mob_types())
+        self.manager = caravans.Caravans(self.catalogue, self.store, marks=MARKS,
+            placement_rng=CountRandom(2), clock=lambda: 1700000000.)
+        self.room = self.manager.start(Session(self.manager), CELL)
+        self.assertIsNotNone(self.room)
+        self.rc = combat.room_combat(self.room, self.store)
+        self.room.loc = NS(id=self.room.loc.id, title='Clear fixture', width=20, height=20, obstacles=set(),
+                           pvp=True, war=True, ours=False)
+        self.s.loc, self.s.room, self.s.pos = self.room.loc, self.room, 101
+        self.room.players[self.s] = True
+        self.s.on_map = False
+        self.rc._arm = lambda: None
+        self.rc.keep_hours = lambda: None
+        self.clock = movement.get(self.room)
+        self.clock.schedule = lambda: None
+        self.camels = sorted((m for m in self.rc.mobs.values() if m.caravan_camel), key=lambda m:m.eid)
+        self.assertEqual(len(self.camels), 2)
+        for index, camel in enumerate(self.camels):
+            camel.cell = camel.home = 100 + 2 * index
+            camel.spit_target = self.s.combat
+        self.t = 100.
+        self.loop = asyncio.get_running_loop()
+        self.enterContext(patch.object(self.loop, 'time', side_effect=lambda:self.t))
+        self.rng = FixedRandom()
+        self.enterContext(patch.object(combat, 'RNG', self.rng))
+        self.s.writer.frames.clear()
+
+    async def asyncTearDown(self):
+        for room in self.catalogue.rooms.values():
+            if room.combat is not None and room.combat.timer:
+                room.combat.timer.cancel()
+            motion = getattr(room, 'motion', None)
+            if motion is not None and motion.timer:
+                motion.timer.cancel()
+        await self.fixture.asyncTearDown()
+
+    def hits(self):
+        return [p for c,p in self.s.writer.frames if c=='caHit']
+
+    def replenish(self):
+        ch = self.s.character()
+        ch.hp, ch.sp = ch.hp_max, ch.sp_max
+
+    def spit(self, camel=None):
+        camel = camel or self.camels[0]
+        self.replenish()
+        camel.spit_next_at = self.t
+        camel.think(self.rc, self.t)
+
+    async def test_native_damage_before_armour_and_animal_frames_no_firearm(self):
+        camel, target = self.camels[0], self.s.combat
+        self.replenish()
+        expected = combat.battle_balance.split(camel,target,30,1,False,target.sp_now(),ordinary=False)
+        camel.think(self.rc, self.t)
+        self.assertEqual(self.hits(), [])
+        self.assertEqual(camel.spit_next_at,105.)
+        self.t=105.;self.spit(camel)
+        hit=self.hits()[-1]
+        self.assertEqual((hit['dmg'],hit['sdmg'],hit['crit']),(*expected,0))
+        self.assertEqual(target.immobile_until,108.)
+        self.assertTrue(target.immobilized())
+        self.assertEqual([c for c,p in self.s.writer.frames if c.startswith('fa')],[])
+        self.assertIsNone(camel.weapon_oid())
+        self.assertEqual(sum(c=='userMsg' for c,p in self.s.writer.frames),1)
+
+    async def test_two_camels_200_bounded_cycles_never_permanent_or_extended(self):
+        target=self.s.combat
+        for interval,duration in ((5.,3.),(5.,5.),(10.,3.),(10.,5.)):
+            self.rng.interval,self.rng.duration=interval,duration
+            target.immobile_until=target.camel_spit_next_at=0.
+            previous=None
+            for cycle in range(50):
+                self.t+=11.
+                for camel in self.camels:camel.spit_next_at=self.t
+                before=len(self.hits())
+                self.spit(self.camels[0])
+                until=target.immobile_until
+                self.assertEqual(until,self.t+duration)
+                self.spit(self.camels[1])
+                self.assertEqual(len(self.hits()),before+1)
+                self.assertEqual(target.immobile_until,until)
+                due=target.camel_spit_next_at
+                self.assertGreaterEqual(due,until+1.)
+                # The shared clock retains a whole second of allowed walking,
+                # even if both camels are ready at the earliest tick.
+                self.t=until+.5
+                self.assertFalse(target.immobilized())
+                self.spit(self.camels[1])
+                self.assertEqual(len(self.hits()),before+1)
+                self.t=due-1e-5
+                self.spit(self.camels[1])
+                self.assertEqual(len(self.hits()),before+1)
+                self.t=due
+                self.spit(self.camels[1])
+                self.assertEqual(len(self.hits()),before+2)
+                self.assertEqual(target.immobile_until,self.t+duration)
+                self.assertGreaterEqual(self.t-until,1.)
+                previous=self.t
+
+    async def test_active_effect_cannot_be_extended_or_cancel_pending_actions(self):
+        target=self.s.combat
+        pending=self.loop.call_later(50,lambda:None)
+        target.aim=target.healing=target.reloading=pending
+        target.healing_peace=False
+        target.action_revision=71
+        self.assertTrue(camel_spit.immobilize(target,5.,self.t))
+        self.assertFalse(camel_spit.immobilize(target,5.,self.t+4.))
+        self.assertEqual(target.immobile_until,105.)
+        self.assertFalse(pending.cancelled())
+        self.assertIs(target.healing,pending)
+        self.assertEqual(target.action_revision,71)
+        self.assertEqual(target.recovery_until,0.)
+        self.spit()
+        self.assertEqual(self.hits(),[])
+
+    async def test_outside_range_wall_dead_departed_and_foreign_generation_refused(self):
+        camel=self.camels[0]
+        for seat_cell,obstacles in ((106,set()),(104,{102})):
+            self.s.pos=seat_cell;self.room.loc.obstacles=obstacles
+            self.spit(camel)
+            self.assertEqual(self.hits(),[])
+        self.room.loc.obstacles=set();self.s.pos=101
+        self.s.combat.dead=True;self.spit(camel);self.assertEqual(self.hits(),[])
+        self.s.combat.dead=False
+        self.room.players.pop(self.s);self.spit(camel);self.assertEqual(self.hits(),[])
+        self.room.players[self.s]=True
+        original=camel.caravan_generation;camel.caravan_generation='stale'
+        self.spit(camel);self.assertEqual(self.hits(),[])
+        camel.caravan_generation=original;self.spit(camel);self.assertEqual(len(self.hits()),1)
+
+    async def test_only_own_active_group_target_and_guard_fallback(self):
+        camel,other=self.camels
+        for member in self.rc.mobs.values():member.target=None
+        camel.spit_target=None
+        other.spit_target=self.s.combat
+        foreign_guard=next(m for m in self.manager.group_members(self.rc,other) if not m.caravan_camel)
+        foreign_guard.target=self.s.combat
+        self.assertIsNone(camel_spit.target_for(self.rc,camel))
+        own_guard=next(m for m in self.manager.group_members(self.rc,camel) if not m.caravan_camel)
+        own_guard.target=self.s.combat
+        self.assertIs(camel_spit.target_for(self.rc,camel),self.s.combat)
+
+    async def test_hit_freezes_completed_prefix_and_preserves_heal_fifo(self):
+        self.s.pos=101
+        self.s.move_in_location(dict(path=[101,121,141,161]))
+        self.t+=.25
+        pending=self.loop.call_later(50,lambda:None)
+        self.s.combat.healing=pending;self.s.combat.healing_peace=False
+        self.s.combat.action_revision=17
+        self.s.writer.frames.clear()
+        before=self.s.combat.ap
+        self.spit()
+        self.assertEqual(self.s.pos,121)
+        self.assertIsNone(self.s.walk)
+        self.assertNotIn(id(self.s),self.clock.walks)
+        self.assertFalse(pending.cancelled())
+        self.assertIs(self.s.combat.healing,pending)
+        self.assertEqual(self.s.combat.action_revision,17)
+        owner_stops=[p for c,p in self.s.writer.frames if c=='actionCancel' and p.get('pos')==121]
+        self.assertEqual(owner_stops,[dict(pos=121,moving=1)])
+        self.assertFalse(any(c in ('cmdAck','breakMv') for c,p in self.s.writer.frames))
+        self.assertLessEqual(before-self.s.combat.ap,1)
+        self.t+=.5
+        self.assertEqual(self.s.live_cell(),121)
+        self.s.writer.frames.clear()
+        self.s.move_in_location(dict(path=[121,141]))
+        self.assertEqual([(c,p) for c,p in self.s.writer.frames if c in ('cmdAck','breakMv')],
+                         [('breakMv',dict(id=0,pos=121))])
+        self.assertIs(self.s.combat.healing,pending)
+
+    async def test_movement_resumes_at_deadline_while_no_global_action_recovery(self):
+        target=self.s.combat
+        camel_spit.immobilize(target,3,self.t)
+        self.t=103.-1e-5
+        self.s.move_in_location(dict(path=[101,121]))
+        self.assertIsNone(self.s.walk)
+        self.assertEqual(target.recovery_until,0.)
+        self.t=103.
+        self.s.move_in_location(dict(path=[101,121]))
+        self.assertIsNotNone(self.s.walk)
+        self.assertEqual([p['res'] for c,p in self.s.writer.frames if c=='cmdAck'],[0])
+
+    async def test_attacks_and_heal_still_accepted_under_immobilisation(self):
+        for type_id,kind in ((25566,'aim'),(6241,'strike')):
+            f,ch,room,used,events,row=attack_fixture(type_id)
+            f.immobile_until=self.t+5
+            combat.Fighter.use_fire(f,dict(obj='weapon',target='000000001'))
+            self.assertIsNotNone(getattr(f,kind))
+            combat.Fighter.cancel_pending(f)
+        f,ch,room,used=healing_fixture(6055)
+        f.immobile_until=self.t+5
+        combat.Fighter.use_heal(f,dict(obj='1'),inventory.USE_IDLE)
+        self.assertIsNotNone(f.healing)
+        combat.Fighter.cancel_pending(f)
+
+    async def test_immobilisation_does_not_change_native_melee_range_or_bullet_reach(self):
+        # An attempted out-of-range swing/shot is normally accepted and misses
+        # at resolution. Paralysis does not increase either native reach.
+        from combat import Weapon
+        target=self.camels[0]
+        shooter=self.s.combat
+        shooter.immobile_until=self.t+5
+        target.cell=110
+        before=(target.hp,target.sp)
+        shooter.strike_now(target,None,(1,1),None,0)
+        self.assertEqual((target.hp,target.sp),before)
+        weapon=Weapon(num_shots=1,dmin=100,dmax=100,opt_lo=1,opt_hi=2,
+                      max_range=3,piercing=1,cone=.001,crit=0,skill=None,spec=None)
+        with patch.object(combat,'RNG',random.Random(27)),patch.object(self.rc,'bodies',return_value={}):
+            h,s,hits,killed=self.rc.burst(shooter,target,target.cell,weapon,1)
+        self.assertEqual((h,s,hits,killed),(0,0,0,False))
+        self.assertEqual((target.hp,target.sp),before)
+
+    async def test_live_effect_survives_native_leave_reentry_and_death_clears(self):
+        target=self.s.combat
+        camel_spit.immobilize(target,5,self.t)
+        with patch.object(target,'cancel_timers'),patch.object(target,'end_duels'):
+            target.left()
+        self.assertEqual(target.immobile_until,105.)
+        self.t=102.
+        target.entered()
+        self.assertTrue(target.immobilized())
+        self.assertEqual(target.immobile_until,105.)
+        target.die(None)
+        self.assertFalse(target.immobilized())
+        self.assertEqual(target.immobile_until,0.)
+
+    async def test_miss_has_native_animal_frame_no_damage_no_immobilisation(self):
+        self.rng.hit=False
+        before=self.s.combat.vitals()
+        self.spit()
+        self.assertEqual(self.hits(),[])
+        self.assertEqual(self.s.combat.vitals(),before)
+        self.assertFalse(self.s.combat.immobilized())
+        self.assertTrue(any(c=='caMiss' for c,p in self.s.writer.frames))
+        self.assertEqual(self.s.combat.camel_spit_next_at,self.t+5.)
+
+    async def test_attacked_surviving_camel_keeps_war_out_of_range_until_departure_or_death(self):
+        camel = self.camels[0]
+        for other in self.rc.mobs.values():
+            if other is not camel:
+                other.alive = False
+                other.hp = 0
+                other.target = None
+        camel.spit_target = None
+        self.assertFalse(camel_spit.engaged(self.rc, camel))
+        self.rc.after_hostile(self.s.combat, camel)
+        self.assertTrue(camel_spit.engaged(self.rc, camel))
+        self.rc.set_ws(True)
+        self.s.pos = 399
+        self.assertFalse(camel_spit.in_reach(self.rc, camel, self.s.combat))
+        self.assertTrue(self.rc.hostilities(self.t + 1000))
+        anchor = camel.cell
+        camel.hp -= 100
+        camel.sp -= 100
+        camel.regen_at = 0
+        hp, sp = camel.hp, camel.sp
+        for _ in range(10):
+            self.t += 10
+            camel.think(self.rc, self.t)
+            self.rc.regen_mob(camel, self.t)
+            self.rc.calm(self.t)
+            self.assertTrue(self.room.ws)
+            self.assertEqual((camel.cell, camel.hp, camel.sp), (anchor, hp, sp))
+        # Use the actual departure hook: a later arrival must not revive aggro.
+        self.s.combat.left()
+        self.assertIsNone(camel.spit_target)
+        self.assertIsNone(camel.spit_next_at)
+        self.rc.calm(self.t)
+        self.assertFalse(self.room.ws)
+        self.s.combat.entered()
+        self.rc.calm(self.t)
+        self.assertFalse(camel_spit.engaged(self.rc, camel))
+        self.assertFalse(self.room.ws)
+        # Death and direct removal of either participant cannot retain the war.
+        self.rc.after_hostile(self.s.combat, camel)
+        self.rc.set_ws(True)
+        self.s.character().hp = 0
+        self.s.combat.dead = True
+        self.assertFalse(camel_spit.engaged(self.rc, camel))
+        self.rc.calm(self.t)
+        self.assertFalse(self.room.ws)
+        self.replenish()
+        self.s.combat.dead = False
+        self.rc.after_hostile(self.s.combat, camel)
+        self.rc.set_ws(True)
+        self.s.room = None
+        self.assertFalse(camel_spit.engaged(self.rc, camel))
+        self.rc.calm(self.t)
+        self.assertFalse(self.room.ws)
+        self.s.room = self.room
+        self.rc.after_hostile(self.s.combat, camel)
+        self.rc.set_ws(True)
+        self.rc.mobs.pop(camel.eid)
+        self.assertFalse(camel_spit.engaged(self.rc, camel))
+        self.rc.calm(self.t)
+        self.assertFalse(self.room.ws)
+        self.rc.mobs[camel.eid] = camel
+        self.rc.after_hostile(self.s.combat, camel)
+        self.rc.set_ws(True)
+        camel.alive = False
+        camel.hp = 0
+        self.assertFalse(camel_spit.engaged(self.rc, camel))
+        self.rc.calm(self.t)
+        self.assertFalse(self.room.ws)
+
+    async def test_camel_never_uses_ordinary_melee_or_chase_and_other_npc_unchanged(self):
+        camel=self.camels[0]
+        anchor=camel.cell
+        camel.target=self.s.combat
+        camel.spit_target=None
+        with patch.object(self.rc,'mob_attack',side_effect=AssertionError('ordinary camel attack')), \
+             patch.object(self.rc,'mob_walk',side_effect=AssertionError('camel chase')):
+            camel.think(self.rc,self.t)
+        self.assertEqual(camel.cell,anchor)
+        plain=mobs.Mob(980,1,100)
+        self.rc.mobs[plain.eid]=plain
+        plain.target=self.s.combat
+        with patch.object(self.rc,'mob_attack') as attack:
+            plain.think(self.rc,self.t)
+        attack.assert_called_once()
+
+if __name__=='__main__':
+    run_cases(CamelSpit)

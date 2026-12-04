@@ -118,7 +118,7 @@ BUFF_RANKS = {4: (0, 0), 8: (1, 3), 12: (3, 5), 16: (5, 7), 20: (7, 9)}
 BUFF_ASSISTANTS = frozenset((1196, 2015, 2016, 2017, 2018, 5216))
 BUFF_SELLERS = BUFF_ASSISTANTS | {1013, 5215}
 BASE_AMMO_SELLERS = frozenset((714, 5240))
-BASE_INTERIORS = frozenset((609, 1443))
+BASE_INTERIORS = frozenset((609, 1443, 1445))
 BASE_MEDICS = {1013: "gold", 2018: "afro"}
 PRISON_SUPPLIERS = frozenset((2180, 2181, 880))
 # Weapon/ammunition counters share a market, not duplicate inventories.
@@ -180,13 +180,25 @@ def stimulants(top, currency=None):
     return result
 
 
+def _stimulant_order(type_id):
+    import effects
+    value = effects.definition(type_id)
+    return value['family'], effects.strength(value), value['duration'], type_id
+
+
+def _base_medicine_order(type_id):
+    _kind, level, line, gold = wares()[type_id]
+    return line, level, gold, type_id
+
+
 @lru_cache(maxsize=2)
 def base_stimulants(currency):
     """Every released city stimulant, split between the two base counters."""
     import items
     chosen = set().union(*(stimulants(top) for top in BUFF_RANKS))
-    return sorted(t for t in chosen
-                  if bool(items.params_of(t).get('g_cost')) == (currency == 'gold'))
+    return sorted((t for t in chosen
+                   if bool(items.params_of(t).get('g_cost')) == (currency == 'gold')),
+                  key=_stimulant_order)
 
 
 @lru_cache(maxsize=1)
@@ -573,7 +585,7 @@ def wares():
         # Nothing out of the game (items.out_of_game): no (P), and nothing
         # the owner took out by name (data/retired.json items) -- whatever
         # band, so a city added later sells none of them either.
-        if not priced or items.out_of_game(t) or p.get("quest") or quests.lent(t) \
+        if not priced or items.premium(t) or items.out_of_game(t) or p.get("quest") or quests.lent(t) \
                 or not _named(t) or _NOT_SHOP_NAME.search(shown):
             continue
         if level is None:
@@ -669,8 +681,8 @@ def apply(trader_type, loc_id, own):
     low, top = b
     if loc_id in BASE_INTERIORS and trader_type in BASE_MEDICS:
         currency = BASE_MEDICS[trader_type]
-        return (goods(("combat_meds",), 0, TOP_LEVEL, currency)
-                + goods(("peace_meds",), low, top, currency)
+        return (sorted(goods(("combat_meds",), 0, TOP_LEVEL, currency), key=_base_medicine_order)
+                + sorted(goods(("peace_meds",), low, top, currency), key=_base_medicine_order)
                 + base_stimulants(currency))
     # Halfa's knife merchant also serves players arriving at level one.
     # Keep every other seller and city band unchanged.
@@ -679,8 +691,10 @@ def apply(trader_type, loc_id, own):
     if trader_type in BUFF_SELLERS:
         own = [t for t in own if effects.definition(t) is None]
     if trader_type in BASE_AMMO_SELLERS:
+        # The emitter's EK battery is Afro ammunition outside the calibre ladder.
         own = [t for t in own if items.root_of(t) == items.AMMO
-               and (items.params_of(t).get('g_cost') or ammunition_order(t)[1] == 2)]
+               and (t == 6190 or items.params_of(t).get('g_cost')
+                    or ammunition_order(t)[1] == 2)]
         own += items.SHOCK_ROUNDS.values()
     stock = goods(which, low, top, ONLY.get(trader_type)) if which else []
     if trader_type in BUFF_SELLERS:

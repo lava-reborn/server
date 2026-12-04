@@ -368,11 +368,12 @@ def main():
         "types": {str(k): v for k, v in sorted(types.items())},
         "lessors": {str(k): v for k, v in sorted(by_npc.items())},
         "default_lessor": default,
-        # Same vehicles/art, distinct status-only offers. 1 G = 50,000 afro.
+        # Same vehicles/art; explicit afro tariffs, independent of the gold rate.
         "status_rentals": {
             str(offer): dict(base_type=base, required_status=status,
-                             cost=types[base]["g_cost"] * 50000 // 100)
-            for offer, base, status in ((17, 4, 1), (18, 5, 2))
+                             cost=cost)
+            for offer, base, status, cost in ((17, 4, 1, 45000), (18, 5, 2, 75000),
+                                              (19, 3, 0, 35000))
         },
     }
     with io.open(OUT, "w", encoding="utf-8") as fh:

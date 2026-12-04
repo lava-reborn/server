@@ -186,6 +186,60 @@ def __bfSyncAP(obj):
             this._maxAP = ceiling
     return this.__bfSyncAPOrig(obj)
 
+def __bfOtherCrit(panel, gamer):
+    # Rifle basis without spec5. Reuse native item/set bonuses, including
+    # the legs-set repetition already matched by inventory.card_repeat.
+    attrs = gamer.attributes
+    cp = (attrs.attrib1.level * 6 + attrs.attrib3.level * 6) / 4 + attrs.skill1.level / 4
+    ce = (attrs.attrib1.level + attrs.attrib3.level) / 2 + attrs.skill1.level / 2
+    equip = gamer.equipment
+    clothes = [equip.head.item, equip.armor.item, equip.camouflage.item, equip.belt.item, equip.legs.item, equip.boots.item]
+    slots = [equip.primaryItem, equip.secondaryItem, clothes[0], clothes[1], clothes[2], clothes[3], clothes[4], clothes[5]]
+    i = 0
+    while i < len(slots):
+        item = slots[i]
+        if item:
+            value = Number(item.getProp("bonus_cp"))
+            if not isNaN(value):
+                cp = cp + value
+            value = Number(item.getProp("bonus_ce"))
+            if not isNaN(value):
+                ce = ce + value
+        i = i + 1
+    setIDs = []
+    i = 0
+    while i < len(clothes):
+        setID = None
+        if clothes[i]:
+            setID = clothes[i].getProp("setTypeID")
+        setIDs.push(setID)
+        i = i + 1
+    i = 0
+    while i < len(clothes):
+        unique = True
+        j = 0
+        while j < i:
+            if setIDs[j] == setIDs[i]:
+                unique = False
+            j = j + 1
+        item = clothes[i]
+        if i == 3:
+            item = clothes[4]
+        if unique and item:
+            cp = cp + panel.getBonusFromSet("_cp", item)
+            ce = ce + panel.getBonusFromSet("_ce", item)
+        i = i + 1
+    i = 0
+    while i < gamer.effects.getFXArrayLength():
+        effect = gamer.effects.getEffect(i)
+        if effect:
+            if effect.critical_probability:
+                cp = cp + effect.critical_probability
+            if effect.critical_evade:
+                ce = ce + effect.critical_evade
+        i = i + 1
+    return [cp, ce]
+
 def __bfCritCard():
     this.__bfCritCardOrig()
     if _global.__tgActive and _global.__tgCombatStats:
@@ -193,6 +247,11 @@ def __bfCritCard():
     gamer = lol.core.Master.getInstance().gamer
     weapon = gamer.equipment.primaryItem
     if not weapon or weapon.rootID != lol.core.objects.Item.FIRE_ARM:
+        return
+    if weapon.getProp and weapon.getProp("weapon_type") == 6:
+        pair = _global.__bfOtherCrit(this, gamer)
+        this.crit_txt.text = String(pair[0]) + " %"
+        this.critDodge_txt.text = String(pair[1]) + " %"
         return
     value = parseFloat(this.critDodge_txt.text)
     if isNaN(value):

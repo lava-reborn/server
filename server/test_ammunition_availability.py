@@ -84,6 +84,25 @@ class AmmunitionRules(unittest.TestCase):
             f.store.update_item.assert_not_called()
         store.create_item.assert_not_called()
 
+    def test_historical_stacks_and_loaded_state_survive_database_reopen(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)/'old-ammo.sqlite'
+            store = accounts.Store(str(path))
+            aid, _ = store.register('old-sb', 'test-only')
+            cid, _ = store.create_character(aid, 'OldSB', 0, '1')
+            saved = []
+            for t, count in ((6182, 37), (items.PROTOTYPE, 1)):
+                fields = inventory.new_fields(t, count)
+                root = fields.pop('root')
+                if t == items.PROTOTYPE:
+                    fields.update(ammo_type=6182, ammo_count=9, brk=17, max_break_cur=24)
+                saved.append(store.create_item(cid, t, root, **fields))
+            store.close()
+            store = accounts.Store(str(path))
+            try:
+                self.assertEqual([store.item(x['uniq']) for x in saved], saved)
+            finally:
+                store.close()
 
 
 class AmmunitionReload(unittest.IsolatedAsyncioTestCase):

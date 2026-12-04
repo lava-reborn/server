@@ -62,6 +62,13 @@ def definition(type_id):
     return definitions().get(item_templates.source_type(type_id))
 
 
+def strength(value):
+    """Comparable strength within one effect family."""
+    bonus = value['bonuses']
+    return (sum(sum(bonus[k]) for k in ARRAYS) + sum(bonus[k] for k in SCALARS)
+            + sum(abs(v - 1) for v in value.get('modifiers', {}).values()))
+
+
 def zero():
     return dict(**{key: [0] * length for key, length in ARRAYS.items()},
                 **{key: 0 for key in SCALARS})
@@ -207,11 +214,7 @@ class Effects:
         current = self.active.get(value['family'])
         if current:
             old = definitions()[current.source]
-            def power(effect):
-                bonus = effect['bonuses']
-                return (sum(sum(bonus[k]) for k in ARRAYS) + sum(bonus[k] for k in SCALARS)
-                        + sum(abs(v - 1) for v in effect.get('modifiers', {}).values()))
-            if power(old) > power(value):
+            if strength(old) > strength(value):
                 raise ValueError('Уже действует более сильный эффект этого типа')
         elif len(self.active) >= MAX_EFFECTS:
             raise ValueError('Слишком много активных эффектов')

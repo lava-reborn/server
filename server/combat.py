@@ -64,6 +64,7 @@ import names
 import orig_texts
 import pace
 import production
+import prototype
 import progression
 import quests
 import rooms
@@ -71,6 +72,7 @@ import sets
 import storage
 import travel
 import trophies
+import transmutation
 import world
 import weapon_accuracy
 from protocol import BigUInt
@@ -273,17 +275,14 @@ def round_wear(rounds, rate=None, rng=None):
 
 
 def pull(si, mode, ammo):
-    """What one trigger pull fires and what it takes from the magazine:
-    (bullets or pellets, rounds). A shotgun's mode counts pellets, not
-    rounds: Сайга-12 has «длина очереди 6» and a magazine of 5, ИЖ-27 six
-    from two barrels, the Излучатель «в разном режиме генерирует разное
-    кол-во поражающих элементов» from a cell of ten. The client says the
-    same: a shotgun's burst is one shot, one animation and one sound
-    (DisplayLocScene.shotgunFireAck, Location.as:372). So a shotgun spends
-    one round on its full charge of shot, whatever is left behind it; every
-    other gun spends a round a bullet and fires what it holds."""
+    """Return (projectiles, rounds) for the actual magazine.
+
+    Ordinary shotguns spend one shell for a pellet charge. The public emitter
+    shotgun is an explicit exception: each of its 3/6/9 energy projectiles
+    consumes one battery. Private simulator template IDs keep their old rules.
+    """
     shots = si["fire_mods"][mode]
-    if si.get("weapon_type") == items.SHOTGUN:
+    if si.get("weapon_type") == items.SHOTGUN and si.get('type') != 1570:
         return shots, 1
     shots = min(shots, ammo)
     return shots, shots
@@ -528,8 +527,11 @@ def drops_on_death(type_id):
     if rec is not None and "drop_on_death" in rec and not rec["drop_on_death"]:
         return False
     si = items.params_of(type_id)
+    import caravan_cargo
     import craft
     if si is None or si.get("quest") or type_id == items.ADMIN_GUN \
+            or type_id in caravan_cargo.PACKS \
+            or type_id in prototype.KEPT_ON_DEATH or type_id == items.EMITTER_KNIFE \
             or type_id in items.PERSONAL_QUEST_REWARDS:
         return False
     if craft.modified_weapon(type_id):
@@ -1063,6 +1065,8 @@ class Fighter:
         self.action_revision = 0
         self.hostile_action = False
         self.recovery_until = 0.0  # Committed attack; cannot be cancelled by a new command.
+        self.immobile_until = 0.0  # Camel spit restricts movement, never accepted actions.
+        self.camel_spit_next_at = 0.0  # One shared spit interval for both camels.
         self.walk_ap = None     # (cells, start time, already charged steps)
         self.damage_revision = 0  # Damage since the start of peaceful healing.
         self.hit_revision = 0     # Hits given/taken since healing started.
@@ -1178,7 +1182,8 @@ class Fighter:
         """The card's armour: base plus armor_class over the six clothing
         slots (CharInterface.showArmorLevel)."""
         worn = sum((items.params_of(r["type_id"]) or {}).get("armor_class", 0)
-                   for r in self.sess.inv.rows() if r["slot"] in inventory.WEAR_SLOTS and r['brk'] > 0)
+                   for r in self.sess.inv.rows() if r["slot"] in inventory.WEAR_SLOTS and r['brk'] > 0
+                   and not items.residence_gear_use_error(r["type_id"], self.character()))
         active = getattr(self.sess, 'effects', None)
         return progression.armor_class(self.character(), worn, active.bonus['armor'] if active else 0)
 
@@ -1290,7 +1295,7 @@ class Fighter:
         rc = self.rc
         if rc is not None:
             for mob in rc.mobs.values():
-                if mob.target is self:
+                if mob.target is self or mob.spit_target is self:
                     rc.mob_release(mob)
 
     def moved(self, cells):
@@ -1401,6 +1406,18 @@ class Fighter:
             return True
         self.recovery_until = 0.0
         return False
+
+    def immobilized(self):
+        return (not self.dead and now() + movement.TIME_EPSILON
+                < getattr(self, 'immobile_until', 0.0))
+
+    def refuse_immobility(self):
+        if not Fighter.immobilized(self):
+            return False
+        self.sess.cancel_passage()
+        self.sess.send('breakMv', id=0, pos=self.cell)
+        self.c_ap()
+        return True
 
     def refuse_recovery(self, moving=False):
         if not Fighter.recovering(self):
@@ -1566,7 +1583,8 @@ class Fighter:
         Asked and not answered, for a caller that has already acknowledged the
         command in hand (/home) and must not ack twice.
         """
-        return self.preparing() or self.exit_timer_left() > 0
+        return (self.preparing() or Fighter.immobilized(self)
+                or self.exit_timer_left() > 0)
 
     def acting(self):
         """Whether a shot, a swing or a heal of this player's is still in
@@ -1694,7 +1712,11 @@ class Fighter:
             shown = (source['mob_records'][index]['level'] if index is not None
                      else mobs.TYPES.get(str(mob.type_id), {}).get('level', shown))
             shown = max(1, shown)
-        return dict(lvl=shown)
+        # Explicit action policy, not a rule inferred from the visual model.
+        info = dict(lvl=shown)
+        if mobs.is_caravan_camel(mob.type_id):
+            info['free_melee'] = 1
+        return info
 
     def after_npc_info(self, npc_id):
         """usrUp right behind a mob's userInfo, or the bar over its head
@@ -2041,8 +2063,12 @@ class Fighter:
             # wear: Берт's training pistol holds 120 and a level-0 cadet can
             # spend more than that on one lesson's targets, and a gun broken
             # halfway would lock the lesson until the next day (quests.lent).
-            wear = 0 if quests.lent(row["type_id"]) else round_wear(
-                spent, WEAR_PER_ROUND * inventory.wear_multiplier(row, self.character()))
+            if quests.lent(row["type_id"]):
+                wear = 0
+            elif item_templates.source_type(row["type_id"]) == prototype.WEAPON:
+                wear = spent  # One of its 30 points per shot, with no random rounding.
+            else:
+                wear = round_wear(spent, WEAR_PER_ROUND * inventory.wear_multiplier(row, self.character()))
             self.store.update_item(uniq, ammo_count=row["ammo_count"] - spent,
                                    brk=max(0, row["brk"] - wear))
         if rc.room.ws:
@@ -2111,7 +2137,9 @@ class Fighter:
                 self.ack(inventory.RES_BROKEN)
                 return
             si = items.params_of(row["type_id"]) or {}
-            cost, spec = si.get("strike_cost", 8), SPEC_BLADE
+            cost, spec = si.get("strike_cost", 0), SPEC_BLADE
+            if target is not None and not target.is_player and mobs.is_caravan_camel(target.type_id):
+                cost = 0
             delay = si.get("strike_time", 0) / 1000.0
             dmin = si.get("h_damage_min", 1) + strength
             dmax = si.get("h_damage_max", 1) + strength
@@ -2495,6 +2523,8 @@ class Fighter:
             return 0.0
         return (progression.combat_mob_xp(
             target.level, ch.skill[skill][0], share, getattr(st, "xp_mult", 1))
+            # Content bonus follows the ordinary capped kill, including spec-only XP.
+            * getattr(st, "kill_xp_multiplier", 1)
             * effects.multiplier(self.sess, 'mob_exp',
                                  bonus=(progression.PREMIUM_XP_BONUS[ch.premium_level()]
                                         + progression.combat_calendar_multiplier() - 1)))
@@ -2611,6 +2641,7 @@ class Fighter:
                 id=self.eid, pos=self.cell, stop_aim=1, release=1)))
         self.dead = True
         self.recovery_until = 0.0
+        self.immobile_until = 0.0
         self.end_duels()
         self.cancel_timers()
         self.loot = None
@@ -2632,7 +2663,7 @@ class Fighter:
         rc = self.rc
         if rc is not None:
             for mob in rc.mobs.values():
-                if mob.target is self:
+                if mob.target is self or mob.spit_target is self:
                     rc.mob_release(mob)
         log.info("  ..    %s died%s", self.sess.nick,
                  "" if killer is None else " to %s" % killer.eid)
@@ -2866,7 +2897,8 @@ class Fighter:
                     eden_ground.take(self, bag, [row])
                 return True
             if (items.acquisition_blocked(row["type_id"])
-                    or row["type_id"] == quests.LABORANT_PART):
+                    or row["type_id"] == quests.LABORANT_PART
+                    or row["type_id"] in items.PERSONAL_EQUIPMENT):
                 self.ack(inventory.RES_REFUSED)
                 return True
             if inv.total_weight() + inventory.weight_of(row) > inv.carry_limit():
@@ -2900,7 +2932,8 @@ class Fighter:
                 # failed transfer ack restores the item on the client.
                 self.ack(inventory.RES_REFUSED)
                 return True
-            if quests.not_on_ground(row["type_id"]):
+            if (quests.not_on_ground(row["type_id"])
+                    or row["type_id"] in items.PERSONAL_EQUIPMENT):
                 # A quest's parcel stays with whoever it was handed to
                 # (quests.START_OBJ_NOT_ON_GROUND). Before any bag is put
                 # down; on anything but 0 Loot.transferAck puts it back in
@@ -2944,7 +2977,8 @@ class Fighter:
                 eden_ground.take(self, bag, rows)
                 return True
             if any(items.acquisition_blocked(r["type_id"])
-                   or r["type_id"] == quests.LABORANT_PART for r in rows):
+                   or r["type_id"] == quests.LABORANT_PART
+                   or r["type_id"] in items.PERSONAL_EQUIPMENT for r in rows):
                 self.ack(inventory.RES_REFUSED)
                 return True
             if inv.total_weight() + sum(inventory.weight_of(r) for r in rows) \
@@ -3077,6 +3111,9 @@ class RoomCombat:
         eden_harvest.prepare_room(self)
         holdings.prepare_room(self)
         battle_balance.prepare_world_boss_defence(self)
+        caravan_manager = getattr(room, 'caravans', None)
+        if caravan_manager is not None:
+            caravan_manager.bind_combat(self)
         # The ones that keep hours instead of the respawn timer (bosses.py):
         # keep_hours brings them in and sends them away.
         self.bosses = [m for m in self.mobs.values()
@@ -3162,17 +3199,35 @@ class RoomCombat:
         if self.timer is None:
             self.ap_last = now()
             self._arm()
-        patrol = getattr(getattr(fighter, 'sess', None), 'char_id', None) in getattr(self.room, 'patrol_interceptions', ())
-        if (getattr(self.room, "ambush", None) is not None or patrol) and not fighter.dead:
-            # A pack met on the map (encounters.py) is after the one it
-            # waylaid from the moment he is in: the room at war (lch;ws=1,
-            # the battle track, the fight's bar) and every creature of it red
-            # on his screen (lch;enemy). That is what says «На Вас напали»;
-            # the loader's caption of those words never comes (encounters.py).
-            for mob in self.mobs.values():
-                if (mob.alive and mob.target is None and mob.stats.can_attack
-                        and (not patrol or mob.type_id == 98)):
+        manager = getattr(self.room, 'caravans', None)
+        ambush = getattr(self.room, "ambush", None) is not None
+        patrol = (getattr(getattr(fighter, 'sess', None), 'char_id', None)
+                  in getattr(self.room, 'patrol_interceptions', ()))
+        # A manual entry or fresh login to the native patrol scene is the
+        # same danger as interception. Ordinary generated ambushes keep
+        # their whole-pack acquisition rule; caravans have their own quota.
+        patrol = patrol or (not ambush and manager is None and any(
+            m.type_id == 98 and m.alive for m in self.mobs.values()))
+        if (ambush or patrol) and not fighter.dead:
+            candidates = [m for m in self.mobs.values()
+                          if m.alive and m.stats.can_attack and (not patrol or m.type_id == 98)]
+            if patrol:
+                candidates = self.nearest_guards(fighter, candidates, 1)
+            for mob in candidates:
+                if mob.target is None:
                     self.aggro(mob, fighter)
+        if manager is not None and not fighter.dead:
+            candidates = [m for m in self.mobs.values()
+                          if manager.is_guard(m) and m.alive and m.stats.can_attack]
+            for mob in self.nearest_guards(fighter, candidates, 2):
+                if mob.target is None:
+                    self.aggro(mob, fighter)
+
+    def nearest_guards(self, fighter, candidates, count):
+        # Include already engaged guards in this quota: a new arrival must not
+        # wake further ranks merely because the closest ones are fighting.
+        return sorted(candidates, key=lambda m: (
+            mobs.hex_distance(m.cell, fighter.cell, self.room.loc.width), m.eid))[:count]
 
     def _arm(self):
         self.timer = asyncio.get_running_loop().call_later(AI_TICK, self._tick)
@@ -3190,7 +3245,7 @@ class RoomCombat:
             # next arrival finds it at peace (lcall;ws reads room.ws).
             self.room.ws = False
             for mob in self.mobs.values():
-                if mob.target is not None:
+                if mob.target is not None or mob.spit_target is not None:
                     self.mob_release(mob)
                 if mob.aim is not None:
                     mob.aim.cancel()
@@ -3242,7 +3297,8 @@ class RoomCombat:
         """Camp bosses recover by elapsed quiet minutes, even while a room sleeps."""
         if eden_harvest.is_palm(self.room.loc, mob):
             return
-        if not mob.alive or mob.target is not None:
+        import camel_spit
+        if not mob.alive or mob.target is not None or camel_spit.engaged(self, mob):
             return
         boss = bosses.uses_camp_recovery(self.room.loc.id, mob.type_id)
         if mob.homing and not boss:
@@ -3286,8 +3342,10 @@ class RoomCombat:
         player is not shut in by that: ws=1 greys the map button, but the
         exit window of a zone cell opens by the exit timer alone.
         """
+        import camel_spit
         for mob in self.mobs.values():
-            if mob.alive and (mob.target is not None or mob.aim is not None):
+            if mob.alive and (mob.target is not None or mob.aim is not None
+                              or camel_spit.engaged(self, mob)):
                 return True
         fighters = self.fighters()
         living = {f for f in fighters if not f.dead}
@@ -3368,14 +3426,17 @@ class RoomCombat:
                 self.set_ws(True)
                 attacker.engage_player(target, t)
                 self.mark_foe(target, attacker)
-        elif (target.alive and attacker.is_player and target.stats.can_attack
-              and target.target is not attacker):
-            # Only what can fight back turns on its attacker. A box or a heap
-            # of ore that took its shooter as a target would hold the room at
-            # war over nothing -- and, standing next to him, "strike" him for
-            # 0 (think() attacks whatever is in reach), which the client's
-            # AUTO_SHOT answers with another shot at the box, for ever.
-            self.aggro(target, attacker, t, retaliation=True)
+        elif target.alive and attacker.is_player:
+            manager = getattr(self.room, 'caravans', None)
+            if manager is not None and manager.is_actor(target):
+                # A guard or its camel calls only its own persisted group.
+                # Stale/foreign caravan figures must not fall through to a
+                # standalone retaliation when group validation rejects them.
+                manager.provoke_group(self, target, attacker, t)
+            elif target.stats.can_attack and target.target is not attacker:
+                # Objects never retaliate: an ore heap at war would keep
+                # the client's autofire striking a zero-damage object.
+                self.aggro(target, attacker, t, retaliation=True)
 
     def mark_foe(self, fighter, foe):
         """A player was shot at or swung at by another: the one attacked is
@@ -3410,6 +3471,8 @@ class RoomCombat:
         """One leg of a walk towards the nearest cell satisfying goal, as
         userMove;id;path to everyone. The shared motion clock exposes its
         current hex; busy_until prevents acting before the leg ends."""
+        if not mob.stats.moves or getattr(mob, 'caravan_camel', False):
+            return
         loc = self.room.loc
         blocked = movement.get(self.room).occupied(mob)
         # A player's hex now and the one his walk ends on: neither is free
@@ -3444,7 +3507,9 @@ class RoomCombat:
         let go, a creature whose target was still in reach took him again a
         tick later, whole every time."""
         mob.target = None
-        mob.homing = True
+        mob.spit_target = None
+        mob.spit_next_at = None
+        mob.homing = not getattr(mob, 'caravan_camel', False)
         if bosses.uses_camp_recovery(self.room.loc.id, mob.type_id):
             # Time spent fighting must not become banked regeneration.
             mob.regen_at = now() + REGEN_PERIOD
@@ -3844,6 +3909,8 @@ class RoomCombat:
             self.room.motion.forget(mob)
         mob.alive = False
         mob.target = None
+        mob.spit_target = None
+        mob.spit_next_at = None
         if mob.aim is not None:
             mob.aim.cancel()
             mob.aim = None
@@ -3989,7 +4056,8 @@ class RoomCombat:
         the bag lies on the ground for whoever picks it up; each against his
         own bag (quests.wanted_things), so once one has enough it stops.
         Empty for a creature with no quest rows, and nothing is asked then."""
-        if not mobs.quest_table(mob.type_id):
+        if (not mobs.quest_table(mob.type_id)
+                and not any(t == 6942 for t, _chance, _valuable in mobs.loot_table(mob.type_id))):
             return frozenset()
         fighters = []
         if QUEST_LOOT_FOR_ALL_WHO_HARMED:
@@ -4013,12 +4081,23 @@ class RoomCombat:
         """One loot creation per life, committed before its visible marker."""
         if getattr(mob, '_loot_materialized', False):
             return
+        manager = getattr(self.room, 'caravans', None)
         with storage.atomic(self.store.db):
-            loot = self.drop_loot(mob)
+            eligible = (manager is None or manager.checkpoint(self, mob))
+            eligible = eligible and transmutation.checkpoint(self, mob)
+            loot = self.drop_loot(mob) if eligible else []
             until = {r['uniq']: time.time() + LOOT_LIFETIME for r in loot}
             if loot:
                 self.store.lay_down(until, self.place, mob.cell)
         mob._loot_materialized = True
+        if not eligible and transmutation.is_guard(self.room, mob):
+            # A stale duplicate actor has already paid this character's
+            # daily death, so it cannot settle a second experience ledger.
+            mob.xp_ledger = {}
+        if manager is not None:
+            manager.after_checkpoint(self)
+            if not eligible:
+                manager.recover_ground(self, mob.cell)
         self.add_to_bag(mob.cell, loot, until)
 
     def corpse_gone(self, mob, witnesses):
@@ -4030,7 +4109,7 @@ class RoomCombat:
         RoomCombat.materialize_loot(self, mob)
         for sess in witnesses:
             if sess in self.room.players:
-                sess.send("lch", lostUser=mob.eid)
+                rooms.send_to(sess, "lch", dict(lostUser=mob.eid))
         # A warehouse's boss settles its holding (holdings.settle) before the
         # hours below take it away -- and with LAVA_BOSS_HOURS=off, when it is
         # an ordinary mob, too. A database that will not take it costs the
@@ -4042,7 +4121,10 @@ class RoomCombat:
                 mob.capture = None
                 log.exception("  !!    mob %d (%s) killed in %s: its holding not settled",
                               mob.eid, mob.stats.name, self.room.loc.title)
-        if bosses.keeps_hours(mob.type_id, self.room.loc.id):
+        if transmutation.is_guard(self.room, mob):
+            # This character's native pack has no timer-based respawn.
+            mob.away = True
+        elif bosses.keeps_hours(mob.type_id, self.room.loc.id):
             mob.away = True
             self.boss_killed(mob)
         elif mob in self.escorts and self.bosses:
@@ -4054,6 +4136,9 @@ class RoomCombat:
                 self.respawn(mob)
             else:
                 mob.away = True
+        elif (getattr(self.room, 'caravans', None) is not None
+              and self.room.caravans.is_actor(mob)):
+            mob.away = True
         elif getattr(self.room, "ambush", None) is not None:
             # A pack met on the map (encounters.py) is met once: nothing of
             # it comes back.
@@ -4164,8 +4249,14 @@ class RoomCombat:
         (LAVA_BOSS_HOURS=off) a boss is back every respawn delay, and an
         ingot on each of those kills would be gold without a limit, so its
         bag holds the rest of its loot and no ingot."""
-        if coasts.without_loot(self.room.loc.id, mob.type_id):
-            return []
+        loot_free = coasts.without_loot(self.room.loc.id, mob.type_id)
+        if loot_free:
+            import maghrib_tokens
+            # Only the approved ordinary token crosses this XP-only rule.
+            # Native loot_for still enforces the ordinary level-gap cutoff.
+            if (mob.type_id != maghrib_tokens.SHARED_PATROL
+                    or not maghrib_tokens.is_patrol(self.room.loc.id, mob.type_id)):
+                return []
         rows = []
         thing = mob.stats.role == "object"
         restricted = not thing and getattr(mob, 'loot_multiplier', 1) <= 0
@@ -4182,20 +4273,25 @@ class RoomCombat:
                               scanner_multiplier=getattr(mob, "scanner_multiplier", 1),
                               box_player_kill=getattr(mob, 'box_player_kill', False),
                               box_weapon_type=getattr(mob, 'box_weapon_type', None))
+        # The persistent private tomb pack alone can roll its G khopesh.
+        if not restricted and not loot_free:
+            native += transmutation.guard_loot(self.room, mob, RNG)
         # The single scheduled armband is independent of every random loot multiplier.
         native = [(t, n) for t, n in native if t != prison_armbands.TYPE]
         band_time = prison_armbands.clock()
         band_event = prison_armbands.event_for(self.room.loc.id, band_time)
-        extra = events.loot(self.room.loc.id, mob.type_id, RNG, now=band_time) + production.yield_of(mob.type_id)
+        extra = ([] if loot_free else
+                 events.loot(self.room.loc.id, mob.type_id, RNG, now=band_time) + production.yield_of(mob.type_id))
         extra = [(t, n) for t, n in extra if thing or not mob_equipment_loot.kind_of(t)
                  or (t in mob.quest_wants and mobs.personal_quest_item(t))]
         for type_id, count in native + extra:
             if (restricted and type_id != prison_armbands.TYPE
                     and not (mob.stats.role == 'boss' and type_id in items.GOLD_INGOTS)
-                    and (type_id not in mob.quest_wants or not mobs.personal_quest_item(type_id))):
+                    and (type_id not in mob.quest_wants or not mobs.quest_drop_survives_cutoff(type_id))):
                 continue
-            if items.out_of_game(type_id) or items.acquisition_blocked(type_id):
-                continue            # (P) or retired by name; see items.out_of_game
+            if (items.premium(type_id) or items.out_of_game(type_id)
+                    or items.acquisition_blocked(type_id)):
+                continue            # Restored P rewards are never ordinary corpse loot.
             if (not (type_id in mob.quest_wants and mobs.personal_quest_item(type_id))
                     and not mob_equipment_loot.random_drop_allowed(type_id)):
                 continue            # Final guard for new ordinary loot/event tables too.
@@ -4213,6 +4309,9 @@ class RoomCombat:
                 fields = inventory.new_fields(type_id, amount)
                 if not thing and not (type_id in mob.quest_wants and mobs.personal_quest_item(type_id)):
                     fields.update(mob_equipment_loot.worn_fields(type_id, RNG))
+                    fields.update(transmutation.khopesh_fields(type_id, RNG))
+                    import caravan_loot
+                    fields.update(caravan_loot.broken_fields(mob.type_id, type_id))
                 root = fields.pop("root")
                 if type_id == prison_armbands.TYPE:
                     with storage.atomic(self.store.db):
@@ -4343,6 +4442,7 @@ class RoomCombat:
         «Хозяин склада» comes once a day, the rest at the bosses' hours.
         """
         holdings.reset_base(self)
+        holdings.evict_capture_visitors(self)
         holdings.reset_warehouse(self)
         events.keep(self)
         if not self.bosses:

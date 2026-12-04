@@ -27,7 +27,7 @@ class ResidenceClient(unittest.TestCase):
         def native_info(obj):
             observed.append((methods['getRealAndBonus'].invoke(service, [100]),
                              methods['warState'].invoke(service, [])))
-        attrs = dict(__questXPInfoOrig=native_info)
+        attrs = dict(__questXPInfoOrig=native_info, skillNumber=0, specNumber=0)
         methods['rp_info'].invoke(attrs, [dict(param=dict(quest_xp=1))])
         self.assertEqual(observed[-1], ([100, 0], False))
         methods['rp_info'].invoke(attrs, [dict(param={})])

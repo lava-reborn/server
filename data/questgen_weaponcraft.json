@@ -21690,7 +21690,6 @@
    ],
    "kind": "del_obj",
    "level": 0,
-   "max_level": 8,
    "name": "Разобрать сломаный пистолет 2кл.",
    "notfinish": "",
    "obj": 0,
@@ -21721,7 +21720,10 @@
     242
    ],
    "type": 10500,
-   "why": "RECOVERED: texts.xml 25400-25401 and the finish 25402; the fee 1433 afro and 143 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 2). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 2 takes a broken gun of levels 0-2, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25400-25401 and the finish 25402; the fee 1433 afro and 143 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 2). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 2 takes a broken gun of levels 0-2, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 6900,
@@ -21741,7 +21743,6 @@
    ],
    "kind": "del_obj",
    "level": 0,
-   "max_level": 8,
    "name": "Разобрать сломаный пистолет 3кл.",
    "notfinish": "",
    "obj": 0,
@@ -21772,7 +21773,10 @@
     242
    ],
    "type": 10501,
-   "why": "RECOVERED: texts.xml 25403-25404 and the finish 25402; the fee 6900 afro and 690 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 3). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 3 takes a broken gun of levels 3-3, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25403-25404 and the finish 25402; the fee 6900 afro and 690 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 3). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 3 takes a broken gun of levels 3-3, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 19033,
@@ -21792,7 +21796,6 @@
    ],
    "kind": "del_obj",
    "level": 0,
-   "max_level": 8,
    "name": "Разобрать сломаный пистолет 4кл.",
    "notfinish": "",
    "obj": 0,
@@ -21823,7 +21826,10 @@
     242
    ],
    "type": 10502,
-   "why": "RECOVERED: texts.xml 25405-25406 and the finish 25402; the fee 19033 afro and 1903 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 4). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 4 takes a broken gun of levels 4-4, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25405-25406 and the finish 25402; the fee 19033 afro and 1903 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 4). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 4 takes a broken gun of levels 4-4, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 40300,
@@ -21843,7 +21849,6 @@
    ],
    "kind": "del_obj",
    "level": 0,
-   "max_level": 8,
    "name": "Разобрать сломаный пистолет 5кл.",
    "notfinish": "",
    "obj": 0,
@@ -21874,7 +21879,10 @@
     242
    ],
    "type": 10503,
-   "why": "RECOVERED: texts.xml 25407-25408 and the finish 25402; the fee 40300 afro and 4030 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 5). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 5 takes a broken gun of levels 5-20, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25407-25408 and the finish 25402; the fee 40300 afro and 4030 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 5). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 5 takes a broken gun of levels 5-20, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 1433,
@@ -21894,7 +21902,6 @@
    ],
    "kind": "del_obj",
    "level": 0,
-   "max_level": 8,
    "name": "Разобрать сломаную винтовку 1кл.",
    "notfinish": "",
    "obj": 0,
@@ -21930,7 +21937,10 @@
     238
    ],
    "type": 10504,
-   "why": "RECOVERED: texts.xml 25409-25410 and the finish 25402; the fee 1433 afro and 143 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 7). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 1 takes a broken gun of levels 0-9, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25409-25410 and the finish 25402; the fee 1433 afro and 143 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 7). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 1 takes a broken gun of levels 0-9, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 1433,
@@ -21950,7 +21960,6 @@
    ],
    "kind": "del_obj",
    "level": 0,
-   "max_level": 8,
    "name": "Разобрать сломаный дробовик 2кл.",
    "notfinish": "",
    "obj": 0,
@@ -21986,7 +21995,10 @@
     239
    ],
    "type": 10505,
-   "why": "RECOVERED: texts.xml 25419-25420 and the finish 25402; the fee 1433 afro and 143 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 5). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 2 takes a broken gun of levels 0-5, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25419-25420 and the finish 25402; the fee 1433 afro and 143 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 5). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 2 takes a broken gun of levels 0-5, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 6900,
@@ -22006,7 +22018,6 @@
    ],
    "kind": "del_obj",
    "level": 0,
-   "max_level": 8,
    "name": "Разобрать сломаный дробовик 3кл.",
    "notfinish": "",
    "obj": 0,
@@ -22042,7 +22053,10 @@
     239
    ],
    "type": 10506,
-   "why": "RECOVERED: texts.xml 25421-25422 and the finish 25402; the fee 6900 afro and 690 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 6). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 3 takes a broken gun of levels 6-6, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25421-25422 and the finish 25402; the fee 6900 afro and 690 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 6). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 3 takes a broken gun of levels 6-6, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 19033,
@@ -22062,7 +22076,6 @@
    ],
    "kind": "del_obj",
    "level": 0,
-   "max_level": 8,
    "name": "Разобрать сломаный дробовик 4кл.",
    "notfinish": "",
    "obj": 0,
@@ -22098,7 +22111,10 @@
     239
    ],
    "type": 10507,
-   "why": "RECOVERED: texts.xml 25423-25424 and the finish 25402; the fee 19033 afro and 1903 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 7). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 4 takes a broken gun of levels 7-7, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25423-25424 and the finish 25402; the fee 19033 afro and 1903 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 7). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 4 takes a broken gun of levels 7-7, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 40300,
@@ -22118,7 +22134,6 @@
    ],
    "kind": "del_obj",
    "level": 0,
-   "max_level": 8,
    "name": "Разобрать сломаный дробовик 5кл.",
    "notfinish": "",
    "obj": 0,
@@ -22154,7 +22169,10 @@
     239
    ],
    "type": 10508,
-   "why": "RECOVERED: texts.xml 25425-25426 and the finish 25402; the fee 40300 afro and 4030 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 8). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 5 takes a broken gun of levels 8-20, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25425-25426 and the finish 25402; the fee 40300 afro and 4030 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 8). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 5 takes a broken gun of levels 8-20, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 1433,
@@ -22174,7 +22192,6 @@
    ],
    "kind": "del_obj",
    "level": 0,
-   "max_level": 8,
    "name": "Разобрать сломаный пистолет—пулемет 1кл.",
    "notfinish": "",
    "obj": 0,
@@ -22210,7 +22227,10 @@
     243
    ],
    "type": 10509,
-   "why": "RECOVERED: texts.xml 25437-25438 and the finish 25402; the fee 1433 afro and 143 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 8). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 1 takes a broken gun of levels 0-8, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25437-25438 and the finish 25402; the fee 1433 afro and 143 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 8). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 1 takes a broken gun of levels 0-8, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 1433,
@@ -22229,8 +22249,7 @@
     244
    ],
    "kind": "del_obj",
-   "level": 9,
-   "max_level": 16,
+   "level": 0,
    "name": "Разобрать сломаную винтовку 2кл.",
    "notfinish": "",
    "obj": 0,
@@ -22266,7 +22285,10 @@
     244
    ],
    "type": 10510,
-   "why": "RECOVERED: texts.xml 25411-25412 and the finish 25402; the fee 1433 afro and 143 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 10). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 2 takes a broken gun of levels 10-11, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25411-25412 and the finish 25402; the fee 1433 afro and 143 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 10). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 2 takes a broken gun of levels 10-11, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 6900,
@@ -22285,8 +22307,7 @@
     244
    ],
    "kind": "del_obj",
-   "level": 9,
-   "max_level": 16,
+   "level": 0,
    "name": "Разобрать сломаную винтовку 3кл.",
    "notfinish": "",
    "obj": 0,
@@ -22322,7 +22343,10 @@
     244
    ],
    "type": 10511,
-   "why": "RECOVERED: texts.xml 25413-25414 and the finish 25402; the fee 6900 afro and 690 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 12). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 3 takes a broken gun of levels 12-15, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25413-25414 and the finish 25402; the fee 6900 afro and 690 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 12). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 3 takes a broken gun of levels 12-15, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 19033,
@@ -22341,8 +22365,7 @@
     244
    ],
    "kind": "del_obj",
-   "level": 9,
-   "max_level": 16,
+   "level": 0,
    "name": "Разобрать сломаную винтовку 4кл.",
    "notfinish": "",
    "obj": 0,
@@ -22378,7 +22401,10 @@
     244
    ],
    "type": 10512,
-   "why": "RECOVERED: texts.xml 25415-25416 and the finish 25402; the fee 19033 afro and 1903 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 16). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 4 takes a broken gun of levels 16-18, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25415-25416 and the finish 25402; the fee 19033 afro and 1903 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 16). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 4 takes a broken gun of levels 16-18, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 1433,
@@ -22397,8 +22423,7 @@
     247
    ],
    "kind": "del_obj",
-   "level": 9,
-   "max_level": 16,
+   "level": 0,
    "name": "Разобрать сломаный автомат 1кл.",
    "notfinish": "",
    "obj": 0,
@@ -22434,7 +22459,10 @@
     247
    ],
    "type": 10513,
-   "why": "RECOVERED: texts.xml 25427-25428 and the finish 25402; the fee 1433 afro and 143 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 12). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 1 takes a broken gun of levels 0-12, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25427-25428 and the finish 25402; the fee 1433 afro and 143 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 12). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 1 takes a broken gun of levels 0-12, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 1433,
@@ -22453,8 +22481,7 @@
     247
    ],
    "kind": "del_obj",
-   "level": 9,
-   "max_level": 16,
+   "level": 0,
    "name": "Разобрать сломаный автомат 2кл.",
    "notfinish": "",
    "obj": 0,
@@ -22490,7 +22517,10 @@
     247
    ],
    "type": 10514,
-   "why": "RECOVERED: texts.xml 25429-25430 and the finish 25402; the fee 1433 afro and 143 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 13). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 2 takes a broken gun of levels 13-13, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25429-25430 and the finish 25402; the fee 1433 afro and 143 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 13). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 2 takes a broken gun of levels 13-13, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 6900,
@@ -22509,8 +22539,7 @@
     247
    ],
    "kind": "del_obj",
-   "level": 9,
-   "max_level": 16,
+   "level": 0,
    "name": "Разобрать сломаный автомат 3кл.",
    "notfinish": "",
    "obj": 0,
@@ -22546,7 +22575,10 @@
     247
    ],
    "type": 10515,
-   "why": "RECOVERED: texts.xml 25431-25432 and the finish 25402; the fee 6900 afro and 690 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 14). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 3 takes a broken gun of levels 14-14, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25431-25432 and the finish 25402; the fee 6900 afro and 690 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 14). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 3 takes a broken gun of levels 14-14, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 19033,
@@ -22565,8 +22597,7 @@
     247
    ],
    "kind": "del_obj",
-   "level": 9,
-   "max_level": 16,
+   "level": 0,
    "name": "Разобрать сломаный автомат 4кл.",
    "notfinish": "",
    "obj": 0,
@@ -22602,7 +22633,10 @@
     247
    ],
    "type": 10516,
-   "why": "RECOVERED: texts.xml 25433-25434 and the finish 25402; the fee 19033 afro and 1903 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 15). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 4 takes a broken gun of levels 15-15, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25433-25434 and the finish 25402; the fee 19033 afro and 1903 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 15). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 4 takes a broken gun of levels 15-15, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 40300,
@@ -22621,8 +22655,7 @@
     247
    ],
    "kind": "del_obj",
-   "level": 9,
-   "max_level": 16,
+   "level": 0,
    "name": "Разобрать сломаный автомат 5кл.",
    "notfinish": "",
    "obj": 0,
@@ -22658,7 +22691,10 @@
     247
    ],
    "type": 10517,
-   "why": "RECOVERED: texts.xml 25435-25436 and the finish 25402; the fee 40300 afro and 4030 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 16). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 5 takes a broken gun of levels 16-20, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25435-25436 and the finish 25402; the fee 40300 afro and 4030 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 16). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 5 takes a broken gun of levels 16-20, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 1433,
@@ -22677,8 +22713,7 @@
     249
    ],
    "kind": "del_obj",
-   "level": 9,
-   "max_level": 16,
+   "level": 0,
    "name": "Разобрать сломаный пистолет—пулемет 2кл.",
    "notfinish": "",
    "obj": 0,
@@ -22714,7 +22749,10 @@
     249
    ],
    "type": 10518,
-   "why": "RECOVERED: texts.xml 25439-25440 and the finish 25402; the fee 1433 afro and 143 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 9). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 2 takes a broken gun of levels 9-9, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25439-25440 and the finish 25402; the fee 1433 afro and 143 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 9). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 2 takes a broken gun of levels 9-9, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 6900,
@@ -22733,8 +22771,7 @@
     249
    ],
    "kind": "del_obj",
-   "level": 9,
-   "max_level": 16,
+   "level": 0,
    "name": "Разобрать сломаный пистолет—пулемет 3кл.",
    "notfinish": "",
    "obj": 0,
@@ -22770,7 +22807,10 @@
     249
    ],
    "type": 10519,
-   "why": "RECOVERED: texts.xml 25441-25442 and the finish 25402; the fee 6900 afro and 690 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 10). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 3 takes a broken gun of levels 10-10, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25441-25442 and the finish 25402; the fee 6900 afro and 690 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 10). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 3 takes a broken gun of levels 10-10, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 19033,
@@ -22789,8 +22829,7 @@
     249
    ],
    "kind": "del_obj",
-   "level": 9,
-   "max_level": 16,
+   "level": 0,
    "name": "Разобрать сломаный пистолет—пулемет 4кл.",
    "notfinish": "",
    "obj": 0,
@@ -22826,7 +22865,10 @@
     249
    ],
    "type": 10520,
-   "why": "RECOVERED: texts.xml 25443-25444 and the finish 25402; the fee 19033 afro and 1903 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 11). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 4 takes a broken gun of levels 11-11, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25443-25444 and the finish 25402; the fee 19033 afro and 1903 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 11). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 4 takes a broken gun of levels 11-11, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 40300,
@@ -22845,8 +22887,7 @@
     249
    ],
    "kind": "del_obj",
-   "level": 9,
-   "max_level": 16,
+   "level": 0,
    "name": "Разобрать сломаный пистолет—пулемет 5кл.",
    "notfinish": "",
    "obj": 0,
@@ -22882,7 +22923,10 @@
     249
    ],
    "type": 10521,
-   "why": "RECOVERED: texts.xml 25445-25446 and the finish 25402; the fee 40300 afro and 4030 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 12). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 5 takes a broken gun of levels 12-20, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25445-25446 and the finish 25402; the fee 40300 afro and 4030 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 12). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 5 takes a broken gun of levels 12-20, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 1433,
@@ -22901,8 +22945,7 @@
     246
    ],
    "kind": "del_obj",
-   "level": 9,
-   "max_level": 16,
+   "level": 0,
    "name": "Разобрать сломаный пулемет 1кл.",
    "notfinish": "",
    "obj": 0,
@@ -22938,7 +22981,10 @@
     246
    ],
    "type": 10522,
-   "why": "RECOVERED: texts.xml 25447-25448 and the finish 25402; the fee 1433 afro and 143 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 16). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 1 takes a broken gun of levels 0-16, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25447-25448 and the finish 25402; the fee 1433 afro and 143 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 16). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 1 takes a broken gun of levels 0-16, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 40300,
@@ -22957,8 +23003,7 @@
     730
    ],
    "kind": "del_obj",
-   "level": 17,
-   "max_level": 20,
+   "level": 0,
    "name": "Разобрать сломаную винтовку 5кл.",
    "notfinish": "",
    "obj": 0,
@@ -22994,7 +23039,10 @@
     730
    ],
    "type": 10523,
-   "why": "RECOVERED: texts.xml 25417-25418 and the finish 25402; the fee 40300 afro and 4030 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 19). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 5 takes a broken gun of levels 19-20, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25417-25418 and the finish 25402; the fee 40300 afro and 4030 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 19). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 5 takes a broken gun of levels 19-20, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 1433,
@@ -23013,8 +23061,7 @@
     732
    ],
    "kind": "del_obj",
-   "level": 17,
-   "max_level": 20,
+   "level": 0,
    "name": "Разобрать сломаный пулемет 2кл.",
    "notfinish": "",
    "obj": 0,
@@ -23050,7 +23097,10 @@
     732
    ],
    "type": 10524,
-   "why": "RECOVERED: texts.xml 25449-25450 and the finish 25402; the fee 1433 afro and 143 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 17). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 2 takes a broken gun of levels 17-17, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25449-25450 and the finish 25402; the fee 1433 afro and 143 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 17). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 2 takes a broken gun of levels 17-17, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 6900,
@@ -23069,8 +23119,7 @@
     732
    ],
    "kind": "del_obj",
-   "level": 17,
-   "max_level": 20,
+   "level": 0,
    "name": "Разобрать сломаный пулемет 3кл.",
    "notfinish": "",
    "obj": 0,
@@ -23106,7 +23155,10 @@
     732
    ],
    "type": 10525,
-   "why": "RECOVERED: texts.xml 25451-25452 and the finish 25402; the fee 6900 afro and 690 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 18). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 3 takes a broken gun of levels 18-18, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25451-25452 and the finish 25402; the fee 6900 afro and 690 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 18). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 3 takes a broken gun of levels 18-18, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 19033,
@@ -23125,8 +23177,7 @@
     732
    ],
    "kind": "del_obj",
-   "level": 17,
-   "max_level": 20,
+   "level": 0,
    "name": "Разобрать сломаный пулемет 4кл.",
    "notfinish": "",
    "obj": 0,
@@ -23162,7 +23213,10 @@
     732
    ],
    "type": 10526,
-   "why": "RECOVERED: texts.xml 25453-25454 and the finish 25402; the fee 19033 afro and 1903 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 19). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 4 takes a broken gun of levels 19-19, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25453-25454 and the finish 25402; the fee 19033 afro and 1903 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 19). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 4 takes a broken gun of levels 19-19, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "cost_afro": 40300,
@@ -23181,8 +23235,7 @@
     732
    ],
    "kind": "del_obj",
-   "level": 17,
-   "max_level": 20,
+   "level": 0,
    "name": "Разобрать сломаный пулемет 5кл.",
    "notfinish": "",
    "obj": 0,
@@ -23218,7 +23271,10 @@
     732
    ],
    "type": 10527,
-   "why": "RECOVERED: texts.xml 25455-25456 and the finish 25402; the fee 40300 afro and 4030 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 20). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 5 takes a broken gun of levels 20-20, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says."
+   "why": "RECOVERED: texts.xml 25455-25456 and the finish 25402; the fee 40300 afro and 4030 «Переработка» the text's; one part of the class drawn, those the text lists (7924-8139, level 20). DESIGNED: the gunsmith of the class stands for the bench («На этом верстаке»); class 5 takes a broken gun of levels 20-20, from its parts' level up to the next class's, the cheapest in the bag and never a gold, modified or lent one, as the start's last line says.",
+   "requires_spec": [
+    "recycling"
+   ]
   },
   {
    "craft": {
@@ -31040,6 +31096,108 @@
    ],
    "type": 10887,
    "why": "DESIGNED, owner 2026-10-24: complete missing A/G upgrades with existing items; documented Mod tables, or damage/precision for starter weapons. Samostrel uses level-1 blueprints. Halfa shotgun masters also serve levels 9-12; its rifle apprentice serves the starter AK. No existing recipe is replaced."
+  },
+  {
+   "craft": {
+    "blueprint": 867,
+    "effect": "shotspeed",
+    "family": "upgrade",
+    "gun": 25145,
+    "key": "upgrade:dongola:completion-25145-shotspeed",
+    "level": 16,
+    "line": "Q",
+    "mod": 25146
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    345
+   ],
+   "kind": "bring_l_obj",
+   "level": 13,
+   "max_level": 20,
+   "name": "Lewis: скорострельность",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25145
+    },
+    {
+     "drop": 0.1,
+     "mobs": [
+      407,
+      408
+     ],
+     "num": 1,
+     "obj": 867,
+     "one_of": "craft_blueprint"
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25146
+   ],
+   "service": true,
+   "start": "Хочешь улучшить свое оружие? Мне нужен соответствующий чертеж и, собственно, само оружие.<Br><b>Задача:</b> принести Lewis и Чертеж: Скорострельность (16у)<Br><Br><b>Внимание!!! Каждый экземпляр оружия можно улучшить только один раз.</b>",
+   "take": [
+    345
+   ],
+   "type": 10888,
+   "why": "RECOVERED: archived original-game Wiki quests «Lewis: вес» and «Lewis: скорострельность», their native Mod II/X tables, and Подмастерье Али at the Dongola machine-gun masters. Owner 2026-12-04: restore only documented native Q modifications using existing level-16 blueprints and the current service, wear and ammunition rules. No weapon stats, prices, specializations or placeholder Mods changed."
+  },
+  {
+   "craft": {
+    "blueprint": 882,
+    "effect": "weight",
+    "family": "upgrade",
+    "gun": 25145,
+    "key": "upgrade:dongola:completion-25145-weight",
+    "level": 16,
+    "line": "Q",
+    "mod": 25147
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    345
+   ],
+   "kind": "bring_l_obj",
+   "level": 13,
+   "max_level": 20,
+   "name": "Lewis: вес",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25145
+    },
+    {
+     "drop": 0.1,
+     "mobs": [
+      407,
+      408
+     ],
+     "num": 1,
+     "obj": 882,
+     "one_of": "craft_blueprint"
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25147
+   ],
+   "service": true,
+   "start": "Хочешь улучшить свое оружие? Мне нужен соответствующий чертеж и, собственно, само оружие.<Br><b>Задача:</b> принести Lewis и Чертеж: Вес (16у)<Br><Br><b>Внимание!!! Каждый экземпляр оружия можно улучшить только один раз.</b>",
+   "take": [
+    345
+   ],
+   "type": 10889,
+   "why": "RECOVERED: archived original-game Wiki quests «Lewis: вес» and «Lewis: скорострельность», their native Mod II/X tables, and Подмастерье Али at the Dongola machine-gun masters. Owner 2026-12-04: restore only documented native Q modifications using existing level-16 blueprints and the current service, wear and ammunition rules. No weapon stats, prices, specializations or placeholder Mods changed."
   }
  ],
  "stock": {
@@ -31073,7 +31231,9 @@
    732,
    733,
    45329,
-   45330
+   45330,
+   867,
+   882
   ]
  },
  "types": {
@@ -31491,6 +31651,8 @@
   "upgrade:dongola:59451": 10325,
   "upgrade:dongola:59453": 10326,
   "upgrade:dongola:completion-25006-attrition_x2": 10856,
+  "upgrade:dongola:completion-25145-shotspeed": 10888,
+  "upgrade:dongola:completion-25145-weight": 10889,
   "upgrade:dongola:completion-25373-attrition_x2": 10864,
   "upgrade:dongola:completion-25373-damage": 10865,
   "upgrade:dongola:completion-25373-shotrange": 10866,

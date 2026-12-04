@@ -24,11 +24,13 @@ from testkit import run_cases
 
 
 ROOT = Path(__file__).resolve().parents[1]
-BASES = {118: (6083, 1957), 1442: (5926, 2068)}
+BASES = {118: (6083, 1957), 1442: (5926, 2068), 1444: (6041, 1764)}
 STAFF = {118: Counter({688: 3, 4427: 1}), 609: Counter({689: 3, 714: 1, 1013: 1}),
-         1442: Counter({5275: 3, 4428: 1}), 1443: Counter({689: 3, 1013: 1, 5240: 1})}
+         1442: Counter({5275: 3, 4428: 1}), 1443: Counter({689: 3, 1013: 1, 5240: 1}),
+         1444: Counter({5275: 3, 4428: 1}), 1445: Counter({689: 3, 1013: 1, 5240: 1})}
 ROUTES = ((118, 18201, 609, BASES[118]), (609, 18202, 118, BASES[118]),
-          (1442, 18203, 1443, BASES[1442]), (1443, 18204, 1442, BASES[1442]))
+          (1442, 18203, 1443, BASES[1442]), (1443, 18204, 1442, BASES[1442]),
+          (1444, 18205, 1445, BASES[1444]), (1445, 18206, 1444, BASES[1444]))
 
 
 def read(name):
@@ -232,7 +234,7 @@ class ClanBaseWorldTests(unittest.TestCase):
         # the numeric static table fetched before a player logs in.
         self.assertNotIn('Клановая база — ', ''.join(texts.values()))
 
-    def test_only_two_base_cells_are_restored(self):
+    def test_only_approved_base_cells_are_restored(self):
         retired = read('retired.json')
         for lid, cell in BASES.items():
             with self.subTest(lid=lid):
@@ -253,7 +255,7 @@ class ClanBaseWorldTests(unittest.TestCase):
     def test_original_art_and_geometry_are_unchanged(self):
         for lid in STAFF:
             with self.subTest(lid=lid):
-                source_id = {1442: 118, 1443: 609}.get(lid, lid)
+                source_id = {1442: 118, 1443: 609, 1444: 118, 1445: 609}.get(lid, lid)
                 source = Path(world.RES) / 'locations' / 'static' / ('%d.xml' % source_id)
                 original, art = parts(source.read_bytes())
                 current, restored_art = parts(Path(world.overlay_path(lid)).read_bytes())
@@ -274,7 +276,9 @@ class ClanBaseWorldTests(unittest.TestCase):
         placed = {lid: Counter(r['type'] for r in world.placed_in(lid)) for lid in STAFF}
         self.assertEqual(placed, {118: Counter({7454: 1, 4829: 3, 2312: 10}),
                                   1442: Counter({7451: 1, 4828: 3, 918: 10}),
-                                  609: Counter({989: 1, 2018: 1}), 1443: Counter({989: 1, 2018: 1})})
+                                  1444: Counter({7451: 1, 4828: 3, 918: 10}),
+                                  609: Counter({989: 1, 2018: 1}), 1443: Counter({989: 1, 2018: 1}),
+                                  1445: Counter({989: 1, 2018: 1})})
         self.assertIsNone(rooms.check_placements(world.mob_types()))
 
     def test_site_defenders_have_reachable_spread_out_spawn_cells(self):
@@ -349,8 +353,8 @@ class ClanBaseWorldTests(unittest.TestCase):
             with self.subTest(lid=loc.id):
                 self.assertNotIn(result.pos, loc.obstacles)
                 accessible = reachable(loc, result.pos)
-                if loc.id in (609, 1443):
-                    qid = 18202 if loc.id == 609 else 18204
+                if loc.id in (609, 1443, 1445):
+                    qid = {609: 18202, 1443: 18204, 1445: 18206}[loc.id]
                     return_cells = next(cells for cells, row in travel.quest_ways(loc)
                                         if row['quest'] == qid)
                 else:
@@ -398,7 +402,8 @@ class ClanBaseWorldTests(unittest.TestCase):
                              for x, y, was, _new in edits if was is not None)
         expected = {(x, y, new) for x, y, _was, new in edits if new is not None}
         for x, y, text in expected:
-            self.assertIn('3 живых соклановца ' + ('12+' if (x, y) == BASES[1442] else '16+'), text)
+            self.assertIn('3 живых соклановца ' +
+                          ({BASES[1442]: '12+', BASES[1444]: '8–12'}.get((x, y), '16+')), text)
             self.assertNotIn('Каждый ранит хозяина', text)
             self.assertNotIn('клан добившего', text)
             self.assertEqual(len(text.split('<br>')), 4)

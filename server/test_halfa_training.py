@@ -389,6 +389,12 @@ try:
         for side, rec in sorted(doors.items()):
             if rec.get("source") == "designed":
                 continue            # no sign to follow: test_halfa_production holds those
+            if (key, side) == ("716", "a"):
+                check("the restored tomb uses its native outzone, without a drawn sign",
+                      (rec["source"], rec["target_loc_id"], bool(rec.get("why")),
+                       travel.plan_exit(loc, min(travel.exit_sides(loc)), 6037, 2068).loc_id),
+                      ("native tomb outzone and restored reciprocal entrance", 277, True, 277))
+                continue
             if rec.get("source") == "editor":
                 continue            # a place of ours, the owner's: tools/test_location_editor.py holds those
             cells = [c for c, s in travel.exit_sides(loc).items() if s == side]
@@ -1053,8 +1059,9 @@ try:
         loc = world.location(loc_id)
         cells = sorted(cc for cc, s in travel.exit_sides(loc).items() if s == side
                        and cc not in loc.obstacles)
-        testkit.walk_to(c, cells[len(cells) // 2])
-        c.frames(0.5)
+        # A live actor may interrupt a long walk. Re-read the authoritative
+        # stop and route again; only the exact door cell proves this crossing.
+        testkit.walk_frames(c, cells[len(cells) // 2], exact=True)
         c.send("chWorld;to=1;")
         got = c.frames(0.8)
         call = first(got, "lcall")

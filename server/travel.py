@@ -292,6 +292,9 @@ def quest_ways(loc):
     it leads. set_home marks city carriers whose arrival also updates the
     character's home; ordinary quest passages keep the existing home.
 
+    return_quest optionally pairs a particular way back when the destination
+    contains separate entrances from the same source location.
+
     The client has no way to go anywhere through a quest except the one the
     server makes: taking it is a q_st, a cmdAck and the q_di that journals
     it; handing it in to the same inhabitant is a q_co and a cmdAck
@@ -684,7 +687,7 @@ def arrival_cell(loc, side):
     return loc.entry_cell()
 
 
-def door_arrival(loc, from_loc_id):
+def door_arrival(loc, from_loc_id, *, return_quest=None):
     """A cell inside an interior entered through a door: beside the door
     that leads back where the player came from when the table knows it,
     otherwise any free entry cell. Doors sit anywhere, so "beside" is by
@@ -704,13 +707,26 @@ def door_arrival(loc, from_loc_id):
     free = [c for c in loc.entries if c not in loc.obstacles
             and c not in sides and c not in passing]
     if not free:
+        if return_quest is not None:
+            raise Refused("У обратного прохода нет свободного входа")
         return loc.entry_cell()
     back = None
-    for side in ("a", "b"):
-        rec = door(loc.id, side)
-        if rec and rec.get("target_loc_id") == from_loc_id and rec.get("cells"):
-            back = rec["cells"]
-            break
+    if return_quest is not None:
+        # One map can contain disconnected entrances from the same source.
+        # Use its explicitly paired way, never the first unrelated doorway.
+        for cells, rec in quest_ways(loc):
+            if (rec.get('quest') == return_quest
+                    and rec.get('target_loc_id') == from_loc_id and cells):
+                back = sorted(cells)
+                break
+        if back is None:
+            raise Refused("Обратный проход этого маршрута не найден")
+    else:
+        for side in ("a", "b"):
+            rec = door(loc.id, side)
+            if rec and rec.get("target_loc_id") == from_loc_id and rec.get("cells"):
+                back = rec["cells"]
+                break
     if back is None:
         for cells, rec in walk_ins(loc) + quest_ways(loc):
             if rec.get("target_loc_id") == from_loc_id and cells:
@@ -834,7 +850,7 @@ def _beyond(loc, rec, gx, gy):
     cell = world.cell_of(dest.id)
     if cell is not None:
         gx, gy = cell
-    return Exit(dest.id, door_arrival(dest, loc.id), int(gx), int(gy))
+    return Exit(dest.id, door_arrival(dest, loc.id, return_quest=rec.get('return_quest')), int(gx), int(gy))
 
 
 def plan_walk_in(loc, pos, gx, gy):

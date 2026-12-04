@@ -1,7 +1,33 @@
 """Read-only comparison of original inhabitants with the installed map snapshot."""
 import argparse, collections, hashlib, json, os, sys
 from pathlib import Path
+from audit_boundary_runtime import approved_spawns
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'server'))
+
+
+# Owner-approved quest scenes. This is a coordinate-specific roster contract,
+# not permission for these actor types on any other cell or in any other count.
+RESTORED_QUEST_SCENES = {
+    '5873,2010': dict(id=48113626, template=136, source_location=136,
+                      exits=('E', 'S'), roster=((4192, 800, 0),)),
+    '5912,1993': dict(id=48433097, template=134, source_location=134,
+                      exits=('N', 'E', 'S', 'W'),
+                      roster=((1882, 802, 0), (2921, 802, 0), (3024, 802, 0),
+                              (3225, 802, 0), (3635, 802, 0), (3744, 801, 0),
+                              (3814, 802, 0), (3913, 802, 0), (4561, 802, 0),
+                              (4766, 802, 0), (5230, 802, 0), (6036, 802, 0),
+                              (6755, 802, 0))),
+}
+
+
+def restored_quest_scene(key, record, actors):
+    """Allow only the two exact scenes, including their native hex roster."""
+    approved = RESTORED_QUEST_SCENES.get(key)
+    return bool(approved
+                and all(record.get(field) == approved[field]
+                        for field in ('id', 'template', 'source_location'))
+                and set(record.get('allowed_exits', ())) == set(approved['exits'])
+                and collections.Counter(actors) == collections.Counter(approved['roster']))
 
 
 def draft_choices(doc):
@@ -65,6 +91,10 @@ def main():
         fn.cache_clear()
     world._CACHE.clear()
     errors, additions, retired = [], collections.Counter(), []
+    quest_scenes = {}
+    patrol_overlays = {}
+    for key in RESTORED_QUEST_SCENES.keys() - manifest['cells'].keys():
+        errors.append(dict(cell=key, problem='restored_quest_scene_missing'))
     preserved = 0
     copies = {key:record['source_location'] for key,record in manifest['cells'].items()
               if record['source_location'] in (599,624)
@@ -90,14 +120,40 @@ def main():
         if key in retired_cells and expected and all(t == 1790 for c, t, r in expected):
             retired.append(dict(cell=key, source=source, palms=len(expected)))
             expected = []
-        room = rooms.Room(world.location(record['id']), rooms.IdAllocator(), types)
+        loc = world.location(record['id'])
+        raw_spawns = record['spawns'] + record.get('scheduled_spawns', [])
+        expected_spawns = approved_spawns(loc, raw_spawns)
+        room = rooms.Room(loc, rooms.IdAllocator(), types)
         actual = collections.Counter((n.cell, n.type_id, n.root) for n in room.npcs.values())
+        # A patrol authored on the previous desert geometry can move only in
+        # the approved UFO zone. Keep every other original actor exact, and
+        # independently require the entire new patrol roster, not just its type.
+        import ufo_patrols
+        if loc.war and ufo_patrols.covers(*cell):
+            patrols = collections.Counter((pos, kind, types[kind][0])
+                for pos, kind in expected_spawns if kind == 98)
+            actual_patrols = collections.Counter({actor: count for actor, count in actual.items()
+                                                  if actor[1] == 98})
+            if actual_patrols != patrols:
+                errors.append(dict(cell=key, problem='ufo_patrol_overlay_changed'))
+            if any(kind == 98 for _, kind, _ in expected):
+                expected = [actor for actor in expected if actor[1] != 98] + list(patrols.elements())
+            if expected_spawns != list(map(tuple, raw_spawns)):
+                patrol_overlays[key] = sorted(patrols.elements())
         missing = collections.Counter(expected) - actual
         if missing:
             errors.append(dict(cell=key, problem='original_actor_missing_or_moved', actors=list(missing.elements())))
+        quest_scene = restored_quest_scene(key, record, actual.elements())
+        if key in RESTORED_QUEST_SCENES:
+            if quest_scene:
+                quest_scenes[key] = dict(id=record['id'], source_location=record['source_location'],
+                                         actors=sorted(actual.elements()))
+            else:
+                errors.append(dict(cell=key, problem='restored_quest_scene_changed',
+                                   actors=sorted(actual.elements())))
         extra = actual - collections.Counter(expected)
         for (hex_cell, kind, root), count in extra.items():
-            if kind != 98 and not (record.get('crocodile') and kind == record['crocodile']['type_id']):
+            if not quest_scene and kind != 98 and not (record.get('crocodile') and kind == record['crocodile']['type_id']):
                 errors.append(dict(cell=key, problem='unapproved_new_actor', hex=hex_cell, type=kind, root=root))
             additions[kind] += count
         if key not in copies:
@@ -139,6 +195,8 @@ def main():
                   original_identities_checked=len(before), original_inhabited_identities=sum(bool(v) for v in before.values()),
                   preserved_actor_placements=preserved, new_combat_actors=dict(additions),
                   authorised_service_copies=copies, authorised_palm_retirements=retired,
+                  authorised_quest_scenes=quest_scenes,
+                  authorised_ufo_patrol_overlays=patrol_overlays,
                   camps=camp_rows, errors=errors)
     args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
     print(json.dumps({k: v for k, v in report.items() if k not in ('camps', 'authorised_palm_retirements')}, ensure_ascii=False), flush=True)

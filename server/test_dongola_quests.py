@@ -46,7 +46,7 @@ In process:
   * the mines' gates: three ways down at levels 12-15, three up at any level;
     the lotteries: weighted expected value below the ticket, open to the town's
     band 12-16 and named for it; the warehouses:
-    three sites, their boxes 768-770 in the window wh_box;
+    three sites, their boxes 768-770 in the window wh_box_dn;
   * «Коллекция водителя шайтан-арбы»: its six pieces named and described,
     a live collection (keepsakes), Уорхол gives 270 and 271;
   * «Посланник Смерти»: part 1 alone (757), parts 2-6 not in the table.
@@ -102,11 +102,11 @@ from testkit import check, fails  # noqa: E402
 MT = world.mob_types()
 # 771, the box of Абу-Хамед's Центр, is Абу-Хамед's since 2026-10-14 (the owner's
 # «сделай потом абу хамед в таком же формате»; server/test_abuhamed_quests).
-DONGOLA = [t for t in range(630, 800) if t not in (765, 766, 767, 771)]
+DONGOLA = [t for t in range(630, 800) if t not in (765, 766, 767, 771)] + [18403]
 # The plan's blocks (DESIGN.md 5.0); the cut ones stay empty.
 BLOCKS = {"rides": range(630, 632), "prison": range(632, 638), "amin": range(638, 645),
           "friends": range(645, 654), "meeting": range(654, 666), "butchers": range(666, 671),
-          "lusher": range(671, 689), "well": range(689, 695), "catacombs": range(695, 708),
+          "lusher": range(671, 689), "well": range(689, 695), "catacombs": list(range(695, 708)) + [18403],
           "quarry": range(708, 715), "gates": range(715, 721), "lottery": range(721, 725),
           "muhammad": range(725, 738), "jones": range(738, 750), "spell": range(750, 757),
           "messenger": range(757, 762), "reserve": range(762, 765),
@@ -117,7 +117,7 @@ EXPECT = {"rides": [630, 631], "prison": list(range(632, 637)),
           "amin": list(range(638, 645)), "friends": list(range(645, 654)),
           "meeting": list(range(654, 665)), "butchers": list(range(666, 671)),
           "lusher": list(range(671, 688)), "well": list(range(689, 695)),
-          "catacombs": list(range(695, 708)), "quarry": list(range(708, 715)),
+          "catacombs": list(range(695, 708)) + [18403], "quarry": list(range(708, 715)),
           "gates": list(range(715, 721)), "lottery": [721, 722],
           "muhammad": list(range(725, 736)), "jones": list(range(738, 750)),
           "spell": list(range(750, 757)), "messenger": [757, 758],
@@ -125,7 +125,7 @@ EXPECT = {"rides": [630, 631], "prison": list(range(632, 637)),
 # Not pinned to the original: their texts are DESIGNED, or a start is ours
 # (the lotteries' names for the town's band and prize lists without the (P)
 # guns, the fee lines of the ways into Zone 49, the boss hours of 653).
-DESIGNED = {653, 706, 707, 715, 716, 717, 718, 719, 720, 721, 722, 733, 744, 748, 749, 762}
+DESIGNED = {653, 18403, 706, 707, 715, 716, 717, 718, 719, 720, 721, 722, 733, 744, 748, 749, 762}
 # The ways into Zone 49 and the rides to Донгола whose fares they cost (the
 # review of 2026-10-14): Каспар's from Вади-Хальфа's quarter as Хассир's,
 # Генри Джонс's from Абри's slums as Луиджи's.
@@ -453,12 +453,12 @@ try:
     with open(os.path.join(ROOT, "data", "holdings.json"), encoding=ENC) as fh:
         sites = json.load(fh)["sites"]
     check("the warehouses: three sites of data/holdings.json, their boxes' rows 768-770 the"
-          " holders', at the labels' levels, in the window of the boxes (wh_box)",
+          " holders', at the labels' levels, in the window of the boxes (wh_box_dn)",
           ({t: (real[t].holders, sites[s]["loc"], sites[s]["boss"], sites[s]["box"],
                 sites[s]["quest"], sites[s]["min_level"], real[t].give, real[t].level,
                 sched.gates[t][0].name, real[t].per_day)
             for t, (s, *_r) in BOXES.items()}, holdings.check()),
-          ({t: (s, loc, boss, box, t, lvl, [box], lvl, "wh_box", 1)
+          ({t: (s, loc, boss, box, t, lvl, [box], lvl, "wh_box_dn", 1)
             for t, (s, loc, boss, box, lvl) in BOXES.items()}, None))
 
     # Уорхол's collection and «Посланник Смерти».

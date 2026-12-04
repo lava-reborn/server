@@ -74,7 +74,7 @@ async def exercise():
                 push_vitals=lambda: None,
                 inv=NS(push_di=lambda row: None, wear_uniq=lambda *a: None))
             room = NS(ws=False, broadcast=lambda frame: None,
-                npcs={2: target, 3: other}, players=[killer.sess], loc=NS(title='test'))
+                npcs={2: target, 3: other}, players=[killer.sess], loc=NS(id=82, title='test'))
             killer.sess.room = room
             rc = NS(room=room, within_fire=lambda *a: True,
                 after_hostile=lambda *a: None, hit_landed=lambda *a: None,

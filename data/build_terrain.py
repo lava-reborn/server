@@ -542,11 +542,14 @@ def write_report(path, grid, f, res, settled, hints, names):
         % (k[SAND] + k[PLAIN], total, 100.0 * (k[SAND] + k[PLAIN]) / total,
            W, H, GX0, GX1, GY0, GY1))
     add("## The checks\n")
-    add("**Settlements.** All %d cells of `data/settlements.json` are passable."
-        " %d of them the photograph alone would have walled in (an icon sits"
-        " on the cell, or the place is built against a scarp); they are open"
-        " because a player has stood there, not because the picture says so."
-        % (len(settled), sum(1 for c, _ in res["forced"] if c in settled)))
+    dry_settlements = sum(grid[(y-GY0)*W+x-GX0] in PASSABLE for x,y in settled)
+    add("**Settlements.** %d of the %d cells of `data/settlements.json` are"
+        " passable in this photographic layer. No-map tunnel geometry is"
+        " validated separately by `tools/test_boundary_snapshot.py`."
+        " %d cells are forced open by settlement evidence (an icon sits"
+        " on the cell, or the place is built against a scarp)."
+        % (dry_settlements, len(settled),
+           sum(1 for c, _ in res["forced"] if c in settled)))
     add("")
     add("**Map tooltips.** All %d cells of `res/database/locations.xml` are"
         " passable, %d of them forced the same way. Blocked after forcing:"

@@ -247,6 +247,52 @@ class BaseTrade(unittest.TestCase):
                 for row in self.inv.rows():
                     self.store.delete_item(row['uniq'])
 
+    def test_emitter_battery_wire_stock_and_real_price_are_nine_thousand_on_all_bases(self):
+        battery=6190
+        params=items.params_of(battery)
+        self.assertEqual((params['cost'],params['sell_num']),(200000,20))
+        self.assertEqual(inventory.buy_price(params,items.AMMO,1),10000)
+        self.assertIn(battery,items.stock_for(646,50))
+        for loc,trader in ((609,714),(1443,5240),(1445,5240)):
+            with self.subTest(location=loc):
+                self.base_room(loc);self.open(trader)
+                self.assertIn(trader,[t for cell,t in world.location(loc).spawns])
+                self.s.send_npc_info(1)
+                info=next(p for cmd,p in self.frames if cmd=='userInfo_Trader')
+                self.assertEqual(info['type_list'].count(battery),1)
+                self.assertEqual(info['pmod'],.9)
+                for count in (1,20):
+                    before=self.store.money(self.cid)
+                    owned=self.inv.bag_pieces().get(battery,0)
+                    self.assertEqual(self.buy(battery,count,False),[0])
+                    self.assertEqual(self.store.money(self.cid),(before[0]-9000*count,before[1]))
+                    self.assertEqual(self.inv.bag_pieces().get(battery,0),owned+count)
+                row=next(r for r in self.inv.rows() if r['type_id']==battery)
+                before=self.store.money(self.cid)
+                self.assertEqual(self.sell(row,1),inventory.RES_OK)
+                payout=self.store.money(self.cid)[0]-before[0]
+                self.assertGreater(payout,0)
+                self.assertLessEqual(payout,9000)
+
+    def test_emitter_battery_no_money_wrong_currency_failed_grant_and_lost_lease_are_atomic(self):
+        self.base_room(1445);self.open(5240)
+        self.store.set_money(self.cid,8999,10000)
+        self.s.char.afro,self.s.char.gold=self.store.money(self.cid)
+        before=self.store.money(self.cid),self.inv.rows()
+        self.assertEqual(self.buy(6190,1,False),[inventory.RES_NO_MONEY])
+        self.assertEqual((self.store.money(self.cid),self.inv.rows()),before)
+        self.store.set_money(self.cid,1000000,10000)
+        self.s.char.afro,self.s.char.gold=self.store.money(self.cid)
+        before=self.store.money(self.cid),self.inv.rows()
+        self.assertEqual(self.buy(6190,1,True),[inventory.RES_REFUSED])
+        self.assertEqual((self.store.money(self.cid),self.inv.rows()),before)
+        with patch.object(self.inv,'create',side_effect=RuntimeError('battery grant failed')):
+            self.assertEqual(self.buy(6190,20,False),[inventory.RES_REFUSED])
+        self.assertEqual((self.store.money(self.cid),self.inv.rows()),before)
+        self.store.holding_clear(self.site.key,'admin')
+        self.assertEqual(self.buy(6190,1,False),[inventory.RES_REFUSED])
+        self.assertEqual((self.store.money(self.cid),self.inv.rows()),before)
+
     def test_only_paid_local_owner_and_explicit_trader_receive_benefits(self):
         self.assertEqual(inventory.trade_rates(self.store, 609, 714, self.cid)['smod'], 0.85)
         self.assertEqual(inventory.trade_rates(self.store, 609, 123, self.cid)['smod'], inventory.SMOD)
@@ -505,6 +551,37 @@ class BaseTrade(unittest.TestCase):
         self.assertEqual(self.buy(t, 20), [inventory.RES_REFUSED])
         self.assertEqual(self.store.money(self.cid), before)
         self.assertFalse(self.inv.rows())
+
+    def test_base_medic_goods_are_grouped_by_family_and_increasing_strength(self):
+        import shop_bands
+        for loc in (609, 1443, 1445):
+            for trader, gold in ((1013, True), (2018, False)):
+                stock = items.stock_for(trader, loc)
+                groups, seen = [], set()
+                previous = {}
+                for tid in stock:
+                    effect = effects.definition(tid)
+                    if effect:
+                        group = ('buff', effect['family'])
+                    else:
+                        kind, level, line, currency = shop_bands.ware(tid)
+                        group = (kind, line)
+                        self.assertGreaterEqual(level, previous.get(group, -1))
+                        previous[group] = level
+                    if not groups or groups[-1] != group:
+                        self.assertNotIn(group, seen, (loc, trader, group))
+                        seen.add(group)
+                        groups.append(group)
+                # Native family contracts: every strength appears beside its neighbours.
+                health = [effects.definition(t)['bonuses']['hp'] for t in stock
+                          if effects.definition(t) and effects.definition(t)['family'] == 'max_health']
+                self.assertEqual(health, sorted(health))
+                critical = [effects.definition(t)['bonuses']['cp'] for t in stock
+                            if effects.definition(t) and effects.definition(t)['family'] == 'critical_probability']
+                self.assertEqual(critical, [6, 12, 18, 30] if gold else [4, 8, 12, 20])
+                reducers = [t for t in stock if t in effects.EXPERIENCE_DOWN]
+                self.assertEqual(reducers, [3205, 3206, 3207] if gold else [3201, 3202, 3203])
+                self.assertEqual(len(stock), len(set(stock)))
 
     def test_base_medics_split_all_released_buffs_and_every_battle_medicine_tier(self):
         import shop_bands

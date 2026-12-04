@@ -111,7 +111,7 @@ class PvPCriticalBalance(unittest.TestCase):
         ch.effects = effects.zero()
         ch.effects['attribs'] = [3, 3, 0, 2, 3]
         ch.effects['cp'], ch.effects['ce'] = 30, 30
-        for kind in (items.PISTOL, items.SHOTGUN, items.ASSAULT, items.RIFLE, items.MACHINEGUN, items.SMG):
+        for kind in (items.PISTOL, items.SHOTGUN, items.ASSAULT, items.RIFLE, items.MACHINEGUN, items.SMG, p.OTHER_FIREARM):
             permanent = copy.deepcopy(ch)
             permanent.effects = effects.zero()
             permanent.set_gear(sets.zero())

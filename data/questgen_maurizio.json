@@ -1,0 +1,41 @@
+{
+  "_note": "Owner-approved addressed purchase at the existing native Maurizio. Loaded by the existing questgen_*.json companion loader.",
+  "quests": [
+    {
+      "type": 18445,
+      "kind": "del_obj",
+      "name": "Купить набор исследователя",
+      "start": "Маленькая лаборатория, всего по минимуму. Отдам за 250 000 афро.",
+      "notfinish": "За набор я прошу 250 000 афро.",
+      "finish": "Держи набор исследователя.",
+      "own_texts": [
+        "name",
+        "start",
+        "notfinish",
+        "finish"
+      ],
+      "give": [
+        6522
+      ],
+      "take": [
+        6522
+      ],
+      "obj": 0,
+      "rew_obj": [
+        1573
+      ],
+      "num_rew_obj": [
+        1
+      ],
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "cost_afro": 250000,
+      "cost_gold": 0,
+      "repeatable": 1,
+      "service": true,
+      "level": 0,
+      "q_type": 0,
+      "why": "DESIGNED owner-approved2026-12-02 real purchase service at native Commoner6522 «Саморез» Мауризио, already resident at the old gas station60 on5978:1735. One researcher kit1573 for250000afro, repeatable service through existing fee/hand-in transaction, no start_obj, XP or extra currency/items. Purchase remains level0 with no quest prerequisite: the restored UFO chain starts at10, but kit1573 is also used by laboratory recipes. Keep native Commoner class, existing scene/placement and all old quests; no trader/repair conversion or broad UFO activation. Bartholomew81 no longer stocks1573; its explicit stock retains334."
+    }
+  ]
+}

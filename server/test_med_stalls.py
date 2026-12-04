@@ -412,7 +412,7 @@ PINNED = {
     (102, 1207): [6043, 6898, 6049, 6904, 6044, 6899, 6050, 6905, 6045, 6900, 6051, 6906],
     (62, 202): [6055, 6061, BTR, 7100, 6056, 6062, ROSA, 7101, 6057, 6063, VILKA, 7102,
                 6043, 6898, 6049, 6904, 6044, 6899, 6050, 6905, 6045, 6900, 6051, 6906],
-    (35, 81): [6043, 6898, 6049, 6044, 6899, 6050, 6045, 6900, 6051, 1573, 334],
+    (35, 81): [6043, 6898, 6049, 6044, 6899, 6050, 6045, 6900, 6051, 334],  # Researcher kit now belongs to Maurizio, not Bartolomew.
     (187, 1167): [6056, 6062, ROSA, 7101, 6057, 6063, VILKA, 7102, 6058, 6064, TUR, 7103],
     (187, 1168): [6044, 6899, 6050, 6905, 6045, 6900, 6051, 6906, 6046, 6901, 6052, 6907],
     (76, 207): [6905, 6906, 6907, ROSA, 7101, VILKA, 7102, TUR, 7103],
@@ -461,9 +461,11 @@ check("  ..Джут: one type, three oases, three stalls, each its city's tiers 
 print()
 print("coverage")
 COVERED_CITIES = tuple(c[0] for c in shop_bands.CITIES)
+# All three approved paid bunkers share the base-wide combat medicine stock.
+BASE_PLACES = (609, 1443, 1445)
 on_sale = {}
 for (p, t), stall in STALLS.items():
-    if p in (609, 1443):
+    if p in BASE_PLACES:
         continue  # Base-wide battle tiers are checked in test_base_trade.
     for x in stall:
         if x in OF:
@@ -515,12 +517,12 @@ print("nothing out of the tiers")
 check("no medicine of the two lines on any stall of a city's place out of its city's tiers",
       sorted((p, t, x) for (p, t), s in STALLS.items() for x in s if line_med(x)
              and (x not in OF or OF[x][1] not in tiers_of(*PLACE_CITY[p][1:]))
-             and not (p in (609, 1443) and t in (1013, 2018)
+             and not (p in BASE_PLACES and t in (1013, 2018)
                       and x in OF and OF[x][0] == 'combat_meds')), [])
 check("  ..none on the stall of a trader of a city's place that is no medicine seller: Марат's"
       " and Шрам's at Абу-Хамед's station, whose lists the wiki's shifted links gave Киплер's"
       " and Курт's medicine, and Серхио's machine guns at Донгола's black market among them",
-      sorted((p, t) for (p, t), s in STALLS.items() if t not in MEDICS and (p, t) not in ((609, 1013), (1443, 1013), (609, 2018), (1443, 2018))
+      sorted((p, t) for (p, t), s in STALLS.items() if t not in MEDICS and not (p in BASE_PLACES and t in (1013, 2018))
              and any(line_med(x) for x in s)), [])
 check("  ..nor the May «Перевязочный Пакет» (26590) the name of Киплер's article tied to Марат"
       " (1219): his own list his pouches alone (2026-10-14, server/test_abuhamed_trade.py), his"

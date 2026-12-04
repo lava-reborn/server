@@ -30,7 +30,9 @@ def without_equipment(drops):
 def random_drop_allowed(type_id):
     """Release/retail guard for ordinary equipment, never for personal quest rewards."""
     import items
-    return (not items.out_of_game(type_id) and not items.acquisition_blocked(type_id)
+    return (type_id not in items.REWARD_ONLY_EQUIPMENT
+            and not items.premium(type_id) and not items.out_of_game(type_id)
+            and not items.acquisition_blocked(type_id)
             and (kind_of(type_id) is None or equipment_release.available(type_id)))
 
 
@@ -43,8 +45,16 @@ def categories(stats, loc_id=None, ambush_camp=None):
     pouch = POUCHES.get(kind) if weapon else None
     if pouch is not None and not random_drop_allowed(pouch):
         pouch = None
+    weapon_types = (weapon,) if weapon else ()
+    weapon_chance = mob_weapon_loot.BASE_CHANCE
+    import caravan_loot
+    if getattr(stats, 'type_id', None) in caravan_loot.BROKEN_WEAPON_CARRIERS:
+        weapon_types = caravan_loot.weapon_types(stats, loc_id)
+        weapon_chance = caravan_loot.BROKEN_WEAPON_CHANCE
+    # Keep one shared draw and the original armour/pouch slots. The caller
+    # already supplies rare_multiplier (scanner probability contribution <= x2).
     return (('armour', parts, camp_loot.BASE_CHANCE),
-            ('weapon', (weapon,) if weapon else (), mob_weapon_loot.BASE_CHANCE),
+            ('weapon', weapon_types, weapon_chance),
             ('pouch', (pouch,) if pouch else (), .005))
 
 

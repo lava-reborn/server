@@ -730,6 +730,147 @@
     "pants": {"type": 11672, "name": "Моторика Апокалипсиса[20][G]", "desc": "Эта Моторика сочетает в себе все преимущества различных модификаций Паладина.", "_wiki": "Моторика Апокалипсиса (its one column, G)", "armor_class": 119, "max_break_abs": 6800, "weight": 13600, "cost": 0, "g_cost": 6000, "premium": 0, "exchang": 0, "bonus_hp": 100, "bonus_st": 295, "bonus_od": 19, "bonus_cp": 8, "bonus_ce": 8, "need": {"Телосложение": 20, "Стрельба": 20, "Пистолеты": 5, "Дробовики": 5, "Автоматы": 5, "Винтовки": 5, "Ручные пулеметы": 5, "Пистолет-пулеметы": 5}, "_bonus_attribs": {"Сила": 2, "Ловкость": 3, "Телосложение": 2, "Восприятие": 2}},
     "boots": {"type": 11673, "name": "Боты Апокалипсиса[20][G]", "desc": "Эти Боты сочетает в себе все преимущества различных модификаций Паладина.", "_wiki": "Боты Апокалипсиса (its one column, G)", "armor_class": 52, "max_break_abs": 2535, "weight": 5070, "cost": 0, "g_cost": 3000, "premium": 0, "exchang": 0, "bonus_hp": 100, "bonus_st": 98, "bonus_od": 19, "bonus_cp": 8, "bonus_ce": 8, "need": {"Телосложение": 20, "Стрельба": 20, "Пистолеты": 5, "Дробовики": 5, "Автоматы": 5, "Винтовки": 5, "Ручные пулеметы": 5, "Пистолет-пулеметы": 5}, "_bonus_attribs": {"Сила": 2, "Ловкость": 2, "Телосложение": 2, "Восприятие": 2}}
    }
+  },
+  "11111": {
+   "name": "Вещи Зубери[10][Q]",
+   "desc": "Эти вещи некогда принадлежали известному бандиту и авантюристу Зубери, чья банда терроризировала города и поселки по обеим берегам Нила. Будучи главой банды, все лучшие образцы экипировки, добываемые бандой, шли на улучшение этого снаряжения.",
+   "_source": "Native identity/art/lore: objects.xml WearItem/Bs_U_LVL_10_Q_mod00 and texts.xml 11111/11112,14983..14992. Owner 2026-12-02: explicit adaptation to CURRENT G-Pustynnik10 stats and cumulative bonuses; no independent numeric Zuberi table survives in the primary wiki. Native locations/rewards: primary «Сокровища Зубери», revid19479,2013-10-24.",
+   "family": "Zuberi",
+   "level": 10,
+   "variant": "Q",
+   "res": 103,
+   "bonus": {
+    "2": {
+     "hp": 9,
+     "st": 9
+    },
+    "3": {
+     "st": 18,
+     "ce": 3,
+     "Ловкость": 1
+    },
+    "4": {
+     "hp": 18,
+     "st": 22,
+     "od": 5,
+     "ce": 5
+    },
+    "5": {
+     "st": 36,
+     "od": 3,
+     "cp": 8,
+     "Сила": 2,
+     "Телосложение": 2
+    }
+   },
+   "members": {
+    "helm": {
+     "type": 35836,
+     "name": "Шлем Зубери[10][Q][мод00]",
+     "desc": "Головной убор некогда принадлежавший головорезу Зубери.",
+     "_wiki": "Adapted: current G-Pustynnik10 same slot; native Zuberi identity/lore.",
+     "armor_class": 16,
+     "max_break_abs": 1500,
+     "weight": 3000,
+     "cost": 0,
+     "g_cost": 0,
+     "premium": 0,
+     "exchang": 0,
+     "bonus_hp": 7,
+     "bonus_st": 36,
+     "bonus_od": 3,
+     "bonus_cp": 2,
+     "bonus_ce": 2,
+     "need": {
+      "Телосложение": 12,
+      "Стрельба": 10
+     }
+    },
+    "shirt": {
+     "type": 35837,
+     "name": "Накидка Зубери[10][Q][мод00]",
+     "desc": "Домотканая накидка, некогда защищавшая от песка и пыли самого Зубери.",
+     "_wiki": "Adapted: current G-Pustynnik10 same slot; native Zuberi identity/lore.",
+     "armor_class": 7,
+     "max_break_abs": 900,
+     "weight": 1800,
+     "cost": 0,
+     "g_cost": 0,
+     "premium": 0,
+     "exchang": 0,
+     "bonus_hp": 7,
+     "bonus_st": 68,
+     "bonus_od": 3,
+     "bonus_cp": 2,
+     "need": {
+      "Телосложение": 12,
+      "Стрельба": 10
+     }
+    },
+    "armor": {
+     "type": 35838,
+     "name": "Броня Зубери[10][Q][мод00]",
+     "desc": "Данная броня подверглась серьезной доделке и модификации самим Зубери. Ведь надежную защиту он ценил не меньше золота.",
+     "_wiki": "Adapted: current G-Pustynnik10 same slot; native Zuberi identity/lore.",
+     "armor_class": 93,
+     "max_break_abs": 1500,
+     "weight": 3600,
+     "cost": 0,
+     "g_cost": 0,
+     "premium": 0,
+     "exchang": 0,
+     "bonus_hp": 7,
+     "bonus_st": 40,
+     "bonus_od": 3,
+     "bonus_cp": 3,
+     "bonus_ce": 3,
+     "need": {
+      "Телосложение": 12,
+      "Стрельба": 10
+     }
+    },
+    "pants": {
+     "type": 35839,
+     "name": "Штаны Зубери[10][Q][мод00]",
+     "desc": "Куда без них. Оборудованы системой экстренного сброса.",
+     "_wiki": "Adapted: current G-Pustynnik10 same slot; native Zuberi identity/lore.",
+     "armor_class": 7,
+     "max_break_abs": 1200,
+     "weight": 2400,
+     "cost": 0,
+     "g_cost": 0,
+     "premium": 0,
+     "exchang": 0,
+     "bonus_hp": 7,
+     "bonus_st": 63,
+     "bonus_od": 3,
+     "bonus_cp": 2,
+     "need": {
+      "Телосложение": 12,
+      "Стрельба": 10
+     }
+    },
+    "boots": {
+     "type": 35840,
+     "name": "Сапоги Зубери[10][Q][мод00]",
+     "desc": "Вместе с Зубери, эти ботинки прошли половину Африканского континента.",
+     "_wiki": "Adapted: current G-Pustynnik10 same slot; native Zuberi identity/lore.",
+     "armor_class": 5,
+     "max_break_abs": 1200,
+     "weight": 1200,
+     "cost": 0,
+     "g_cost": 0,
+     "premium": 0,
+     "exchang": 0,
+     "bonus_hp": 7,
+     "bonus_st": 22,
+     "bonus_od": 3,
+     "need": {
+      "Телосложение": 12,
+      "Стрельба": 10
+     }
+    }
+   }
   }
  }
 }

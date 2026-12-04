@@ -105,6 +105,7 @@ NOT_READY = 3                       # server.RES_NOT_READY: a walk between rooms
 DAILY_MAX = 10                      # server.DAILY_MAX: hand-ins a day
 TIMER_LINE = re.compile(r"^Идёт бой: отправитесь через (\d+) с$")
 HOLD = 8                            # LAVA_LEAVE_COMBAT for this run, seconds
+MANSION_REENTRY = {18446: 456, 18447: 458, 18448: 460, 18449: 461}
 RETRY = 1.0                         # server.PASSAGE_RETRY
 
 
@@ -151,9 +152,9 @@ check("the mine has no walk-in any more: its quests are the way",
 check("the table names both ways of the mine",
       sorted(k for k in WAYS if k[0] in (MOUTH, TIER1, TIER2, TIER3)),
       [(MOUTH, DOWN), (TIER1, UP)])
-check("the three restored clan-base ways tell the native client that they move the player",
-      [(t, quests.get(t).si_frame()[1]["rew_loc"]) for t in (18201, 18202, 18203)],
-      [(18201, 1), (18202, 1), (18203, 1)])
+check("the five restored clan-base ways tell the native client that they move the player",
+      [(t, quests.get(t).si_frame()[1]["rew_loc"]) for t in (18201, 18202, 18203, 18205, 18206)],
+      [(18201, 1), (18202, 1), (18203, 1), (18205, 1), (18206, 1)])
 for (key, qtype), rec in sorted(WAYS.items()):
     loc = world.location(key)
     q = quests.get(qtype)
@@ -180,7 +181,7 @@ for (key, qtype), rec in sorted(WAYS.items()):
         (lid, t) for lid in (TIER1, TIER2, TIER3, MOUTH) if lid != key
         for t in {s for _, s in world.location(lid).spawns} if t in q.give)
     check("%s: and taken back by him alone, who stands nowhere else in the mine" % key,
-          (q.take, elsewhere), (q.give, []))
+          (q.take, elsewhere), ({451: [1394], 453: [1262]}.get(qtype, q.give), []))
     # Handed back, it moves the player and pays nothing; it carries nothing,
     # and taking it again must always be possible.
     # The way down comes after Шульц's «Старые штольни», the original's
@@ -210,19 +211,33 @@ for (key, qtype), rec in sorted(WAYS.items()):
         check("%s: quest %d is a bare ride with its agreed level gate" % (key, qtype),
               (q.kind, q.obj, q.rew_obj, q.rew_afro, q.rew_gold, q.repeatable,
                q.rew_loc, q.level, q.need_all, q.need_any),
-              (quests.DEL_OBJ, 0, [], 0, 0, 1, 1, {276: 16, 161: 8, 162: 8}.get(qtype, 0), [],
+              (quests.DEL_OBJ, 0, [], 0, 0, 1, 0 if qtype == 18462 else 1,
+               8 if qtype in MANSION_REENTRY else {276: 16, 161: 8, 162: 8}.get(qtype, 0),
+               [MANSION_REENTRY[qtype]] if qtype in MANSION_REENTRY else [],
                [OLD_ADITS, GOLD] if qtype == DOWN else []))
+        if qtype in MANSION_REENTRY:
+            check("%s: recovery passage never repeats experience or random rewards" % key,
+                  (q.rew_xp, q.rew_spec_xp, q.rew_random), ([], [], []))
         if qtype in (161, 162):
             check("%s: prison ride also rejects levels above 12" % key, q.max_level, 12)
         check("%s: taken, it is complete at once" % key,
               q.is_complete(q.fresh_progress()), True)
     check("%s: leading to a file that exists, with its reason" % key,
           (world.path_for(rec["target_loc_id"]) is not None,
-           rec.get("why", "").startswith(("DESIGNED", "RECOVERED"))), (True, True))
+           (rec.get("why", "").startswith(("DESIGNED", "RECOVERED"))
+            or qtype in (18401, 18402) and "DESIGNED adjacent open cells" in rec.get("why", "")
+            or qtype == 18462 and "Owner approved free physical entrance" in rec.get("why", "")
+            or qtype in (18205, 18206) and rec.get("why", "") ==
+            "Owner-approved Wadi Halfa base: native lift geometry, only this base yard and bunker."
+            or qtype in MANSION_REENTRY and rec.get("why", "") ==
+            ("Recovery-only repeatable passage; identical native geometry to story passage %d. "
+             "No reward or replay of the original story step." % MANSION_REENTRY[qtype])
+            or qtype in (451, 452) and rec.get("why", "").startswith("Original wiki revision"))), (True, True))
     check("%s: drawn on ground a walker can stand on" % key,
           (len(way), sorted(c for c in way if c in loc.obstacles)), (len(rec["cells"]), []))
-    check("%s: where the client opens no window and nobody arrives" % key,
-          (sorted(way & zones), sorted(way & set(loc.entries))), ([], []))
+    check("%s: no window overlaps; only native bar arrival cells overlap restored bar ways" % key,
+          (sorted(way & zones), sorted(way & set(loc.entries))),
+          ([], {18401: [3846, 3847], 18402: [3783, 3846, 3847]}.get(qtype, [])))
 check("the two ways lead to each other, drawn at the rails' end and under the sign",
       [(WAYS[k]["target_loc_id"], cells(loc, WAYS[k]["cells"])) if k in WAYS else None
        for k, loc in (((MOUTH, DOWN), mouth), ((TIER1, UP), tier1))],

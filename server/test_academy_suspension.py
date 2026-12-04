@@ -1,4 +1,4 @@
-"""All academy XP lessons closed; knives and safe journal cancellation remain."""
+"""Paid academy XP lessons closed; restored collection dailies remain available."""
 import json
 import logging
 import os
@@ -58,7 +58,7 @@ class AcademySuspension(unittest.TestCase):
                     'SELECT * FROM money_ledger WHERE char_id=? ORDER BY id', (self.cid,))],
                 self.s.char.rows(), self.s.char.afro, self.s.char.gold)
 
-    def test_gate_matches_all_generated_lessons_and_only_knives_pay_academy_xp(self):
+    def test_gate_matches_all_paid_lessons_and_restored_collection_dailies(self):
         data = Path(__file__).resolve().parents[1] / 'data/questgen_academy.json'
         lessons = {q['type'] for q in json.loads(data.read_text(encoding='utf-8'))['quests']}
         self.assertEqual(len(lessons), 75)
@@ -67,7 +67,7 @@ class AcademySuspension(unittest.TestCase):
         available = {q.type for q in quests.QUESTS.values()
                      if set(q.give) & {1425, 1426, 1427, 1428}
                      and (q.rew_xp or q.rew_spec_xp) and not quests.acquisition_blocked(q)}
-        self.assertEqual(available, {967})
+        self.assertEqual(available, {967, 18420, 18421})
 
     def test_all_75_forged_take_requests_refuse_without_any_writes(self):
         before = self.snapshot()
@@ -98,7 +98,13 @@ class AcademySuspension(unittest.TestCase):
                     self.assertEqual(self.snapshot(), before)
                     self.assertEqual(dict(self.store.quest(active)), record)
                     self.assertEqual(self.s.char.level, 17)
-                    self.assertIn('отключены', self.messages[-1])
+                    q = quests.get(kind)
+                    # The fixture has no completed lessons: a declared chain gate
+                    # refuses first; a chain's first lesson reaches the disabled gate.
+                    expected = ("Сначала завершите предыдущие задания этой цепочки. Задание и предметы сохранены."
+                                if q.need_all or q.need_any else
+                                "Учебные занятия на получение опыта отключены. Задание можно отменить в журнале.")
+                    self.assertEqual(self.messages[-1], expected)
                 self.store.drop_quest(active)
 
     def test_every_old_lesson_can_be_cancelled_without_charging_or_rewarding(self):
