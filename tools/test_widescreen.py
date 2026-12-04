@@ -703,10 +703,11 @@ def check_container(label, version, body):
         from reflash_art import without_artwork as without_reflash_artwork
         from reflash_art import artwork as reflash_artwork
         from blacklist_client import artwork as blacklist_artwork
+        from restore_price_client import artwork as restore_artwork
         keep = lambda tags: [t for t in without_reflash_artwork(w.without_online_art(tags))
                              if not (t[0] == 12 and w.MARK.encode() in t[1])]
-        expected = blacklist_artwork(reflash_artwork(chat_tabs.artwork(
-            without_reflash_artwork(w.without_online_art(original)))))
+        expected = restore_artwork(blacklist_artwork(reflash_artwork(chat_tabs.artwork(
+            without_reflash_artwork(w.without_online_art(original))))))
         check(label + ": the patch preserves unrelated artwork and scripts outside approved UI patches",
               keep(actual) == keep(expected), True)
 

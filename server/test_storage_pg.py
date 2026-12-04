@@ -23,6 +23,7 @@ import os
 import subprocess
 import sys
 import time
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -280,8 +281,15 @@ ok(store.money(char_id) == (8, 500), "кошелёк цел, а соединен
 types = {r["column_name"]: r["data_type"] for r in store.db.execute(
     "SELECT column_name, data_type FROM information_schema.columns"
     " WHERE table_name = 'characters'")}
-ok({types[c] for c, _d in accounts.CHARACTER_COLUMNS} == {"bigint"},
-   "досозданные колонки characters — BIGINT: %s" % types)
+expected_types = {c: ("double precision" if c == "trophy_drop_at" else "bigint")
+                  for c, _decl in accounts.CHARACTER_COLUMNS}
+ok({c: types[c] for c in expected_types} == expected_types,
+   "досозданные колонки characters: BIGINT, время трофея — DOUBLE PRECISION: %s" % types)
+# The cooldown uses fractional epoch seconds and must survive the PG migration.
+store.db.execute("UPDATE characters SET trophy_drop_at = ? WHERE id = ?", (1234.125, char_id))
+store.db.commit()
+ok(store.character(char_id)["trophy_drop_at"] == 1234.125,
+   "дробное время трофея сохраняется без округления")
 store.add_money(char_id, afro=3 * 10 ** 9)
 ok(store.money(char_id)[0] == 3 * 10 ** 9 + 8, "три миллиарда афро помещаются, как в SQLite")
 store.add_money(char_id, afro=-3 * 10 ** 9)
@@ -594,6 +602,34 @@ for col, kind in (("expires_at", "double precision"), ("gx", "bigint"), ("uniq",
                         " 'ground' AND column_name = ?", (col,)).fetchone()["data_type"] == kind,
        "ground.%s — %s" % (col, kind))
 ok(store.characters(aid) is not None, "и соединение после земли живое")
+
+# PvP drop cooldown belongs to the killer/victim pair; pickup to the finisher.
+at = int(time.time())
+reserved = store.create_pvp_trophy(0, 2048, 1495, 6, words(killed_at=at), 3600, 900)
+ok(reserved is not None and store.trophy(reserved['uniq'])['pickup_until'] == at+900,
+   "PvP-трофей и защита первого подбора записаны")
+ok(store.create_pvp_trophy(0, 2048, 1495, 6,
+   words(killed_at=at+3599), 3600, 900) is None,
+   "тот же убийца не снимает второй трофей с той же жертвы раньше часа")
+another_acc, _ = store.register("другой убийца", "пароль")
+another_killer, _ = store.create_character(another_acc, "Другой боец", 0, "1")
+independent = store.create_pvp_trophy(0, 2048, 1495, 6,
+    words(killed_at=at+1, killer_id=another_killer), 3600, 900)
+ok(independent is not None and store.trophy(independent['uniq'])['killer_id'] == another_killer,
+   "у другого убийцы независимый лимит для той же жертвы")
+ok(store.create_pvp_trophy(0, 2048, 1495, 6,
+   words(killed_at=at+3599, killer_id=another_killer), 3600, 900) is None,
+   "повтор другого убийцы тоже ограничен его собственной парой")
+store.lay_down({reserved['uniq']: at+900}, (100, None, None), 4363)
+with patch.object(accounts.time, 'time', return_value=at+1):
+    ok(raises(lambda: store.pick_up([reserved['uniq']], buyer, 2048), accounts.TrophyReserved),
+       "чужой не забирает защищённый трофей через Store")
+    store.pick_up([reserved['uniq']], char_id, 2048)
+ok(store.item(reserved['uniq'])['char_id'] == char_id
+   and store.trophy(reserved['uniq'])['pickup_until'] == 0,
+   "добивший подобрал: защита снята вместе со сменой владельца")
+ok(store.create_pvp_trophy(0, 2048, 1495, 6, words(killed_at=at+3600), 3600, 900) is not None,
+   "ровно через час снова разрешён один трофей")
 
 # --- боссы, убитые в своё окно часов (таблица boss_kills) ---------------------
 # Убитый босс ждёт следующего часа, и перезапуск посреди окна не должен

@@ -554,18 +554,32 @@ class Mail:
             return
         fee_afro, fee_gold = tariff(kind, 0)
         ch = self.sess.character()
-        if not ch.can_afford(fee_afro, fee_gold):
-            self.ack(RES_NOT_IN_CLAN)
-            self.sess.answer("Не хватает денег на рассылку: она стоит %s"
-                             % ("%d афро" % fee_afro if fee_afro
-                                else ("%.2f G" % (fee_gold / 100.0)).replace(".", ",")))
+        try:
+            with storage.atomic(self.store.db):
+                if not self.store.lock_quest_character(self.char_id):
+                    self.ack(RES_NOT_IN_CLAN)
+                    return
+                owner = self.store.character(self.char_id)
+                new_afro = owner["afro"] - fee_afro
+                new_gold = owner["gold"] - fee_gold
+                if new_afro < 0 or new_gold < 0:
+                    self.ack(RES_NOT_IN_CLAN)
+                    self.sess.answer("Не хватает денег на рассылку: она стоит %s"
+                                     % ("%d афро" % fee_afro if fee_afro
+                                        else ("%.2f G" % (fee_gold / 100.0)).replace(".", ",")))
+                    return
+                letters = self.store.mail_send_each(
+                    to, self.char_id, kind, str(p.get("subj") or "")[:SUBJECT_MAX],
+                    str(p.get("body") or ""), (self.char_id, new_afro, new_gold))
+        except storage.CommitError:
+            self.sess.inv.close_after_uncertain_commit()
             return
-        letters = self.store.mail_send_each(
-            to, self.char_id, kind, str(p.get("subj") or "")[:SUBJECT_MAX],
-            str(p.get("body") or ""), (self.char_id, ch.afro - fee_afro, ch.gold - fee_gold))
-        # The copy in memory follows the row: it is what Character.save
-        # writes back at logout.
-        ch.add_money(-fee_afro, -fee_gold)
+        except Exception:
+            log.exception("Clan letter send failed for character %s", self.char_id)
+            self.ack(RES_NOT_IN_CLAN)
+            return
+        # Publish only a confirmed purse; an unknown COMMIT reloads and closes.
+        ch.afro, ch.gold = new_afro, new_gold
         log.info("  ..    clan letter #%d.. from %s to %d member(s) of %r, fee %d/%d",
                  letters[0]["id"], self.sess.nick, len(letters), m["clan_name"],
                  fee_afro, fee_gold)

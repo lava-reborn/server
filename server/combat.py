@@ -42,6 +42,7 @@ from collections import namedtuple
 
 import action_animation
 import battle_medicine
+import accounts
 import battle_balance
 import bosses
 import coasts
@@ -496,6 +497,7 @@ def drops_on_death(type_id):
         quest, as at the stall, in the post, at the auction and in a barter
         (Inventory.sell, mail, auction, barter.tradable), and no mob drops
         one either (mobs.droppable);
+      * a weapon with an applied blueprint, including a sharpened knife;
       * a thing a quest hands over when it is taken -- a parcel, provisions
         to carry (quests.kept_on_death, the owner's decision of 2026-09-26):
         fallen into a bag on the ground, it would leave a delivery that
@@ -523,8 +525,11 @@ def drops_on_death(type_id):
     if rec is not None and "drop_on_death" in rec and not rec["drop_on_death"]:
         return False
     si = items.params_of(type_id)
+    import craft
     if si is None or si.get("quest") or type_id == items.ADMIN_GUN \
             or type_id in items.PERSONAL_QUEST_REWARDS:
+        return False
+    if craft.modified_weapon(type_id):
         return False
     if quests.kept_on_death(type_id):
         return False
@@ -1253,6 +1258,11 @@ class Fighter:
         self.recovery_until = 0.0
         self.last_hit = -1e9
         self.end_duels()
+        rc = self.rc
+        if rc is not None:
+            for mob in rc.mobs.values():
+                if mob.target is self:
+                    rc.mob_release(mob)
 
     def moved(self, cells):
         """The player walked. The client drops its aim bar and autofire on
@@ -1427,7 +1437,7 @@ class Fighter:
         """
         self.dead = bool(row is not None and row["death"])
 
-    def close(self):
+    def close(self, *, preserve_interception=False):
         """Connection gone. Must not raise: Session.close runs this before
         the position and the character are written.
 
@@ -1436,7 +1446,7 @@ class Fighter:
         where a corpse was left.
         """
         try:
-            if self.interception is not None:
+            if self.interception is not None and not preserve_interception:
                 self.interception.cancel()
             self.cancel_timers()
             self.loot = None
@@ -2513,7 +2523,8 @@ class Fighter:
         when userInfo_Player brings a larger one. The kill itself pays none
         of it any more. The owner's rule: «навык бойца качается, если убить
         кого-то, получить с него трофей и сдать». So a killer at the
-        victim's level or below gets a trophy, always, in the bag the death
+        victim's level or up to two above gets at most one trophy per
+        victim per hour, in the bag the death
         has just left on the victim's cell (die() put down what fell off
         the body first), and the skill is paid when that trophy is
         registered (trophies.Collection.register).
@@ -2792,7 +2803,8 @@ class Fighter:
         if code == 1:
             parsed = inventory.parse_oid(p.get("obj"))
             row = self.store.item(parsed[0]) if parsed else None
-            if row is None or row["uniq"] not in bag.uniqs:
+            if (row is None or row["uniq"] not in bag.uniqs
+                    or tuple(parsed[1:]) != (row["type_id"], row["root"])):
                 self.ack(inventory.RES_NOT_FOUND)
                 return True
             if eden.restricted_item(row["type_id"]):
@@ -2814,9 +2826,8 @@ class Fighter:
                     return True
                 prison_armbands.pickup(self, bag, [row])
                 return True
-            # The ack first: Loot.transferAck moves the item on res=0, and an
-            # emptied bag's ss_loot;s_status=0 may only follow it.
-            self.ack(inventory.RES_OK)
+            # take commits before acknowledging; an emptied bag marker
+            # still follows the acknowledgement the native client expects.
             self.take(bag, [row])
         elif code == 2:
             row = inv.find(p.get("obj"))
@@ -2846,12 +2857,35 @@ class Fighter:
                          self.sess.nick, row["type_id"])
                 self.ack(inventory.RES_REFUSED)
                 return True
-            self.store.update_item(row["uniq"], char_id=LOOT_OWNER, slot=inventory.BAG)
-            # The ack first, as for code 1; then the thing is in the bag --
-            # a new one drawn for the whole room -- with its own lifetime
-            # running and its place written down (add_to_bag).
-            self.ack(inventory.RES_OK)
-            rc.add_to_bag(self.loot, [row])
+            # Persist the new owner and its recoverable ground position as
+            # one unit. A failed ground write must leave the item in the bag.
+            ground = rc
+            while ground.heir is not None:
+                ground = ground.heir
+            until = {row["uniq"]: time.time() + LOOT_LIFETIME}
+            try:
+                with storage.atomic(self.store.db):
+                    if not self.store.lock_quest_character(self.sess.char_id):
+                        self.ack(inventory.RES_REFUSED)
+                        return True
+                    if inv.find(p.get("obj")) != row:
+                        self.ack(inventory.RES_NOT_FOUND)
+                        return True
+                    self.store.update_item(row["uniq"], char_id=LOOT_OWNER, slot=inventory.BAG)
+                    self.store.lay_down(until, ground.place, self.loot)
+            except storage.CommitError:
+                inv.close_after_uncertain_commit()
+                return True
+            except Exception:
+                log.exception("Dropping item failed for character %s", self.sess.char_id)
+                self.ack(inventory.RES_REFUSED)
+                return True
+            # The client moves it on this ack; publish only committed state.
+            # until prevents add_to_bag from persisting the ground a second time.
+            try:
+                self.ack(inventory.RES_OK)
+            finally:
+                rc.add_to_bag(self.loot, [row], until)
         elif code == 3:
             rows = self.session_items()
             if any(eden.restricted_item(r['type_id']) for r in rows):
@@ -2869,33 +2903,58 @@ class Fighter:
             if any(row['type_id'] == prison_armbands.TYPE for row in rows):
                 prison_armbands.pickup(self, bag, rows)
                 return True
-            self.ack(inventory.RES_OK)
-            # On res=0 the client moves every item its window shows into
-            # the bag (Loot.allTranferAck) -- a thing that ran out while it
-            # was open too (ran_out). Right behind the ack that put it there,
-            # the frame of every other removal takes it out again (PersEquip.
-            # ss_obj_status finds it in the bag): nothing is left on the
-            # client that the server does not hold.
-            for row in self.ran_out:
-                inv.push_status(row, 0)
-            self.ran_out = []
-            self.take(bag, rows)
+            # Expired cards may only be removed after the take-all commits;
+            # on failure the unchanged window remains available for retry.
+            self.take(bag, rows, all_items=True)
         else:
             self.ack(inventory.RES_REFUSED)
         return True
 
-    def take(self, bag, rows):
-        """Rows keep their serial and so their oid: the client already holds
-        the Item under it and only moves it between containers. Off the
-        ground table in the same transaction (Store.pick_up)."""
-        self.store.pick_up([row["uniq"] for row in rows], self.sess.char_id,
-                           inventory.BAG)
+    def take(self, bag, rows, all_items=False):
+        """Commit current ground rows before the native transfer acknowledgement."""
+        inv = self.sess.inv
+        try:
+            with storage.atomic(self.store.db):
+                if not self.store.lock_quest_character(self.sess.char_id):
+                    self.ack(inventory.RES_REFUSED)
+                    return
+                suffix = " FOR UPDATE" if storage.using_postgres(self.store.db) else ""
+                for shown in sorted(rows, key=lambda row: row["uniq"]):
+                    saved = self.store.db.execute("SELECT * FROM items WHERE uniq = ?" + suffix,
+                                                  (shown["uniq"],)).fetchone()
+                    current = dict(saved) if saved is not None else None
+                    if (current != shown or current["char_id"] != LOOT_OWNER
+                            or shown["uniq"] not in bag.uniqs):
+                        self.ack(inventory.RES_NOT_FOUND)
+                        return
+                if inv.total_weight() + sum(inventory.weight_of(row) for row in rows) > inv.carry_limit():
+                    self.ack(inventory.RES_OVERLOAD)
+                    return
+                self.store.pick_up([row["uniq"] for row in rows], self.sess.char_id, inventory.BAG)
+        except accounts.TrophyReserved:
+            self.ack(inventory.RES_REFUSED)
+            return
+        except storage.CommitError:
+            inv.close_after_uncertain_commit()
+            return
+        except Exception:
+            log.exception("Ground pickup failed for character %s", self.sess.char_id)
+            self.ack(inventory.RES_REFUSED)
+            return
+        # Update the shared bag before any socket publication can fail.
         for row in rows:
             if row["uniq"] in bag.uniqs:
                 bag.uniqs.remove(row["uniq"])
             bag.until.pop(row["uniq"], None)
-        if not bag.uniqs:
-            self.rc.close_bag(bag.cell)
+        try:
+            self.ack(inventory.RES_OK)
+            if all_items:
+                for row in self.ran_out:
+                    inv.push_status(row, 0)
+                self.ran_out = []
+        finally:
+            if not bag.uniqs:
+                self.rc.close_bag(bag.cell)
 
     # --- effects (6.12, the minimum) -------------------------------------------
     def e_get_si(self, p):
@@ -3199,6 +3258,12 @@ class RoomCombat:
         (deleteTimerLeaveLocation)."""
         if self.room.ws and not self.hostilities(now() if t is None else t):
             self.set_ws(False)
+        # Reuse the room's existing combat clock and immediate death/peace
+        # notifications; no separate polling loop or database reads.
+        for fighter in self.fighters():
+            presence = getattr(fighter.sess, 'linger', None)
+            if presence is not None:
+                presence.check()
 
     def set_ws(self, on):
         """lch;ws to everyone here. The client resets its bar to maxAP on
@@ -3676,6 +3741,8 @@ class RoomCombat:
         if eden_harvest.native_kill(self, victim, killer):
             return
         if victim.is_player:
+            if victim.dead:
+                return
             victim.die(killer)
             if killer is not None and killer.is_player and killer is not victim:
                 killer.pvp_kill(victim)
@@ -3946,9 +4013,9 @@ class RoomCombat:
             until = {r["uniq"]: t for r in rows}
             self.store.lay_down(until, self.place, cell)
         bag = self.loot.get(cell)
-        if bag is None:
+        created = bag is None
+        if created:
             bag = self.loot[cell] = LootBag(cell, [])
-            self.room.broadcast(("ss_loot", dict(s_status=1, hex=[cell])))
         for r in rows:
             if r["uniq"] not in bag.uniqs:
                 bag.uniqs.append(r["uniq"])
@@ -3956,6 +4023,8 @@ class RoomCombat:
         eden_ground.remember(self, bag, rows)
         prison_armbands.register_ground(self)
         self.arm_bag(bag)
+        if created:
+            self.room.broadcast(("ss_loot", dict(s_status=1, hex=[cell])))
 
     def arm_bag(self, bag):
         """The bag's timer, set for the first of its things to run out.

@@ -306,7 +306,7 @@ class _Seat(object):
         self.writer = object()  # Transport identity for the recording session.
         self.pos, self.walk = 0, None
         self.combat = type("F", (), {"aim": None, "strike": None, "duels": {},
-                                     "dead": False})()
+                                     "dead": False, "sess": self})()
 
     def send(self, cmd, **params):
         self.sent.append((cmd, params))

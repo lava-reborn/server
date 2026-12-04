@@ -64,6 +64,8 @@ SUITES+=(eden_ticket_storage)
 SUITES+=(hand_gift_storage)
 # Event-bound prison armbands use durable expiry and transactional quarantine.
 SUITES+=(prison_armband_storage)
+# Filtered inventory and registered-trophy DI use native production SQL.
+SUITES+=(inventory_piece_reads trophy_di_reads)
 mkdir -p "$OUT"
 : > "$OUT/results"
 rm -f "$OUT/results.rerun"

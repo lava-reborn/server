@@ -247,7 +247,9 @@ check("the mine's bandits go by the original's names",
 env = dict(os.environ, LAVA_PORT=str(PORT), LAVA_HOST="127.0.0.1", LAVA_DB=DB,
            LAVA_CHEATS="1", LAVA_GX=str(MOUTH_CELL[0]), LAVA_GY=str(MOUTH_CELL[1]),
            LAVA_AP_REGEN="25", LAVA_RESPAWN="600", LAVA_SEED="7",
-           LAVA_LEAVE_COMBAT=str(HOLD))
+           # This suite reshapes an offline fixture between logins; disconnected bodies
+           # have their own tests and must not overwrite those fixture writes on resume.
+           LAVA_COMBAT_LINGER="0", LAVA_LEAVE_COMBAT=str(HOLD))
 # The lines the server says by itself (Session.say) are off on a served
 # server; this suite reads them as the server's reasons, so it asks for
 # them by name.

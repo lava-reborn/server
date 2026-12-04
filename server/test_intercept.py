@@ -84,8 +84,10 @@ class Walker(server.Session):
     def say(self, text, group=0):
         self.send("userMsg", entry=text)
 
-    def go_to(self, loc_id):
+    def go_to(self, loc_id, *, pos=None):
         self.loc = SimpleNamespace(id=loc_id)
+        if pos is not None:
+            self.pos = pos
         self.send("lcall", id=loc_id)
 
 
