@@ -84,10 +84,13 @@ import world
 import weapon_durability_migration
 import location_entry
 from training import api as training_ground
-from protocol import BigUInt, FrameReader, RawList, decode, frame, Str
+from protocol import BigUInt, FrameReader, FrameTooLarge, RawList, decode, frame, Str
 
 HOST = os.environ.get("LAVA_HOST", "0.0.0.0")
 PORT = int(os.environ.get("LAVA_PORT", "9775"))
+# Only incoming commands are bounded. Bulk server snapshots and test/client
+# readers keep their existing limits and FIFO acknowledgement contracts.
+MAX_COMMAND_FRAME_BYTES = 256 * 1024
 # Flash's own port for the socket policy. Configurable because a container
 # that drops NET_BIND_SERVICE cannot have it at all, and 0 turns the second
 # listener off outright: the policy is also answered inline on the game port.
@@ -5683,7 +5686,7 @@ async def handle_client(reader, writer):
     log.info("connect %s", peer)
     sess = Session(writer, peer)
     SESSIONS.add(sess)
-    fr = FrameReader(policy=True)
+    fr = FrameReader(policy=True, max_frame_bytes=MAX_COMMAND_FRAME_BYTES)
     try:
         while True:
             data = await reader.read(4096)
@@ -5723,6 +5726,8 @@ async def handle_client(reader, writer):
     # ConnectionError: a reset, and a broken pipe too -- a write to a socket
     # the client has already shut (the online list going out while it
     # quits) raises BrokenPipeError out of the next read.
+    except FrameTooLarge:
+        log.warning("incoming command frame too large from %s; closing connection", peer)
     except (ConnectionError, asyncio.IncompleteReadError):
         pass
     finally:
