@@ -1086,6 +1086,7 @@ class Session:
         self.inv.normalize_hand_valentines()
         self.inv.normalize_eden_tickets()
         self.inv.unfit_to_bag()
+        self.inv.normalize_transmutation_figures()
         # Eligibility uses the same effective skills as the character card.
         # Recount after removals until no dependent weapon remains equipped.
         self.inv.refresh_gear(push=False)

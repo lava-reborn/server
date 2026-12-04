@@ -1491,6 +1491,13 @@ class Inventory:
             return None
         return self.wear(RNG.choice(worn), points)
 
+    def normalize_transmutation_figures(self):
+        """Compact personal figures before the initial inventory is published."""
+        limit = min(items.params_of(t)['max_count'] for t in items.TRANSMUTATION_FIGURES)
+        bank_storage.consolidate(self.store, self.char_id, BAG,
+                                 type_ids=items.TRANSMUTATION_FIGURES,
+                                 limit=limit, locked=self.locked)
+
     def normalize_eden_tickets(self):
         """Compact legacy coupons before sending inventory IDs on login."""
         def candidates():

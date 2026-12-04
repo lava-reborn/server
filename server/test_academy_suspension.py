@@ -1,10 +1,11 @@
-"""Paid academy XP lessons closed; restored collection dailies remain available."""
+"""Paid academy lessons stay closed; shared book exams and collection dailies work."""
 import json
 import logging
 import os
 from pathlib import Path
 from types import SimpleNamespace as NS
 import unittest
+from unittest.mock import patch
 
 os.environ.pop('LAVA_DB_URL', None)
 os.environ['LAVA_DB'] = ':memory:'
@@ -17,6 +18,22 @@ import server
 import world
 from test_quest_state import session
 from testkit import run_cases
+
+
+# book, assembly, A exam, G exam, Abu teacher, specialisation, minimum level
+MANUALS = (
+    (4320, 368, 379, 390, 1425, 'unarmed', 0),
+    (4321, 369, 380, 391, 1425, 'blades', 0),
+    (4312, 370, 381, 392, 1426, 'pistols', 0),
+    (4313, 371, 384, 395, 1426, 'shotguns', 4),
+    (4316, 372, 383, 394, 1426, 'rifles', 6),
+    (4315, 373, 382, 393, 1426, 'assault', 12),
+    (4314, 374, 385, 396, 1426, 'smg', 8),
+    (4317, 375, 386, 397, 1426, 'machineguns', 16),
+    (4318, 376, 388, 399, 1427, 'first_aid', 0),
+    (4319, 377, 387, 398, 1427, 'surgery', 0),
+    (4322, 378, 389, 400, 1428, 'mining', 0),
+)
 
 
 class AcademySuspension(unittest.TestCase):
@@ -67,7 +84,104 @@ class AcademySuspension(unittest.TestCase):
         available = {q.type for q in quests.QUESTS.values()
                      if set(q.give) & {1425, 1426, 1427, 1428}
                      and (q.rew_xp or q.rew_spec_xp) and not quests.acquisition_blocked(q)}
-        self.assertEqual(available, {967, 18420, 18421})
+        self.assertEqual(available, {967, 18420, 18421} | set(range(379, 401)))
+
+    def take(self, kind):
+        self.frames.clear()
+        self.s.cmd_q_st(dict(mob=1, q_idx=quests.given_by(self.npc).index(kind)))
+        self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'], [0])
+        return next(p['q_id'] for c, p in self.frames if c.startswith('q_di_'))
+
+    def finish(self, active):
+        self.frames.clear()
+        self.s.cmd_q_co(dict(q_id=active, mob=1, obj_idx=0))
+        self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'], [0])
+        self.assertIsNone(self.store.quest(active))
+
+    @staticmethod
+    def xp_total(row, ceiling):
+        return sum(ceiling(level) for level in range(row[0])) + row[1]
+
+    def test_manual_profiles_share_all_existing_ids_fees_and_gates(self):
+        teachers = [1425, 1426, 1427, 1428]
+        self.assertTrue(set(teachers) <= {t for _cell, t in world.location(1295).spawns})
+        intro = quests.get(367)
+        self.assertEqual((intro.give, intro.take, intro.repeatable, intro.has_fee),
+                         ([72] + teachers, [72] + teachers, 0, False))
+        self.assertEqual([quests.get(t).level for t in (276, 283, 965, 966)], [16, 16, 0, 0])
+        for book, assembly, afro, gold, teacher, key, level in MANUALS:
+            spec = quests.SPEC_KEYS[key]
+            q = quests.get(assembly)
+            self.assertEqual((q.give, q.take, q.rew_obj, q.cost_afro, q.cost_gold,
+                              len(q.wants()), q.service, q.per_day),
+                             ([6764, teacher], [6764, teacher], [book], 25000, 0, 6, True, 0))
+            for kind, is_gold in ((afro, False), (gold, True)):
+                q = quests.get(kind)
+                self.assertEqual((len(q.give), q.give[-1], q.take), (2, teacher, q.give))
+                self.assertEqual((q.wants(), q.cost_afro, q.cost_gold, q.requires_spec,
+                                  q.rew_spec_xp, q.rew_xp, q.level, q.need_all,
+                                  q.repeatable, q.service, q.per_day, q.until_max),
+                                 ([(book, 1)], 0 if is_gold else 25000, 100 if is_gold else 0,
+                                  [spec], [(spec, 80000 if is_gold else 40000)],
+                                  [] if is_gold else [(progression.SPEC_SKILL[spec], 40000)],
+                                  level, [367], 1, True, 0, True))
+
+    def test_new_abu_student_assembles_all_books_and_pays_each_exam_once(self):
+        self.s.char.afro = 1_000_000
+        self.s.char.save(self.store)
+        purse = self.store.money(self.cid)
+        self.assertFalse(self.s.quest_available(quests.get(381)))
+        self.finish(self.take(367))
+        self.assertEqual(self.store.money(self.cid), purse)
+        self.assertTrue(self.s.quest_available(quests.get(381)))
+        with patch.object(server, 'DAILY_MAX', 0):
+            for book, assembly, afro, gold, teacher, key, _level in MANUALS:
+                self.npc = teacher
+                for _ in range(2):
+                    for obj, num in quests.get(assembly).wants():
+                        self.s.inv.give_pieces(obj, num)
+                    before = self.store.money(self.cid)
+                    self.finish(self.take(assembly))
+                    self.assertEqual(self.store.money(self.cid), (before[0] - 25000, before[1]))
+                self.assertEqual(self.s.inv.bag_pieces().get(book, 0), 2)
+                spec = quests.SPEC_KEYS[key]
+                skill = progression.SPEC_SKILL[spec]
+                for kind, is_gold in ((afro, False), (gold, True)):
+                    before = self.store.money(self.cid)
+                    skill_xp = self.xp_total(self.s.char.skill[skill], progression.skill_xp_max)
+                    spec_xp = self.xp_total(self.s.char.spec[spec], progression.spec_xp_max)
+                    active = self.take(kind)
+                    self.assertEqual(self.store.money(self.cid), before)
+                    self.finish(active)
+                    self.assertEqual(self.store.money(self.cid),
+                                     (before[0] - (0 if is_gold else 25000),
+                                      before[1] - (100 if is_gold else 0)))
+                    self.assertEqual(self.xp_total(self.s.char.skill[skill], progression.skill_xp_max),
+                                     skill_xp + (0 if is_gold else 40000))
+                    self.assertEqual(self.xp_total(self.s.char.spec[spec], progression.spec_xp_max),
+                                     spec_xp + (80000 if is_gold else 40000))
+                self.assertEqual(self.s.inv.bag_pieces().get(book, 0), 0)
+        self.assertEqual(self.store.money(self.cid), (purse[0] - 825000, purse[1] - 1100))
+        before = self.snapshot()
+        self.frames.clear()
+        self.s.cmd_q_co(dict(q_id=active, mob=1, obj_idx=0))
+        self.assertEqual(self.frames, [('cmdAck', dict(res=server.RES_NO_SUCH))])
+        self.assertEqual(self.snapshot(), before)
+
+    def test_same_exam_taken_in_halfa_requires_correct_abu_teacher(self):
+        self.finish(self.take(367))
+        self.s.inv.give_pieces(4312, 1)
+        self.s.loc.id, self.npc = 52, 719
+        active = self.take(381)
+        self.s.loc.id, self.npc = 1295, 1425
+        before = self.snapshot()
+        self.frames.clear()
+        self.s.cmd_q_co(dict(q_id=active, mob=1, obj_idx=0))
+        self.assertEqual(self.frames, [('cmdAck', dict(res=server.RES_WRONG_NPC))])
+        self.assertEqual(self.snapshot(), before)
+        self.npc = 1426
+        self.finish(active)
+        self.assertEqual(self.s.inv.bag_pieces().get(4312, 0), 0)
 
     def test_all_75_forged_take_requests_refuse_without_any_writes(self):
         before = self.snapshot()

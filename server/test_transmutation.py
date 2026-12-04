@@ -325,13 +325,25 @@ class TransmutationCore(unittest.IsolatedAsyncioTestCase):
         def fail(mob):
             self.store.create_item(combat.LOOT_OWNER,41,items.root_of(41))
             raise RuntimeError('loot insert fails after durable guard CAS')
-        with patch.object(rc,'drop_loot',side_effect=fail):
-            with self.assertRaises(RuntimeError):
-                rc.kill(victim,None)
+        clock=ClockLoop()
+        with patch('asyncio.get_running_loop',return_value=clock), patch.object(rc,'drop_loot',side_effect=fail):
+            rc.kill(victim,None)
+        pending=victim._corpse_timer
+        self.assertIsNotNone(pending)
+        self.assertFalse(pending.cancelled)
+        self.assertFalse(getattr(victim,'_loot_materialized',False))
         self.assertFalse(self.store.boss_kills([spot]))
         self.assertEqual(self.store.db.execute('SELECT COUNT(*) AS n FROM items').fetchone()['n'],before)
         self.assertFalse(self.store.on_ground(combat.LOOT_OWNER))
-        tm.prepare_visit(self.s,self.store)  # Return retries an uncommitted corpse.
+        def recovered_drop(mob):
+            return [self.store.create_item(combat.LOOT_OWNER,41,items.root_of(41))]
+        with patch('asyncio.get_running_loop',return_value=clock), patch.object(rc,'drop_loot',side_effect=recovered_drop) as drop:
+            clock.fire(pending)
+        self.assertTrue(victim._corpse_done)
+        self.assertIsNone(victim._corpse_timer)
+        self.assertEqual(drop.call_count,1)
+        self.assertEqual(self.store.db.execute('SELECT COUNT(*) AS n FROM items').fetchone()['n'],before+1)
+        tm.prepare_visit(self.s,self.store)  # Return keeps the successfully retried daily death.
         self.assertIn(spot,self.store.boss_kills([spot]))
         rows=self.store.on_ground(combat.LOOT_OWNER)
         self.assertTrue(rows)

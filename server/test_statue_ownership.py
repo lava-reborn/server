@@ -84,6 +84,45 @@ class StatueOwnership(unittest.TestCase):
             self.assertEqual(g.store.item(row['uniq']),owned)
             self.assertEqual(g.store.on_ground(combat.LOOT_OWNER),[])
 
+    def test_figure_pickup_preserves_both_owned_and_loot_ids_until_reload(self):
+        g=GroundTransfers();g.setUp();self.addCleanup(g.doCleanups)
+        for fig in tm.FIGURES:
+            owned=g.give(count=1,source=fig)
+            row=g.give(count=1,source=fig)
+            g.store.update_item(row['uniq'],char_id=combat.LOOT_OWNER)
+            row=g.store.item(row['uniq'])
+            until={row['uniq']:time.time()+combat.LOOT_LIFETIME}
+            g.store.lay_down(until,g.rc.place,0);g.rc.add_to_bag(0,[row],until)
+            g.frames.clear();g.fighter.loot=0
+            self.assertTrue(g.pickup(row))
+            self.assertEqual([p['res'] for c,p in g.frames if c=='cmdAck'],[0])
+            self.assertEqual(g.store.item(owned['uniq']),owned)
+            self.assertEqual(g.store.item(row['uniq']),dict(row,char_id=g.cid))
+            self.assertEqual(g.store.on_ground(combat.LOOT_OWNER),[])
+
+    def test_all_figures_keep_native_heap_limit_and_single_piece_quest_consumption(self):
+        for fig in tm.FIGURES:
+            self.assertEqual(items.root_of(fig),items.TRASH)
+            self.assertTrue(items.heapable(fig))
+            self.assertEqual(items.params_of(fig)['max_count'],100)
+            first=self.give(fig,3);donor=self.give(fig,2)
+            self.inv.ss_heap_c(dict(obj=inventory.oid_of(first),trg=inventory.oid_of(donor),num=2))
+            self.assertEqual([p['res'] for c,p in self.frames if c=='cmdAck'],[0])
+            self.assertIsNone(self.store.item(donor['uniq']))
+            self.assertEqual(self.store.item(first['uniq'])['count'],5)
+            self.frames.clear()
+            self.inv.ss_heap_c(dict(obj=inventory.oid_of(first),num=1))
+            self.assertEqual([p['res'] for c,p in self.frames if c=='cmdAck'],[0])
+            self.assertEqual(sorted(r['count'] for r in self.inv.rows() if r['type_id']==fig),[1,4])
+            self.frames.clear()
+            self.inv.normalize_transmutation_figures()
+            self.assertEqual(self.frames,[])
+            self.assertEqual(self.store.item(first['uniq'])['count'],5)
+            self.assertEqual(self.inv.take_pieces(fig,1),1)
+            self.assertEqual(self.store.item(first['uniq'])['count'],4)
+            self.assertEqual([c for c,p in self.frames],['ss_di_heap'])
+            self.frames.clear()
+
     def test_legacy_foreign_parcel_and_cod_are_preserved_without_payment(self):
         for fig in tm.FIGURES:
             for kind in (mail.LETTER,mail.TRADE,mail.TRADE_EXPRESS):

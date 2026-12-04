@@ -96,6 +96,8 @@ ALL = LESSONS + ABORTS + [AMMO_Q, AUTOMATCHIK, SELF_TEACHERS] + ASSEMBLE + EXAMS
 # Who gives them.
 BERT, BERT_TI = 2088, [2089, 2090, 2091, 2092, 2093, 2094, 2095]
 TIL, WATCHER, ASSEMBLER = 5, 72, 6764
+ACADEMY_TEACHERS = [1425, 1426, 1427, 1428]
+ACADEMY_ASSEMBLERS = [1425, 1425, 1426, 1426, 1426, 1426, 1426, 1426, 1427, 1427, 1428]
 KASIM, SEYID, UMAR, RAIS = 718, 719, 858, 859
 RAVSHAN, SAM = 978, 979
 ONEILL, DOBERMAN = 5685, 5694
@@ -302,15 +304,15 @@ try:
 
     # The base of Magrib.
     st = quests.get(SELF_TEACHERS)
-    check("«Самоучители»: Часовой, a talk, one-off",
+    check("«Самоучители»: Часовой and Abu's teachers, the same one-off talk",
           (st.give, st.kind, st.repeatable, st.is_complete(st.fresh_progress())),
-          ([WATCHER], quests.DEL_OBJ, 0, True))
+          ([WATCHER] + ACADEMY_TEACHERS, quests.DEL_OBJ, 0, True))
     for t in ASSEMBLE:
         q = quests.get(t)
         check("assembly %d: six parts at Бюльбюль-Оглы for a self-teacher, 25 000 afro, a service"
               % t, (q.give, len(q.objs), sorted({n for _o, n, _m in q.objs}), q.cost_afro,
                     q.service, q.repeatable, [items.root_of(b) for b in q.rew_obj]),
-              ([ASSEMBLER], 6, [1], 25000, True, 1, [items.TRASH]))
+              ([ASSEMBLER, ACADEMY_ASSEMBLERS[t - ASSEMBLE[0]]], 6, [1], 25000, True, 1, [items.TRASH]))
     for t in EXAMS_A + EXAMS_G:
         q = quests.get(t)
         gold = t in EXAMS_G

@@ -59,6 +59,7 @@ class TombKhopesh(unittest.IsolatedAsyncioTestCase):
                 patch.object(combat, 'RNG', Dice(draw, upper)), \
                 patch('asyncio.get_running_loop', return_value=clock):
             rc.kill(mob, None)
+        return clock
 
     async def test_native_model_g18_stats_and_only_exact_release_exception(self):
         p, ref = items.params_of(tm.KHOPESH), items.params_of(6271)
@@ -159,14 +160,22 @@ class TombKhopesh(unittest.IsolatedAsyncioTestCase):
         def fail(*args, **kwargs):
             raise RuntimeError('ground SQL failed after weapon insert')
         with patch.object(self.store, 'lay_down', side_effect=fail):
-            with self.assertRaises(RuntimeError):
-                self.kill(rc, mob)
+            clock = self.kill(rc, mob)
+        self.assertFalse(getattr(mob, '_loot_materialized', False))
+        pending = mob._corpse_timer
+        self.assertIsNotNone(pending)
+        self.assertFalse(pending.cancelled)
         self.assertFalse(self.store.boss_kills([spot]))
         self.assertFalse(self.weapon_rows())
         self.assertEqual(self.store.db.execute('SELECT COUNT(*) AS n FROM items WHERE type_id=?',
                                               (tm.KHOPESH,)).fetchone()['n'], 0)
-        with patch.object(mobs, 'loot_for', return_value=[]), patch.object(combat, 'RNG', Dice()):
-            rc.materialize_loot(mob)
+        with patch.object(mobs, 'loot_for', return_value=[]), \
+                patch.object(combat, 'RNG', Dice()), \
+                patch('asyncio.get_running_loop', return_value=clock):
+            clock.fire(pending)
+        self.assertTrue(mob._corpse_done)
+        self.assertIsNone(mob._corpse_timer)
+        self.assertTrue(mob.away)
         self.assertEqual(len(self.weapon_rows()), 1)
         self.assertEqual(self.store.boss_kills([spot])[spot], mob.transmutation_cycle)
 
