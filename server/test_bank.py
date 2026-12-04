@@ -159,8 +159,10 @@ class FakeStore:
     def item(self, uniq):
         return self.rows.get(uniq)
 
-    def items_of(self, char_id):
-        return [r for r in self.rows.values() if r["char_id"] == char_id]
+    def items_of(self, char_id, *, type_id=None, slots=None):
+        return [r for r in self.rows.values() if r["char_id"] == char_id
+                and (type_id is None or r["type_id"] == type_id)
+                and (slots is None or r["slot"] in slots)]
 
     def character(self, char_id):
         if "character" in self.broken:

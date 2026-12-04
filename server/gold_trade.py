@@ -250,6 +250,7 @@ def client_fields(type_id):
                 g_base_sale_unit=sale_unit(type_id, params, BASE_SALE_SHARE),
                 mortimer_only=int(type_id in mortimer.VALUABLES),
                 g_restore_base=restore_policy.base_price(type_id, params),
+                a_restore_base=restore_policy.afro_multiplier(type_id) * restore_policy.afro_base_price(type_id, params),
                 g_sale_unit=gold_sale, bp_sell=int(blueprint_sellable),
                 a_sale_cap=afro_sale_cap(type_id, params),
                 g_transfer=int(transferable(type_id)),

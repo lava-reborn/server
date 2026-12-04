@@ -585,8 +585,8 @@ def _keep_npc(room, e, due):
         e.eid = _new_id()
         room.npcs[e.eid] = rooms.NPC(e.cell, e.type_id, e.root)
         for sess in list(room.players):
-            sess.send("lch", newUser=e.eid, pos=e.cell, rtype=e.root)
-            sess.send_npc_info(e.eid)
+            if rooms.send_to(sess, "lch", dict(newUser=e.eid, pos=e.cell, rtype=e.root)):
+                rooms.send_npc_info_to(sess, e.eid)
         log.info("  ..    %d (type %d) comes to %s for window %s", e.eid, e.type_id,
                  room.loc.title, window_name)
     elif due is None and here:
@@ -620,6 +620,7 @@ def _remark(room, t):
     (touch): a warehouse's box when its holders change.
     """
     import quests                       # the lab's daily offer uses the same refresh
+    import rooms
     marked = table().marked()
     if not marked and room.loc.id != quests.LABORANT_LOC:
         return
@@ -643,8 +644,8 @@ def _remark(room, t):
                 e.eid = new
         room.broadcast(("lch", dict(lostUser=eid)))
         for sess in list(room.players):
-            sess.send("lch", newUser=new, pos=npc.cell, rtype=npc.root)
-            sess.send_npc_info(new)
+            if rooms.send_to(sess, "lch", dict(newUser=new, pos=npc.cell, rtype=npc.root)):
+                rooms.send_npc_info_to(sess, new)
         log.info("  ..    %d (type %d) in %s shown again as %d: its rows' window moved",
                  eid, npc.type_id, room.loc.title, new)
 

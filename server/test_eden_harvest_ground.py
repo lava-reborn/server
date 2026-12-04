@@ -125,9 +125,11 @@ class EdenHarvestGroundTests(unittest.IsolatedAsyncioTestCase):
         atomic = storage.atomic
         @contextlib.contextmanager
         def lost_reply(db):
+            outermost = not getattr(db, '_atomic_depth', 0)
             with atomic(db):
                 yield db
-            raise storage.CommitError('commit succeeded; reply lost')
+            if outermost:
+                raise storage.CommitError('commit succeeded; reply lost')
         with patch.object(storage, 'atomic', lost_reply), patch.object(self.s, 'close') as close:
             self.case.finish()
         close.assert_called_once_with(force=True)
@@ -144,9 +146,11 @@ class EdenHarvestGroundTests(unittest.IsolatedAsyncioTestCase):
         atomic = storage.atomic
         @contextlib.contextmanager
         def lost_reply(db):
+            outermost = not getattr(db, '_atomic_depth', 0)
             with atomic(db):
                 yield db
-            raise storage.CommitError('pickup committed; reply lost')
+            if outermost:
+                raise storage.CommitError('pickup committed; reply lost')
         self.case.frames.clear()
         with patch.object(storage, 'atomic', lost_reply), patch.object(self.s, 'close') as close:
             self.f.ss_upd(dict(s_status=1, obj=inventory.oid_of(row)))

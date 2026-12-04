@@ -22,6 +22,7 @@ import logging
 from collections import namedtuple
 
 import camp_elites
+import disconnected
 import eden
 
 import names
@@ -86,6 +87,15 @@ def viewer_frame(cmd, params):
 
 def send_to(sess, command, params):
     """Fanout delivery: a stale recipient cannot abort another player's action."""
+    return _deliver_to(sess, lambda: sess.send(command, **params))
+
+
+def send_npc_info_to(sess, npc_id):
+    """NPC details use the same per-recipient transport guard as other frames."""
+    return _deliver_to(sess, lambda: sess.send_npc_info(npc_id))
+
+
+def _deliver_to(sess, deliver):
     writer = sess.writer
     failed = getattr(sess, '_failed_fanout_writer', None)
     if failed is writer:
@@ -97,7 +107,7 @@ def send_to(sess, command, params):
         sess._failed_fanout_writer = writer
         return False
     try:
-        sess.send(command, **params)
+        deliver()
     except OSError as exc:
         # Let the connection's finally clean up outside the current fanout.
         # Session.close here would recursively broadcast presence/departure.
@@ -474,9 +484,9 @@ class GlobalMapRoom:
         self.legs = {}
         self._timer = None
 
-    def enter(self, sess):
+    def enter(self, sess, *, resumed=False):
         """After gmap: the newcomer and its neighbours learn of each other."""
-        if sess in self.seen:
+        if sess in self.seen and not resumed:
             return
         self.seen[sess] = set()
         # A gmap is a new GlobalMap on the client (Master.gmap), holding
@@ -551,7 +561,8 @@ class GlobalMapRoom:
     def visible_positions(self, viewer, other):
         """Sample and authorize one pair; outgoing coordinates use this same sample."""
         if (viewer is other or viewer not in self.seen or other not in self.seen
-                or viewer.closed or other.closed or not viewer.on_map or not other.on_map):
+                or viewer.closed or not viewer.on_map or not other.on_map
+                or other.closed and not disconnected.retained_on_map(other)):
             return None
         ax, ay = viewer.current_pos()
         bx, by = other.current_pos()
@@ -577,7 +588,8 @@ class GlobalMapRoom:
         # Closed, or off the map by now, and still here: a way out that did
         # not call leave(). Beaten on, he would stand on every viewer's map
         # where he left it for as long as they looked.
-        for gone in [s for s in self.seen if s.closed or not s.on_map]:
+        for gone in [s for s in self.seen if not s.on_map
+                     or s.closed and not disconnected.retained_on_map(s)]:
             self.leave(gone)
         for viewer, shown in self.seen.items():
             visible = {o for o in self.seen if self.can_see(viewer, o)}

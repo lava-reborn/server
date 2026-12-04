@@ -213,6 +213,21 @@ def mod_of(type_id):
     return _MODS.get(int(type_id))
 
 
+@lru_cache(maxsize=1)
+def blueprint_result_types():
+    """Server recipe outputs, including sharpened knives and legacy variants."""
+    return frozenset(int(row['mod']) for row in rows().values()
+                     if row.get('family') in ('upgrade', 'knife') and row.get('mod'))
+
+
+def modified_weapon(type_id):
+    """An applied blueprint protects the weapon, not the unused blueprint."""
+    import items
+    type_id = int(type_id)
+    return (items.root_of(type_id) in (items.FIRE_ARM, items.COLD_ARM)
+            and (mod_of(type_id) is not None or type_id in blueprint_result_types()))
+
+
 def gun_level(type_id):
     """The level a gun's internal name carries (pistols_1_lvl_2, NY2016_...
     _lvl_8), or None."""

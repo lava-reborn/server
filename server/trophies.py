@@ -83,11 +83,13 @@ WHAT THE ORIGINAL LEFT
 
 WHAT IS DESIGNED HERE
 
-  * When it falls: a player killed by another player, the killer at the
-    victim's level or below it (the owner's rule), always, one trophy, into
+  * When it falls: a player killed by another player, the victim no more
+    than two levels below the killer, at most once per killer/victim pair per hour, into
     the bag the death leaves (combat.Fighter.pvp_kill, after die() has put
-    down what fell off the body). Not for a mob's kill, not for a stronger
-    killer.
+    down what fell off the body). Not for a mob's kill. The victim's drop
+    pair cooldown persists independently of registrations and the trophy itself.
+  * First pickup: only the finisher for 15 minutes after the kill. Pickup
+    permanently clears that reservation; later death/drop is ordinary loot.
   * Which part: a weighted draw, independent of either player's level.
     The owner's rule of 2026-10-05: all five PvP parts can fall, with
     different rarities and the skull rarest. KIND_WEIGHTS sets the balance:
@@ -151,6 +153,9 @@ MASK_PUBLIC = 32
 
 # Seconds: one killer, one victim, one paid registration.
 PAY_REPEAT = 3600
+# Separate from registration rewards: one drop per killer/victim pair.
+DROP_REPEAT = 3600
+FIRST_PICKUP = 15 * 60
 # «Навык бойца» a registered trophy pays: one point, whatever the levels
 # (the owner, 2026-09-26: «навык бойца при сдаче трофея должен
 # подниматься на 1, а не на 20»). progression.pvp_rep's 20 / 10 by the
@@ -193,9 +198,8 @@ def keeps_stall(type_id):
 
 
 def falls(killer_level, victim_level):
-    """Whether a kill of a player leaves a trophy: «обязательно падает
-    трофей, если убивший ниже лвл-ом или одинакового»."""
-    return killer_level <= victim_level
+    """The victim can be at most two levels below the finisher."""
+    return victim_level >= killer_level - 2
 
 
 def choose_kind():
@@ -272,6 +276,33 @@ def di_fields(store, uniq):
     return fields_of(rec) if rec is not None else dict(BLANK)
 
 
+def registered_di(store, uniq, type_id, root):
+    """One read for a registered entry, preserving physical/lot precedence.
+
+    The collection has no items row. Read its record once for both the
+    synthetic row and its words; never retain it beyond this request.
+    Matching physical or auction rows keep their ordinary fallback path,
+    including its validation/errors. Other owners' public DI stays readable.
+    """
+    if root != items.TROPHY:
+        return None
+    rec = store.db.execute(
+        "SELECT t.* FROM trophies AS t WHERE t.uniq = ? AND t.type_id = ?"
+        " AND t.registered_at IS NOT NULL AND t.owner <> 0"
+        " AND NOT EXISTS (SELECT 1 FROM items AS i WHERE i.uniq = t.uniq"
+        " AND i.type_id = ? AND i.root = ?)"
+        " AND NOT EXISTS (SELECT 1 FROM auction_lots AS a WHERE a.item_uniq = t.uniq"
+        " AND a.type_id = ? AND a.root = ?)",
+        (int(uniq), int(type_id), int(type_id), int(root), int(type_id), int(root))).fetchone()
+    if rec is None:
+        return None
+    row = dict(uniq=uniq, type_id=type_id, root=root, count=rec["kills"], slot=0)
+    params = inventory.di_params(row)
+    if "count" in params:
+        params.update(fields_of(rec))
+    return params
+
+
 def registered_row(store, uniq, type_id, root):
     """A registered trophy as a row push_di can describe, or None. It has no
     items row: it lives in its owner's collection under its old serial. One
@@ -307,7 +338,7 @@ def show_of(store, char_id):
 
 def drop(killer, victim, owner, slot):
     """A player killed another (combat.Fighter.pvp_kill): the trophy, if the
-    killer stood at the victim's level or below, into the bag the death
+    victim meets the level and hourly limits, into the bag the death
     left on the victim's cell -- the same bag, as combat.RoomCombat.
     add_to_bag adds to one already lying there. That cell is the victim's
     pos, frozen by Fighter.die at the actual death hex before the corpse
@@ -320,20 +351,34 @@ def drop(killer, victim, owner, slot):
     same_clan = getattr(killer.store, 'same_clan', None)
     if same_clan and same_clan(kc, vc):
         return None
-    if not kc or not vc or rc is None:
+    if not kc or not vc or kc == vc or rc is None:
         return None
     k_lvl, v_lvl = killer.level, victim.level
     if not falls(k_lvl, v_lvl):
-        log.info("  ..    %s (%d) kills %s (%d): a stronger killer takes no trophy",
+        log.info("  ..    %s (%d) kills %s (%d): victim more than two levels below",
                  killer.sess.nick, k_lvl, victim.sess.nick, v_lvl)
         return None
     type_id = choose_kind()
-    row = killer.store.create_trophy(
-        owner, slot, type_id, items.TROPHY,
-        record(kc, killer.sess.nick, k_lvl, vc, victim.sess.nick, v_lvl,
-               victim_clan=clan_of(killer.store, vc)))
+    # Persist the cooldown, item, reservation and ground address together;
+    # a failed ground write must not consume this pair's next trophy.
+    from combat import LOOT_LIFETIME
+    import storage
+    now = time.time()
     cell = victim.sess.pos
-    rc.add_to_bag(cell, [row])
+    ground = rc
+    while ground.heir is not None:
+        ground = ground.heir
+    with storage.atomic(killer.store.db):
+        row = killer.store.create_pvp_trophy(
+            owner, slot, type_id, items.TROPHY,
+            record(kc, killer.sess.nick, k_lvl, vc, victim.sess.nick, v_lvl,
+                   t=now, victim_clan=clan_of(killer.store, vc)), DROP_REPEAT, FIRST_PICKUP,
+            now=now)
+        if row is None:
+            return None
+        until = {row["uniq"]: now + LOOT_LIFETIME}
+        killer.store.lay_down(until, ground.place, cell)
+    rc.add_to_bag(cell, [row], until)
     killer.sess.say("С %s снят трофей «%s» — он в мешке на месте гибели. "
                     "Зарегистрировать его можно %s: так растёт навык бойца."
                     % (victim.sess.nick, name_of(type_id), WHERE))

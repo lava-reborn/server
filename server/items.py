@@ -1451,6 +1451,8 @@ def static_info(type_id):
         repair_cost = repair_policy.valuation(type_id, info[1])
         if repair_cost is not None:
             info[1]['repair_cost'] = repair_cost
+        if type_id in repair_policy.SCARCE_EQUIPMENT:
+            info[1]['repair_factory_scale'] = 1
         if type_id == POISON_SYRINGE:
             info[1].update(max_break_abs=20, desc=DESC_ID_OFFSET + type_id)
     if info and info[1].get('max_count') == 50:

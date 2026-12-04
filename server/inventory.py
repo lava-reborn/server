@@ -86,6 +86,7 @@ import item_templates
 import pace
 import progression
 import restore_policy
+import repair_policy
 import quests
 import sets
 import setcraft
@@ -365,6 +366,14 @@ def di_params(row, store=None):
     else:
         p["break"] = row["brk"]
         p["max_break_cur"] = row["max_break_cur"]
+        # Only the scarce source families publish a per-instance quote.
+        # A private range template keeps its source's tariff; ordinary DI
+        # updates must not rebuild the full static item card after each shot.
+        if item_templates.source_type(row["type_id"]) in repair_policy.SCARCE_EQUIPMENT:
+            si = items.params_of(row["type_id"]) or {}
+            if si.get("repair_factory_scale"):
+                # Native updateProperties retains per-instance repair_cost.
+                p["repair_cost"] = repair_base_price(si, row["max_break_cur"])
         if root == items.FIRE_ARM:
             p["ammo_count"] = row["ammo_count"]
             p["ammo_type"] = row["ammo_type"]
@@ -886,14 +895,20 @@ def repair_gold(afro):
     return max(1, int(js_round(afro / float(GOLD_REPAIR_MOD) * 100)))
 
 
-def repair_base_price(si):
+def repair_base_price(si, ceiling=None):
     """Afro valuation for repairs only; gold prices are hundredths of G.
 
     The client patch supplies this value from Item.getProp("cost") while
     the repair window is open. Trade prices and sale eligibility stay intact.
     """
     if si.get("repair_cost") is not None:
-        return as_sent(si["repair_cost"])
+        cost = as_sent(si["repair_cost"])
+        factory = si.get("max_break_abs", 0)
+        if si.get("repair_factory_scale") and ceiling is not None and factory > 0:
+            # Integer valuation is sent exactly (floats use six significant
+            # digits). Round upward here, before the native price floor.
+            cost = math.ceil(cost * max(0, min(ceiling, factory)) / factory)
+        return cost
     cost = as_sent(si.get("cost", 0) or 0)
     if not cost:
         cost = (as_sent(si.get("g_cost", 0) or 0)
@@ -926,10 +941,12 @@ def purchase_pmod(type_id, rates):
 
 
 def repair_window(si, brk, max_break_cur, rmod=RMOD):
-    """Every figure the repair window prints for one thing, the gold ones in
-    hundredths of an ounce: ((afro, gold, restore) in its slot, (afro, gold)
-    as its share of the two «Отремонтировать все» sums), restore None where
-    the window offers no restore. The same doubles in the client's order,
+    """Ordinary repair figures and the legacy G-only restore hint, in
+    hundredths of an ounce for gold. A/G restore quotes and eligibility are
+    supplied separately by restore_policy.quote and gold_trade.client_fields:
+    ((afro, gold, restore) in its slot, (afro, gold)
+    as its share of the two «Отремонтировать все» sums), restore None without
+    a gold valuation. The same doubles in the client's order,
     so a floor lands where the client's lands.
 
     The slot, RepairInterface.repairCostCount:
@@ -948,7 +965,7 @@ def repair_window(si, brk, max_break_cur, rmod=RMOD):
     their gold price converted at the repair rate, in the slot and sums.
     tools/widescreen.py supplies that valuation only in the repair UI.
     """
-    cost = repair_base_price(si)
+    cost = repair_base_price(si, max_break_cur)
     g_cost = as_sent(si.get("g_cost", 0) or 0)
     rmod = as_sent(rmod)
     repair_mod = as_sent(si.get("repair_mod", 1))
@@ -968,9 +985,9 @@ def repair_window(si, brk, max_break_cur, rmod=RMOD):
 
 
 def repair_prices(si, brk, max_break_cur, rmod=RMOD):
-    """(afro, gold, restore): what a repair and a restore of this thing
-    cost, gold in hundredths of an ounce, restore None where the window
-    offers none -- never more than the window showed, wherever it showed it.
+    """(afro repair, gold repair, legacy G restore hint), gold in hundredths.
+    Actual A/G restoration uses restore_policy.quote to choose its currency.
+    Ordinary repair never charges more than the window showed.
 
     The window shows a repair's price twice, in the slot and as a share of
     «Отремонтировать все», and both send the same ss_upd for each thing
@@ -1130,8 +1147,9 @@ class Inventory:
             return None
         return row
 
-    def banked(self):
-        return [r for r in self.rows() if r["slot"] == BANK]
+    def banked(self, type_id=None):
+        return self.store.items_of(self.char_id, type_id=type_id, slots=(BANK,)) \
+            if self.char_id else []
 
     def carried(self):
         return [r for r in self.rows() if r["slot"] != BANK]
@@ -1222,7 +1240,9 @@ class Inventory:
         if type_id == prison_armbands.TYPE:
             return prison_armbands.take_pieces(self, n, slots)
         taken = 0
-        for row in self.rows():
+        if n <= 0 or not self.char_id:
+            return taken
+        for row in self.store.items_of(self.char_id, type_id=type_id, slots=slots):
             if taken >= n:
                 break
             if row["type_id"] != type_id or row["slot"] not in slots \
@@ -1325,7 +1345,7 @@ class Inventory:
         n = int(n)
         taken = self.take_pieces(type_id, n)
         taken += self.take_pieces(type_id, n - taken, slots=BODY_SLOTS)
-        for row in self.banked():
+        for row in self.banked(type_id):
             if taken >= n:
                 break
             if row["type_id"] != type_id:
@@ -1809,6 +1829,10 @@ class Inventory:
             self.send("ss_di_heap", obj=BigUInt(str(text or "0")), size=0)
             return
         uniq, type_id, root = parsed
+        kept_di = trophies.registered_di(self.store, uniq, type_id, root)
+        if kept_di is not None:
+            self.send(DI_COMMAND.get(root, "ss_di_heap"), **kept_di)
+            return
         row = self.store.item(uniq)
         # Not "owned by me": a public trophy on another player is asked for
         # with target=<id>, and that is the one DI the client pulls for
@@ -2343,7 +2367,7 @@ class Inventory:
                 from a purse that holds its price, and in «Отремонтировать
                 все» the client's «Некоторые предметы не удалось
                 отремонтировать» says the truth.
-          7     a G-only restore: price times the share of factory ceiling
+          7     A/G restoration: server-selected price times the lost factory share
                 lost through repairs, rounded to hundredths (minimum 0.01 G
                 for positive loss). Durability and ceiling both become factory
                 fresh. With no lost ceiling, ordinary damage is not restored.
@@ -2385,16 +2409,16 @@ class Inventory:
                     self.ack(RES_REFUSED)
                     return
                 rate = rates['rmod']
-                price_afro, price_gold, price_restore = repair_prices(
+                price_afro, price_gold, _restore_hint = repair_prices(
                     si, row["brk"], row["max_break_cur"], rate)
                 new_top = max(int(math.floor(top * REPAIR_KEEPS)), min(row["brk"], top))
                 if new_top < 1:
                     self.ack(RES_BROKEN)
+                    restoration = restore_policy.quote(row["type_id"], si, top)
+                    note = (". Вернуть её можно восстановлением за "
+                            + ("золото" if restoration[0] == "gold" else "афро")) if restoration else ""
                     self.sess.say("Предмет больше не ремонтируется: максимальная"
-                                  " прочность исчерпана%s" % (
-                                      ". Вернуть её можно восстановлением за золото"
-                                      if price_restore is not None
-                                      and restore_policy.base_price(row["type_id"], si) else ""))
+                                  " прочность исчерпана" + note)
                     return
                 idle = (new_top, new_top) == (row["brk"], row["max_break_cur"])
                 paid = (0, 0) if idle else ((0, price_gold) if code == UPD_REPAIR_GOLD else (price_afro, 0))
@@ -2461,7 +2485,7 @@ class Inventory:
         return row
 
     def restore(self, p):
-        """Called after repair's NPC checks; item and G payment commit together."""
+        """Called after repair's NPC checks; item and server-selected payment commit together."""
         try:
             with storage.atomic(self.store.db):
                 if not self.store.lock_quest_character(self.char_id):
@@ -2486,24 +2510,29 @@ class Inventory:
                     self.ack(RES_REFUSED)
                     return
                 si = items.params_of(row["type_id"]) or {}
-                if not restore_policy.base_price(row["type_id"], si):
+                quote = restore_policy.quote(row["type_id"], si, row["max_break_cur"],
+                                             as_sent(GOLD_RESTORE_PRICE_MOD))
+                if quote is None:
                     self.ack(RES_REFUSED)
                     return
                 factory = si.get("max_break_abs", 0)
-                price = repair_prices(si, row["brk"], row["max_break_cur"])[2]
+                currency, price = quote
                 if (price is None or not 0 <= row["brk"] <= row["max_break_cur"]
                         or (not price and row["brk"] != factory)):
                     self.ack(RES_REFUSED)
                     return
                 owner = self.store.character(self.char_id)
                 afro, gold = owner["afro"], owner["gold"]
-                if gold < price:
+                if (gold if currency == "gold" else afro) < price:
                     ch = self.sess.character()
                     ch.afro, ch.gold = afro, gold
                     self.ack(RES_NO_MONEY)
                     return
                 if price:
-                    gold -= price
+                    if currency == "gold":
+                        gold -= price
+                    else:
+                        afro -= price
                     with self.booked("repair", row["type_id"]):
                         self.store.set_money(self.char_id, afro, gold)
                     self.store.update_item(row["uniq"], brk=factory, max_break_cur=factory)
@@ -2511,7 +2540,7 @@ class Inventory:
             self.close_after_uncertain_commit()
             return
         except Exception:
-            log.exception("Gold restoration failed for character %s", self.char_id)
+            log.exception("Restoration failed for character %s", self.char_id)
             self.ack(RES_REFUSED)
             return
         ch = self.sess.character()

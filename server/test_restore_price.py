@@ -1,4 +1,4 @@
-"""G restoration charges, rollback/replay protection and actual client bytecode."""
+"""A/G restoration charges, rollback/replay protection and actual client bytecode."""
 import contextlib
 import math
 from pathlib import Path
@@ -53,7 +53,7 @@ class RestorePrice(unittest.TestCase):
     def test_gun_and_armour_restore_once_without_changing_ammo_or_modification(self):
         vest = next(t for t, (_, name) in items.catalogue().items()
                     if name == 'armor_Set_M_LVL_8_G_mod00')
-        for type_id in (26075, 25804, 26062, vest):
+        for type_id in (26075, 25804, 26062, vest, 6232):
             with self.subTest(type_id=type_id):
                 row = self.worn(type_id)
                 ammo = 3 if row['root'] == items.FIRE_ARM else 0
@@ -71,6 +71,7 @@ class RestorePrice(unittest.TestCase):
                 self.assertEqual(self.restore(row), [0])
                 self.assertEqual(self.store.money(self.cid), (before[0], before[1] - expected))
 
+
     def test_full_ceiling_does_not_give_free_repair(self):
         row = self.give(26075)
         self.store.update_item(row['uniq'], brk=1)
@@ -79,14 +80,57 @@ class RestorePrice(unittest.TestCase):
         self.assertEqual(self.store.item(row['uniq'])['brk'], 1)
         self.assertEqual(self.store.money(self.cid), (12345, 10000))
 
-    def test_afro_item_cannot_restore_even_with_alternate_gold_price(self):
+    def test_afro_standard_and_blueprint_prices_for_players_without_status(self):
+        import craft
+        modified = next(t for t in items.catalogue() if craft.mod_of(t)
+                        and craft.mod_of(t)[0] == 26061)
+        armour = next(t for t, (root, name) in items.catalogue().items()
+                      if name == 'armor_Set_M_LVL_8_A_mod00')
+        for type_id, modifier in ((26061, 2.5), (modified, 5), (armour, 2.5), (6230, 2.5)):
+            with self.subTest(type_id=type_id):
+                self.store.set_money(self.cid, 1000000, 10000)
+                self.s.char.premium = 0
+                row = self.worn(type_id)
+                params = dict(items.params_of(type_id), g_cost=1037)
+                expected = math.floor(params['cost'] * modifier * .5 + .5)
+                with patch.object(items, 'params_of', wraps=items.params_of) as lookup:
+                    real = lookup._mock_wraps
+                    lookup.side_effect = lambda t: params if t == type_id else real(t)
+                    self.assertEqual(self.restore(row), [0])
+                after = self.store.item(row['uniq'])
+                self.assertEqual((after['brk'], after['max_break_cur']),
+                                 (params['max_break_abs'],) * 2)
+                self.assertEqual(after['type_id'], type_id)
+                self.assertEqual(self.store.money(self.cid), (1000000 - expected, 10000))
+                self.assertEqual(self.restore(row), [0])
+                self.assertEqual(self.store.money(self.cid), (1000000 - expected, 10000))
+                self.assertEqual(gold_trade.client_fields(type_id)['g_restore_base'], 0)
+                self.assertEqual(gold_trade.client_fields(type_id)['a_restore_base'],
+                                 params['cost'] * modifier)
+
+    def test_afro_insufficient_funds_and_rollback_preserve_item_and_gold(self):
         row = self.worn(26061)
-        params = dict(items.params_of(26061), g_cost=1037)
-        with patch.object(items, 'params_of', return_value=params):
-            self.assertEqual(self.restore(row), [inventory.RES_REFUSED])
+        quote = restore_policy.quote(26061, items.params_of(26061), row['max_break_cur'])
+        self.assertEqual(quote, ('afro', 40625))
+        self.store.set_money(self.cid, 40624, 10000)
+        self.s.char.afro = 999999
+        self.assertEqual(self.restore(row), [inventory.RES_NO_MONEY])
         self.assertEqual(self.store.item(row['uniq'])['brk'], 0)
+        self.assertEqual(self.s.char.afro, 40624)
+        self.store.set_money(self.cid, 100000, 10000)
+        with patch.object(self.store, 'update_item', side_effect=RuntimeError('injected')):
+            self.assertEqual(self.restore(row), [inventory.RES_REFUSED])
+        self.assertEqual(self.store.money(self.cid), (100000, 10000))
+        self.assertEqual(self.store.item(row['uniq'])['max_break_cur'], row['max_break_cur'])
+
+    def test_afro_full_ceiling_and_quest_props_cannot_be_restored(self):
+        row = self.give(26061)
+        self.store.update_item(row['uniq'], brk=1)
+        self.assertEqual(self.restore(self.store.item(row['uniq'])), [inventory.RES_REFUSED])
+        for type_id in (25666, 60010):
+            self.assertEqual(restore_policy.afro_base_price(type_id, items.params_of(type_id)), 0)
+        self.assertEqual(self.store.item(row['uniq'])['brk'], 1)
         self.assertEqual(self.store.money(self.cid), (12345, 10000))
-        self.assertEqual(gold_trade.client_fields(26061)['g_restore_base'], 0)
 
     def test_insufficient_persisted_balance_does_not_change_item(self):
         row = self.worn()
@@ -146,6 +190,29 @@ class RestorePrice(unittest.TestCase):
         self.assertEqual(self.store.item(row['uniq'])['brk'], 1500)
 
 
+    def test_named_quest_rewards_refuse_max_restore_in_both_tariffs_without_consumption(self):
+        for type_id in (2185, 1572):
+            with self.subTest(type_id=type_id):
+                params = items.params_of(type_id)
+                priced = dict(params, cost=42000, g_cost=1000, quest=0, max_break_abs=1750)
+                self.assertEqual(restore_policy.base_price(type_id, priced), 0)
+                self.assertEqual(restore_policy.afro_base_price(type_id, priced), 0)
+                self.assertIsNone(restore_policy.quote(type_id, priced, 875))
+                fields = gold_trade.client_fields(type_id)
+                self.assertEqual((fields['a_restore_base'], fields['g_restore_base']), (0, 0))
+                row = self.give(type_id)
+                factory = params.get('max_break_abs') or 1750
+                self.store.update_item(row['uniq'], brk=0, max_break_cur=factory // 2)
+                row = self.store.item(row['uniq'])
+                purse = self.store.money(self.cid)
+                codes = self.restore(row)
+                self.assertEqual(len(codes), 1)
+                self.assertNotEqual(codes[0], 0)
+                self.assertEqual(self.store.item(row['uniq']), row)
+                self.assertEqual(self.store.money(self.cid), purse)
+
+
+
 class RestoreClient(unittest.TestCase):
     def setUp(self):
         self.env = dict(_global={}, String=str,
@@ -157,10 +224,12 @@ class RestoreClient(unittest.TestCase):
         self.methods = {method: Function(params, body.assemble(), self.env)
                         for _, method, _, params, body in spec['wraps']}
 
-    def panel(self, base, factory, ceiling):
-        props = dict(g_restore_base=base, max_break_abs=factory, max_break_cur=ceiling)
+    def panel(self, base, factory, ceiling, afro=0):
+        props = dict(g_restore_base=base, a_restore_base=afro, max_break_abs=factory, max_break_cur=ceiling)
         return dict(repair_slot=dict(item_mc=dict(item=dict(getProp=lambda key: props.get(key)))),
                     restoreGold_btn=dict(enabled=False), restoreGoldCost_txt=dict(text='old'),
+                    __restoreGoldIcon=dict(_visible=True), __restoreAfroIcon=dict(_visible=False),
+                    __restoreInitOrig=lambda: None,
                     __restoreCountOrig=lambda: None, __restoreDoubleClickOrig=lambda: None,
                     __restoreDropOrig=lambda: None)
 
@@ -170,8 +239,9 @@ class RestoreClient(unittest.TestCase):
                             commerce_patches(widescreen.Asm, widescreen.UNDEF)['wraps']
                             if name == 'initialize')
         target = dict(__gcInitializeOrig=lambda obj: None)
-        Function(params, body.assemble(), self.env).invoke(target, [dict(g_restore_base=1037)])
+        Function(params, body.assemble(), self.env).invoke(target, [dict(g_restore_base=1037, a_restore_base=81250)])
         self.assertEqual(target['g_restore_base'], 1037)
+        self.assertEqual(target['a_restore_base'], 81250)
         for method, function in self.methods.items():
             for base, factory in ((1037, 1500), (300, 1250), (1, 3000)):
                 for ceiling in (0, 1, factory // 4, factory // 2, factory - 1, factory):
@@ -183,7 +253,23 @@ class RestoreClient(unittest.TestCase):
                         if ceiling < factory:
                             self.assertEqual(float(panel['restoreGoldCost_txt']['text']), expected / 100)
 
-    def test_afro_empty_and_invalid_slot_do_not_enable_restore(self):
+    def test_afro_quote_and_currency_switch_use_native_icons(self):
+        for method, function in self.methods.items():
+            for multiplier in (2.5, 5):
+                for ceiling in (0, 1, 750, 1499):
+                    panel = self.panel(0, 1500, ceiling, 32500 * multiplier)
+                    function.invoke(panel, [])
+                    expected = restore_policy.price(dict(cost=32500, max_break_abs=1500),
+                                                    ceiling, multiplier, currency='afro')
+                    self.assertEqual(float(panel['restoreGoldCost_txt']['text']), expected)
+                    self.assertTrue(panel['__restoreAfroIcon']['_visible'])
+                    self.assertFalse(panel['__restoreGoldIcon']['_visible'])
+                    panel['repair_slot']['item_mc']['item'] = None
+                    function.invoke(panel, [])
+                    self.assertFalse(panel['__restoreAfroIcon']['_visible'])
+                    self.assertFalse(panel['restoreGold_btn']['enabled'])
+
+    def test_empty_and_invalid_slot_do_not_enable_restore(self):
         for base, factory, ceiling in ((0, 1500, 750), (1037, 0, 0), (1037, 1500, -1), (1037, 1500, 1501)):
             panel = self.panel(base, factory, ceiling)
             self.methods['repairCostCount'].invoke(panel, [])
