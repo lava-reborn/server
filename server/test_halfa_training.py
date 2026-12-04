@@ -1150,11 +1150,15 @@ try:
     blows = []
     for _ in range(15):
         c.send("ss_use;type=16;obj=x%s;target=%s;" % (pick, entity(stone)))
-        blows += c.until(lambda f: f[0] in ("caHit", "caMiss") or (f[0] == "cmdAck"
-                                                                   and f[1]["res"]), 3)
-        blows += c.sync()
+        attempt = c.until(lambda f: f[0] in ("caHit", "caMiss") or (f[0] == "cmdAck"
+                                                                    and f[1]["res"]), 3)
+        blows += attempt + c.sync()
         if any(n == "lch" and p.get("dead") == stone for n, p in blows):
             break
+        # A miss still has the native melee recovery. Do not spend the remaining
+        # attempts flooding res=17 before another swing can begin.
+        recovery = max((p.get("recovery_ms", 0) for _n, p in attempt), default=0) / 1000
+        blows += c.frames(max(.25, recovery) + .02)
     check("  ..a stone of the pit it breaks in one blow that lands, for 8 action points (the"
           " article's 0 was a free swing without end)",
           (len(named(blows, "caHit")), any(n == "lch" and p.get("dead") == stone

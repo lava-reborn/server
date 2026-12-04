@@ -40,7 +40,8 @@ def compatible(source,params):
         return list(dict.fromkeys(6188 if r in GIFT_ALIASES else r for r in rounds))
     result=list(dict.fromkeys(rounds))
     for candidate,prefix in expanding_rounds():
-        if candidate not in result and any(items.catalogue().get(r,(None,''))[1].startswith(prefix) for r in rounds):
+        if (not items.ammunition_use_error(candidate) and candidate not in result
+                and any(items.catalogue().get(r,(None,''))[1].startswith(prefix) for r in rounds)):
             result.append(candidate)
     return result
 

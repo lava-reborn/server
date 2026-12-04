@@ -41,9 +41,8 @@ class Isolation(unittest.IsolatedAsyncioTestCase):
         fighter.ap = fighter.ap_max
         with patch.object(combat.Fighter, 'schedule_action') as schedule:
             fighter.use_heal(dict(obj=inventory.oid_of(row)), inventory.USE_IDLE)
-            self.assertTrue(schedule.called)
-            args = schedule.call_args.args
-        args[4](*args[5:])
+            schedule.assert_not_called()  # Buff commits in the accepted request.
+        self.assertIsNone(fighter.healing)
         current = g.store.item(row['uniq'])
         self.assertEqual(current['use_count'] if current else 0, uses - 1)
         self.assertEqual(g.clone.character().bonus_cp, base + 6)

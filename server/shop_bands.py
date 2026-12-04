@@ -165,7 +165,9 @@ def stimulants(top, currency=None):
         elif type_id in effects.EXPERIENCE_UP:
             selected = int(name.removesuffix('_gold').rsplit('_', 1)[1]) == reagent
         elif type_id in effects.EXPERIENCE_DOWN:
-            selected = int(name.removesuffix('_gold').rsplit('_', 1)[1]) == {4: 0, 8: 50, 12: 80, 16: 99, 20: 99}[top]
+            selected = (top in (8, 12, 16) and name.endswith('_gold')
+                        or int(name.removesuffix('_gold').rsplit('_', 1)[1])
+                        == {4: 0, 8: 50, 12: 80, 16: 99, 20: 99}[top])
         elif type_id in effects.SCANNERS:
             selected = type_id == (3789 if top <= 12 else 3826) and top >= 8
         else:

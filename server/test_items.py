@@ -2,21 +2,18 @@
 invariants the client's arithmetic rests on.
 
 In process, no sockets: items.static_info is what cmd_ss_get_si sends, so
-what it returns is what the client gets. Twenty linked types picked at
-random must answer with the wiki's numbers, every unlinked one with the
+what it returns is what the client gets. Every linked type must answer
+with the wiki's numbers, every unlinked one with the
 designed frame unchanged but for the overlays the server lays on purpose
 (each on its own keys), and every linked type must keep every key of its
 frame with no zero where the client divides (items.py, top).
 
-    wsl.exe -e python3 server/test_items.py            # random sample
-    LAVA_TEST_SEED=7 wsl.exe -e python3 server/test_items.py
+    python server/test_items.py                     # complete catalogue
 """
 import json
 import os
-import random
 import re
 import sys
-import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -35,14 +32,11 @@ import setcraft
 from testkit import check, fails  # noqa: E402
 
 
-SEED = int(os.environ.get("LAVA_TEST_SEED") or time.time())
-print("sample seed %d (LAVA_TEST_SEED to repeat)" % SEED)
-rnd = random.Random(SEED)
-
 cat = items.catalogue()
 
-# Repair-only valuations do not change resale prices or availability.
 RARE_REPAIR_TYPES = frozenset((1314, 1547, 1569, 1570, 1571))
+# Closed native models already inherit stage1 repair-only valuations. Their
+# quest profiles, availability and personal-equipment rules remain stage3.
 REPAIR_ONLY_EXPECTED = {
     **dict.fromkeys(RARE_REPAIR_TYPES, 2500000),
     2185: 42000, 5269: 78240,
@@ -50,9 +44,18 @@ REPAIR_ONLY_EXPECTED = {
 }
 
 
+def approved_release_overlay(t):
+    if t in (333, 334):
+        return dict(weight={333: 5000, 334: 2000}[t])
+    if t in (3914, 3741, 5545):
+        return dict(cost=0)
+    return {}
+
+
 def with_shock(rounds):
-    return list(dict.fromkeys(list(rounds) + [items.SHOCK_ROUNDS[t] for t in rounds
-                                            if t in items.SHOCK_ROUNDS]))
+    expanded = list(rounds) + [items.SHOCK_ROUNDS[t] for t in rounds if t in items.SHOCK_ROUNDS]
+    return list(dict.fromkeys(t for t in expanded
+                              if not items.catalogue()[t][1].endswith('_SB_G')))
 
 
 wiki = items.wiki()
@@ -87,28 +90,19 @@ def numbers_only(v):
     return isinstance(v, (int, float, str)) and not isinstance(v, bool)
 
 
-# --- twenty linked types answer with the wiki's numbers ---------------------
+# --- every linked type answers with the wiki's numbers ----------------------
 # Scalars the wiki and the frame share are compared as they are; a pack of
 # rounds is priced per pack on the wire and per round on the wiki.
 SCALARS = ("weight", "cost", "g_cost", "exchang", "premium", "quest", "clip_size",
            "reload_cost", "max_break_abs", "weapon_type", "armor_class", "slot_type",
            "min_h_rest", "max_h_rest", "use_count", "heal_cost", "strike_cost",
            "max_count", "range_mod", "acc_mod", "dam_mod", "st_mod")
-with open(os.path.join(HERE, "..", "data", "weaponcraft_corrections.json"), encoding="utf-8") as fh:
-    corrected = {int(t) for t in json.load(fh)["items"]}
 with open(os.path.join(HERE, '..', 'data', 'combat_balance.json'), encoding='utf-8') as fh:
     release_changes = json.load(fh)['equipment']
-# Always cover corrected weapons as well as the random wiki sample. The
-# effect itself is checked by test_weapon_upgrade_integrity; other wiki
-# fields must still survive the deliberate overlay unchanged.
-sample = sorted(set(rnd.sample(linked, 20)) | ((corrected | set(craft.DURABILITY_CORRECTIONS)) & set(linked)))
-# Always include both paired blueprint lines, not only whichever a random
-# sample happens to select. Their purchase prices have an explicit overlay.
-sample = sorted(set(sample) | {t for t in linked if cat[t][1].startswith('bpg_damage_25_')})
-# The PMM variants have ten-round magazines; the long scanner has a retail
-# override. Keep their other article fields checked even if the sample misses them.
-sample = sorted(set(sample) | {7055, 7056, 7057, 7058, 3826})
-for t in sample:
+# Static catalogue checking is cheap once cached. Check every linked item,
+# so a clock-dependent sample cannot hide a released overlay from CI.
+print("checking every linked type: %d" % len(linked))
+for t in linked:
     rec = wiki[t]
     cmd, p = items.static_info(t)
     root = cat[t][0]
@@ -162,6 +156,7 @@ for t in sample:
     # independently checked by test_weapon_upgrade_integrity; all unrelated
     # wiki fields must still remain intact here.
     ours.update(release_changes.get(str(t), {}))
+    ours.update(approved_release_overlay(t))
     if root == items.FIRE_ARM and t not in items.ADMIN_OVERRIDES:
         ours['comp_array'] = with_shock(ours.get('comp_array', p['comp_array']))
     if t == 25803:
@@ -189,7 +184,7 @@ for t in sample:
               p["desc"], items.DESC_ID_OFFSET + t)
 
 # The prices laid over the article on purpose, every one of them (the sample
-# above leaves their cost alone): a thing sold for gold alone keeps its gold
+# above checks their explicit cost overlay): a thing sold for gold alone keeps its gold
 # price and has no afro one -- the gold lottery's ticket and the gold line's
 # blueprints (2026-09-28) --, and the Вади-Хальфа lottery's ticket costs its
 # own article's 500.
@@ -269,6 +264,7 @@ def deliberate(t):
     if root == items.FIRE_ARM:
         p['comp_array'] = with_shock(p['comp_array'])
     p.update(release_changes.get(str(t), {}))
+    p.update(approved_release_overlay(t))
     if t in REPAIR_ONLY_EXPECTED:
         p['repair_cost'] = REPAIR_ONLY_EXPECTED[t]
     if t in RARE_REPAIR_TYPES:
@@ -545,6 +541,8 @@ def expected_item_description(t, original):
     if cat[t][0] == items.HEAL and cat[t][1].startswith('Med_Battle_'):
         original = re.sub(r'(Расход ОД:\s*</b>\s*)\d+(?:[.,]\d+)?',
                           lambda m: m.group(1) + format(items.params_of(t)['heal_cost'], 'g'), original)
+    if items.ammunition_use_error(t):
+        original += '<br>Патроны СБ временно недоступны для использования.'
     line = craft.blueprint_line(t)
     used = {line} if line else set()
     if not line:

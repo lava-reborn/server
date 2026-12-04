@@ -318,7 +318,7 @@ class Effects:
 
 
 def activate(fighter, uniq, target, ap_cost, peace_damage=None):
-    """Called only after the ordinary action timer completed successfully."""
+    """Apply a validated effect and consume its dose in one transaction."""
     import inventory
     fighter.healing = None
     row = fighter.store.item(uniq)

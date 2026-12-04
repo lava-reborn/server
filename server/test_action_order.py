@@ -112,18 +112,112 @@ class ActionOrder(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(f.healing)
         self.assertEqual(sum((e[0] == 'actionCancel' for e in events)), 1)
 
-    async def test_heal_replaces_heal_only_last_applies(self):
+    async def test_repeated_heal_preserves_first_timer_and_applies_once(self):
         f, ch, room, used, events = self.fixture()
+        room.ws = True
         old = self.start(f)
-        new = self.start(f)
+        timer, revision = f.healing, f.action_revision
+        deadline = timer.when()
+        cost = items.params_of(6055)['heal_cost']
+        for _ in range(1000):
+            new = self.start(f)
+            self.assertIs(f.healing, timer)
+            self.assertEqual((timer.when(), f.action_revision), (deadline, revision))
+        self.assertEqual((ch.hp, used, f.ap), (30, [], 100))
+        self.assertEqual(sum(e[0] == 'actionStart' for e in events if isinstance(e, tuple)), 1)
+        self.assertFalse(any(e[0] == 'actionCancel' for e in events if isinstance(e, tuple)))
         self.invoke(old)
-        self.assertEqual((ch.hp, used), (30, []))
         self.invoke(new)
         self.invoke(new)
+        timer.cancel()
         self.assertEqual(used, [1])
+        self.assertEqual(f.ap, 100-cost)
         self.assertGreater(ch.hp, 30)
-        if f.healing:
-            f.healing.cancel()
+
+    async def test_repeated_heal_ack_corrects_native_client_ap_without_another_dose(self):
+        # ItemActivator.useAck/releaseAPCost: each successful non-FIRE ACK
+        # predicts a debit. Run that contract through the emitted ACK wrapper.
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), 'tools'))
+        import widescreen
+        from avm_codegen import Compiler
+        from avm_test import Function, execute
+        functions = Compiler(widescreen.Asm, widescreen.UNDEF).functions("""
+def native_ack(obj):
+    result=obj.param.res
+    if result == 0:
+        if this.useType != 16:
+            this.breakAction()
+            this.releaseAPCost()
+    else:
+        this.breakAction()
+    this.gamer.dispatchAck(result)
+def native_release():
+    cost=this.__usedItem.getAP(this.useType)
+    this.gamer.apManager.ap=this.gamer.apManager.ap-cost*this.penaltyAP
+    this.penaltyAP=1
+""")
+        f, ch, room, used, events = self.fixture()
+        room.ws = True
+        f.ack = lambda res: f.sess.send('cmdAck', res=res)
+        cost = items.params_of(6055)['heal_cost']
+        activator = NS(useType=1, penaltyAP=1, coolDownBlock=False,
+                       gamer=NS(apManager=NS(ap=f.ap), dispatchAck=lambda _res: None),
+                       breakAction=lambda: None)
+        setattr(activator, '__usedItem', NS(getAP=lambda _kind: cost))
+        release = Function(list(functions[1][1]), functions[1][2].assemble(), {})
+        activator.releaseAPCost = lambda: release.invoke(activator, [])
+        ack = Function(list(functions[0][1]), functions[0][2].assemble(), {})
+        setattr(activator, '__actionAckOrig', lambda obj: ack.invoke(activator, [obj]))
+        def receive():
+            for command, params in events:
+                if command == 'cmdAck':
+                    execute(widescreen.fn_action_use_ack().assemble(),
+                            dict(this=activator, obj=NS(param=NS(**params))))
+                elif command == 'c_ap':
+                    activator.gamer.apManager.ap = params['ap']
+            events.clear()
+        saved = self.start(f)
+        timer, revision = f.healing, f.action_revision
+        receive()
+        self.assertEqual(activator.gamer.apManager.ap, 100-cost)
+        try:
+            for _ in range(10):
+                self.start(f)
+                self.assertEqual(events, [('cmdAck', dict(res=0)), ('c_ap', dict(ap=100))])
+                receive()
+                self.assertEqual(activator.gamer.apManager.ap, f.ap)
+                self.assertIs(f.healing, timer)
+                self.assertEqual(f.action_revision, revision)
+            self.invoke(saved)
+            self.invoke(saved)
+            receive()
+            self.assertEqual((f.ap, activator.gamer.apManager.ap), (100-cost, 100-cost))
+            self.assertEqual(used, [1])
+        finally:
+            timer.cancel()
+
+    async def test_different_medicine_or_patient_does_not_replace_pending_heal(self):
+        f, ch, room, used, events = self.fixture()
+        saved = self.start(f)
+        timer, revision = f.healing, f.action_revision
+        original = f.sess.inv.find
+        f.sess.inv.find = lambda obj: dict(original(obj), uniq=2, type_id=6043)
+        combat.Fighter.use_heal(f, dict(obj='2', target='000000002'), inventory.USE_TARGET)
+        self.assertIs(f.healing, timer)
+        self.assertEqual(f.action_revision, revision)
+        self.invoke(saved)
+        timer.cancel()
+        self.assertEqual(used, [1])
+
+    async def test_next_heal_is_allowed_after_completion(self):
+        f, ch, room, used, events = self.fixture()
+        saved = self.start(f)
+        first = f.healing
+        self.invoke(saved)
+        first.cancel()
+        self.start(f)
+        self.assertIsNot(f.healing, first)
+        combat.Fighter.cancel_timers(f)
 
     async def test_rejected_replacement_keeps_previous(self):
         f, ch, room, used, events = self.fixture()

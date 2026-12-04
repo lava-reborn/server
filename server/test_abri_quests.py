@@ -166,8 +166,8 @@ try:
     check("the rows of 450-599 sit in their blocks of the plan, the cut blocks empty",
           {b: [t for t in mine if t in r] for b, r in BLOCKS.items()},
           dict({b: [] for b in CUT}, **EXPECT))
-    check("  ..and every one of them is on (a giver and a taker)",
-          [t for t in mine if not (real[t].give and real[t].take)], [])
+    check("  ..only the historical SB coupon exchanges have no giver or taker",
+          [t for t in mine if not (real[t].give and real[t].take)], [494, 498, 502])
 
     # Where the people stand: every place of the map, and what it opens.
     open_places = reached_from(set(world.settlements().values()))
@@ -180,7 +180,7 @@ try:
             stands.setdefault(t, set()).add(lid)
         for rec in world.placed_in(lid):
             stands.setdefault(int(rec["type"]), set()).add(lid)
-    live = mine + HALFA_ON
+    live = [t for t in mine if real[t].give and real[t].take] + HALFA_ON
     people = sorted({w for t in live for w in real[t].give + real[t].take})
     check("every giver and taker of the rows stands in a place the map opens",
           [w for w in people if not stands.get(w)], [])
@@ -272,7 +272,7 @@ try:
           {t: price for t, (price, _p) in lottery.items()},
           {518: 1000, 519: 1700, 520: 200, 521: 250})
     check("the coupons: a coupon of 20, 300 or 5000 for as many rounds of one of the twelve"
-          " calibres -- the prison's (Q) ОТ, or the gold ЭК, ББ, СБ -- a service each",
+          " calibres -- active ОТ/ЭК/ББ services and archived, unavailable СБ rows",
           {t: (real[t].wants(), len(real[t].rew_obj), sorted(set(real[t].num_rew_obj)),
                real[t].rew_obj[0], real[t].service) for t in range(491, 503)},
           {491 + 4 * i + j: ([(coupon, 1)], 12, [count], first, True)

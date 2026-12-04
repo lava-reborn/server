@@ -23,7 +23,7 @@ class Effects(BaseEffects):
 
 
 def activate(fighter, uniq, target, ap_cost, peace_damage=None):
-    """Called only after the ordinary action timer completed successfully."""
+    """Apply a private effect through the shared item action path."""
     fighter.healing = None
     row = fighter.store.item(uniq)
     if (row is None or row['char_id'] != fighter.sess.char_id or row['use_count'] <= 0 or fighter.dead

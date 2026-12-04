@@ -1199,6 +1199,8 @@ class Inventory:
             raise ValueError("Private equipment cannot enter an ordinary inventory")
         if items.weapon_use_error(type_id):
             raise ValueError(items.WEAPON_UNAVAILABLE)
+        if items.ammunition_use_error(type_id):
+            raise ValueError(items.AMMUNITION_UNAVAILABLE)
         if items.acquisition_blocked(type_id):
             raise ValueError("Equipment above level %d is not released" % items.PLAYER_GEAR_MAX_LEVEL)
 
@@ -2003,6 +2005,10 @@ class Inventory:
         if not stack or stack["root"] != items.AMMO:
             self.ack(RES_NO_AMMO)
             return
+        if items.ammunition_use_error(stack['type_id']):
+            self.ack(RES_REFUSED)
+            self.sess.answer(items.AMMUNITION_UNAVAILABLE)
+            return
         si = items.params_of(gun["type_id"]) or {}
         if stack["type_id"] not in si.get("comp_array", []):
             self.ack(RES_WRONG_AMMO)
@@ -2044,6 +2050,10 @@ class Inventory:
         if items.weapon_use_error(gun['type_id']):
             self.sess.send('actionCancel', release=1)
             self.sess.answer(items.WEAPON_UNAVAILABLE)
+            return
+        if stack is not None and items.ammunition_use_error(stack['type_id']):
+            self.sess.send('actionCancel', release=1)
+            self.sess.answer(items.AMMUNITION_UNAVAILABLE)
             return
         valid = (stack is not None
                  and gun["char_id"] == stack["char_id"] == self.char_id
@@ -2148,9 +2158,27 @@ class Inventory:
         then asks for its size itself."""
         if not gun["ammo_count"]:
             return None
-        stack = self.create(gun["ammo_type"], gun["ammo_count"])
-        gun["ammo_count"] = 0
-        self.store.update_item(gun["uniq"], ammo_count=0)
+        if items.ammunition_use_error(gun['ammo_type']):
+            # Conservation of an existing magazine, not new issuance. A fresh
+            # locked row prevents stale/replayed ejection from minting rounds.
+            with storage.atomic(self.store.db):
+                if not self.store.lock_quest_character(self.char_id):
+                    raise ValueError('Ammunition owner disappeared')
+                current = self.store.item(gun['uniq'])
+                if (current is None or current['char_id'] != self.char_id
+                        or current['root'] != items.FIRE_ARM
+                        or any(current[k] != gun[k] for k in ('type_id', 'ammo_type', 'ammo_count'))):
+                    raise ValueError('Magazine changed before ejection')
+                fields = new_fields(current['ammo_type'], current['ammo_count'])
+                fields['slot'] = BAG
+                root = fields.pop('root')
+                stack = self.store.create_item(self.char_id, current['ammo_type'], root, **fields)
+                self.store.update_item(gun['uniq'], ammo_count=0)
+            gun['ammo_count'] = 0
+        else:
+            stack = self.create(gun["ammo_type"], gun["ammo_count"])
+            gun["ammo_count"] = 0
+            self.store.update_item(gun["uniq"], ammo_count=0)
         self.push_status(stack, 1)
         self.push_di(stack)
         return stack

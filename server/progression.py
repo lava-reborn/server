@@ -602,6 +602,8 @@ class Character:
 
     def carry_spec_xp(self, spec_idx, xp):
         """Keep fractional combat XP separate for each specialisation."""
+        if self.spec[spec_idx][0] >= SPEC_MAX:
+            return 0
         return self.carry_xp(("spec", spec_idx), xp)
 
     def gain_xp(self, skill_idx, base, spec_idx=None, spec_on_top=False, skill_cap=None, *, premium=True):
@@ -740,6 +742,10 @@ class Character:
     def _spec_up(self, spec_idx, xp, changed):
         """xp into a learned specialisation, its levels and its attribute."""
         sp = self.spec[spec_idx]
+        # Freeze existing progress at the learned cap, including legacy XP
+        # and levels. Effective gear bonuses do not change this boundary.
+        if sp[0] >= SPEC_MAX:
+            return
         old_level = sp[0]
         sp[1] += xp
         while sp[0] < SPEC_MAX and sp[1] >= sp[2]:
@@ -747,7 +753,9 @@ class Character:
             sp[0] += 1
             sp[2] = spec_xp_max(sp[0])
         if sp[0] >= SPEC_MAX:
-            sp[1] = min(sp[1], sp[2])
+            # Only the XP needed to reach V is awarded; no new overflow
+            # starts the next bar. Previously saved XP is never cleared.
+            sp[1] = 0
         a = self._spec_attribute_change(spec_idx, old_level)
         if a is not None:
             changed["attribs"].add(a)

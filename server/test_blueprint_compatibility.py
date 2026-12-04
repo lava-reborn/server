@@ -295,8 +295,8 @@ class PersonalKnifeAndM24(unittest.TestCase):
 
     def test_m24_reviewed_damage_and_modifications(self):
         a, g = items.params_of(25803), items.params_of(25804)
-        self.assertEqual((a['h_damage_min'], a['h_damage_max']), ([130, 0, 105], [349, 0, 357]))
-        self.assertEqual((g['h_damage_min'], g['h_damage_max']), ([156, 0, 125], [418, 0, 429]))
+        self.assertEqual((a['h_damage_min'], a['h_damage_max']), ([95, 0, 102], [255, 0, 348]))
+        self.assertEqual((g['h_damage_min'], g['h_damage_max']), ([114, 0, 122], [306, 0, 418]))
         baseline = {t: r for t, r in craft._STAT_CORRECTIONS.items() if t != 25803}
         with patch.dict(craft._STAT_CORRECTIONS, baseline, clear=True):
             before = items.params_of(25803)

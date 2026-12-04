@@ -15,6 +15,8 @@ class EffectScene(unittest.TestCase):
         self.env = dict(lol=dict(core=dict(effects=dict(EffectsFactory=dict(fxStore=self.cache)))))
         _, _, _, params, body = patches(w.Asm, w.UNDEF)['wraps'][0]
         self.wrapper = Function(params, body.assemble(), self.env)
+        _, _, _, panel_params, panel_body = patches(w.Asm, w.UNDEF)['wraps'][1]
+        self.panel_update = Function(panel_params, panel_body.assemble(), self.env)
 
     def manager(self, own=True, mob=0):
         manager = dict(isGamer=own, mobID=mob, live={}, calls=0)
@@ -70,8 +72,51 @@ class EffectScene(unittest.TestCase):
             self.assertIs(self.cache[93897]['_em'], current)
             self.assertEqual(manager['calls'], 1)
 
+    def panel(self, saved):
+        panel = dict(open=saved['open'], toggles=0)
+        def toggle():
+            panel['toggles'] += 1
+            panel['open'] = not panel['open']
+            saved['open'] = panel['open']
+        panel['panActivation'] = toggle
+        def native():
+            if not saved['open']:
+                toggle()
+        return dict(effectsPan=panel, __effectPanelUpdateOrig=native)
+
+    def test_closed_panel_stays_closed_on_effect_updates_and_travel(self):
+        saved = dict(open=False)
+        for _ in range(3):
+            ui = self.panel(saved)
+            for _ in range(4):
+                self.panel_update.invoke(ui, [])
+            self.assertFalse(ui['effectsPan']['open'])
+            self.assertFalse(saved['open'])
+            self.assertEqual(ui['effectsPan']['toggles'], 0)
+
+    def test_open_panel_stays_open_on_effect_updates(self):
+        saved = dict(open=True)
+        ui = self.panel(saved)
+        self.panel_update.invoke(ui, [])
+        self.assertTrue(saved['open'])
+        self.assertTrue(ui['effectsPan']['open'])
+        self.assertEqual(ui['effectsPan']['toggles'], 0)
+
+    def test_manual_button_keeps_its_choice_across_scene_changes(self):
+        saved = dict(open=False)
+        ui = self.panel(saved)
+        ui['effectsPan']['panActivation']()
+        self.panel_update.invoke(ui, [])
+        ui = self.panel(saved)
+        self.assertTrue(ui['effectsPan']['open'])
+        ui['effectsPan']['panActivation']()
+        self.panel_update.invoke(ui, [])
+        self.assertFalse(self.panel(saved)['effectsPan']['open'])
+
     def test_wrapper_is_in_the_shipped_injection(self):
-        self.assertIn(b'__effectSceneListOrig', w.injected())
+        payload = w.injected()
+        self.assertIn(b'__effectSceneListOrig', payload)
+        self.assertIn(b'__effectPanelUpdateOrig', payload)
 
 
 if __name__ == '__main__':

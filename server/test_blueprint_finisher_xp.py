@@ -67,7 +67,7 @@ async def exercise():
             killer.ch.recalc()
             target = victim(2, level + 2)
             other = victim(3, level + 2)
-            row = dict(char_id=7, ammo_count=1, brk=100, type_id=25566,
+            row = dict(char_id=7, ammo_count=1, ammo_type=items.params_of(25566)["comp_array"][0], brk=100, type_id=25566,
                        slot=inventory.PRIMARY, root=items.FIRE_ARM)
             killer.store = NS(item=lambda uniq: row, update_item=lambda *a, **k: None)
             killer.sess = NS(char_id=7, combat=killer, loc=NS(width=10, height=10),

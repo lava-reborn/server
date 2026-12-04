@@ -1,0 +1,280 @@
+"""Buff requests commit immediately; ordinary medicine keeps its action timer."""
+import copy
+import sqlite3
+import unittest
+from unittest.mock import patch
+
+import combat
+import effects
+import inventory
+import items
+import progression
+import test_training_ground as fixtures
+from test_online_effects import OnlineEffects
+from test_release_combat import TimedItems
+from testkit import run_cases
+from protocol import decode
+from training import items as range_items
+
+
+class InstantBuffs(unittest.IsolatedAsyncioTestCase):
+    asyncSetUp = fixtures.TrainingGround.asyncSetUp
+    asyncTearDown = fixtures.TrainingGround.asyncTearDown
+    manager = OnlineEffects.manager
+
+    def packets(self):
+        return [decode(frame[:-1]) for frame in self.s.writer.frames]
+
+    def request(self, row, session=None):
+        (session or self.s).inv.ss_use(dict(type=inventory.USE_IDLE,
+                                          obj=inventory.oid_of(row)))
+
+    def assert_no_action(self, packets):
+        self.assertNotIn('actionStart', [name for name, _ in packets])
+        self.assertIsNone(self.s.combat.healing)
+
+    def assert_ack_before_success(self, packets):
+        acknowledgements = [(i, data['res']) for i, (name, data) in enumerate(packets)
+                            if name == 'cmdAck']
+        self.assertEqual(len(acknowledgements), 1)
+        ack, result = acknowledgements[0]
+        self.assertEqual(result, inventory.RES_OK)
+        success = [i for i, (name, _) in enumerate(packets)
+                   if name in ('e_list', 'ss_obj_status', 'ss_di_heal', 'heal')]
+        self.assertTrue(success)
+        self.assertTrue(all(ack < i for i in success))
+
+    async def test_every_ordinary_effect_commits_before_request_returns_without_action_timer(self):
+        manager = self.manager()
+        fighter = self.s.combat
+        self.s.char.set_skill(progression.SHOOTING, 20)
+        for type_id, definition in effects.definitions().items():
+            with self.subTest(type_id=type_id):
+                # Separate ranks/families without bypassing the actual request.
+                self.now += 86401
+                manager.refresh(notify=False)
+                self.assertFalse(manager.active)
+                row = self.s.inv.create(type_id)
+                before_doses = row['use_count']
+                fighter.ap = fighter.ap_max
+                before_ap = fighter.ap
+                self.s.writer.frames.clear()
+                with patch.object(combat.Fighter, 'schedule_action',
+                                  side_effect=AssertionError('buff scheduled a healing action')):
+                    self.request(row)
+                active = manager.active[definition['family']]
+                self.assertEqual(active.source, type_id)
+                self.assertEqual(active.deadline - active.started, definition['duration'])
+                remaining = self.store.item(row['uniq'])
+                self.assertEqual(remaining['use_count'] if remaining else 0, before_doses - 1)
+                self.assertEqual(fighter.ap, before_ap)
+                self.assertEqual([x['source'] for x in self.store.effects_for(self.s.char_id)],
+                                 [type_id])
+                packets = self.packets()
+                self.assert_no_action(packets)
+                self.assert_ack_before_success(packets)
+                # Expiry/pulse scheduling is allowed: only the use delay is removed.
+                self.assertIsNotNone(manager.timer)
+                if remaining is not None:
+                    self.store.delete_item(row['uniq'])
+
+    async def test_effect_static_time_is_zero_including_registered_training_templates(self):
+        self.manager()
+        ordinary = set(effects.definitions())
+        copies = {tid for tid, source in range_items.SOURCES.items() if source in ordinary}
+        self.assertTrue(copies, 'fixture must register the private effect templates')
+        for type_id in ordinary | copies:
+            with self.subTest(type_id=type_id):
+                self.assertIsNotNone(effects.definition(type_id))
+                self.assertEqual(items.static_info(type_id)[1]['heal_time'], 0)
+        # A zero delay must never leak to actual healing consumables.
+        self.assertIsNone(effects.definition(6055))
+        self.assertGreater(items.params_of(6055)['heal_time'], 0)
+
+    async def test_war_request_spends_exact_ap_once_and_replay_of_deleted_singleton_is_inert(self):
+        manager = self.manager()
+        fighter = self.s.combat
+        fighter.rc.room.ws = True
+        fighter.ap = fighter.ap_max
+        row = self.s.inv.create(3476)
+        cost = items.params_of(row['type_id'])['heal_cost']
+        self.assertGreater(cost, 0)
+        before_ap = fighter.ap
+        self.s.writer.frames.clear()
+        self.request(row)
+        self.assertIsNone(self.store.item(row['uniq']))
+        self.assertEqual(fighter.ap, before_ap - cost)
+        self.assert_ack_before_success(self.packets())
+        self.assert_no_action(self.packets())
+        active = copy.deepcopy(manager.active)
+        saved = self.store.effects_for(self.s.char_id)
+        self.s.writer.frames.clear()
+        self.request(row)
+        self.assertEqual(manager.active, active)
+        self.assertEqual(self.store.effects_for(self.s.char_id), saved)
+        self.assertEqual(fighter.ap, before_ap - cost)
+        self.assertEqual([data['res'] for name, data in self.packets() if name == 'cmdAck'],
+                         [inventory.RES_NOT_FOUND])
+        self.assertNotIn('heal', [name for name, _ in self.packets()])
+
+    async def test_request_from_bag_and_both_hands_consumes_only_one_dose(self):
+        manager = self.manager()
+        fighter = self.s.combat
+        for slot in (inventory.BAG, *inventory.HAND_SLOTS):
+            with self.subTest(slot=slot):
+                self.now += 86401
+                manager.refresh(notify=False)
+                row = self.s.inv.create(3476)
+                if slot != inventory.BAG:
+                    self.s.inv.ss_move(dict(obj=inventory.oid_of(row),
+                                            **{'from': inventory.BAG, 'to': slot}))
+                self.assertEqual(self.store.item(row['uniq'])['slot'], slot)
+                before_strength = self.s.char.attr(progression.STRENGTH)
+                self.s.writer.frames.clear()
+                self.request(row)
+                self.assertIsNone(self.store.item(row['uniq']))
+                self.assertEqual(self.s.char.attr(progression.STRENGTH), before_strength + 5)
+                self.assertEqual(len(manager.active), 1)
+                self.assert_ack_before_success(self.packets())
+                self.assert_no_action(self.packets())
+
+    async def test_level_bank_locked_foreign_dead_and_no_ap_refusals_do_not_replace_action(self):
+        manager = self.manager()
+        fighter = self.s.combat
+        for case in ('level', 'bank', 'locked', 'foreign', 'dead', 'no_ap'):
+            with self.subTest(case=case):
+                # The gold rank is intentionally level-free; use an afro rank
+                # for the actual level-gate refusal.
+                row = self.s.inv.create(3475 if case == 'level' else 3476)
+                if case == 'bank':
+                    self.store.update_item(row['uniq'], slot=inventory.BANK)
+                elif case == 'locked':
+                    self.s.inv.locked.add(row['uniq'])
+                elif case == 'foreign':
+                    self.store.update_item(row['uniq'], char_id=0)
+                elif case == 'level':
+                    for skill in range(progression.SKILLS):
+                        self.s.char.set_skill(skill, 0)
+                    required = items.params_of(row['type_id'])['buff_level']
+                    self.assertGreater(required, 0)
+                    self.s.char.set_skill(progression.SHOOTING, required - 1)
+                fighter.dead = case == 'dead'
+                fighter.rc.room.ws = case == 'no_ap'
+                fighter.ap = 0 if case == 'no_ap' else fighter.ap_max
+                before_row = dict(self.store.item(row['uniq']))
+                before_ap = fighter.ap
+                revision = fighter.action_revision
+                self.s.writer.frames.clear()
+                with patch.object(combat.Fighter, 'begin_action',
+                                  side_effect=AssertionError(case + ': refusal replaced an action')):
+                    self.request(row)
+                self.assertEqual(dict(self.store.item(row['uniq'])), before_row)
+                self.assertEqual(fighter.ap, before_ap)
+                self.assertEqual(fighter.action_revision, revision)
+                self.assertFalse(manager.active)
+                self.assertFalse(self.store.effects_for(self.s.char_id))
+                packets = self.packets()
+                acks = [data['res'] for name, data in packets if name == 'cmdAck']
+                self.assertEqual(len(acks), 1)
+                self.assertNotEqual(acks[0], inventory.RES_OK)
+                self.assert_no_action(packets)
+                self.assertNotIn('heal', [name for name, _ in packets])
+                if case == 'no_ap':
+                    self.assertEqual([data['ap'] for name, data in packets if name == 'c_ap'], [0])
+                fighter.dead = False
+                fighter.rc.room.ws = False
+                self.s.char.set_skill(progression.SHOOTING, 17)
+                self.s.inv.locked.discard(row['uniq'])
+                self.store.delete_item(row['uniq'])
+
+    async def test_weaker_effect_refused_after_ack_corrects_predicted_ap_without_consuming(self):
+        manager = self.manager()
+        fighter = self.s.combat
+        self.request(self.s.inv.create(3476))
+        row = self.s.inv.create(3474)
+        active = copy.deepcopy(manager.active)
+        saved = self.store.effects_for(self.s.char_id)
+        before_row = dict(self.store.item(row['uniq']))
+        fighter.rc.room.ws = True
+        fighter.ap = 19
+        self.s.writer.frames.clear()
+        self.request(row)
+        packets = self.packets()
+        self.assertEqual([data['res'] for name, data in packets if name == 'cmdAck'], [inventory.RES_OK])
+        cancelled = next(i for i, (name, _) in enumerate(packets) if name == 'actionCancel')
+        ack = next(i for i, (name, _) in enumerate(packets) if name == 'cmdAck')
+        caps = [(i, data['ap']) for i, (name, data) in enumerate(packets) if name == 'c_ap']
+        self.assertLess(ack, cancelled)
+        self.assertTrue(caps)
+        self.assertGreater(caps[-1][0], cancelled)
+        self.assertEqual(caps[-1][1], 19)
+        self.assertEqual(fighter.ap, 19)
+        self.assertEqual(manager.active, active)
+        self.assertEqual(self.store.effects_for(self.s.char_id), saved)
+        self.assertEqual(dict(self.store.item(row['uniq'])), before_row)
+        self.assertNotIn('heal', [name for name, _ in packets])
+        self.assert_no_action(packets)
+
+    async def test_sql_failure_after_effect_insert_rolls_back_effect_dose_and_ap(self):
+        manager = self.manager()
+        fighter = self.s.combat
+        fighter.rc.room.ws = True
+        fighter.ap = 19
+        row = self.s.inv.create(3476)
+        before = dict(self.store.item(row['uniq']))
+        self.s.writer.frames.clear()
+        with patch.object(self.store, 'put_effect', wraps=self.store.put_effect) as inserted, \
+                patch.object(self.store, 'delete_item',
+                             side_effect=sqlite3.OperationalError('injected dose write failure')):
+            with self.assertRaises(sqlite3.OperationalError):
+                self.request(row)
+        inserted.assert_called_once()
+        self.assertEqual(dict(self.store.item(row['uniq'])), before)
+        self.assertFalse(self.store.effects_for(self.s.char_id))
+        self.assertFalse(manager.active)
+        self.assertEqual(fighter.ap, 19)
+        packets = self.packets()
+        self.assertEqual([data['res'] for name, data in packets if name == 'cmdAck'], [inventory.RES_OK])
+        self.assertEqual([data['ap'] for name, data in packets if name == 'c_ap'][-1], 19)
+        self.assertFalse(any(name in ('e_list', 'ss_obj_status', 'heal') for name, _ in packets))
+        self.assert_no_action(packets)
+
+    async def test_ordinary_healing_still_waits_for_completion(self):
+        TimedItems.manager(self)
+        fighter = self.s.combat
+        self.s.char.hp = 1
+        row = self.s.inv.create(6055)
+        self.s.writer.frames.clear()
+        self.request(row)
+        self.assertIsNotNone(fighter.healing)
+        self.addCleanup(fighter.cancel_timers)
+        self.assertEqual(self.s.char.hp, 1)
+        self.assertEqual(dict(self.store.item(row['uniq'])), dict(row))
+        self.assertTrue(any(name == 'actionStart' for name, _ in self.packets()))
+        self.assertFalse(any(name == 'heal' for name, _ in self.packets()))
+
+    async def test_private_clone_activates_registered_buff_immediately_without_real_account_changes(self):
+        ground = fixtures.TrainingGround.enter(self)
+        clone = ground.clone
+        clone.char.set_skill(progression.SHOOTING, 20)
+        type_id = range_items.copy_type(3476)
+        row = clone.inv.create(type_id)
+        before = list(self.store.db._db.iterdump())
+        fighter = clone.combat
+        strength = clone.char.attr(progression.STRENGTH)
+        self.s.writer.frames.clear()
+        with patch.object(combat.Fighter, 'schedule_action',
+                          side_effect=AssertionError('private buff scheduled an action')):
+            self.request(row, clone)
+        self.assertIsNone(ground.store.item(row['uniq']))
+        self.assertEqual(clone.char.attr(progression.STRENGTH), strength + 5)
+        self.assertEqual(clone.training_effects.active['Репарин'].source, 3476)
+        self.assertIsNone(fighter.healing)
+        self.assertNotIn('actionStart', [name for name, _ in self.packets()])
+        self.assert_ack_before_success(self.packets())
+        self.assertEqual(list(self.store.db._db.iterdump()), before)
+        self.assertFalse(self.store.effects_for(self.s.char_id))
+
+
+if __name__ == '__main__':
+    run_cases(InstantBuffs)
