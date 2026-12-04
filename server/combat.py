@@ -2093,25 +2093,34 @@ class Fighter:
             for body, oh, os_, _dead, opool in others:
                 if not body.is_player:
                     self.award_xp(weapon.skill, weapon.spec, min(oh, opool) + os_, body)
-            # A paid shot in range engages its intended opponent even when
-            # hard cover stopped it. Objects and friendly guards do not aggro.
-            # Only actual hits refresh the native countdown in burst.
-            if pvp_shot or (shot_in_range and not target.is_player):
-                rc.after_hostile(self, target)
-            for body, _h, _s, _dead, _pool in others:
-                rc.after_hostile(self, body)
-            if killed:
-                rc.kill(target, self, blueprint_killer_level=blueprint_killer_level,
-                        killing_weapon_type=row['type_id'])
-            for body, _h, _s, dead, _pool in others:
-                if dead:
-                    # kill() lets the held rp_info go; each kill's price in
-                    # one frame of its own.
-                    self.hold_stats()
-                    rc.kill(body, self, blueprint_killer_level=blueprint_killer_level,
-                            killing_weapon_type=row['type_id'])
         finally:
-            self.release_stats()
+            # Damage has already landed. An XP failure must not leave a
+            # zero-HP actor alive, holding aggro and the room at war.
+            try:
+                if pvp_shot or (shot_in_range and not target.is_player):
+                    rc.after_hostile(self, target)
+                for body, _h, _s, _dead, _pool in others:
+                    rc.after_hostile(self, body)
+                victims = ([target] if killed else []) + [
+                    body for body, _h, _s, dead, _pool in others if dead]
+                failure = None
+                for body in victims:
+                    try:
+                        if body is not target:
+                            # kill() releases held stats; group each later kill.
+                            self.hold_stats()
+                        rc.kill(body, self, blueprint_killer_level=blueprint_killer_level,
+                                killing_weapon_type=row['type_id'])
+                    except Exception as exc:
+                        # One failed reward must not leave the burst's other
+                        # lethal victims alive. Surface the failure afterwards.
+                        log.exception("Death finalization failed for burst victim %s", body.eid)
+                        if failure is None:
+                            failure = exc
+                if failure is not None:
+                    raise failure
+            finally:
+                self.release_stats()
 
     def strike_with(self, row, target, hexcell):
         """A swing: fist (5 AP, damage from strength) or the blade in hand."""
@@ -2258,6 +2267,7 @@ class Fighter:
                 # melee_split never takes more stamina than there is; health
                 # is capped here.
                 self.award_xp(progression.MELEE, spec, min(h, pool) + s, target)
+        finally:
             # A swing at anything that was never within reach provokes
             # nothing: no duel with a player, no creature turned on him. The
             # client strikes only a neighbour (Gamer.strike: isSiblings), so
@@ -2266,12 +2276,13 @@ class Fighter:
             # otherwise hold its mark there (res=39) for as long as it kept
             # throwing a fist every half minute, or pull a creature to him
             # from where it stood.
-            if reach:
-                rc.after_hostile(self, target)
-            if killed:
-                rc.kill(target, self, blueprint_killer_level=blueprint_killer_level)
-        finally:
-            self.release_stats()
+            try:
+                if reach:
+                    rc.after_hostile(self, target)
+                if killed:
+                    rc.kill(target, self, blueprint_killer_level=blueprint_killer_level)
+            finally:
+                self.release_stats()
 
     def send_medicine_cooldown(self, remaining=None):
         if remaining is None:
@@ -3993,21 +4004,18 @@ class RoomCombat:
         except Exception:
             log.exception("  !!    mob %d (%s) killed in %s: capture not recorded",
                           mob.eid, mob.stats.name, self.room.loc.title)
-        if loot_ready:
-            self.settle_xp(mob)
-        # The killer's held rp_info goes out here, before calm() below can
-        # end the war: the client keeps the awards of a fight and prints
-        # them as one line on lch;ws=0, and an award that lands after that
-        # frame is printed on its own (a player read «+5» then «+4»).
-        if killer is not None and killer.is_player:
-            killer.release_stats()
-        # Out of the room's inhabitants until it respawns, so an arrival in
-        # the meantime is not handed a corpse as a newUser.
-        self.room.npcs.pop(mob.eid, None)
-        log.info("  ..    mob %d (%s) killed by %s", mob.eid, mob.stats.name,
-                 "nobody" if killer is None else killer.eid)
-        # If it was the last one after anybody here, the fight is over now.
-        self.calm()
+        try:
+            if loot_ready:
+                self.settle_xp(mob)
+            # Flush held rewards before the client closes its battle report.
+            if killer is not None and killer.is_player:
+                killer.release_stats()
+        finally:
+            # A reward failure must not skip removal or the peace notification.
+            self.room.npcs.pop(mob.eid, None)
+            log.info("  ..    mob %d (%s) killed by %s", mob.eid, mob.stats.name,
+                     "nobody" if killer is None else killer.eid)
+            self.calm()
 
     def loot_multiplier(self, mob, killer, *, include_scanner=True):
         """Random drops: scanner and the gap to the strongest contributor.

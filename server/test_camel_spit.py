@@ -74,6 +74,11 @@ class CamelSpit(unittest.IsolatedAsyncioTestCase):
         for room in self.catalogue.rooms.values():
             if room.combat is not None and room.combat.timer:
                 room.combat.timer.cancel()
+            if room.combat is not None:
+                for mob in room.combat.mobs.values():
+                    timer = getattr(mob, '_corpse_timer', None)
+                    if timer is not None:
+                        timer.cancel()
             motion = getattr(room, 'motion', None)
             if motion is not None and motion.timer:
                 motion.timer.cancel()
@@ -423,6 +428,107 @@ class CamelSpit(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.rc,'mob_attack') as attack:
             plain.think(self.rc,self.t)
         attack.assert_called_once()
+
+    def last_actor(self, actor=None):
+        actor = self.camels[0] if actor is None else actor
+        for mob in self.rc.mobs.values():
+            if mob is not actor:
+                mob.alive, mob.hp = False, 0
+                mob.target = mob.spit_target = None
+                self.room.npcs.pop(mob.eid, None)
+        actor.hp, actor.sp = 1, 0
+        self.rc.set_ws(True)
+        self.s.combat.hit_exchanged(self.t)
+        self.s.writer.frames.clear()
+        return actor
+
+    def assert_peace_after_death(self, camel):
+        self.assertFalse(camel.alive)
+        self.assertNotIn(camel.eid, self.room.npcs)
+        self.assertFalse(self.room.ws)
+        self.assertFalse(self.rc.hostilities(self.t))
+        self.assertEqual(self.s.combat.exit_timer_left(), 0)
+        self.assertIsNone(self.s.fight_hold())
+        frames = self.s.writer.frames
+        death = next(i for i, (n, p) in enumerate(frames)
+                     if n == 'lch' and p.get('dead') == camel.eid)
+        peace = next(i for i, (n, p) in enumerate(frames)
+                     if n == 'lch' and p.get('ws') == 0)
+        self.assertLess(death, peace)
+
+    async def test_full_caravan_clear_ends_war_on_last_camel_without_waiting_for_corpse(self):
+        for camel in self.camels:
+            self.rc.after_hostile(self.s.combat, camel)
+        self.assertTrue(self.room.ws)
+        actors = sorted(self.rc.mobs.values(), key=lambda mob: mob.caravan_camel)
+        with patch.object(self.rc, 'drop_loot', return_value=[]):
+            for mob in actors:
+                mob.hp = 0
+                self.rc.kill(mob, self.s.combat)
+        self.assert_peace_after_death(actors[-1])
+        self.assertTrue(all(not mob.alive for mob in actors))
+        row = self.manager._read(self.room.caravan_cell)
+        self.assertEqual(row['ready_at'], 1700000000. + caravans.COOLDOWN)
+
+    async def test_melee_xp_failure_still_finishes_last_guard_death(self):
+        guard = next(mob for mob in self.rc.mobs.values() if not mob.caravan_camel)
+        guard.cell = 100
+        guard.target = self.s.combat
+        self.last_actor(guard)
+        with patch.object(combat, 'RNG', random.Random(7)), \
+             patch.object(combat, 'roll', return_value=True), \
+             patch.object(self.rc, 'melee_damage', return_value=(1, 0)), \
+             patch.object(self.rc, 'drop_loot', return_value=[]), \
+             patch.object(self.s.combat, 'award_xp', side_effect=RuntimeError('XP unavailable')):
+            with self.assertRaisesRegex(RuntimeError, 'XP unavailable'):
+                self.s.combat.strike_now(guard, None, (1, 1), None, 0)
+        self.assert_peace_after_death(guard)
+
+    async def test_ranged_xp_failures_finish_primary_and_collateral_deaths_and_spend_round(self):
+        camel = self.last_actor()
+        other = self.camels[1]
+        other.alive, other.hp, other.sp = True, 1, 0
+        other.spit_target = self.s.combat
+        self.room.npcs[other.eid] = rooms.NPC(other.cell, other.type_id, world.MOB)
+        gun = self.fixture.loaded_gun(self.s)
+        weapon = combat.Weapon(num_shots=1, dmin=1, dmax=1, opt_lo=1, opt_hi=2,
+                               max_range=5, piercing=1, cone=.001, crit=0,
+                               skill=combat.progression.SHOOTING, spec=None)
+        def lethal_burst(shooter, target, hexcell, weapon, live, others, **kwargs):
+            self.assertTrue(camel.apply_damage(1, 0))
+            self.assertTrue(other.apply_damage(1, 0))
+            others.append((other, 1, 0, True, 1))
+            self.rc.hit_landed(self.s.combat, camel)
+            return 1, 0, 1, True
+        with patch.object(self.rc, 'burst', side_effect=lethal_burst), \
+             patch.object(self.rc, 'drop_loot', return_value=[]), \
+             patch.object(self.rc, 'settle_xp', side_effect=RuntimeError('reward unavailable')), \
+             patch.object(self.s.combat, 'award_xp', side_effect=RuntimeError('XP unavailable')):
+            with self.assertRaisesRegex(RuntimeError, 'reward unavailable'):
+                self.s.combat.fire_now(gun['uniq'], camel, None, weapon, 0, rounds=1)
+        self.assert_peace_after_death(camel)
+        self.assertFalse(other.alive)
+        self.assertNotIn(other.eid, self.room.npcs)
+        self.assertEqual(self.store.item(gun['uniq'])['ammo_count'], 7)
+
+    async def test_death_reward_failure_still_notifies_peace_immediately(self):
+        camel = self.last_actor()
+        camel.hp = 0
+        with patch.object(self.rc, 'drop_loot', return_value=[]), \
+             patch.object(self.rc, 'settle_xp', side_effect=RuntimeError('reward unavailable')):
+            with self.assertRaisesRegex(RuntimeError, 'reward unavailable'):
+                self.rc.kill(camel, self.s.combat)
+        self.assert_peace_after_death(camel)
+
+    async def test_saved_stamina_is_capped_without_healing_a_damaged_camel(self):
+        camel = self.camels[0]
+        slot = self.room.caravan_state['slots'][camel.caravan_slot]
+        for saved, expected in ((1500, 350), (125, 125), (0, 0)):
+            slot.update(hp=123, sp=saved)
+            self.rc.mobs[camel.eid] = mobs.Mob(camel.eid, camel.type_id, camel.cell)
+            self.manager.bind_combat(self.rc)
+            restored = self.rc.mobs[camel.eid]
+            self.assertEqual((restored.hp, restored.sp, restored.sp_max), (123, expected, 350))
 
 if __name__=='__main__':
     run_cases(CamelSpit)
