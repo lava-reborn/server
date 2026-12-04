@@ -247,6 +247,52 @@ class BaseTrade(unittest.TestCase):
                 for row in self.inv.rows():
                     self.store.delete_item(row['uniq'])
 
+    def test_emitter_battery_wire_stock_and_real_price_are_nine_thousand_on_all_bases(self):
+        battery=6190
+        params=items.params_of(battery)
+        self.assertEqual((params['cost'],params['sell_num']),(200000,20))
+        self.assertEqual(inventory.buy_price(params,items.AMMO,1),10000)
+        self.assertIn(battery,items.stock_for(646,50))
+        for loc,trader in ((609,714),(1443,5240),(1445,5240)):
+            with self.subTest(location=loc):
+                self.base_room(loc);self.open(trader)
+                self.assertIn(trader,[t for cell,t in world.location(loc).spawns])
+                self.s.send_npc_info(1)
+                info=next(p for cmd,p in self.frames if cmd=='userInfo_Trader')
+                self.assertEqual(info['type_list'].count(battery),1)
+                self.assertEqual(info['pmod'],.9)
+                for count in (1,20):
+                    before=self.store.money(self.cid)
+                    owned=self.inv.bag_pieces().get(battery,0)
+                    self.assertEqual(self.buy(battery,count,False),[0])
+                    self.assertEqual(self.store.money(self.cid),(before[0]-9000*count,before[1]))
+                    self.assertEqual(self.inv.bag_pieces().get(battery,0),owned+count)
+                row=next(r for r in self.inv.rows() if r['type_id']==battery)
+                before=self.store.money(self.cid)
+                self.assertEqual(self.sell(row,1),inventory.RES_OK)
+                payout=self.store.money(self.cid)[0]-before[0]
+                self.assertGreater(payout,0)
+                self.assertLessEqual(payout,9000)
+
+    def test_emitter_battery_no_money_wrong_currency_failed_grant_and_lost_lease_are_atomic(self):
+        self.base_room(1445);self.open(5240)
+        self.store.set_money(self.cid,8999,10000)
+        self.s.char.afro,self.s.char.gold=self.store.money(self.cid)
+        before=self.store.money(self.cid),self.inv.rows()
+        self.assertEqual(self.buy(6190,1,False),[inventory.RES_NO_MONEY])
+        self.assertEqual((self.store.money(self.cid),self.inv.rows()),before)
+        self.store.set_money(self.cid,1000000,10000)
+        self.s.char.afro,self.s.char.gold=self.store.money(self.cid)
+        before=self.store.money(self.cid),self.inv.rows()
+        self.assertEqual(self.buy(6190,1,True),[inventory.RES_REFUSED])
+        self.assertEqual((self.store.money(self.cid),self.inv.rows()),before)
+        with patch.object(self.inv,'create',side_effect=RuntimeError('battery grant failed')):
+            self.assertEqual(self.buy(6190,20,False),[inventory.RES_REFUSED])
+        self.assertEqual((self.store.money(self.cid),self.inv.rows()),before)
+        self.store.holding_clear(self.site.key,'admin')
+        self.assertEqual(self.buy(6190,1,False),[inventory.RES_REFUSED])
+        self.assertEqual((self.store.money(self.cid),self.inv.rows()),before)
+
     def test_only_paid_local_owner_and_explicit_trader_receive_benefits(self):
         self.assertEqual(inventory.trade_rates(self.store, 609, 714, self.cid)['smod'], 0.85)
         self.assertEqual(inventory.trade_rates(self.store, 609, 123, self.cid)['smod'], inventory.SMOD)

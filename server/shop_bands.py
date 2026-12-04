@@ -679,8 +679,10 @@ def apply(trader_type, loc_id, own):
     if trader_type in BUFF_SELLERS:
         own = [t for t in own if effects.definition(t) is None]
     if trader_type in BASE_AMMO_SELLERS:
+        # The emitter's EK battery is Afro ammunition outside the calibre ladder.
         own = [t for t in own if items.root_of(t) == items.AMMO
-               and (items.params_of(t).get('g_cost') or ammunition_order(t)[1] == 2)]
+               and (t == 6190 or items.params_of(t).get('g_cost')
+                    or ammunition_order(t)[1] == 2)]
         own += items.SHOCK_ROUNDS.values()
     stock = goods(which, low, top, ONLY.get(trader_type)) if which else []
     if trader_type in BUFF_SELLERS:
