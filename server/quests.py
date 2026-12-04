@@ -1614,6 +1614,16 @@ def wanted_things(store, char_id, have):
         for obj, num in quest.wants():
             if int(have.get(obj, 0)) < num:
                 out.add(obj)
+    import natty_pages
+    pages = out & natty_pages.PAGES
+    if pages:
+        # Only the unfinished first journal can recover pages through the
+        # grey cutoff. Normal passive drops do not use wanted_things.
+        if store.quest_done(char_id, natty_pages.FINAL):
+            out -= pages
+        else:
+            owned = recovery_owned_counts(store, char_id, pages)
+            out -= pages if owned is None else {t for t in pages if owned[t]}
     return out
 
 

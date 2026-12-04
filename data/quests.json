@@ -2155,7 +2155,7 @@
       "type": 367,
       "kind": "del_obj",
       "name": "Самоучители",
-      "start": "– Ладно, расскажу как есть.У нас тут на базе есть специалисты по всему что в жизни сгодится. Если учиться за афро, то специалист научит тебя не только специальности, но и общим навыкам. Например стрельба из пистолета прибавит умение к стрельбе и специализации с пистолетом. Если обучишься за голд, то опыт прибавится только к специализации. Так что все будут думать что ты салага, а ты мастер - ассасин.",
+      "start": "– Ладно, расскажу как есть.У нас тут на базе есть специалисты по всему что в жизни сгодится. Если учиться за афро, то специалист научит тебя не только специальности, но и общим навыкам. Например стрельба из пистолета прибавит умение к стрельбе и специализации с пистолетом. Если обучишься за голд, то опыт прибавится только к специализации. Так что все будут думать что ты салага, а ты мастер - ассасин.<Br>Из шести разных глав Пилигрим соберёт самоучитель, а с готовой книгой приходи к нашим специалистам.",
       "notfinish": "",
       "finish": "– Мой великодушный друг, – вы аж прослезились, – ваши ученые слова проливают сладостно бальзам на мою огрубевшую в путешествиях душу. Дорогой друг, примите и мои искренние уверения в вечной дружбе. Ваше сердце подобно благородному нефриту, речь – слиткам чистого серебра, а учтивость под стать бессмертным приказам Седьмого Западного Дома. Я навсегда останусь %sex?ваш покорный слуга:ваша покорная слуга%.",
       "give": [72],
@@ -2168,6 +2168,7 @@
       "repeatable": 0,
       "level": 0,
       "q_type": 0,
+      "own_texts": ["start"],
       "why": "RECOVERED texts (texts.xml 49536 name, the file's only «Самоучители»; 49540 start, 49541 finish; no notfinish), DESIGNED workings. The wiki's «Самоучители ч.2»: Часовой (72 nz_Watcher, the base of Magrib, 52) tells what the base's teachers do -- for afro the specialisation and the skill, for gold the specialisation alone. A talk, complete once taken, a one-off (the wiki: «неповторяемым»), which opens the exams (379-400). Part 1 (Мунир's, 49537-49539) is 758, built with Донгола (2026-10-13); this part does not wait for it."
     },
     {
@@ -7425,16 +7426,16 @@
       "type": 233,
       "kind": "bring_l_obj",
       "name": "Собрать первую часть журнала",
-      "start": "Принеси мне первые четыре страницы журнала \"Верблюжьи холмы\", чтобы мы могли собрать первую часть и сделать первые шаги на пути к успеху.",
+      "start": "Принеси мне первые четыре страницы журнала \"Верблюжьи холмы\", чтобы мы могли собрать первую часть и сделать первые шаги на пути к успеху.<Br><Br>Первые две страницы можно найти у Новых колонистов, третью и четвёртую — у людей секты Люшера в Вади-Хальфе. Страницы попадаются и без задания; лишними можно обмениваться.",
       "notfinish": "Прошу, принеси мне части журнала, дабы я мог воссоздать его в первозданном виде.",
       "finish": "Отлично!! Еще три части и замечательный журнал у меня в кармане!",
       "give": [106],
       "take": [106],
       "objs": [
-        {"obj": 420, "num": 1, "mobs": [271, 272, 273, 274, 276, 277, 278, 279, 280, 281, 282, 285, 336], "drop": 0.25},
-        {"obj": 421, "num": 1, "mobs": [271, 272, 273, 274, 276, 277, 278, 279, 280, 281, 282, 285, 336], "drop": 0.25},
-        {"obj": 422, "num": 1, "mobs": [271, 272, 273, 274, 276, 277, 278, 279, 280, 281, 282, 285, 336], "drop": 0.25},
-        {"obj": 423, "num": 1, "mobs": [271, 272, 273, 274, 276, 277, 278, 279, 280, 281, 282, 285, 336], "drop": 0.25}
+        {"obj": 420, "num": 1, "mobs": [259, 260, 261, 262, 263, 266, 267], "drop": 0.05},
+        {"obj": 421, "num": 1, "mobs": [259, 260, 261, 262, 263, 266, 267], "drop": 0.05},
+        {"obj": 422, "num": 1, "mobs": [271, 272, 273, 274, 276, 277, 278, 280], "drop": 0.05},
+        {"obj": 423, "num": 1, "mobs": [271, 272, 273, 274, 276, 277, 278, 280], "drop": 0.05}
       ],
       "rew_obj": [416],
       "num_rew_obj": [1],
@@ -7445,24 +7446,25 @@
       "level": 0,
       "q_type": 0,
       "need_quest": 231,
-      "loc": 48973503,
+      "loc": 48899771,
       "finish_loc": 48883391,
-      "why": "RECOVERED texts (47359-47362: four pages of «Верблюжьи холмы» for one part) and things (pages 420-423 «Страница 1-4 журнала», Magazine_p1..p4, into 416, the part), DESIGNED drop. 'Так страницу за страницей они разнесли его по всей Африке': the sect's men of the Люшер camp (81, 83: 271-282, 285, 336) carry the pages, slot drops at 0.25. A repeatable assembly (service: the engine's word for it, outside the daily limit and the journal's count), DESIGNED: the part is loot like any other -- it falls at a death, a stall buys it, it changes hands -- and a one-off row would leave «\"Верблюжьи холмы\"» (232) waiting for it for good; so a part lost is put together again from new pages. After 231."
+      "own_texts": ["start"],
+      "why": "OWNER APPROVED2026-12-04: passive independent pages1–12 at5%,13–16 at2.5%, paired across live Colonists/Lusher/Maghrib/slavers/flayers/DSR/peacekeepers. Fixed drop has no scanner or active-quest prerequisite; ordinary grey/coast gates remain. Active missing pages for the unfinished first journal retain the same-chance grey recovery, counting all owned storage. One native fixed roll, never an additional legacy25%quest roll. Four-page assembly, original texts/rewards/prerequisites/service and once-only75000final232 stay unchanged; only the start owns the explicit current-source hint."
     },
     {
       "type": 234,
       "kind": "bring_l_obj",
       "name": "Собрать вторую часть журнала",
-      "start": "Принеси мне еще четыре страницы журнала \"Верблюжьи холмы\", чтобы мы могли собрать вторую часть.",
+      "start": "Принеси мне еще четыре страницы журнала \"Верблюжьи холмы\", чтобы мы могли собрать вторую часть.<Br><Br>Пятую и шестую страницы ищи у бойцов Магриба, седьмую и восьмую — у работорговцев. Страницы попадаются и без задания; лишними можно обмениваться.",
       "notfinish": "Поторопись! Пока ты тут стоишь, кто-то вовсю использует страницы моего драгоценного журнала!",
       "finish": "Отлично!! Осталось собрать еще и остальные части.",
       "give": [106],
       "take": [106],
       "objs": [
-        {"obj": 424, "num": 1, "mobs": [271, 272, 273, 274, 276, 277, 278, 279, 280, 281, 282, 285, 336], "drop": 0.25},
-        {"obj": 425, "num": 1, "mobs": [271, 272, 273, 274, 276, 277, 278, 279, 280, 281, 282, 285, 336], "drop": 0.25},
-        {"obj": 426, "num": 1, "mobs": [271, 272, 273, 274, 276, 277, 278, 279, 280, 281, 282, 285, 336], "drop": 0.25},
-        {"obj": 427, "num": 1, "mobs": [271, 272, 273, 274, 276, 277, 278, 279, 280, 281, 282, 285, 336], "drop": 0.25}
+        {"obj": 424, "num": 1, "mobs": [301, 302, 304, 306, 308], "drop": 0.05},
+        {"obj": 425, "num": 1, "mobs": [301, 302, 304, 306, 308], "drop": 0.05},
+        {"obj": 426, "num": 1, "mobs": [315, 316, 317, 318, 319, 321, 322], "drop": 0.05},
+        {"obj": 427, "num": 1, "mobs": [315, 316, 317, 318, 319, 321, 322], "drop": 0.05}
       ],
       "rew_obj": [417],
       "num_rew_obj": [1],
@@ -7473,24 +7475,25 @@
       "level": 0,
       "q_type": 0,
       "need_quest": 233,
-      "loc": 48973503,
+      "loc": 49096376,
       "finish_loc": 48883391,
-      "why": "RECOVERED texts (47363-47366: four pages of «Верблюжьи холмы» for one part) and things (pages 424-427 «Страница 5-8 журнала», Magazine_p5..p8, into 417, the part), DESIGNED drop. 'Так страницу за страницей они разнесли его по всей Африке': the sect's men of the Люшер camp (81, 83: 271-282, 285, 336) carry the pages, slot drops at 0.25. A repeatable assembly (service: the engine's word for it, outside the daily limit and the journal's count), DESIGNED: the part is loot like any other -- it falls at a death, a stall buys it, it changes hands -- and a one-off row would leave «\"Верблюжьи холмы\"» (232) waiting for it for good; so a part lost is put together again from new pages. After 233."
+      "own_texts": ["start"],
+      "why": "OWNER APPROVED2026-12-04: passive independent pages1–12 at5%,13–16 at2.5%, paired across live Colonists/Lusher/Maghrib/slavers/flayers/DSR/peacekeepers. Fixed drop has no scanner or active-quest prerequisite; ordinary grey/coast gates remain. Active missing pages for the unfinished first journal retain the same-chance grey recovery, counting all owned storage. One native fixed roll, never an additional legacy25%quest roll. Four-page assembly, original texts/rewards/prerequisites/service and once-only75000final232 stay unchanged; only the start owns the explicit current-source hint."
     },
     {
       "type": 235,
       "kind": "bring_l_obj",
       "name": "Собрать третью часть журнала",
-      "start": "Принеси мне еще четыре страницы журнала \"Верблюжьи холмы\", чтобы мы могли собрать третью часть.",
+      "start": "Принеси мне еще четыре страницы журнала \"Верблюжьи холмы\", чтобы мы могли собрать третью часть.<Br><Br>Девятую и десятую страницы ищи у живодёров Элфрида, одиннадцатую и двенадцатую — у бойцов ДСР. Страницы попадаются и без задания; лишними можно обмениваться.",
       "notfinish": "В третьей части было самое ценное - волшебный разворот. О, как я по нему скучаю...",
       "finish": "Отлично!! Мы собрали третью часть. Осталось еще немного и журнал будет собран в единое целое.",
       "give": [106],
       "take": [106],
       "objs": [
-        {"obj": 428, "num": 1, "mobs": [271, 272, 273, 274, 276, 277, 278, 279, 280, 281, 282, 285, 336], "drop": 0.25},
-        {"obj": 429, "num": 1, "mobs": [271, 272, 273, 274, 276, 277, 278, 279, 280, 281, 282, 285, 336], "drop": 0.25},
-        {"obj": 430, "num": 1, "mobs": [271, 272, 273, 274, 276, 277, 278, 279, 280, 281, 282, 285, 336], "drop": 0.25},
-        {"obj": 431, "num": 1, "mobs": [271, 272, 273, 274, 276, 277, 278, 279, 280, 281, 282, 285, 336], "drop": 0.25}
+        {"obj": 428, "num": 1, "mobs": [348, 349, 350, 351, 352, 353, 354, 355], "drop": 0.05},
+        {"obj": 429, "num": 1, "mobs": [348, 349, 350, 351, 352, 353, 354, 355], "drop": 0.05},
+        {"obj": 430, "num": 1, "mobs": [362, 363, 364, 365, 366, 367], "drop": 0.05},
+        {"obj": 431, "num": 1, "mobs": [362, 363, 364, 365, 366, 367], "drop": 0.05}
       ],
       "rew_obj": [418],
       "num_rew_obj": [1],
@@ -7501,24 +7504,25 @@
       "level": 0,
       "q_type": 0,
       "need_quest": 234,
-      "loc": 48973503,
+      "loc": 48064317,
       "finish_loc": 48883391,
-      "why": "RECOVERED texts (47367-47370: four pages of «Верблюжьи холмы» for one part) and things (pages 428-431 «Страница 9-12 журнала», Magazine_p9..p12, into 418, the part), DESIGNED drop. 'Так страницу за страницей они разнесли его по всей Африке': the sect's men of the Люшер camp (81, 83: 271-282, 285, 336) carry the pages, slot drops at 0.25. A repeatable assembly (service: the engine's word for it, outside the daily limit and the journal's count), DESIGNED: the part is loot like any other -- it falls at a death, a stall buys it, it changes hands -- and a one-off row would leave «\"Верблюжьи холмы\"» (232) waiting for it for good; so a part lost is put together again from new pages. After 234."
+      "own_texts": ["start"],
+      "why": "OWNER APPROVED2026-12-04: passive independent pages1–12 at5%,13–16 at2.5%, paired across live Colonists/Lusher/Maghrib/slavers/flayers/DSR/peacekeepers. Fixed drop has no scanner or active-quest prerequisite; ordinary grey/coast gates remain. Active missing pages for the unfinished first journal retain the same-chance grey recovery, counting all owned storage. One native fixed roll, never an additional legacy25%quest roll. Four-page assembly, original texts/rewards/prerequisites/service and once-only75000final232 stay unchanged; only the start owns the explicit current-source hint."
     },
     {
       "type": 236,
       "kind": "bring_l_obj",
       "name": "Собрать четвертую часть журнала",
-      "start": "Принеси мне еще четыре страницы журнала \"Верблюжьи холмы\", чтобы мы могли собрать четвертую часть.",
+      "start": "Принеси мне еще четыре страницы журнала \"Верблюжьи холмы\", чтобы мы могли собрать четвертую часть.<Br><Br>Последние четыре страницы встречаются у миротворцев Донголы: тринадцатая и четырнадцатая — у бойцов 14-го уровня, пятнадцатая и шестнадцатая — у бойцов 15–16-го. Страницы попадаются и без задания; лишними можно обмениваться.",
       "notfinish": "Я очень скучаю по четвертой части. Помню, там был кроссворд. Надеюсь, его еще никто не разгадывал.",
       "finish": "О Великий Люшер, мы собрали четвертую часть! Я на четверть счастливее!",
       "give": [106],
       "take": [106],
       "objs": [
-        {"obj": 432, "num": 1, "mobs": [271, 272, 273, 274, 276, 277, 278, 279, 280, 281, 282, 285, 336], "drop": 0.25},
-        {"obj": 433, "num": 1, "mobs": [271, 272, 273, 274, 276, 277, 278, 279, 280, 281, 282, 285, 336], "drop": 0.25},
-        {"obj": 434, "num": 1, "mobs": [271, 272, 273, 274, 276, 277, 278, 279, 280, 281, 282, 285, 336], "drop": 0.25},
-        {"obj": 435, "num": 1, "mobs": [271, 272, 273, 274, 276, 277, 278, 279, 280, 281, 282, 285, 336], "drop": 0.25}
+        {"obj": 432, "num": 1, "mobs": [395, 396, 397, 398], "drop": 0.025},
+        {"obj": 433, "num": 1, "mobs": [395, 396, 397, 398], "drop": 0.025},
+        {"obj": 434, "num": 1, "mobs": [399, 401, 403, 405], "drop": 0.025},
+        {"obj": 435, "num": 1, "mobs": [399, 401, 403, 405], "drop": 0.025}
       ],
       "rew_obj": [419],
       "num_rew_obj": [1],
@@ -7529,9 +7533,10 @@
       "level": 0,
       "q_type": 0,
       "need_quest": 235,
-      "loc": 48973503,
+      "loc": 48506842,
       "finish_loc": 48883391,
-      "why": "RECOVERED texts (47371-47374: four pages of «Верблюжьи холмы» for one part) and things (pages 432-435 «Страница 13-16 журнала», Magazine_p13..p16, into 419, the part), DESIGNED drop. 'Так страницу за страницей они разнесли его по всей Африке': the sect's men of the Люшер camp (81, 83: 271-282, 285, 336) carry the pages, slot drops at 0.25. A repeatable assembly (service: the engine's word for it, outside the daily limit and the journal's count), DESIGNED: the part is loot like any other -- it falls at a death, a stall buys it, it changes hands -- and a one-off row would leave «\"Верблюжьи холмы\"» (232) waiting for it for good; so a part lost is put together again from new pages. After 235."
+      "own_texts": ["start"],
+      "why": "OWNER APPROVED2026-12-04: passive independent pages1–12 at5%,13–16 at2.5%, paired across live Colonists/Lusher/Maghrib/slavers/flayers/DSR/peacekeepers. Fixed drop has no scanner or active-quest prerequisite; ordinary grey/coast gates remain. Active missing pages for the unfinished first journal retain the same-chance grey recovery, counting all owned storage. One native fixed roll, never an additional legacy25%quest roll. Four-page assembly, original texts/rewards/prerequisites/service and once-only75000final232 stay unchanged; only the start owns the explicit current-source hint."
     },
     {
       "type": 237,
@@ -12832,7 +12837,7 @@
       "type": 758,
       "kind": "del_obj",
       "name": "Самоучители",
-      "start": "– Ребята, давайте не будем тратить время на бессмысленные вопросы типа \"кто виноват?\".<Br>– Обеими ногами \"за\"! Тем паче что вопрос \"кто виноват?\" в данном случае даже не является риторическим. Виноват – Майор КГБ! С головы до пят, окончательно и бесповоротно… Цыц! Потому как на этот раз я прав.<Br>– О лукавый и бессовестный бес… – Мунир с довольным видом отпил кофе из чашки. – Ты же слышал%sex?:а%, как всё произошло! Этот, с позволения сказать, фармазон добился своего, теперь можно обучаться не только в университете Абу-Хамеда, а потом…<Br>– Стоп! Крути педали назад!<Br>– А чё сразу я? Иди вон на базу в Хальфу, прихвати книжки и учись чему хочешь.<Br>–А чему научить-то могут?<Br>– Это у часового спроси.",
+      "start": "– Ребята, давайте не будем тратить время на бессмысленные вопросы типа \"кто виноват?\".<Br>– Обеими ногами \"за\"! Тем паче что вопрос \"кто виноват?\" в данном случае даже не является риторическим. Виноват – Майор КГБ! С головы до пят, окончательно и бесповоротно… Цыц! Потому как на этот раз я прав.<Br>– О лукавый и бессовестный бес… – Мунир с довольным видом отпил кофе из чашки. – Ты же слышал%sex?:а%, как всё произошло! Этот, с позволения сказать, фармазон добился своего, теперь можно обучаться не только в университете Абу-Хамеда, а потом…<Br>– Стоп! Крути педали назад!<Br>– А чё сразу я? Иди вон на базу в Хальфу, прихвати книжки и учись чему хочешь.<Br>–А чему научить-то могут?<Br>– Это у часового спроси.<Br>– База Магриба — к востоку от причала Хальфы.",
       "notfinish": "– Куда отправляемся?<Br>– Куда хочешь… А чё вы сразу на меня уставились?! – подозрительно вскинулся Мунир.– Мы сами с усами, у нас на плечах тоже не парик с опилками. Вот, часовому привет передай. Обскажи, если что, на словах, а мы пойдём, пока не похолодало.",
       "finish": "– Дяденька, научи меня метко стрелять. Бесплатно.<Br>– Так не бывает.<Br>– Мунир мне рассказал совсем другое.<Br>– То есть он может уверять человека в том, что он видит то, чего нет? Подснежники посреди зимы, кролик в шляпе, белье из Франции и червонцы с потолка… Банальный гипноз. %sex?Мальчик мой:Девочка моя%, ты находишься во власти глубоких заблуждений. Мой долг солдата и гражданина взять тебя за руку и отвести к хорошему психиатру, а уж там…<Br><Br><b><i>Вы впервые почувствовали признаки скользкого, безоглядного страха… \"Сон разума рождает чудовищ…\", по знаменитому офорту Гойи.</i></b>",
       "give": [145],
@@ -12848,6 +12853,7 @@
       "q_type": 0,
       "loc": 48170968,
       "finish_loc": 48875200,
+      "own_texts": ["start"],
       "why": "RECOVERED texts (texts.xml 49536 name, 49537 start, 49538 notfinish, 49539 finish) (the owner's «и потом сделай донголу тоже», 2026-10-13): «Самоучители», part 1 -- the line 367 («Самоучители», Вади-Хальфа's part 2) left unbuilt while Донгола was closed: Мунир (145, the cemetery 72, the speaker of 49537/49538) tells of the base's teachers -- «Иди вон на базу в Хальфу ... Это у часового спроси ... часовому привет передай» -- and the player is sent to «Часовой» (72 nz_Watcher, Вади-Хальфа's Magrib base 52), whose «Дяденька, научи меня метко стрелять...» (49539) ends it. A talk, +20 Медицина DESIGNED. 367 stays open without it (Вади-Хальфа's exams need no trip to Донгола). A one-off."
     },
     {

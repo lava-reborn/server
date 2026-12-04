@@ -13,6 +13,8 @@ from unittest.mock import patch
 import camel_spit
 import caravans
 import combat
+import effects
+import names
 import inventory
 import mobs
 import movement
@@ -38,6 +40,7 @@ class CamelSpit(unittest.IsolatedAsyncioTestCase):
         await self.fixture.asyncSetUp()
         self.store = self.fixture.store
         self.s = self.fixture.players[0]
+        self.s.effects = effects.Effects(self.s)
         self.s.room.leave(self.s)
         self.catalogue = rooms.Rooms(world.mob_types())
         self.manager = caravans.Caravans(self.catalogue, self.store, marks=MARKS,
@@ -67,6 +70,7 @@ class CamelSpit(unittest.IsolatedAsyncioTestCase):
         self.s.writer.frames.clear()
 
     async def asyncTearDown(self):
+        self.s.effects.close()
         for room in self.catalogue.rooms.values():
             if room.combat is not None and room.combat.timer:
                 room.combat.timer.cancel()
@@ -102,7 +106,64 @@ class CamelSpit(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(target.immobilized())
         self.assertEqual([c for c,p in self.s.writer.frames if c.startswith('fa')],[])
         self.assertIsNone(camel.weapon_oid())
-        self.assertEqual(sum(c=='userMsg' for c,p in self.s.writer.frames),1)
+        messages = [p for c, p in self.s.writer.frames if c == 'userMsg']
+        self.assertEqual(len(messages), 1)
+        self.assertEqual(messages[0]['group'], 3)  # Native «Протокол», never location/world chat.
+
+    async def test_debuff_metadata_countdown_expiry_and_buff_refresh(self):
+        target, manager = self.s.combat, self.s.effects
+        manager.add(3112)
+        buff = effects.FIRST + 3112
+        baseline = (self.s.character().hp_max, self.s.character().sp_max, manager.bonus.copy())
+        self.assertTrue(camel_spit.immobilize(target, 3., self.t))
+        def shown():
+            return [p['effects'] for c, p in self.s.writer.frames if c == 'e_list'][-1]
+        self.assertEqual(shown(), [buff, effects.CAMEL_SPIT_EFFECT])
+        target.e_get_si(dict(type=effects.CAMEL_SPIT_EFFECT))
+        static = [p for c, p in self.s.writer.frames if c == 'e_si'][-1]
+        self.assertEqual((static['work_time'], static['immob'], static['stun']), (5000, 1, 0))
+        self.assertTrue(names.known(static['name']))
+        self.assertEqual(names.text(static['name']), 'Плевок верблюда')
+        target.e_get_di(dict(type=effects.CAMEL_SPIT_EFFECT, mobi_id=0))
+        dynamic = [p for c, p in self.s.writer.frames if c == 'e_di'][-1]
+        self.assertEqual((dynamic['time'], dynamic['immob'], dynamic['stun']), (2000, 1, 0))
+        original_timer = manager.status_timer
+        self.t = 101.25
+        manager.refresh()
+        self.assertTrue(original_timer.cancelled())
+        self.assertEqual(shown(), [buff, effects.CAMEL_SPIT_EFFECT])
+        target.e_get_di(dict(type=effects.CAMEL_SPIT_EFFECT, mobi_id=0))
+        self.assertEqual([p['time'] for c, p in self.s.writer.frames if c == 'e_di'][-1], 3250)
+        # Execute the real scheduled expiry callback under the controlled clock.
+        expiry = manager.status_timer
+        self.t = 103.
+        expiry._callback(*expiry._args)
+        self.assertEqual(shown(), [buff])
+        self.assertIsNone(manager.status_timer)
+        target.e_get_di(dict(type=effects.CAMEL_SPIT_EFFECT, mobi_id=0))
+        dynamic = [p for c, p in self.s.writer.frames if c == 'e_di'][-1]
+        self.assertEqual((dynamic['time'], dynamic['immob'], dynamic['stun']), (5000, 0, 0))
+        self.assertEqual((self.s.character().hp_max, self.s.character().sp_max, manager.bonus), baseline)
+        self.assertEqual(self.store.effects_for(self.s.char_id), [])
+
+    async def test_debuff_timer_pause_and_resume_use_original_combat_deadline(self):
+        target, manager = self.s.combat, self.s.effects
+        camel_spit.immobilize(target, 5., self.t)
+        timer = manager.status_timer
+        manager.pause()
+        self.assertTrue(timer.cancelled())
+        self.assertIsNone(manager.status_timer)
+        manager.send_list()  # A retained offline body may still be hit.
+        self.assertIsNone(manager.status_timer)
+        self.t = 102.
+        manager.resume()
+        target.resend_room(resumed=True)
+        self.assertEqual(manager.status_deadlines(), {effects.CAMEL_SPIT_EFFECT: 105.})
+        self.assertIsNotNone(manager.status_timer)
+        self.t = 106.
+        manager.send_list()
+        self.assertEqual([p['effects'] for c, p in self.s.writer.frames if c == 'e_list'][-1], [])
+        self.assertIsNone(manager.status_timer)
 
     async def test_two_camels_200_bounded_cycles_never_permanent_or_extended(self):
         target=self.s.combat
@@ -263,6 +324,8 @@ class CamelSpit(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(target.immobilized())
         self.assertEqual(target.immobile_until,105.)
         target.die(None)
+        self.assertEqual([p['effects'] for c, p in self.s.writer.frames if c == 'e_list'][-1], [])
+        self.assertIsNone(self.s.effects.status_timer)
         self.assertFalse(target.immobilized())
         self.assertEqual(target.immobile_until,0.)
 

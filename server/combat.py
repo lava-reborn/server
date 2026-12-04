@@ -1008,6 +1008,8 @@ class Interception:
                 fighter.show_prepare(0)
             return
         self.cancel()
+        for fighter in self.fighters:
+            rc.acquire_entry_targets(fighter)
         if not all(f.sess.loc.war and f.pvp_allowed() for f in self.fighters):
             return
         first.engage_player(second)
@@ -2641,7 +2643,10 @@ class Fighter:
                 id=self.eid, pos=self.cell, stop_aim=1, release=1)))
         self.dead = True
         self.recovery_until = 0.0
+        was_immobilized = self.immobile_until > 0
         self.immobile_until = 0.0
+        if was_immobilized:
+            self.sess.effects.send_list()
         self.end_duels()
         self.cancel_timers()
         self.loot = None
@@ -3060,8 +3065,7 @@ class Fighter:
 
     def e_get_di(self, p):
         active = getattr(self.sess, 'effects', None)
-        if active is not None and int(p.get('type', 0) or 0) - effects.FIRST in effects.definitions():
-            active.dynamic(int(p['type']))
+        if active is not None and active.dynamic(int(p.get('type', 0) or 0)):
             return
         self.sess.send("e_di", type=int(p.get("type", 0) or 0),
                        mobi_id=int(p.get("mobi_id", 0) or 0), time=0)
@@ -3199,6 +3203,10 @@ class RoomCombat:
         if self.timer is None:
             self.ap_last = now()
             self._arm()
+        self.acquire_entry_targets(fighter)
+
+    def acquire_entry_targets(self, fighter):
+        """Apply native entry quotas after arrival or a finished preparation."""
         manager = getattr(self.room, 'caravans', None)
         ambush = getattr(self.room, "ambush", None) is not None
         patrol = (getattr(getattr(fighter, 'sess', None), 'char_id', None)

@@ -73,7 +73,8 @@ def immobilize(target, duration, t):
         target.c_ap()
     else:
         sess.cancel_passage()
-    sess.answer('Плевок верблюда сковал ваши движения.')
+    sess.effects.send_list()
+    sess.answer('Плевок верблюда сковал ваши движения.', group=3)
     return True
 
 

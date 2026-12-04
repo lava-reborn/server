@@ -199,6 +199,10 @@ try:
     # including articles without an original/wiki description.
     ids |= {items.DESC_ID_OFFSET + t for t in items.catalogue()
             if items.equipment_level_text(t)}
+    import effects                                     # noqa: E402
+    status_ids = set(effects.strings())
+    check('combat status names occupy distinct string ids', ids & status_ids, set())
+    ids |= status_ids
     have = {int(i) for i in re.findall(rb"id='(\d+)'", everything)}
     check('every name the server sends is preloaded', ids - have, set())
     check('creature, item, description, quest, transport and set ids do not collide',

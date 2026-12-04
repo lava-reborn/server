@@ -25,7 +25,7 @@ import world
 log = logging.getLogger('lava')
 CHANCE = .03
 COOLDOWN = 1800
-CHIEF_CHANCE = .25
+CHIEF_CHANCE = .35
 ASTROBLEMA = 2457
 DATA = Path(__file__).resolve().parents[1] / 'data' / 'caravan_locations.json'
 KINDS = {
@@ -72,6 +72,12 @@ def _state(row):
             or not slots or len(slots) > placement.MAX_ACTORS
             or [s.get('slot') for s in slots] != list(range(len(slots)))):
         raise ValueError('Invalid saved caravan slots')
+    if any(type(s.get('loot_level', 0)) is not int or s.get('loot_level', 0) < 0
+           for s in slots):
+        raise ValueError('Invalid saved caravan contributor level')
+    site = state.get('astroblema')
+    if site and 'shards_allowed' in site and type(site['shards_allowed']) is not bool:
+        raise ValueError('Invalid saved astroblema eligibility')
     return state
 
 
@@ -236,7 +242,8 @@ class Caravans:
                 st = mobs.stats(type_id)
                 slots.append(dict(slot=len(slots), type_id=type_id, group=group_id,
                                   camel=index == 0, home=cell, cell=cell,
-                                  hp=st.hp_max, sp=st.sp_max, ap=st.ap_max, dead=False))
+                                  hp=st.hp_max, sp=st.sp_max, ap=st.ap_max, dead=False,
+                                  loot_level=0))
         site = None
         if has_chief:
             landmark = placement.landmark_cell(room.loc, result.spawns,
@@ -387,6 +394,25 @@ class Caravans:
         site = state.get('astroblema')
         return bool(site and not site['claimed'] and self._astroblema_unlocked(state))
 
+    def astroblema_shards_allowed(self, room, eid, level):
+        """Plan the reward under the quest lock; None denotes an unavailable site."""
+        if not getattr(self.store.db, '_atomic_depth', 0):
+            raise RuntimeError('Astroblema reward requires the quest transaction')
+        if not self.astroblema_available(room, eid):
+            return None
+        row = self._read(room.caravan_cell, lock=True)
+        if row is None or row['generation'] != room.caravan_generation:
+            return None
+        state = _state(row)
+        site = state.get('astroblema')
+        if not site or site['claimed'] or not self._astroblema_unlocked(state):
+            return None
+        chief = next(s for s in state['slots'] if s['type_id'] in placement.BASHI_TYPES)
+        # A legacy, already dead chief has no contributor snapshot. Still apply
+        # the collector cutoff, and never treat an explicit False as missing.
+        return (site.get('shards_allowed', True)
+                and mobs.loot_level_factor(mobs.stats(chief['type_id']).level - level) > 0)
+
     def claim_astroblema(self, room, eid):
         """Consume one shared site inside the quest's existing transaction."""
         if not getattr(self.store.db, '_atomic_depth', 0):
@@ -502,14 +528,18 @@ class Caravans:
             mob.home = slot['cell'] if slot['camel'] else slot['home']
             mob.cell = slot['cell']
             mob.hp, mob.sp, mob.ap = slot['hp'], slot['sp'], slot['ap']
+            mob.loot_level = slot.get('loot_level', 0)
 
-    def _live_state(self, row, combat, *, strict=False):
+    def _live_state(self, row, combat, *, strict=False, levels_only=False):
         state = _state(row)
         actors = {m.caravan_slot:m for m in combat.mobs.values() if self.is_actor(m)
                   and m.caravan_generation == row['generation']}
         for slot in state['slots']:
             mob = actors.get(slot['slot'])
             if slot['dead'] or mob is None:
+                continue
+            slot['loot_level'] = max(slot.get('loot_level', 0), mob.loot_level)
+            if levels_only:
                 continue
             if not mob.alive or mob.hp <= 0:
                 if strict:
@@ -537,7 +567,14 @@ class Caravans:
         if row['state_json'] == combat.room.caravan_snapshot:
             state = self._live_state(row, combat)
             slot = state['slots'][index]
-        slot.update(dead=True, hp=0, cell=mob.cell, sp=mob.sp, ap=mob.ap)
+        slot.update(dead=True, hp=0, cell=mob.cell, sp=mob.sp, ap=mob.ap,
+                    loot_level=max(slot.get('loot_level', 0), mob.loot_level))
+        site = state.get('astroblema')
+        if site and mob.type_id in placement.BASHI_TYPES and self._astroblema_unlocked(state):
+            # Commit the strongest-contributor decision with this sole chief's
+            # death. A low-level collector cannot launder a grey kill.
+            site['shards_allowed'] = (getattr(mob, 'loot_multiplier', 1) > 0
+                and mobs.loot_level_factor(mob.stats.level - slot['loot_level']) > 0)
         ready = self.clock() + COOLDOWN if all(s['dead'] for s in state['slots']) else 0
         changed = self.store.db.execute(
             'UPDATE caravan_encounters SET state_json=?,ready_at=? '
@@ -570,8 +607,18 @@ class Caravans:
             return True
         with storage.atomic(self.store.db):
             row = self._read(room.caravan_cell, lock=True)
-            if (row is None or row['generation'] != room.caravan_generation
-                    or row['state_json'] != room.caravan_snapshot):
+            if row is None or row['generation'] != room.caravan_generation:
+                return False
+            if row['state_json'] != room.caravan_snapshot:
+                # Refuse stale vitals while retaining monotonic contributor
+                # levels before the last visitor leaves this local room.
+                state = self._live_state(row, combat, levels_only=True)
+                raw = _dump(state)
+                if raw != row['state_json']:
+                    self.store.db.execute(
+                        'UPDATE caravan_encounters SET state_json=? '
+                        'WHERE cell=? AND generation=? AND state_json=?',
+                        (raw, room.caravan_cell, room.caravan_generation, row['state_json']))
                 return False
             state = self._live_state(row, combat, strict=True)
             if state is None:

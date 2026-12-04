@@ -67,7 +67,12 @@ class TransmutationCore(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(qid)
         return qid
 
-    def astro(self, *, active=False):
+    def astro(self, *, active=False, level=14, contributor_level=0):
+        # Chief10 remains ordinary loot at14;15 is the first grey cutoff.
+        ch = self.s.character()
+        for skill in range(len(ch.skill)):
+            ch.set_skill(skill, level)
+        ch.save(self.store)
         if active:
             self.store.take_quest(self.s.char_id, tm.ENTRANCE, {'obj_num':[0]}, False)
         self.manager = caravans.Caravans(self.rooms, self.store,
@@ -79,6 +84,7 @@ class TransmutationCore(unittest.IsolatedAsyncioTestCase):
         rc = combat.room_combat(room,self.store)
         chief = next(m for m in rc.mobs.values()
                      if m.type_id in caravans.placement.BASHI_TYPES)
+        chief.loot_level = contributor_level
         chief.hp = 0  # The lethal damage precedes the native kill handler.
         with patch('asyncio.get_running_loop',return_value=ClockLoop()):
             rc.kill(chief,None)
@@ -130,6 +136,61 @@ class TransmutationCore(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.finish(qid,tm.ASTROBLEMA),[0])
         self.assertIn(self.s.inv.bag_pieces().get(tm.SHARDS),(1,2))
         self.assertNotIn(tm.EYE,self.s.inv.bag_pieces())
+
+    async def test_grey_collector_without_eye_does_not_consume_shared_site(self):
+        room,eid=self.astro(level=15)
+        qid=self.accept(tm.EXCAVATION,tm.ASTROBLEMA)
+        self.assertNotEqual(self.finish(qid,tm.ASTROBLEMA),[0])
+        self.assertTrue(self.manager.astroblema_available(room,eid))
+        self.assertIsNotNone(self.store.quest(qid))
+        self.assertNotIn(tm.SHARDS,self.s.inv.bag_pieces())
+        # The exact boundary below the cutoff still receives the normal1–2.
+        ch=self.s.character()
+        for skill in range(len(ch.skill)):
+            ch.set_skill(skill,14)
+        ch.save(self.store)
+        self.assertEqual(self.finish(qid,tm.ASTROBLEMA),[0])
+        self.assertIn(self.s.inv.bag_pieces().get(tm.SHARDS),(1,2))
+
+    async def test_grey_collector_can_receive_quest_eye_without_shards(self):
+        room,eid=self.astro(level=17,active=True)
+        qid=self.accept(tm.EXCAVATION,tm.ASTROBLEMA)
+        self.assertEqual(self.finish(qid,tm.ASTROBLEMA),[0])
+        self.assertEqual(self.s.inv.bag_pieces().get(tm.EYE),1)
+        self.assertNotIn(tm.SHARDS,self.s.inv.bag_pieces())
+        self.assertFalse(self.manager.astroblema_available(room))
+        entrance=next(r['q_id'] for r in self.store.quests(self.s.char_id)
+                      if r['type']==tm.ENTRANCE)
+        self.at(tm.NECROPOLIS)
+        self.s.pos=self.s.room.npc(self.npc(tm.PRIEST))[0]
+        self.assertEqual(self.finish(entrance,tm.PRIEST),[0])
+        self.assertTrue(self.store.quest_done(self.s.char_id,tm.ENTRANCE))
+
+    async def test_low_collector_cannot_launder_high_contributor_but_can_take_eye(self):
+        room,eid=self.astro(level=14,contributor_level=17)
+        state=json.loads(self.manager._read('6001,1707')['state_json'])
+        self.assertIs(state['astroblema']['shards_allowed'],False)
+        qid=self.accept(tm.EXCAVATION,tm.ASTROBLEMA)
+        self.assertNotEqual(self.finish(qid,tm.ASTROBLEMA),[0])
+        self.assertTrue(self.manager.astroblema_available(room,eid))
+        self.store.take_quest(self.s.char_id,tm.ENTRANCE,{'obj_num':[0]},False)
+        self.assertEqual(self.finish(qid,tm.ASTROBLEMA),[0])
+        self.assertEqual(self.s.inv.bag_pieces().get(tm.EYE),1)
+        self.assertNotIn(tm.SHARDS,self.s.inv.bag_pieces())
+
+    async def test_grey_owned_bank_eye_and_weight_refusal_preserve_site(self):
+        room,eid=self.astro(level=17,active=True)
+        qid=self.accept(tm.EXCAVATION,tm.ASTROBLEMA)
+        # Check the final Eye-only reward before CAS under normal weight policy.
+        with patch.object(server,'QUEST_ITEMS_PAST_WEIGHT',False), \
+                patch.object(self.s,'over_weight',return_value=True) as weight:
+            self.assertNotEqual(self.finish(qid,tm.ASTROBLEMA),[0])
+        self.assertEqual(weight.call_args.args[0],((tm.EYE,1),))
+        self.assertTrue(self.manager.astroblema_available(room,eid))
+        self.s.inv.create(tm.EYE,1,slot=inventory.BANK)
+        self.assertNotEqual(self.finish(qid,tm.ASTROBLEMA),[0])
+        self.assertTrue(self.manager.astroblema_available(room,eid))
+        self.assertEqual(quests.recovery_owned_counts(self.store,self.s.char_id,(tm.EYE,))[tm.EYE],1)
 
     async def test_active_fifteen_plus_recipe_activates_native_pack_without_kill_requirement(self):
         self.unlocked()
@@ -449,7 +510,7 @@ class TransmutationCore(unittest.IsolatedAsyncioTestCase):
             def random(self):self.rolls+=1;return self.value
             def choice(self,values):return values[self.index]
         for chief in tm.CHIEFS:
-            for scanner,chance in ((1,.25),(2,.5),(3,.5),(20,.5)):
+            for scanner,chance in ((1,.5),(2,1.0),(3,1.0),(20,1.0)):
                 for index,figure in enumerate(tm.FIGURES):
                     self.assertEqual(tm.loot(chief,Dice(chance-0.00001,index),scanner_multiplier=scanner),[(figure,1)])
                 self.assertEqual(tm.loot(chief,Dice(chance),scanner_multiplier=scanner),[])

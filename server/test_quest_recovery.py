@@ -13,6 +13,7 @@ import items
 import maghrib_tokens as tokens
 import mail
 import mobs
+import natty_pages
 import quests
 import rooms
 import server
@@ -81,13 +82,17 @@ class QuestRecovery(unittest.IsolatedAsyncioTestCase):
         intro = self.take(231)
         self.assertEqual(self.finish(intro), [0])
         final = self.take(232)
-        for kind, first, part in ((233, 420, 416), (234, 424, 417),
-                                  (235, 428, 418), (236, 432, 419)):
+        for kind, first, part, sources in ((233, 420, 416, (259, 271)),
+                                          (234, 424, 417, (301, 315)),
+                                          (235, 428, 418, (348, 362)),
+                                          (236, 432, 419, (395, 399))):
             qid = self.take(kind)
             self.assertNotEqual(self.finish(qid), [0])
             self.case.loc.id = 84
-            self.assertTrue(any(t in range(first, first + 4) for t, _ in mobs.quest_table(271)))
-            rows = self.corpse(271, scanner=3)
+            rows = []
+            for source in sources:
+                self.assertTrue(set(natty_pages.SOURCES[source][0]) <= set(range(first, first + 4)))
+                rows += self.corpse(source, scanner=3)
             self.assertEqual(sorted(r['type_id'] for r in rows), list(range(first, first + 4)))
             self.assertTrue(self.store.quest(qid)['complete'])
             self.assertTrue(any(c == 'q_di_bring_l_obj' and p['complete'] for c, p in self.frames))

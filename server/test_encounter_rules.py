@@ -35,7 +35,7 @@ class EncounterRules(unittest.IsolatedAsyncioTestCase):
     fixed_loot = Fixture.fixed_loot
 
     async def test_joint_chief_site_threshold_all_families_and_camel_counts(self):
-        for value in (0, .249999, .25, .999999):
+        for value in (0, .349999, .35, .999999):
             for count in (1, 2):
                 for kind in caravans.KINDS:
                     with self.subTest(value=value, count=count, kind=kind):
@@ -44,12 +44,12 @@ class EncounterRules(unittest.IsolatedAsyncioTestCase):
                         state = self.manager._new_state(room, kind, caravans.travel.W)
                         self.assertIsNotNone(state)
                         chiefs = [s for s in state['slots'] if s['type_id'] in caravans.placement.BASHI_TYPES]
-                        self.assertEqual(len(chiefs), int(value < .25))
-                        self.assertEqual(state['astroblema'] is not None, value < .25)
+                        self.assertEqual(len(chiefs), int(value < .35))
+                        self.assertEqual(state['astroblema'] is not None, value < .35)
                         self.assertEqual(sum(s['camel'] for s in state['slots']), count)
 
     async def test_absent_chief_site_remain_absent_across_join_restore_restart(self):
-        self.manager.placement_rng = RollRandom(.25)
+        self.manager.placement_rng = RollRandom(.35)
         sess, room, rc = self.start()
         original = dict(self.row())
         self.assertIsNone(room.caravan_state['astroblema'])

@@ -118,6 +118,7 @@ class BoundaryEncounters(unittest.IsolatedAsyncioTestCase):
         rc=NS(room=NS(patrol_interceptions={70},loc=NS(width=100)),timer=object(),
               fighters=lambda:[],mobs={4:farther,2:guard,3:animal},aggro=lambda m,f:attacks.append(m))
         rc.nearest_guards=lambda f,candidates,count:combat.RoomCombat.nearest_guards(rc,f,candidates,count)
+        rc.acquire_entry_targets=lambda f:combat.RoomCombat.acquire_entry_targets(rc,f)
         attacks=[];combat.RoomCombat.player_entered(rc,fighter)
         self.assertEqual(attacks,[guard])
 

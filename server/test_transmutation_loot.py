@@ -47,7 +47,7 @@ class TransmutationLoot(unittest.TestCase):
              patch.object(cthulhu,'loot',return_value=[]):
             for gap in (.25,.9,1,1.3):
                 for scanner in (1,1.5,2,3):
-                    threshold=.25*min(2,scanner)
+                    threshold=.5*min(2,scanner)
                     for draw,expected in ((threshold-1e-8,[(tm.FIGURES[0],1)]),(threshold,[])):
                         rng=NS(random=lambda:draw,choice=lambda values:values[0])
                         with self.subTest(gap=gap,scanner=scanner,draw=draw):

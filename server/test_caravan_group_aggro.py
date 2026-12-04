@@ -22,7 +22,7 @@ class CaravanGroupAggro(unittest.IsolatedAsyncioTestCase):
     entered = EncounterRules.entered
 
     def setup_group(self, chief=True):
-        self.manager.placement_rng = RollRandom(0 if chief else .25, 2)
+        self.manager.placement_rng = RollRandom(0 if chief else .35, 2)
         sess, room, rc = self.start()
         fighter = self.fighter(room, sess.pos)
         guards = [m for m in rc.mobs.values() if self.manager.is_guard(m)]

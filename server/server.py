@@ -4794,6 +4794,12 @@ class Session:
                 raise ValueError("unexpected Boer recovery reward")
         drawn = quest.draw()
         reward = ([chosen] if chosen else []) + quest.rew_also + ([drawn] if drawn else [])
+        if quest.type == transmutation.EXCAVATION:
+            reward = transmutation.excavation_reward(self, STORE, int(p.get("mob", 0)), reward)
+            if reward is None:
+                self.send("cmdAck", res=RES_NOT_AVAILABLE)
+                self.answer("Эта астроблема уже исследована или недоступна.")
+                return
         taken = craft.quest_inputs(quest, self.inv.bag_pieces())
         if taken is None:
             self.send("cmdAck", res=RES_NOT_READY)

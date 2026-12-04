@@ -5,7 +5,7 @@ transactions own inputs, player history and rewards; no separate gold payout.
 """
 FIGURES = (4167, 4302, 4790, 4791, 4792)
 CHIEFS = frozenset((1929, 1934, 1939, 1944))
-FIGURE_CHANCE = 0.25
+FIGURE_CHANCE = 0.50
 SHARDS = 5268
 EYE = 5267
 ASTROBLEMA = 2457
@@ -130,7 +130,7 @@ def refresh_after_take(sess, store, had_transmutation):
 
 
 def loot(mob_type, rng, *, scanner_multiplier=1):
-    """Chief25%, scanner at most x2; no level-gap chance multiplier.
+    """Chief50%, scanner at most x2; no level-gap chance multiplier.
 
     Caller retains grey/coast refusal. Its scanner value is passed separately
     from ordinary loot multipliers; pages and quest items use other paths.
@@ -175,14 +175,9 @@ def available(sess):
     return bool(sess.char_id and check and check(room))
 
 
-def claim(sess, store, npc_id):
-    """Shared CAS and any personal Eye are in the caller's quest_write atomic.
-
-    Return False before changing anything on stale generation, wrong/remote
-    actor or an already claimed dig. No cache/frame changes before commit.
-    """
+def _excavation_manager(sess, npc_id):
+    """Validate the live actor and physical reach for planning and claiming."""
     import progression
-    import quests
     import world
     room = getattr(sess, 'room', None)
     manager = getattr(room, 'caravans', None)
@@ -198,6 +193,18 @@ def claim(sess, store, npc_id):
     if not progression.within_reach(sess.live_cell(), entry[0],
                                     room.loc.width, room.loc.height):
         return False
+    return manager
+
+
+def excavation_reward(sess, store, npc_id, reward):
+    """Plan final items before the ordinary weight check or any shared CAS."""
+    import quests
+    manager = _excavation_manager(sess, npc_id)
+    if not manager:
+        return None
+    allowed = manager.astroblema_shards_allowed(sess.room, npc_id, sess.skill_level())
+    if allowed is None:
+        return None
     give_eye = False
     if (any(store.has_quest(sess.char_id, t) for t in ENTRANCES)
             and not any(store.quest_done(sess.char_id, t) for t in ENTRANCES)):
@@ -205,8 +212,13 @@ def claim(sess, store, npc_id):
         if owned is None:
             raise ValueError('Malformed Eye ownership snapshot; excavation refused')
         give_eye = not owned[EYE]
-    if not claim_shared(room, npc_id):
-        return False
-    if give_eye:
-        sess.inv.give_pieces(EYE, 1)
-    return True
+    if not allowed and not give_eye:
+        return None  # Do not consume a common site for an empty reward.
+    return (((EYE, 1),) if give_eye else ()) + tuple(
+        (kind, count) for kind, count in reward if allowed or kind != SHARDS)
+
+
+def claim(sess, store, npc_id):
+    """Shared CAS only; planned items use the caller's regular reward loop."""
+    manager = _excavation_manager(sess, npc_id)
+    return bool(manager and manager.claim_astroblema(sess.room, npc_id))

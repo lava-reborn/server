@@ -28,6 +28,7 @@ from functools import lru_cache
 import camp_loot
 import mob_equipment_loot
 import mortimer
+import natty_pages
 import inventory
 import items
 import loot_rules
@@ -807,8 +808,8 @@ def quest_roll(type_id, wanted, rng, excluded_groups=()):
     most: the group rolled once at its highest chance, one of them drawn."""
     out, groups = [], {}
     for t, chance in quest_table(type_id):
-        if t not in wanted:
-            continue
+        if t not in wanted or t in natty_pages.PAGES:
+            continue  # Natty has one fixed passive/recovery roll below.
         group = quests.drop_group(t)
         if group in excluded_groups:
             continue
@@ -875,6 +876,7 @@ def loot_for(st, rng, wanted=(), *, loc_id=None, ambush_camp=None,
             (killer_level is not None and loot_level_factor(st.level - killer_level) <= 0)):
         personal = [t for t in wanted if quest_drop_survives_cutoff(t)]
         out = quest_roll(st.type_id, personal, rng) if personal else []
+        out += natty_pages.loot(st.type_id, rng, personal)
         if 6942 in wanted:
             # Keep rope's native valuable table/carriers/chance, without a
             # scanner bonus or restoring any other ordinary grey loot.
@@ -924,6 +926,7 @@ def loot_for(st, rng, wanted=(), *, loc_id=None, ambush_camp=None,
     import caravan_cargo
     import cthulhu
     # Fixed collection drops are outside scanner quantity/chance transforms.
+    out += natty_pages.loot(st.type_id, rng)
     out += cthulhu.loot(st.type_id, rng)
     import transmutation
     out += transmutation.loot(st.type_id, rng, scanner_multiplier=scanner)

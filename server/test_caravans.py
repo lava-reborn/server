@@ -521,6 +521,78 @@ class Caravans(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(room.caravan_state['slots'][chief['slot']]['dead'])
         self.assertIsNotNone(room.caravan_astroblema)
 
+    async def test_contributor_cutoff_survives_restart_and_stale_chief_death(self):
+        sess,room,rc=self.start()
+        chief=next(m for m in rc.mobs.values() if m.type_id in caravans.placement.BASHI_TYPES)
+        other_rooms=rooms.Rooms(world.mob_types())
+        other=caravans.Caravans(other_rooms,self.store,marks=MARKS)
+        stale_room=other.start(Session(other),CELL)
+        stale_rc=combat.room_combat(stale_room,self.store)
+        stale=next(m for m in stale_rc.mobs.values() if m.type_id==chief.type_id)
+        self.assertEqual(stale.loot_level,0)
+        chief.loot_level=17
+        chief.hp-=1
+        self.assertTrue(self.manager.save_room(rc))
+        fresh_rooms=rooms.Rooms(world.mob_types())
+        fresh=caravans.Caravans(fresh_rooms,self.store,marks=MARKS)
+        fresh_room=fresh.start(Session(fresh),CELL)
+        fresh_rc=combat.room_combat(fresh_room,self.store)
+        restored=next(m for m in fresh_rc.mobs.values() if m.type_id==chief.type_id)
+        self.assertEqual(restored.loot_level,17)
+        # A stale lower-level actor must merge the locked DB contributor level.
+        self.fixed_loot(stale_rc)
+        self.kill(stale_rc,stale)
+        state=json.loads(self.row()['state_json'])
+        self.assertIs(state['astroblema']['shards_allowed'],False)
+        self.assertEqual(state['slots'][stale.caravan_slot]['loot_level'],17)
+        with storage.atomic(self.store.db):
+            self.assertIs(other.astroblema_shards_allowed(
+                stale_room,stale_room.caravan_astroblema,14),False)
+
+    async def test_stale_save_retains_contributor_without_overwriting_vitals(self):
+        sess,room,rc=self.start()
+        chief=next(m for m in rc.mobs.values() if m.type_id in caravans.placement.BASHI_TYPES)
+        other_rooms=rooms.Rooms(world.mob_types())
+        other=caravans.Caravans(other_rooms,self.store,marks=MARKS)
+        other_room=other.start(Session(other),CELL)
+        other_rc=combat.room_combat(other_room,self.store)
+        other_chief=next(m for m in other_rc.mobs.values() if m.type_id==chief.type_id)
+        other_chief.hp-=7
+        self.assertTrue(other.save_room(other_rc))
+        before=json.loads(self.row()['state_json'])
+        chief.hp-=3
+        chief.loot_level=17
+        self.assertFalse(self.manager.save_room(rc))
+        after=json.loads(self.row()['state_json'])
+        expected=json.loads(caravans._dump(before))
+        expected['slots'][chief.caravan_slot]['loot_level']=17
+        self.assertEqual(after,expected)  # Neither stale HP nor other state won.
+        self.fixed_loot(other_rc)
+        self.kill(other_rc,other_chief)
+        self.assertIs(json.loads(self.row()['state_json'])['astroblema']['shards_allowed'],False)
+
+    async def test_legacy_absence_is_distinct_from_false_and_invalid_eligibility(self):
+        sess,room,rc=self.start()
+        self.fixed_loot(rc)
+        chief=next(m for m in rc.mobs.values() if m.type_id in caravans.placement.BASHI_TYPES)
+        self.kill(rc,chief)
+        eid=room.caravan_astroblema
+        for value,expected in ((False,False),('legacy',True),(None,None)):
+            with storage.atomic(self.store.db):
+                state=json.loads(self.row()['state_json'])
+                if value=='legacy':
+                    state['astroblema'].pop('shards_allowed',None)
+                else:
+                    state['astroblema']['shards_allowed']=value
+                self.store.db.execute('UPDATE caravan_encounters SET state_json=? WHERE cell=?',
+                    (caravans._dump(state),'6001,1707'))
+                if value is None:
+                    with self.assertRaisesRegex(ValueError,'eligibility'):
+                        self.manager.astroblema_shards_allowed(room,eid,14)
+                else:
+                    self.assertIs(self.manager.astroblema_shards_allowed(room,eid,14),expected)
+                    self.assertIs(self.manager.astroblema_shards_allowed(room,eid,15),False)
+
     async def test_creation_uses_competing_locked_generation_and_fresh_postcommit_row(self):
         room = self.rooms.get(world.pack(*CELL), restore_caravan=False)
         winning = self.manager._new_state(room, 'maghrib_8', caravans.travel.W)

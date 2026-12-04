@@ -19,6 +19,7 @@ import os
 import re
 
 import craft
+import effects
 import items
 import npcs
 import orig_texts
@@ -134,6 +135,7 @@ ALL.update(REAL_NAMES)
 ALL.update(QUEST_STRINGS)
 ALL.update(TRANSPORT_STRINGS)
 ALL.update(SET_STRINGS)
+ALL.update(effects.strings())
 
 
 # The developers' own weapon (items.ADMIN_GUN) has an internal name and no
@@ -258,7 +260,6 @@ for _type_id, (_attribute, _amount) in items.HAND_VALENTINES.items():
         f"она даёт +{_amount} к {_title}, пока находится в руке.")
 
 # Stat stimulants name only what they actually add, without five zero rows.
-import effects
 for _type in range(3468, 3477):
     _bonuses = effects.definition(_type)['bonuses']['attribs']
     if any(_bonuses):
