@@ -34,7 +34,7 @@ class HandValentines(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((si['cost'], si['g_cost'], si['action_map']),
                              (0, 2500, items.ACT_FIRE))
             self.assertNotIn('slot_type', si)
-            self.assertEqual((si['h_damage_min'], si['h_damage_max'], si['strike_cost']), (1, 1, 0))
+            self.assertEqual((si['h_damage_min'], si['h_damage_max'], si['strike_cost']), (1, 1, 1))
             self.assertTrue(inventory.oid_of(row).endswith('05'))
             self.assertFalse(inventory.fits(row, inventory.BELT))
             self.s.handle('ss_move', dict(obj=inventory.oid_of(row), **{'from': inventory.BAG, 'to': inventory.BELT}))
@@ -89,7 +89,7 @@ class HandValentines(unittest.IsolatedAsyncioTestCase):
             args = schedule.call_args.args
             self.assertEqual(args[2], 'strike')
             self.assertEqual(args[8], combat.SPEC_BLADE)
-            self.assertEqual(args[9], 0)
+            self.assertEqual(args[9], 1)
             self.assertEqual(args[10], row['uniq'])
             self.case.store.update_item(row['uniq'], slot=inventory.BAG)
 
