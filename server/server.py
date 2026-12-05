@@ -2660,8 +2660,16 @@ class Session:
         import event_access
         if event_access.configured(self.loc.id) is not None:
             return 'Для проверки выберите локацию без захватов и лагерных событий.'
-        total = sum(getattr(actor, 'peer', None) == 'local-test-bot' for actor in self.room.players)
-        if total - (len(previous.actors) if previous is not None else 0) + pairs * 2 > 16:
+        # Reserve respawn slots too: a dead actor may already have left the
+        # room while its match is still active and about to recreate it.
+        matches = {id(match): match for actor in self.room.players
+                   if (match := getattr(actor, 'local_test_skirmish', None)) is not None}
+        reserved = sum(len(match.actors) for match in matches.values()
+                       if match is not previous and not match.closed)
+        reserved += sum(getattr(actor, 'peer', None) == 'local-test-bot'
+                        and getattr(getattr(actor, 'ground', None), 'controller', None) is None
+                        for actor in self.room.players)
+        if reserved + pairs * 2 > 16:
             return 'На локации допускается не больше 16 тестовых ботов.'
         if previous is not None:
             previous.exit()

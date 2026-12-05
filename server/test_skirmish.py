@@ -84,6 +84,26 @@ class NativeSkirmish(unittest.IsolatedAsyncioTestCase):
     asyncTearDown = _fixture.asyncTearDown
     location = _fixture.location
 
+    async def test_respawn_slots_reserve_capacity_and_refusal_keeps_previous_match(self):
+        import server
+        import world
+        self.location(world.pack(6040, 1763))
+        with patch.object(server, 'CHEATS', True):
+            self.s.admin_test_skirmish(2, 1)
+            match = self.s.local_test_skirmish
+            self.addCleanup(match.exit)
+            # The other owner has 12 slots, even if none are alive right now.
+            class Visitor: pass
+            visitor = Visitor()
+            visitor.local_test_skirmish = NS(actors=dict.fromkeys(range(12)), closed=False)
+            self.s.room.players[visitor] = True
+            try:
+                self.assertIn('16', self.s.admin_test_skirmish(3, 1))
+                self.assertIs(self.s.local_test_skirmish, match)
+                self.assertFalse(match.closed)
+            finally:
+                self.s.room.players.pop(visitor)
+
     async def test_native_teams_reuse_identities_and_never_change_owner_items(self):
         import combat
         import server
