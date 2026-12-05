@@ -26,12 +26,17 @@ class Rows(Arr):
 class Item:
     def __init__(self, number, name=None):
         self.id = number
+        self.listeners = []
         self.data = dict(name='Ухо', v_name=name or 'Victim' + str(number),
                          v_lvl=10 + number, v_clan='Clan', time=str(number))
 
     def getProp(self, key):
         value = self.data.get(key)
         return Text(value) if isinstance(value, str) else value
+
+    def removeEventListener(self, event, owner):
+        if event == 'itemUpdate':
+            self.listeners[:] = [card for card in self.listeners if card is not owner]
 
 
 class TrophyClient(unittest.TestCase):
@@ -46,16 +51,29 @@ class TrophyClient(unittest.TestCase):
     def call(self, method, owner, *args):
         return self.wraps[method].invoke(owner, args)
 
+    def card(self, panel, item, i=0):
+        card = dict(item=item, _visible=True, _x=(i % 3) * 170, _y=(i // 3) * 85,
+                    listeners=('doubleClick', 'startDragNDrop', 'selectTrophy'))
+        # Native attachIcon subscribes the card to its shared Item;
+        # ItemContainer.kill removes only the ScrollPan subscription.
+        item.listeners.append(card)
+        panel['scroll_listeners'].append(card)
+        def kill():
+            panel['kills'] += 1
+            panel['scroll_listeners'][:] = [c for c in panel['scroll_listeners'] if c is not card]
+        card['kill'] = kill
+        return card
+
     def panel(self, items):
-        panel = dict(items=list(items), creates=0, builds=0, unselects=0, scroll_checks=0,
+        panel = dict(items=list(items), creates=0, builds=0, kills=0, scroll_listeners=[],
+                     unselects=0, scroll_checks=0,
                      sortTrophyList_arr=None, search_txt=dict(text=Text('')),
                      cancelSearch_btn=dict(_visible=False), publicTrophyList_arr=Rows())
         def native(_obj=None):
             panel['builds'] += 1
             panel['sortTrophyList_arr'] = Rows()
             for i, item in enumerate(panel['items']):
-                card = dict(item=item, _visible=True, _x=(i % 3) * 170, _y=(i // 3) * 85,
-                            listeners=('doubleClick', 'startDragNDrop', 'selectTrophy'))
+                card = self.card(panel, item, i)
                 panel['sortTrophyList_arr'].append(dict(trophy_mc=card))
                 panel['creates'] += 1
         def scroll():
@@ -65,9 +83,105 @@ class TrophyClient(unittest.TestCase):
         def unselect():
             panel['unselects'] += 1
         panel.update(__trListOrig=native, setTrophyList=self.wraps['setTrophyList'],
-                     trophyListPan=dict(chekSize=scroll), unselect=unselect)
+                     trophyListPan=dict(chekSize=scroll, kill=lambda: None), unselect=unselect)
         self.call('setTrophyList', panel)
         return panel
+
+    def test_collection_rebuild_releases_retired_item_and_scroll_subscriptions(self):
+        items = [Item(i) for i in range(24)]
+        panel = self.panel(items)
+        for _ in range(4):
+            self.call('setTrophyList', panel)
+        self.assertEqual(sum(len(item.listeners) for item in items), 24)
+        self.assertEqual(len(panel['scroll_listeners']), 24)
+        self.assertEqual(panel['kills'], 96)
+        self.assertTrue(all(item.listeners[0] is row['trophy_mc']
+                            for item, row in zip(items, panel['sortTrophyList_arr'])))
+
+    def test_close_releases_hidden_cards_but_keeps_other_views_and_all_item_data(self):
+        items = [Item(i) for i in range(24)]
+        panel = self.panel(items)
+        original = [deepcopy(item.data) for item in items]
+        foreign = dict(other_window=True)
+        items[0].listeners.append(foreign)
+        self.search(panel, 'missing')  # Invisible cards still need disposal.
+        closes = []
+        stopped = []
+        for field in ('trophyListPan', 'publicListPan'):
+            pane = panel.setdefault(field, {})
+            pane.update(kill=lambda field=field: stopped.append(field),
+                        onEnterFrame=lambda: None, methodTable=Rows(['init']), __methodTable=Rows(['init']))
+        panel['__trKillOrig'] = lambda: closes.append(True)
+        self.call('kill', panel)
+        self.call('kill', panel)
+        self.assertEqual(closes, [True])
+        self.assertEqual(stopped, ['trophyListPan', 'publicListPan'])
+        for field in stopped:
+            self.assertIsNone(panel[field]['onEnterFrame'])
+            self.assertIsNone(panel[field]['methodTable'])
+        self.assertEqual(panel['kills'], 24)
+        self.assertEqual(panel['scroll_listeners'], [])
+        self.assertEqual(items[0].listeners, [foreign])
+        self.assertTrue(all(item.listeners == [] for item in items[1:]))
+        self.assertEqual([item.data for item in items], original)
+        self.assertEqual(panel['items'], items)
+        self.call('setTrophyList', panel)
+        self.call('setPublicTrophyList', panel)
+        self.call('search', panel)
+        self.call('sortBy', panel, None, 'v_name')
+        self.assertEqual(panel['builds'], 1)  # A late callback cannot rebuild.
+
+    def test_public_rebuild_and_close_release_only_retired_display_cards(self):
+        item = Item(1)
+        panel = self.panel([item])
+        public = []
+        def rebuild(_obj=None):
+            public.append(self.card(panel, item))
+            panel['publicTrophyList_arr'] = Rows([dict(item_mc=public[-1]), dict(item_mc=None)])
+        panel['__trPublicOrig'] = rebuild
+        panel['__trKillOrig'] = lambda: None
+        self.call('setPublicTrophyList', panel)
+        self.call('setPublicTrophyList', panel)
+        self.assertEqual(len(item.listeners), 2)  # Collection and current public card.
+        self.assertTrue(public[0]['__trReleased'])
+        self.assertFalse(public[1].get('__trReleased', False))
+        self.call('kill', panel)
+        self.assertEqual(item.listeners, [])
+        self.assertEqual(panel['scroll_listeners'], [])
+
+    def test_public_slot_replacement_detaches_old_card_before_native_removal(self):
+        item = Item(1)
+        panel = self.panel([item])
+        public = self.card(panel, item)
+        slot = dict(item_mc=public)
+        panel['__trPublicOrig'] = lambda _obj=None: panel.update(publicTrophyList_arr=Rows([slot]))
+        self.call('setPublicTrophyList', panel)
+        removed = []
+        def native_remove():
+            public['kill']()
+            removed.append(public)
+            slot['item_mc'] = None
+        slot['__trSlotRemoveOrig'] = native_remove
+        self.call('removeItem', slot)
+        self.assertEqual(removed, [public])
+        self.assertEqual(panel['kills'], 1)
+        self.assertEqual(item.listeners, [panel['sortTrophyList_arr'][0]['trophy_mc']])
+        untouched = self.card(panel, item)
+        ordinary = dict(item_mc=untouched, __trSlotRemoveOrig=lambda: removed.append('ordinary'))
+        self.call('removeItem', ordinary)
+        self.assertIn(untouched, item.listeners)  # Other slot implementations stay native.
+
+    def test_retired_card_cancels_click_and_deferred_init_before_native_kill(self):
+        panel = self.panel([Item(1)])
+        card = panel['sortTrophyList_arr'][0]['trophy_mc']
+        cleared = []
+        card.update(clickTimer=dict(Clear=lambda: cleared.append(True)),
+                    onEnterFrame=lambda: None, onMouseMove=lambda: None,
+                    methodTable=Rows(['init']), __methodTable=Rows(['showCost']))
+        self.call('setTrophyList', panel)
+        self.assertEqual(cleared, [True])
+        for field in ('clickTimer', 'onEnterFrame', 'onMouseMove', 'methodTable', '__methodTable'):
+            self.assertIsNone(card[field])
 
     def search(self, panel, text):
         panel['search_txt']['text'] = Text(text)
@@ -218,6 +332,8 @@ class TrophyClient(unittest.TestCase):
             self.assertNotEqual(path, ('core', 'objects', 'ItemFactory'))
         payload = w.injected()
         for marker in ('__trIndex', '__trListOrig', '__trSortOrig', '__trSearchOrig',
+                       '__trDetachCard', '__trReleaseCard', '__trReleaseRows', '__trReleasePublic',
+                       '__trPublicOrig', '__trKillOrig', '__trSlotRemoveOrig',
                        '__trOpenOrig', '__trCloseOrig', '__trSessionAckOrig', '__trRequestAckOrig'):
             self.assertIn(marker.encode(), payload)
         own = b''.join(body.assemble() for *_args, body in feature['wraps'])

@@ -1,4 +1,4 @@
-"""Reuse collection cards for search/sort and release the closed manager listener.
+"""Reuse trophy cards and release retired views before rebuilds or closing.
 
 Every registered trophy remains in the native collection. The initial list and
 mutation rebuilds remain native; no paging, limits, protocol or item-cache edits.
@@ -6,9 +6,89 @@ mutation rebuilds remain native; no paging, limits, protocol or item-cache edits
 from avm_codegen import Compiler
 
 SOURCE = '''
+def __trDetachCard(card):
+    if not card or card.__trReleased:
+        return False
+    card.__trReleased = True
+    if card.item:
+        card.item.removeEventListener("itemUpdate", card)
+    if card.clickTimer:
+        card.clickTimer.Clear()
+    card.clickTimer = None
+    # Retired GPUI doLater work must not reattach ScrollPan listeners.
+    card.onEnterFrame = None
+    card.onMouseMove = None
+    card.methodTable = None
+    card.__methodTable = None
+    return True
+
+def __trReleaseCard(card):
+    if _global.__trDetachCard(card):
+        card.kill()
+
+def __trReleaseRows(owner):
+    rows = owner.__trRows
+    if rows == None:
+        rows = owner.sortTrophyList_arr
+    i = 0
+    while rows and i < len(rows):
+        _global.__trReleaseCard(rows[i].trophy_mc)
+        i = i + 1
+    owner.__trRows = None
+    owner.sortTrophyList_arr = None
+
+def __trReleasePublic(owner):
+    slots = owner.publicTrophyList_arr
+    i = 0
+    while slots and i < len(slots):
+        _global.__trReleaseCard(slots[i].item_mc)
+        i = i + 1
+    owner.publicTrophyList_arr = None
+
 def __trList(obj):
+    if this.__trPanelClosed:
+        return
+    _global.__trReleaseRows(this)
     this.__trListOrig(obj)
     this.__trRows = this.sortTrophyList_arr
+
+def __trPublic(obj):
+    if this.__trPanelClosed:
+        return
+    _global.__trReleasePublic(this)
+    result = this.__trPublicOrig(obj)
+    slots = this.publicTrophyList_arr
+    i = 0
+    while slots and i < len(slots):
+        slots[i].__trTrophySlot = True
+        i = i + 1
+    return result
+
+def __trRemovePublicItem():
+    if this.__trTrophySlot:
+        # Drag/drop replaces a slot before the next full public-list refresh.
+        # Native removeItem still kills the card and removes the clip itself.
+        _global.__trDetachCard(this.item_mc)
+    return this.__trSlotRemoveOrig()
+
+def __trPanelKill():
+    if this.__trPanelClosed:
+        return
+    this.__trPanelClosed = True
+    _global.__trReleaseRows(this)
+    _global.__trReleasePublic(this)
+    panes = [this.trophyListPan, this.publicListPan]
+    i = 0
+    while i < len(panes):
+        pane = panes[i]
+        if pane:
+            # Native ScrollPan owns a Mouse listener and delayed init work.
+            pane.onEnterFrame = None
+            pane.methodTable = None
+            pane.__methodTable = None
+            pane.kill()
+        i = i + 1
+    return this.__trKillOrig()
 
 def __trIndex(owner):
     if owner.__trRows == None:
@@ -27,6 +107,8 @@ def __trIndex(owner):
         i = i + 1
 
 def __trSort(obj, sort):
+    if this.__trPanelClosed:
+        return
     _global.__trIndex(this)
     field = sort
     if not field:
@@ -50,6 +132,8 @@ def __trSort(obj, sort):
     this.unselect()
 
 def __trSearch():
+    if this.__trPanelClosed:
+        return
     text = this.search_txt.text.toUpperCase()
     this.cancelSearch_btn._visible = len(text) > 1
     _global.__trIndex(this)
@@ -108,6 +192,9 @@ def patches(Asm, undef):
     wraps = []
     for path, method, keep, helper in (
         (('gpui', 'TrophyInterface'), 'setTrophyList', '__trListOrig', '__trList'),
+        (('gpui', 'TrophyInterface'), 'setPublicTrophyList', '__trPublicOrig', '__trPublic'),
+        (('gpui', 'TrophyInterface'), 'kill', '__trKillOrig', '__trPanelKill'),
+        (('gpui', 'SlotPan'), 'removeItem', '__trSlotRemoveOrig', '__trRemovePublicItem'),
         (('gpui', 'TrophyInterface'), 'sortBy', '__trSortOrig', '__trSort'),
         (('gpui', 'TrophyInterface'), 'search', '__trSearchOrig', '__trSearch'),
         (('core', 'player', 'TrophyManager'), 'createSession', '__trOpenOrig', '__trOpen'),
@@ -117,4 +204,5 @@ def patches(Asm, undef):
     ):
         params, body = bodies[helper]
         wraps.append((path, method, keep, params, body))
-    return dict(globals=tuple(f for f in functions if f[0] == '__trIndex'), wraps=tuple(wraps))
+    helpers = ('__trIndex', '__trDetachCard', '__trReleaseCard', '__trReleaseRows', '__trReleasePublic')
+    return dict(globals=tuple(f for f in functions if f[0] in helpers), wraps=tuple(wraps))
