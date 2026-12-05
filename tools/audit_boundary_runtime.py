@@ -5,11 +5,11 @@ from functools import lru_cache
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'server'))
 
 
-def approved_spawns(loc, raw_spawns):
-    """The sole dynamic geometry overlay: four patrols in the UFO radius.
+def _ufo_spawns(loc, raw_spawns):
+    """Four patrols in the UFO radius, before standing-cell validation.
 
-    Authored patrols on other cells keep their count and coordinates. Every
-    other actor remains an exact member of the raw manifest roster.
+    At this stage authored patrols retain their count and coordinates.
+    The separate clearance step may move unsafe patrol slots only.
     """
     import world, ufo_patrols
     if (ufo_patrols.SITE, ufo_patrols.PATROL, ufo_patrols.RADIUS,
@@ -32,6 +32,15 @@ def approved_spawns(loc, raw_spawns):
     return others + [(pos, 98) for pos in cells]
 
 
+def approved_spawns(loc, raw_spawns):
+    """Apply authorised patrol relocation; other actors and counts stay exact."""
+    import copy, patrol_geometry
+    prepared = copy.copy(loc)
+    prepared.spawns = _ufo_spawns(loc, raw_spawns)
+    patrol_geometry.place(prepared, 98)
+    return prepared.spawns
+
+
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--manifest',type=Path,required=True);ap.add_argument('--out',type=Path,required=True);args=ap.parse_args()
     os.environ['LAVA_BOUNDARY_WORLD']=str(args.manifest)
@@ -50,7 +59,7 @@ def main():
             groups.append(group)
         return obstacles,max(groups,key=len)
     errors=[];counts=collections.Counter();templates=collections.Counter();ids=set();actors=0
-    patrol_overlays={}
+    patrol_overlays={};patrol_relocations={}
     for n,(key,record) in enumerate(bw.manifest()['cells'].items(),1):
         cell=tuple(map(int,key.split(',')));ident=record['id'];templates[record['template']]+=1
         if ident in ids:errors.append((key,'shared_location_identity'))
@@ -60,13 +69,21 @@ def main():
         raw_spawns=[tuple(s) for s in record['spawns']+record.get('scheduled_spawns',[])]
         expected_spawns=approved_spawns(loc,raw_spawns)
         if expected_spawns!=raw_spawns:
-            patrol_overlays[key]=[s for s in expected_spawns if s[1]==98]
+            roster=[s for s in expected_spawns if s[1]==98]
+            if len(roster)!=sum(t==98 for c,t in raw_spawns):
+                patrol_overlays[key]=roster
+            else:
+                patrol_relocations[key]=roster
         if loc.spawns!=expected_spawns:errors.append((key,'spawn_data_mismatch'))
         if hashlib.md5(Path(world.path_for(ident)).read_bytes()).hexdigest()!=record['md5']:errors.append((key,'client_hash_mismatch'))
         if world.location_at(*cell)!=ident:errors.append((key,'binding_mismatch'))
         for c,t in loc.spawns:
             if c not in land:errors.append((key,'actor_in_obstacle_or_isolated_area',c,t))
-            if t==98:counts['magrib19']+=1
+            if t==98:
+                counts['magrib19']+=1
+                neighbours=progression.hex_neighbours(c,loc.width,loc.height)
+                if len(neighbours)!=6 or any(p in obstacles for p in neighbours):
+                    errors.append((key,'patrol_in_narrow_standing_cell',c,t))
             if record.get('crocodile') and t==record['crocodile']['type_id']:
                 counts['crocodiles']+=1
                 if not coasts.without_loot(ident,t):errors.append((key,'animal_loot_enabled'))
@@ -102,7 +119,8 @@ def main():
         if sorted((a.cell,a.type_id) for a in room.npcs.values())!=sorted(map(tuple,r['spawns'])):errors.append((cell,'service_actor_duplicate_or_missing'))
     report=dict(instances=n,counts=dict(counts),errors=errors,templates=dict(templates),unique_ids=len(ids),
         magrib_level=mobs.stats(98).level,magrib_xp=mobs.stats(98).xp_mult,
-        authorised_ufo_patrol_overlays=patrol_overlays)
+        authorised_ufo_patrol_overlays=patrol_overlays,
+        authorised_patrol_relocations=patrol_relocations)
     args.out.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
     print(json.dumps({k:v for k,v in report.items() if k!='templates'},ensure_ascii=False),flush=True)
     if errors:raise SystemExit(1)

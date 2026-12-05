@@ -1804,7 +1804,11 @@ class Session:
                     self.send('cmdAck', res=RES_NO_WAY)
                     raise
             else:
-                self.pos = movement.get(destination).free_cell(self.pos, exclude=self)
+                allowed = None
+                if self.char_id in getattr(destination, 'patrol_interceptions', ()):
+                    import patrol_geometry
+                    allowed = patrol_geometry.area(self.loc).open_cells
+                self.pos = movement.get(destination).free_cell(self.pos, exclude=self, allowed=allowed)
             self._global_entry = None
         amax = (self.combat.ap_max if self.resume_loading
                 else self.character().ap_ceiling)

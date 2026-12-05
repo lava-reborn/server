@@ -67,16 +67,16 @@ class Motion:
         """Only player/player overlap on a map that forbids firing."""
         return actor is not None and not self.room.loc.war and not isinstance(actor, mobs.Mob)
 
-    def free_cell(self, cell, exclude=None):
+    def free_cell(self, cell, exclude=None, *, allowed=None):
         blocked = self.occupied(exclude) | self.room.loc.obstacles
-        if cell not in blocked:
+        if cell not in blocked and (allowed is None or cell in allowed):
             return cell
         queue, seen = [cell], {cell}
         for candidate in queue:
             for n in progression.hex_neighbours(candidate, self.room.loc.width, self.room.loc.height):
                 if n in seen or n in self.room.loc.obstacles:
                     continue
-                if n not in blocked:
+                if n not in blocked and (allowed is None or n in allowed):
                     return n
                 seen.add(n)
                 queue.append(n)

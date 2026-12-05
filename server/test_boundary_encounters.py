@@ -23,6 +23,10 @@ class Walker:
 
 class BoundaryEncounters(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        # These fixtures exercise interception ownership/queues, not geometry.
+        geometry = patch.object(e.patrol_geometry, 'arrival',
+            side_effect=lambda loc, side, guards, preferred=None, **kw: preferred)
+        geometry.start(); self.addCleanup(geometry.stop)
         self.key='5990,1750'
         self.record=dict(id=world.pack(5990,1750),template=6,spawns=[(1300,98)],allowed_exits=['N','S'],boundary=True)
         self.doc=dict(version=1,cells={self.key:self.record},blocked=[],regions={})
