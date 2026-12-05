@@ -1038,6 +1038,9 @@ class Session:
         self.close(force=True)
 
     def leave_room(self):
+        match = getattr(self, 'local_test_skirmish', None)
+        if match is not None:
+            match.exit()
         # A barter is between two people standing side by side, so it ends
         # with the room, whichever way out this is.
         self.barter.left()
@@ -2188,10 +2191,16 @@ class Session:
         if CHEATS and text.split(" ")[0] in ("/goto", "/give", "/money",
                                              "/skill", "/spec", "/base-respawn", "/boss-now",
                                              "/base-now", "/boss-spawn", "/test-bot", "/test-bot-stop", "/test-time-reset",
-                                             "/test-allies", "/test-allies-stop", "/lab-respawn", "/box-now"):
+                                             "/test-allies", "/test-allies-stop", "/lab-respawn", "/box-now",
+                                             "/test-skirmish", "/test-skirmish-stop"):
             args = text.split()[1:]
             try:
-                if text.split()[0] in ('/test-allies', '/test-allies-stop'):
+                if text.split()[0] in ('/test-skirmish', '/test-skirmish-stop'):
+                    stop = text.split()[0] == '/test-skirmish-stop'
+                    out = ('Используйте /test-skirmish [пары 1–8] [минуты 1–30] или /test-skirmish-stop.'
+                           if len(args) > 2 or stop and args else self.admin_test_skirmish(
+                               int(args[0]) if args else 5, int(args[1]) if len(args) == 2 else 10, stop=stop))
+                elif text.split()[0] in ('/test-allies', '/test-allies-stop'):
                     count = int(args[0]) if len(args) == 1 else 4
                     out = ('Используйте /test-allies [1–9] или /test-allies-stop.' if len(args) > 1
                            or (text.split()[0] == '/test-allies-stop' and args) else
@@ -2635,6 +2644,31 @@ class Session:
                     viewer.send_npc_info(mob.eid)
         return ('Босс появился рядом со штатной охраной этой локации. '
                 'Часы тестового сервера переведены к его окну появления.')
+
+    def admin_test_skirmish(self, pairs=5, minutes=10, stop=False):
+        if not CHEATS:
+            return 'Команда доступна только в локальном тестовом комплекте.'
+        previous = getattr(self, 'local_test_skirmish', None)
+        if stop:
+            if previous is not None:
+                previous.exit()
+            return 'Тестовый бой остановлен.'
+        if not 1 <= pairs <= 8 or not 1 <= minutes <= 30:
+            return 'Допустимы 1–8 пар и 1–30 минут.'
+        if self.on_map or self.room is None or self.combat.dead or not self.combat.pvp_allowed():
+            return 'Войдите живым персонажем на локацию с разрешённым PvP.'
+        import event_access
+        if event_access.configured(self.loc.id) is not None:
+            return 'Для проверки выберите локацию без захватов и лагерных событий.'
+        total = sum(getattr(actor, 'peer', None) == 'local-test-bot' for actor in self.room.players)
+        if total - (len(previous.actors) if previous is not None else 0) + pairs * 2 > 16:
+            return 'На локации допускается не больше 16 тестовых ботов.'
+        if previous is not None:
+            previous.exit()
+        training_ground.local_skirmish(self, pairs, minutes)
+        return ('Начат тестовый бой: %d против %d на %d минут. Боты копируют ваше снаряжение, '
+                'сражаются между собой и возвращаются через 5 секунд после смерти. '
+                'Для остановки: /test-skirmish-stop.') % (pairs, pairs, minutes)
 
     def admin_test_bot(self, stop=False):
         if not CHEATS:
