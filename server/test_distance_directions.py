@@ -90,7 +90,7 @@ class DistanceDirections(unittest.TestCase):
                  patch.object(combat.weapon_accuracy, 'ray_offset', side_effect=AssertionError('native ray changed')), \
                  patch.object(combat.holdings, 'defender_friendly', return_value=False):
                 _,struck = rc.resolve(shooter,body,body.cell,native,1)
-            self.assertEqual(struck[body][0],100)
+            self.assertEqual(struck[body][:2],[0,100])
 
     def test_optimal_boundary_rounding_preserves_damage_and_critical_opt_flag(self):
         # Exact hex geometry at 10/15m, with three real floating-point tails.
@@ -105,7 +105,7 @@ class DistanceDirections(unittest.TestCase):
                  patch.object(combat.RNG,'randint',side_effect=lambda low,high:low), \
                  patch.object(combat.holdings,'defender_friendly',return_value=False):
                 _,struck = rc.resolve(shooter,body,body.cell,weapon,1)
-            self.assertEqual(struck[body][0],75,(origin,end))
+            self.assertEqual(struck[body][:2],[0,75],(origin,end))
             self.assertTrue(critical.call_args.args[-1],(origin,end))
 
 

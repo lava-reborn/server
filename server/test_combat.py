@@ -397,7 +397,7 @@ check("a creature's round may hit any player, and no creature",
 
 # --- firearm health and stamina damage, from aiming to the wire ---------------
 # FireArm.initialize and Annotation read two ranges from ss_si_firearm.
-# Ordinary hits use both ranges and armour; missing SP spills to HP.
+# Raw armour policies use both ranges; final ordinary hits spend SP first.
 # On a crit (owner, 2026-10-10), H hits both pools, capped by remaining SP
 # without overflow into HP or an additional S component.
 # Capture the real use_fire timer payload, then resolve it against a durable
@@ -451,23 +451,23 @@ def _damage_frames(gun, distance=4, stamina=1000, crit=False, live=None):
 
 
 _izh = asyncio.run(_aimed_weapon(25876))
-check("IZH-27 on its optimal range: six hits at H=15/S=15 give 90 HP and 90 SP",
-      _damage_frames(_izh), ([(15, 15, 0)] * 6, (910, 910), (910, 910), 12))
+check("IZH-27 on its optimal range: six ordinary H=15/S=15 pellets spend 180 SP",
+      _damage_frames(_izh), ([(0, 30, 0)] * 6, (1000, 820), (1000, 820), 12))
 check("IZH-27 critical pellets retain both components: 90 HP and 90 SP",
       _damage_frames(_izh, crit=True), ([(15, 15, 1)] * 6, (910, 910), (910, 910), 12))
 check("IZH-27 outside optimal range uses both full ranges, starting at H=4/S=4",
-      _damage_frames(_izh, distance=2), ([(4, 4, 0)] * 6, (976, 976), (976, 976), 12))
+      _damage_frames(_izh, distance=2), ([(0, 8, 0)] * 6, (1000, 952), (1000, 952), 12))
 check("stamina runs out mid-charge: later pellets spill to HP and bars match faHit",
       _damage_frames(_izh, stamina=40),
-      ([(15, 15, 0)] * 2 + [(20, 10, 0)] + [(30, 0, 0)] * 3, (860, 0), (860, 0), 12))
+      ([(0, 30, 0), (20, 10, 0)] + [(30, 0, 0)] * 4, (860, 0), (860, 0), 12))
 check("critical pellets exhaust stamina mid-charge without increasing health damage",
       _damage_frames(_izh, stamina=20, crit=True),
       ([(15, 15, 1), (15, 5, 1)] + [(15, 0, 1)] * 4, (910, 0), (910, 0), 12))
 check("an empty charge still closes all pairs and deals neither component",
       _damage_frames(_izh, live=0), ([], (1000, 1000), None, 12))
 _walther = asyncio.run(_aimed_weapon(25636, mode=1))
-check("a Walther burst with zero stamina damage still deals only its H component",
-      _damage_frames(_walther), ([(29, 0, 0)] * 2, (942, 1000), (942, 1000), 4))
+check("a Walther burst routes its H component to stamina before health",
+      _damage_frames(_walther), ([(0, 29, 0)] * 2, (1000, 942), (1000, 942), 4))
 _deagle = asyncio.run(_aimed_weapon(25657))
 for stamina, lost in ((1000, 54), (20, 20), (0, 0)):
     check("Desert Eagle G critical hit with %d SP: frames and bars agree" % stamina,
@@ -488,7 +488,7 @@ _through = _izh._replace(num_shots=1, dmin=15, dmax=15, sdmin=9, sdmax=9,
                           accuracy_curve=None, accuracy_floor=None, hit_cap=.95)
 (_h, _s, _hits, _k), _oth = _fire(_rc, _d["mark"], [0.0], gun=_through)
 check("penetration halves H and S before the second body's armour, rounding down",
-      ((_h, _s), [(h, s) for _b, h, s, _dead, _pool in _oth]), ((15, 9), [(7, 4)]))
+      ((_h, _s), [(h, s) for _b, h, s, _dead, _pool in _oth]), ((0, 24), [(0, 11)]))
 check("a zero health critical hit deals zero to both pools",
       _damage_frames(_izh._replace(dmin=0, dmax=0, sdmin=15, sdmax=15), crit=True),
       ([(0, 0, 1)] * 6, (1000, 1000), (1000, 1000), 12))
@@ -504,14 +504,14 @@ _rifle = _rifle._replace(num_shots=1, dmin=100, dmax=100, sdmin=10, sdmax=10,
                          accuracy_curve=None, accuracy_floor=None)
 with patch.object(battle_balance, 'reference_armour', return_value=148), \
         patch.object(mobs.Mob, 'armor', return_value=148):
-    for _sp, _health, _stamina in ((1000, 50, 60), (20, 90, 20), (0, 110, 0)):
+    for _sp, _health, _stamina in ((1000, 0, 110), (20, 90, 20), (0, 110, 0)):
         check("rifle bypass and SP overflow reach both packet and bars at %d SP" % _sp,
               _damage_frames(_rifle, stamina=_sp),
               ([(_health, _stamina, 0)], (1000 - _health, _sp - _stamina),
                (1000 - _health, _sp - _stamina), 2))
-    check("rifle AP rounds increase the HP share before stamina runs out",
+    check("rifle AP rounds retain total damage through final SP-first routing",
           _damage_frames(_rifle._replace(piercing=2)),
-          ([(67, 43, 0)], (933, 957), (933, 957), 2))
+          ([(0, 110, 0)], (1000, 890), (1000, 890), 2))
     check("a rifle crit ignores armour without double-counting its SP component",
           _damage_frames(_rifle, stamina=20, crit=True),
           ([(100, 20, 1)], (900, 0), (900, 0), 2))
