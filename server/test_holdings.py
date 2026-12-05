@@ -35,7 +35,7 @@ and a real database:
     (wh_box_ah, 19:00-19:15): taken at 20:00 by two members of level 17 who
     kill its master (7454), the flag naming them; its box (6830, row 771)
     refusing the old personal payout and granting shared ingots only once;
-    shut at19:20 while the Северный склад's window remains open.
+    shut at19:20, as are the other warehouse distribution windows.
 
     LAVA_RES=.../lava/res python3 server/test_holdings.py
 
@@ -663,7 +663,7 @@ async def main():
     check("19:00: the money box appears once through the native NPC lifecycle", seen,
           [{"newUser": open_id, "pos": room.npcs[open_id].cell,
             "rtype": room.npcs[open_id].root}])
-    NOW[0] = at(19, 30, day=40)
+    NOW[0] = at(19, 10, day=40)
     check("retired personal payout is hidden even from the current holder",
           [s.quest_available(BOX_ROW) for s in (alice, bob, carl)], [False] * 3)
     before = (STORE.money(alice.char_id), alice.inv.rows())
@@ -698,17 +698,19 @@ async def main():
     check("recapture does not reopen retired personal rewards",
           bob.quest_available(BOX_ROW), False)
     order("hold", clan=wolves, site="wh_sever")
-    NOW[0] = at(20, 0, day=40)
+    NOW[0] = at(19, 15, day=40)
     before_id = box()
     rc.keep_hours()
-    check("20:00 removes the money box at the end of its reward window",
+    check("19:15 removes the money box at the end of its reward window",
           before_id not in room.npcs and not any(n.type_id == BOX for n in room.npcs.values()), True)
     check("the day turns at 00:00 UTC, three in the morning in Moscow",
           (server.Session.day_start(at(2, 59, day=41)), server.Session.day_start(at(3, day=41)),
            datetime.fromtimestamp(at(3, day=41), timezone.utc).hour),
           (at(3, day=40), at(3, day=41), 0))
 
-    # The 20:00 reset above left it neutral; an admin assigns this new cycle.
+    NOW[0] = at(20, 0, day=40)
+    rc.keep_hours()  # Ownership still resets at 20:00, independently of distribution.
+    # The 20:00 reset left it neutral; an admin assigns this new cycle.
     NOW[0] = at(21, 5, day=41)  # Flag updates outside capture/distribution gates.
     into(carl, SEVER)
     order("hold", clan=wolves, site="wh_sever")
@@ -795,10 +797,9 @@ async def main():
           [("admin", None, jackals), ("admin", jackals, wolves)])
 
     # --- Абу-Хамед's Центр (128): a box of a quarter of an hour ----------------------------------
-    # Abu-Hamed keeps wh_box_ah; Dongola now has its own 15-minute wh_box_dn. The label's
-    # «Дележ добычи с 19:00 до 19:15» (L327), a quarter of wh_box's hour: taken
-    # by the kill of its master at 20:00 by two members of level 17, its box
-    # paid 19:00-19:15 and not at 19:20, when the Северный склад's still pays.
+    # Each region keeps its schedule key, with the same 15-minute window.
+    # Abu is captured at 20:00 by two members of level 17; its box pays
+    # at 19:00-19:15 and not at 19:20, as do the other warehouses.
     falcons = found(dora, "Соколы")
     admit(falcons, dick)
     admit(falcons, dina)
@@ -852,11 +853,11 @@ async def main():
           (acks(take(dora)), STORE.money(dora.char_id), dora.inv.rows()),
           ([server.RES_NOT_AVAILABLE], *before_personal))
     NOW[0] = at(19, 20, day=51)
-    check("19:20: shut for dick, who has not collected -- while the Северный склад's box of"
-          " 19:00-20:00 still pays", (dick.quest_available(AH_ROW),
+    check("19:20: both Abu and Halfa distribution windows are closed",
+          (dick.quest_available(AH_ROW),
                                       events.quest_open(AH_ROW.type, False),
                                       events.quest_open(BOX_ROW.type, False)),
-          (False, False, True))
+          (False, False, False))
     take(dick)
     dick.pos = ah_room.npcs[ah_box()].cell
     run(dick, "q_st;mob=%d;q_idx=0;" % ah_box())

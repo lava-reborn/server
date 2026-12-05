@@ -66,8 +66,7 @@ def prison_wording(text, cell):
 
 
 def warehouse_wording(text, cell):
-    if cell in DONGOLA_WAREHOUSES:
-        text = text.replace("Дележ добычи с 19:00 до 20:00", "Дележ добычи с 19:00 до 19:15")
+    text = text.replace("Дележ добычи с 19:00 до 20:00", "Дележ добычи с 19:00 до 19:15")
     low = WAREHOUSE_LEVELS[cell]
     high = 16 if cell in DONGOLA_WAREHOUSES else None if cell == (6183, 1976) else 12
     band = '%d+' % low if high is None else '%d–%d' % (low, high)
@@ -489,11 +488,11 @@ check("warehouse labels change only minimum-level wording and Dongola reward cut
        sorted(WAREHOUSE_LEVELS)))
 check("  ..and none of them names the bosses' hours any more",
       [(c, t) for c in WAREHOUSES for t in texts_at(out, *c) if "14:00" in t or "22:00" in t], [])
-check("  ..and Вади-Хальфа's three still share the box from 19:00 to 20:00, the window wh_box of"
+check("  ..and Вади-Хальфа's three share the box from 19:00 to 19:15, the window wh_box of"
       " data/schedule.json",
-      (say(HALFA_WAREHOUSES, "Дележ добычи с 19:00 до 20:00"),
+      (say(HALFA_WAREHOUSES, "Дележ добычи с 19:00 до 19:15"),
        WINDOWS["wh_box"]["daily"], WINDOWS["wh_box"]["minutes"]),
-      (one_each(HALFA_WAREHOUSES), ["19:00"], 60))
+      (one_each(HALFA_WAREHOUSES), ["19:00"], 15))
 
 check("Dongola's three boxes share only the first 15 minutes, matching Abu-Hamed",
       (say(sorted(DONGOLA_WAREHOUSES), "Дележ добычи с 19:00 до 19:15"),

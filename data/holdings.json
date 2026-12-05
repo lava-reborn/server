@@ -4,7 +4,7 @@
   "what": "Capturable sites: a boss whose kill hands the place to a clan, read by server/holdings.py (its docstring has the rules). One row a site; a city added later is a row here.",
   "min_level": "Capture minimum only: Halfa 8, Dongola 13, Abu 17. Entry has no lower bound; distribution remains available to the owning clan at any level.",
   "squad": "Two eligible contributors per clan during the encounter. Highest summed actual HP/SP damage wins; death/departure does not erase it. Membership is recorded per hit. Ties prefer earlier total.",
-  "box_hours": "Moscow time: Halfa 19:00-20:00 (wh_box); all three Dongola warehouses 19:00-19:15 (wh_box_dn, owner update 2026-12-03); Abu-Hamed Centre 19:00-19:15 (wh_box_ah). Ownership resets and masters arrive at 20:00.",
+  "box_hours": "Moscow time: all warehouses distribute from 19:00 to 19:15 (wh_box, wh_box_dn, wh_box_ah). Ownership resets and masters arrive at 20:00.",
   "box_tenure_hours": "DESIGNED: a member takes the box's row only after this many hours in the clan, so that nobody is invited at 19:00 to collect and put out at 19:59.",
   "box_one_per_account": "DESIGNED: one character of an account collects a site's row a day.",
   "holding": "Every warehouse becomes neutral daily at 20:00 Moscow, after its reward window and before the daily master. The old clan can capture again; same-cycle defence never renews ownership or resets the persistent site/day gold claim. Clan bases keep their weekly lease.",

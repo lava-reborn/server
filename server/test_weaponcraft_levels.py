@@ -33,7 +33,8 @@ class BlueprintLevels(unittest.TestCase):
                         self.assertEqual((row['level'], row['max_level']), (minimum, 20))
             for family in ('salvage', 'assembly'):
                 row = service(dict(name=city, band=band), dict(craft=dict(family=family)))
-                self.assertEqual((row['level'], row['max_level']), band)
+                self.assertEqual((row['level'], row['max_level']),
+                                 (16 if city == 'abu_hamed' else band[0], None))
 
     def test_published_recipes_match_builder_and_allow_exactly_plus_three(self):
         service = load_function(ROOT / 'data/build_weaponcraft.py', 'service')
@@ -48,7 +49,8 @@ class BlueprintLevels(unittest.TestCase):
                 if recipe['family'] == 'salvage':
                     # The bench still has its native weapon band; veterans may
                     # recycle a weaker caravan gun after learning Recycling.
-                    self.assertEqual((row['level'], row.get('max_level')), (0, None))
+                    self.assertEqual((row['level'], row.get('max_level')),
+                                     (16 if city == 'abu_hamed' else bands[city][0], None))
                     self.assertEqual(row.get('requires_spec'), ['recycling'])
                     self.assertEqual(len(recipe['levels']), 2)
                     self.assertLessEqual(*recipe['levels'])

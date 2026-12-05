@@ -48,7 +48,7 @@ class EventAccess(unittest.TestCase):
             self.assertIsNone(event_access.denied(self.store, 128, 20, now=at(20, 5)))
 
     def test_warehouse_entry_and_reward_windows_are_separate_from_capture_minimum(self):
-        for loc, minimum, cap, reward_end in ((111, 8, 12, 20), (113, 13, 16, 19.25)):
+        for loc, minimum, cap, reward_end in ((111, 8, 12, 19.25), (113, 13, 16, 19.25)):
             site = holdings.site_at(loc)
             self.assertEqual((site.min_level, site.max_level), (minimum, cap))
             self.assertIsNone(event_access.denied(self.store, loc, minimum - 1, now=at(20, 5)))

@@ -387,7 +387,7 @@ class OriginalWeaponBalance(unittest.TestCase):
         self.assertGreater(checked, 100)
 
     def test_specialisation_and_precision_reduce_scatter_without_hidden_damage_scaling(self):
-        for source in (25656, 25938, 25201, 25784, 24989, 25421):
+        for source in (25656, 25938, 25201, 25784, 24989, 25421, 25803, 25815, 25816):
             params = items.params_of(source)
             for mode, count in enumerate(params['fire_mods']):
                 if not count:
@@ -413,7 +413,7 @@ class OriginalWeaponBalance(unittest.TestCase):
                         self.assertEqual((enhanced.dmin, enhanced.dmax), (original.dmin, original.dmax))
 
     def test_intellect_and_real_ammunition_apply_exactly_once_per_projectile(self):
-        for source in (25656, 25938, 25201, 25784, 24989, 25421):
+        for source in (25656, 25938, 25201, 25784, 24989, 25421, 25803, 25815, 25816):
             params = items.params_of(source)
             for intellect in (5, 6, 12, 20):
                 ch = character(intellect=intellect)
@@ -453,7 +453,7 @@ class OriginalWeaponBalance(unittest.TestCase):
                 patch.object(combat, 'bodies_between', return_value=[]), \
                 patch.object(combat, 'flight', return_value=([], ('faMiss', {}))), \
                 patch.object(combat.holdings, 'defender_friendly', return_value=False):
-            for source in (25656, 25938, 25201, 25784, 24989, 25421):
+            for source in (25656, 25938, 25201, 25784, 24989, 25421, 25803, 25815, 25816):
                 params = items.params_of(source)
                 for mode, count in enumerate(params['fire_mods']):
                     if not count:
@@ -497,6 +497,40 @@ class OriginalWeaponBalance(unittest.TestCase):
                     stamina, stamina_damage=12, ordinary=True), normal)
                 self.assertEqual(battle_balance.split(shooter, target, 20, 1, True,
                     stamina, stamina_damage=12, ordinary=True), critical)
+
+    def test_all_m24_modifications_cannot_multiply_a_single_bullet_in_damage_routing(self):
+        sources = [25803, 25804] + [source for source, base, _effect in firearm_modifications()
+                                  if base in (25803, 25804)]
+        ch = character(intellect=20)
+        shooter = NS(is_player=True, character=lambda: ch)
+        target = NS(is_player=True, character=lambda: ch, armor=lambda: 800)
+        for source in sources:
+            params = items.params_of(source)
+            for mode, count in enumerate(params['fire_mods']):
+                if not count:
+                    continue
+                self.assertEqual(count, 1)
+                for ammo_id in params['comp_array']:
+                    weapon = prepared_weapon(source, mode, ch, items.params_of(ammo_id))
+                    self.assertEqual((weapon.sdmin, weapon.sdmax), (0, 0))
+                    for critical in (False, True):
+                        for stamina in (0, 1, 1000):
+                            h, s = battle_balance.split(shooter, target, weapon.dmax,
+                                weapon.piercing, critical, stamina, rifle=True, ordinary=True)
+                            h, s = combat.ammunition_damage(weapon, h, s, stamina,
+                                                             overflow_to_health=not critical)
+                            h, s = combat.final_damage(h, s, critical=critical)
+                            with self.subTest(source=source, mode=mode, ammo=ammo_id,
+                                              critical=critical, stamina=stamina):
+                                self.assertLessEqual(h, math.ceil(weapon.dmax * max(
+                                    weapon.hp_multiplier, weapon.sp_multiplier)))
+                                self.assertLessEqual(s, stamina)
+                                if critical:
+                                    self.assertLessEqual(s, h)
+        # A regular round, blueprint and INT=20: no armour/SP routing can
+        # turn this one projectile into the reported 2367 health damage.
+        weapon = prepared_weapon(25815, 0, ch, items.params_of(6107))
+        self.assertEqual((weapon.dmin, weapon.dmax, weapon.num_shots), (152, 407, 1))
 
     def test_optimal_distance_changes_critical_chance_not_the_base_damage_budget(self):
         ch = character()

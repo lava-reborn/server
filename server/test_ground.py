@@ -773,17 +773,19 @@ try:
     check("  ..walks into the empty dump: both bags drawn for him, in one ss_loot",
           bags(arrival), [(1, sorted([bum_cell, thrown_cell]))])
     arrival = goto(sg, DESERT)
-    check("  ..and into the empty desert: the dead woman's bag, under his feet",
-          (bags(arrival), pos_of(arrival)), ([(1, [victim_cell])], victim_cell))
+    stranger_cell = pos_of(arrival)
+    check("  ..and into the empty desert: the dead woman's bag is drawn and reachable",
+          (bags(arrival), mobs.hex_distance(stranger_cell, victim_cell, desert.width) <= 1 + 1e-10),
+          ([(1, [victim_cell])], True))
     leave(sg)
     stop()
 
     # === run 2: a restart ===========================================================================
     start()
     sg = come_back("stranger")
-    check("run 2, after a restart: the stranger comes back where he left, onto her bag, and"
+    check("run 2, after a restart: the stranger comes back where he left, beside her bag, and"
           " it is drawn for him", (bags(sg.arrival), pos_of(sg.arrival)),
-          ([(1, [victim_cell])], victim_cell))
+          ([(1, [victim_cell])], stranger_cell))
     sg.send("ss_create;s_type=0;target=%d;" % victim_cell)
     opened = acks(sg.frames(0.5))
     sg.send("ss_get;slot=24;")

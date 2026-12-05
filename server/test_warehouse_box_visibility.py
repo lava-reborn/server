@@ -117,11 +117,10 @@ class WarehouseBoxVisibility(unittest.TestCase):
             with self.subTest(site=site.key):
                 self.own(site)
                 room, rc = self.room(site)
-                short = site.key.startswith(('wh_dn_', 'wh_ah_'))
                 for h, m, sec, expected in (
                         (18, 59, 59, 0), (19, 0, 0, 1), (19, 14, 59, 1),
-                        (19, 15, 0, 0 if short else 1),
-                        (19, 59, 59, 0 if short else 1), (20, 0, 0, 0)):
+                        (19, 15, 0, 0),
+                        (19, 59, 59, 0), (20, 0, 0, 0)):
                     self.clock = datetime(2026, 12, 3, h, m, sec, tzinfo=bosses.ZONE).timestamp()
                     events.keep(rc)
                     self.assertEqual(len(self.boxes(room, site)), expected, (site.key, h, m, sec))

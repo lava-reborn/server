@@ -3402,6 +3402,11 @@ def injected(training=None):
     for name, params, body in trophy['globals']:
         a.var('_global').push(name).function(params, body).op('setmember')
     wraps += trophy['wraps']
+    from combat_report_client import patches as report_patches
+    reports = report_patches(Asm, UNDEF)
+    for name, params, body in reports['globals']:
+        a.var('_global').push(name).function(params, body).op('setmember')
+    wraps += reports['wraps']
     a.push(0).var('_global').push('__lcInstallTimeout').op('callmethod').op('pop')
     from chat_render import patches as chat_render_patches
     wraps += chat_render_patches(Asm, UNDEF)['wraps']

@@ -448,10 +448,10 @@ def fam(name):
 ups = fam("upgrade")
 check("Абу-Хамед's rows: repeatable services with item-level minus three for blueprints, every"
       " family, loaded (quests.get)",
-      (sorted({(r["repeatable"], r["service"], r["level"], r.get("max_level", 0)) for r in AH_ROWS}),
+      (sorted({(r["repeatable"], r["service"], r["level"], r.get("max_level")) for r in AH_ROWS},key=repr),
        sorted({r["craft"]["family"] for r in AH_ROWS}),
        [r["type"] for r in AH_ROWS if quests.get(r["type"]) is None]),
-      ([(1, True, 0, 0)] + [(1, True, n, 20) for n in range(14, 18)], ["assembly", "decode", "knife", "salvage", "upgrade"], []))
+      (sorted([(1, True, 16, None)] + [(1, True, n, 20) for n in range(14, 18)],key=repr), ["assembly", "decode", "knife", "salvage", "upgrade"], []))
 check("the masters stand where the labels put them: (A) in the masters' camp 131, (G) in the"
       " living quarter 127",
       ({t: t in standing(MASTERS_CAMP) for t in (755, 758, 759, 4583, 4584)},
