@@ -67,7 +67,7 @@ class WarehouseBoxVisibility(unittest.TestCase):
         sess = server.Session(writer, 'warehouse-box')
         sess.char_id, sess.char = self.cid, progression.Character.load(self.store, self.cid)
         for skill in sess.char.skill:
-            skill[0] = 20
+            skill[0] = self.site.min_level
         sess.char.recalc()
         sess.char.save(self.store)
         sess.active, sess.account = self.store.character(self.cid), {'id': self.aid}

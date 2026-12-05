@@ -35,6 +35,18 @@ class PacketLog(unittest.TestCase):
         with patch.object(packetlog.log, 'isEnabledFor', return_value=False):
             packetlog.outgoing('anything', {}, object())
 
+    def test_important_log_flushes_the_packets_that_preceded_it(self):
+        async def scenario():
+            stream=io.StringIO()
+            sink=logging.StreamHandler(stream)
+            batch=packetlog.BatchStream(sink)
+            sink.addFilter(packetlog.FlushBefore(batch))
+            batch.handle(logging.LogRecord(packetlog.log.name,logging.INFO,'',0,'packet',(),None))
+            sink.handle(logging.LogRecord('lava',logging.INFO,'',0,'financial audit',(),None))
+            self.assertEqual(stream.getvalue().splitlines(),['packet','financial audit'])
+            batch.close()
+        asyncio.run(scenario())
+
     def test_login_digest_is_hidden_without_changing_original_params(self):
         params = dict(hash='never-log-this', name='Admin')
         with self.assertLogs(packetlog.log, logging.INFO) as captured:
@@ -42,6 +54,20 @@ class PacketLog(unittest.TestCase):
         self.assertNotIn('never-log-this', captured.output[0])
         self.assertIn('Admin', captured.output[0])
         self.assertEqual(params['hash'], 'never-log-this')
+
+    def test_malformed_login_hides_payload_and_exception_value_but_keeps_stack(self):
+        credential = 'secret-in-parser-error'
+        try:
+            int(credential)
+        except ValueError as exc:
+            with self.assertLogs('lava', logging.ERROR) as captured:
+                packetlog.malformed(b'login;hash=payload-secret;', exc)
+        text='\n'.join(captured.output)
+        self.assertNotIn('secret-in-parser-error', text)
+        self.assertNotIn('payload-secret', text)
+        self.assertIn('command=login', text)
+        self.assertIn('parser=ValueError', text)
+        self.assertIn('Traceback', text)
 
 
 if __name__ == '__main__':

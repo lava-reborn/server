@@ -94,6 +94,12 @@ def active(store, loc_id, *, rooms=None, room=None, now=None):
 
 
 def denied(store, loc_id, level, **context):
+    configured_policy = configured(loc_id)
+    # Most AI candidates are eligible. Their presence cannot depend on the
+    # clock, ownership or loot checkpoints: avoid those reads per mob/target.
+    if (configured_policy is None or configured_policy.max_level is None
+            or level <= configured_policy.max_level):
+        return None
     policy = active(store, loc_id, **context)
     return (policy if policy is not None and policy.max_level is not None
             and level > policy.max_level else None)
@@ -105,7 +111,7 @@ def message(policy):
 
 def evict(rc):
     room = rc.room
-    if getattr(room, 'key', room.loc.id) != room.loc.id:
+    if not room.players or getattr(room, 'key', room.loc.id) != room.loc.id:
         return
     policy = active(rc.store, room.loc.id, room=room)
     if policy is None or policy.max_level is None:
@@ -118,7 +124,7 @@ def evict(rc):
 def protect_rewards(rc, mob, seconds):
     """Commit the access deadline before loot can become visible on the ground."""
     policy = configured(rc.room.loc.id)
-    if (policy is None or policy.kind == 'base' or mob.type_id not in policy.bosses
+    if (policy is None or policy.kind == 'base' or getattr(mob, 'type_id', None) not in policy.bosses
             or getattr(rc.room, 'key', rc.room.loc.id) != rc.room.loc.id):
         return
     rc.store.protect_event_rewards(policy.anchor, bosses.clock() + seconds)

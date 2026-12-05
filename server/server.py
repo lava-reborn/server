@@ -1446,7 +1446,7 @@ class Session:
                         PARTIES.online(old)
                         CLANS.online(old)
                         broadcast_online_count()
-                        if not old.on_map and old.enforce_base_capture_entry():
+                        if not old.on_map and old.enforce_event_entry():
                             return
                         if old.on_map:
                             old.resume_loading = False
@@ -1597,7 +1597,7 @@ class Session:
         self.enter_location()
 
     # --- world -----------------------------------------------------------
-    def enforce_base_capture_entry(self):
+    def enforce_event_entry(self):
         if not self.char_id or self.loc is None:
             return False
         import event_access
@@ -1606,10 +1606,6 @@ class Session:
             return False
         self.leave_restricted_event(policy)
         return True
-
-    def leave_base_capture(self):
-        import event_access
-        self.leave_restricted_event(event_access.configured(self.loc.id))
 
     def leave_restricted_event(self, policy):
         """Forced map return cancels room-owned work before exposing the map."""
@@ -1660,7 +1656,7 @@ class Session:
         # "online" to the roster holders. Also once a session.
         if not self.closed:
             CLANS.online(self)
-        if self.enforce_base_capture_entry():
+        if self.enforce_event_entry():
             return
         # Check the linked range once per selected character, not per move/map.
         if not self.closed and self.training_resume_char != self.char_id:
@@ -1749,7 +1745,7 @@ class Session:
         the failure path only.
         """
         self._quest_status_snapshot = None
-        if not self.on_map and self.enforce_base_capture_entry():
+        if not self.on_map and self.enforce_event_entry():
             return
         if self.on_map and getattr(self, 'eden_sentence', None):
             self.send('cmdAck', res=RES_NO_WAY)
@@ -1847,7 +1843,7 @@ class Session:
         # or went while nobody stood here arrives or leaves now, before the
         # snapshot shows the newcomer who is in (combat.RoomCombat.keep_hours).
         self.combat.rc.keep_hours()
-        if self.enforce_base_capture_entry():
+        if self.enforce_event_entry():
             return
         self.room.enter(self)
         self.combat.entered()
@@ -2922,8 +2918,6 @@ class Session:
         self.stop_chase()
         self.cancel_travel()
         self.arrive(ox, oy)
-        self.say("Вы настигли %s." % other.nick)
-        other.say("%s настиг вас." % self.nick)
         # The pursuer goes in first, so the cell is resolved from the
         # position that was just confirmed to both clients.
         if not self.enter_cell(oriented=False):
@@ -2950,6 +2944,8 @@ class Session:
             if ((not other.closed or other.linger is not None) and not self.on_map
                     and not other.on_map and self.loc.id == other.loc.id):
                 combat.prepare_interception(self.combat, other.combat)
+                self.say("Вы настигли %s." % other.nick)
+                other.say("%s настиг вас." % self.nick)
 
     def stop_chase(self):
         if self.chase_timer is not None:
@@ -5730,8 +5726,9 @@ async def handle_client(reader, writer):
                     continue
                 try:
                     name, params = decode(raw)
-                except Exception:
-                    log.exception("  bad frame %r", raw[:200])
+                except Exception as exc:
+                    import packetlog
+                    packetlog.malformed(raw, exc)
                     # One answer to every command the client waits on, even
                     # one that cannot be read (a modified client's
                     # «c_ga;gold=nan;»): its name says whether it waits,

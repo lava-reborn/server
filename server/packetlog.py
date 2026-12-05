@@ -6,9 +6,23 @@ Financial/error loggers retain their existing synchronous handlers.
 """
 import asyncio
 import logging
+import re
 
 log = logging.getLogger('lava.traffic')
 SECRET_KEYS = frozenset(('hash', 'password', 'passwd', 'credential', 'token', 'secret'))
+COMMAND = re.compile(rb'^([A-Za-z_][A-Za-z_0-9]{0,31});')
+
+
+class MalformedFrame(ValueError):
+    """Sanitized parser error; its traceback keeps source positions, not values."""
+
+
+def malformed(raw, error):
+    command = COMMAND.match(raw[:64])
+    name = command[1].decode('ascii') if command else '<unknown>'
+    logging.getLogger('lava').error(
+        '  bad frame command=%s bytes=%s parser=%s', name, len(raw), type(error).__name__,
+        exc_info=(MalformedFrame, MalformedFrame(type(error).__name__), error.__traceback__))
 
 
 def redact(params):
@@ -46,7 +60,8 @@ class BatchStream(logging.Handler):
             return
         try:
             line = self.sink.format(record) + self.sink.terminator
-            if self.pending and self.chars + len(line) > self.max_chars:
+            if self.pending and (len(self.pending) >= self.max_records
+                                 or self.chars + len(line) > self.max_chars):
                 self.flush()
             self.pending.append(line)
             self.chars += len(line)
@@ -88,10 +103,32 @@ class BatchStream(logging.Handler):
             super().close()
 
 
+class FlushBefore(logging.Filter):
+    """Keep administrative/financial messages after the packets that caused them."""
+    def __init__(self, batch):
+        super().__init__()
+        self.batch = batch
+
+    def filter(self, record):
+        if record.name != log.name:
+            try:
+                self.batch.flush()
+            except OSError:
+                # The ordinary StreamHandler reports its own sink failure;
+                # a diagnostic filter must never abort a game command.
+                pass
+        return True
+
+
 def configure():
     """Called once after ordinary startup logging has installed its sinks."""
     if log.handlers:
         return
     for handler in logging.getLogger().handlers:
-        log.addHandler(BatchStream(handler) if type(handler) is logging.StreamHandler else handler)
+        if type(handler) is logging.StreamHandler:
+            batch = BatchStream(handler)
+            handler.addFilter(FlushBefore(batch))
+            log.addHandler(batch)
+        else:
+            log.addHandler(handler)
     log.propagate = not bool(log.handlers)

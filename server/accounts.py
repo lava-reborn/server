@@ -2529,10 +2529,14 @@ class Store:
         if cache is None:
             cache = self._event_reward_deadlines = {}
         loc_id = int(loc_id)
-        if loc_id not in cache:
+        transactional = bool(getattr(self.db, '_atomic_depth', 0))
+        if transactional or loc_id not in cache:
             row = self.db.execute('SELECT protected_until FROM event_reward_protection WHERE loc_id = ?',
                                   (loc_id,)).fetchone()
-            cache[loc_id] = float(row['protected_until']) if row is not None else 0
+            deadline = float(row['protected_until']) if row is not None else 0
+            if transactional:
+                return deadline
+            cache[loc_id] = deadline
         return cache[loc_id]
 
     def protect_event_rewards(self, loc_id, until):
@@ -2545,7 +2549,9 @@ class Store:
             (loc_id, until))
         self.db.commit()
         self._event_reward_deadlines = getattr(self, '_event_reward_deadlines', {})
-        self._event_reward_deadlines[loc_id] = max(until, self._event_reward_deadlines.get(loc_id, 0))
+        # A caller's atomic loot transaction may still roll back. Never
+        # publish its uncommitted deadline into the process read cache.
+        self._event_reward_deadlines.pop(loc_id, None)
 
     def holding_battle(self, site):
         row = self.db.execute('SELECT slot, state_json FROM holding_battles WHERE site = ?',

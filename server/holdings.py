@@ -770,6 +770,8 @@ def snapshot(rc, mob, killer):
     and his clan -- read now, so that a member who leaves his clan before
     the corpse fades still counts for the one he fought for; and the
     killer's character and clan."""
+    if getattr(rc.room, 'key', rc.room.loc.id) != rc.room.loc.id:
+        return None
     s = site_for(rc.room.loc.id, mob.type_id)
     if s is None:
         return None
@@ -867,6 +869,11 @@ def _battle_state(mob, settled=False):
             'total': getattr(mob, 'capture_total', 0),
             'sequence': getattr(mob, 'capture_sequence', 0),
             'contributions': getattr(mob, 'capture_contributions', {}),
+            'loot_level': getattr(mob, 'loot_level', 0),
+            'xp': [[owner, row[:4], [[skill, spec, *values]
+                                     for (skill, spec), values in row[4].items()], row[5]]
+                   for owner, row in getattr(mob, 'xp_ledger', {}).items()
+                   if type(owner) is int and len(row) >= 6],
             'settled': settled}
 
 
@@ -885,6 +892,10 @@ def restore_battle(rc, mob, slot):
         mob.capture_total = state['total']
         mob.capture_sequence = state['sequence']
         mob.capture_contributions = state['contributions']
+        mob.loot_level = state.get('loot_level', 0)
+        mob.xp_ledger = {owner: prefix + [{(skill, spec): [harm, reward]
+                                         for skill, spec, harm, reward in buckets}, credited]
+                         for owner, prefix, buckets, credited in state.get('xp', ())}
         mob.capture_harm = {}
         for row in mob.capture_contributions.values():
             mob.capture_harm[row['char']] = mob.capture_harm.get(row['char'], 0) + row['harm']
@@ -904,7 +915,8 @@ def record_contribution(fighter, mob, dealt):
     """One paid action, not one bullet: persist pool and clan ledger together."""
     rc = fighter.rc
     s = site_at(rc.room.loc.id) if rc is not None else None
-    if s is None or s.kind != 'warehouse' or getattr(mob, 'type_id', None) != s.boss:
+    if (s is None or s.kind != 'warehouse' or getattr(mob, 'type_id', None) != s.boss
+            or getattr(rc.room, 'key', rc.room.loc.id) != rc.room.loc.id):
         return
     if not hasattr(mob, 'capture_contributions'):
         mob.capture_contributions, mob.capture_total, mob.capture_sequence = {}, 0, 0

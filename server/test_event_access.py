@@ -41,6 +41,12 @@ class EventAccess(unittest.TestCase):
                 self.assertEqual(blocked is not None, level > cap)
             self.assertIsNone(event_access.denied(self.store, loc, 20, now=at(21, 1)))
 
+    def test_eligible_ai_candidates_do_not_query_clock_or_storage(self):
+        with patch.object(event_access, 'active', side_effect=AssertionError('unnecessary policy read')):
+            self.assertIsNone(event_access.denied(self.store, 80, 5))
+            self.assertIsNone(event_access.denied(self.store, 111, 12))
+            self.assertIsNone(event_access.denied(self.store, 128, 20))
+
     def test_warehouse_entry_and_reward_windows_are_separate_from_capture_minimum(self):
         for loc, minimum, cap, reward_end in ((111, 8, 12, 20), (113, 13, 16, 19.25)):
             site = holdings.site_at(loc)
@@ -95,6 +101,14 @@ class EventAccess(unittest.TestCase):
         self.assertEqual(restored.capture_contributions, mob.capture_contributions)
         holdings.restore_battle(rc, restored, at(20) + 86400)
         self.assertEqual(restored.capture_contributions, {})
+
+    def test_private_copy_cannot_record_a_real_warehouse_capture(self):
+        rc = NS(store=self.store, room=NS(loc=world.location(111), key=(111, 99)))
+        mob = NS(type_id=7448, slot=at(20))
+        player = NS(rc=rc, sess=NS(char_id=1), dead=False, level=8)
+        holdings.record_contribution(player, mob, 100)
+        self.assertIsNone(self.store.holding_battle('wh_sever'))
+        self.assertIsNone(holdings.snapshot(rc, mob, player))
 
     def test_equal_totals_use_earlier_total_and_require_two_distinct_characters(self):
         rows = [dict(char=c, clan=k, clan_name=str(k), harm=h, order=n)

@@ -518,7 +518,7 @@ def env_for(tag, **extra):
 
 
 FRAMES = ["hello;minor=2;major=0;", "zz_nope;", "zz_bad;a=@unterminated"]
-BAD_END = "ValueError: substring not found"
+BAD_END = "packetlog.MalformedFrame: ValueError"
 
 
 def play(tag, **extra):
@@ -562,7 +562,7 @@ check("game: whole records, nothing before the first, no stamped continuation",
 warn = [r for r in recs if r["msg"] == "  ??    unimplemented command 'zz_nope'"]
 check("game: the warning, one line", [(r["level"], r["name"], r["more"]) for r in warn],
       [("WARNING", "lava", [])])
-bad = [r for r in recs if r["msg"].startswith("  bad frame b'zz_bad;")]
+bad = [r for r in recs if r["msg"].startswith("  bad frame command=zz_bad ")]
 check("game: a warning given at import is in the file",
       [(r["level"], r["name"], r["more"]) for r in recs if r["msg"] == NO_ZONE],
       [("WARNING", "lava", [])])
@@ -695,7 +695,7 @@ def flood_kind(template, first):
 
 for what, template, first, sent in (
         ("unknown commands", "  ??    unimplemented command %r", "  ??    unimplemented command", FLOOD + 1),
-        ("bad frames", "  bad frame %r", "  bad frame b'zz_bad", BAD)):
+        ("bad frames", "  bad frame command=%s bytes=%s parser=%s", "  bad frame command=zz_bad ", BAD)):
     written, notes, counted = flood_kind(template, first)
     # One minute as a rule; a runner slow enough to cross into a second
     # one has a second twenty, a second note and a second count.

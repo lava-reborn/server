@@ -1819,7 +1819,8 @@ class Fighter:
     def reject_event_action(self, rc):
         """Deferred work cannot run between an event boundary and its next tick."""
         import event_access
-        if rc is None or event_access.configured(getattr(rc.room.loc, 'id', None)) is None:
+        loc = getattr(rc.room, 'loc', None) if rc is not None else None
+        if loc is None or event_access.configured(getattr(loc, 'id', None)) is None:
             return False
         policy = event_access.denied(rc.store, rc.room.loc.id, self.level, room=rc.room)
         if policy is None:
@@ -2573,12 +2574,14 @@ class Fighter:
         char_id = getattr(self.sess, "char_id", None)
         if harm is not None and char_id:
             harm[int(char_id)] = harm.get(int(char_id), 0) + dealt
-        try:
-            holdings.record_contribution(self, target, dealt)
-        except Exception:
-            # Damage has already landed. Do not strand a lethal hit before
-            # kill(); its atomic settlement retries the complete ledger.
-            log.exception('Warehouse contribution checkpoint failed for mob %s', target.eid)
+        if getattr(target, 'type_id', None) in bosses.WAREHOUSE_MASTERS:
+            try:
+                holdings.record_contribution(self, target, dealt)
+            except Exception:
+                # Damage has already landed. Do not strand a lethal hit before
+                # kill(); its atomic settlement retries the complete ledger.
+                log.exception('Warehouse contribution checkpoint failed for mob %s',
+                              getattr(target, 'eid', target.type_id))
 
     def xp_reward(self, skill, share, target):
         """Value at the damaging action, before any fractional rounding."""
@@ -3591,10 +3594,11 @@ class RoomCombat:
             mob.regen_at = now() + REGEN_PERIOD
 
     def mob_recover(self, mob):
-        """Home after a chase: camp bosses keep damage; other mobs recover.
-        Whole, it forgets the harm of the fight it left (Mob.capture_harm):
-        a warehouse's boss is taken by the harm done since it was last whole
-        (holdings.py), never by harm banked over heal after heal."""
+        """Scheduled bosses retain damage; ordinary mobs recover at home.
+
+        Warehouse pools and capture credit belong to one daily encounter.
+        They reset on its next spawn, never on a participant's departure.
+        """
         mob.homing = False
         if (bosses.uses_camp_recovery(self.room.loc.id, mob.type_id)
                 or holdings.keep_battle_damage(self, mob)):
@@ -4033,7 +4037,7 @@ class RoomCombat:
                           mob.eid, self.room.loc.title)
         # A warehouse's boss (holdings.py): who brought it down and for which
         # clan, as they stand now; the holding is settled when the corpse
-        # fades (corpse_gone). A failed base settlement keeps its snapshot
+        # fades (corpse_gone). A failed capture settlement keeps its snapshot
         # for one retry there; an unreadable snapshot never blocks the kill.
         mob.capture = None
         try:

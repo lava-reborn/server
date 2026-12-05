@@ -197,6 +197,7 @@ def __trVirtualList(owner):
         i = i + 1
     owner.__trRows = rows
     owner.__trCards = []
+    owner.__trSerial = 0
     _global.__trIndex(owner)
     pane = owner.trophyListPan
     pane.removeEventListener("position", owner, _global.__trViewportScroll)
@@ -276,8 +277,11 @@ def __trViewport(owner):
         row = rows[i]
         card = row.trophy_mc
         if not card:
-            owner.n = Math.floor(i / 3)
-            owner.m = i % 3
+            # Native addTrophy names clips from n/m. View positions change
+            # after filtering/sorting; never reuse an existing clip's path.
+            owner.n = owner.__trSerial
+            owner.m = 0
+            owner.__trSerial = owner.__trSerial + 1
             card = owner.addTrophy(row.item)
             row.trophy_mc = card
             keep.push(row)

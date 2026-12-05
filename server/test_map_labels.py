@@ -32,8 +32,10 @@ with open(os.path.join(os.path.dirname(HERE),'data','map_labels.json'),encoding=
     _WITHDRAWN = [r for r in _ROWS if 'withdrawn_coastal_location' in r]
 DONGOLA_COMPATIBILITY = {(r['x'],r['y'],r['was']) for r in _ROWS
                          if r.get('dongola_reward_compatibility')}
+EVENT_COMPATIBILITY = {(r['x'],r['y'],r['was']) for r in _ROWS
+                       if r.get('event_access_compatibility')}
 COAST_COMPATIBILITY = {(r['x'],r['y'],r['was']) for r in _WITHDRAWN}
-COMPATIBILITY |= COAST_COMPATIBILITY | DONGOLA_COMPATIBILITY
+COMPATIBILITY |= COAST_COMPATIBILITY | DONGOLA_COMPATIBILITY | EVENT_COMPATIBILITY
 check("the six Eden compatibility rules hide only exact obsolete overlay rows",
       {(x, y, was) for x, y, was, new in edits
        if was is not None and was.startswith('Плантация Эдем<br>Сортировщик') and new is None},
@@ -479,7 +481,7 @@ check("warehouse labels change only minimum-level wording and Dongola reward cut
       ({c: texts_at(out, *c) for c in WAREHOUSES},
        sorted((e["x"], e["y"]) for e in LABELS
               if (e["x"], e["y"]) in WAREHOUSES
-              and not e.get("dongola_reward_compatibility"))),
+              and not e.get("dongola_reward_compatibility") and not e.get('event_access_compatibility'))),
       ({c: [warehouse_wording(t, c) for t in texts_at(raw, *c)] for c in WAREHOUSES},
        sorted(WAREHOUSE_LEVELS)))
 check("  ..and none of them names the bosses' hours any more",
@@ -500,7 +502,7 @@ check("Dongola's three boxes share only the first 15 minutes, matching Abu-Hamed
 prior_dongola = out
 for cell in sorted(DONGOLA_WAREHOUSES):
     current = texts_at(out, *cell)[0]
-    prior = current.replace("Дележ добычи с 19:00 до 19:15", "Дележ добычи с 19:00 до 20:00")
+    prior = next(was for x, y, was in DONGOLA_COMPATIBILITY if (x, y) == cell)
     prior_dongola = prior_dongola.replace(M.escape(current).encode(), M.escape(prior).encode(), 1)
 check("previously patched Dongola labels update in place without duplicate rows",
       (M.apply(prior_dongola), {(x, y) for x, y, _ in DONGOLA_COMPATIBILITY}),
@@ -536,8 +538,9 @@ check("other timed names are the retained original places plus the three restore
       sorted(set(ORIGINAL) | set(PRISONS) | {(5926, 2068), (6083, 1957), (6041, 1764)}))
 check("  ..warehouse bytes change only agreed levels and Dongola reward cutoff",
       [rows_bytes(out, c) for c in WAREHOUSES],
-      [[warehouse_wording(r.decode('utf-8'), c).encode('utf-8')
-        for r in rows_bytes(raw, c)] for c in WAREHOUSES])
+      [[row.replace(M.escape(text).encode('utf-8'),
+                    M.escape(warehouse_wording(text,c)).encode('utf-8'),1)
+        for row,text in zip(rows_bytes(raw,c),texts_at(raw,*c))] for c in WAREHOUSES])
 check("  ..each byte for byte as the file has it, «Лагерь Большого Мвамбы» too, each under its name",
       [(rows_bytes(out, c), all(t.startswith(ORIGINAL.get(c, "Лагерь Большого Мвамбы"))
                                 for t in texts_at(out, *c))) for c in sorted(ORIGINAL) + [MWAMBA]],
