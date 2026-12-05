@@ -527,7 +527,10 @@ class Caravans:
             # teleport onto another actor that may now occupy its old home.
             mob.home = slot['cell'] if slot['camel'] else slot['home']
             mob.cell = slot['cell']
-            mob.hp, mob.sp, mob.ap = slot['hp'], slot['sp'], slot['ap']
+            # Saved encounters may predate a lower stamina maximum. Clamp
+            # without refilling damage already taken or changing health.
+            stamina = min(slot['sp'], mob.sp_max) if slot['camel'] else slot['sp']
+            mob.hp, mob.sp, mob.ap = slot['hp'], stamina, slot['ap']
             mob.loot_level = slot.get('loot_level', 0)
 
     def _live_state(self, row, combat, *, strict=False, levels_only=False):
