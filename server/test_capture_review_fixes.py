@@ -46,6 +46,8 @@ class CaptureReviewFixes(unittest.TestCase):
     def test_ineligible_finisher_cannot_use_another_complete_squad_at_any_site(self):
         ids = self.members()
         for site in holdings.sites().values():
+            if site.kind != "base":
+                continue
             squad = holdings.BASE_SQUAD if site.kind == 'base' else holdings.table().squad
             for case in ('low', 'dead', 'away', 'no_damage', 'untracked'):
                 with self.subTest(site=site.key, case=case):
@@ -80,6 +82,8 @@ class CaptureReviewFixes(unittest.TestCase):
 
     def test_actual_ally_finisher_is_checked_while_ownership_credits_its_owner(self):
         for site in holdings.sites().values():
+            if site.kind != "base":
+                continue
             with self.subTest(site=site.key):
                 owner = self.seats([self.cid], site.min_level)[0]
                 owner.inv = NS(store=self.store)

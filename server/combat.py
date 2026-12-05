@@ -1204,7 +1204,12 @@ class Fighter:
         return progression.armor_class(self.character(), worn, active.bonus['armor'] if active else 0)
 
     def present(self, rc):
-        return not self.dead and not self.preparing() and self.sess in rc.room.players
+        if self.dead or self.preparing() or self.sess not in rc.room.players:
+            return False
+        import event_access
+        if event_access.configured(getattr(rc.room.loc, 'id', None)) is None:
+            return True
+        return event_access.denied(rc.store, rc.room.loc.id, self.level, room=rc.room) is None
 
     def preparing(self):
         grace = getattr(self, "interception", None)
@@ -1811,6 +1816,18 @@ class Fighter:
         """
         return battle_balance.weapon(weapon, self.character(), row, ammo)
 
+    def reject_event_action(self, rc):
+        """Deferred work cannot run between an event boundary and its next tick."""
+        import event_access
+        if rc is None or event_access.configured(getattr(rc.room.loc, 'id', None)) is None:
+            return False
+        policy = event_access.denied(rc.store, rc.room.loc.id, self.level, room=rc.room)
+        if policy is None:
+            return False
+        Fighter.action_cancelled(self, stop_aim=True)
+        self.sess.leave_restricted_event(policy)
+        return True
+
     def prepare_melee(self, bounds, row):
         """Pure integer damage bounds, before accepting a swing; row=None for fists.
 
@@ -2010,6 +2027,8 @@ class Fighter:
         rc = self.rc
         if rc is None or self.dead:
             return
+        if Fighter.reject_event_action(self, rc):
+            return
         aimed_for = max(0, now() - began) if began is not None else 0
         if palm_cycle is not None and not eden_harvest.same_cycle(rc, target, palm_cycle):
             Fighter.action_cancelled(self, stop_aim=True)
@@ -2198,6 +2217,8 @@ class Fighter:
         self.strike = None
         rc = self.rc
         if rc is None or self.dead:
+            return
+        if Fighter.reject_event_action(self, rc):
             return
         if palm_cycle is not None and not eden_harvest.same_cycle(rc, target, palm_cycle):
             Fighter.action_cancelled(self, stop_aim=True)
@@ -2393,6 +2414,8 @@ class Fighter:
 
     def heal_now(self, uniq, target, peace_damage=None, ap_cost=0):
         self.healing = None
+        if Fighter.reject_event_action(self, self.rc):
+            return
         row = self.store.item(uniq)
         if (row is None or row['char_id'] != self.sess.char_id or self.dead
                 or row['root'] != items.HEAL or row['use_count'] <= 0
@@ -2550,6 +2573,12 @@ class Fighter:
         char_id = getattr(self.sess, "char_id", None)
         if harm is not None and char_id:
             harm[int(char_id)] = harm.get(int(char_id), 0) + dealt
+        try:
+            holdings.record_contribution(self, target, dealt)
+        except Exception:
+            # Damage has already landed. Do not strand a lethal hit before
+            # kill(); its atomic settlement retries the complete ledger.
+            log.exception('Warehouse contribution checkpoint failed for mob %s', target.eid)
 
     def xp_reward(self, skill, share, target):
         """Value at the damaging action, before any fractional rounding."""
@@ -3342,6 +3371,8 @@ class RoomCombat:
         """Camp bosses recover by elapsed quiet minutes, even while a room sleeps."""
         if eden_harvest.is_palm(self.room.loc, mob):
             return
+        if holdings.keep_battle_damage(self, mob):
+            return
         import camel_spit
         if not mob.alive or mob.target is not None or camel_spit.engaged(self, mob):
             return
@@ -3565,7 +3596,8 @@ class RoomCombat:
         a warehouse's boss is taken by the harm done since it was last whole
         (holdings.py), never by harm banked over heal after heal."""
         mob.homing = False
-        if bosses.uses_camp_recovery(self.room.loc.id, mob.type_id):
+        if (bosses.uses_camp_recovery(self.room.loc.id, mob.type_id)
+                or holdings.keep_battle_damage(self, mob)):
             return
         if mob.hp < mob.hp_max or mob.sp < mob.sp_max:
             mob.hp, mob.sp = mob.hp_max, mob.sp_max
@@ -3976,6 +4008,11 @@ class RoomCombat:
         mob._corpse_retry_delay = 1.0
         mob._corpse_timer = asyncio.get_running_loop().call_later(
             pace.paced(CORPSE_DELAY), self.corpse_gone, mob, witnesses, ticket)
+        try:
+            import event_access
+            event_access.protect_rewards(self, mob, LOOT_LIFETIME + CORPSE_DELAY)
+        except Exception:
+            log.exception('Event reward protection could not be stored for mob %s', mob.eid)
         if killer is not None and killer.is_player:
             try:
                 production.mined_by(killer, mob)
@@ -4011,11 +4048,10 @@ class RoomCombat:
                         mob.base_respawn_at = deadline
             mob.capture = holdings.snapshot(self, mob, killer)
             base = holdings.base_for(self.room.loc.id, mob.type_id)
-            if base is not None:
-                if mob.capture is None:
-                    holdings.base_capture_unavailable(self, base)
-                else:
-                    holdings.settle(self, mob)
+            if mob.capture is not None:
+                holdings.settle(self, mob)
+            elif base is not None:
+                holdings.base_capture_unavailable(self, base)
         except Exception:
             log.exception("  !!    mob %d (%s) killed in %s: capture not recorded",
                           mob.eid, mob.stats.name, self.room.loc.title)
@@ -4181,6 +4217,9 @@ class RoomCombat:
                 with storage.atomic(self.store.db):
                     eligible = (manager is None or manager.checkpoint(self, mob))
                     eligible = eligible and transmutation.checkpoint(self, mob)
+                    if eligible:
+                        import event_access
+                        event_access.protect_rewards(self, mob, LOOT_LIFETIME + CORPSE_DELAY)
                     loot = self.drop_loot(mob) if eligible else []
                     until = {r['uniq']: time.time() + LOOT_LIFETIME for r in loot}
                     if loot:
@@ -4623,7 +4662,8 @@ class RoomCombat:
             elif due is not None:
                 if due != mob.slot:
                     guard = holdings.guard_site(self.room.loc.id, mob.type_id)
-                    if mob.slot is not None and (base is not None or guard is not None and guard.kind == 'base'):
+                    site = holdings.site_for(self.room.loc.id, mob.type_id)
+                    if mob.slot is not None and (site is not None or guard is not None and guard.kind == 'base'):
                         # A new battle must not inherit a previous-slot
                         # defender kept wounded/in combat across the reset.
                         if mob.aim is not None:
@@ -4642,6 +4682,7 @@ class RoomCombat:
                 # Standing here in a window counts as having come for it,
                 # whether it arrived just now or the room was made in it.
                 mob.slot, mob.leaving = due, False
+                holdings.restore_battle(self, mob, due)
             elif mob.target is None and mob.aim is None:
                 self.boss_leaves(mob)
             else:
@@ -4653,6 +4694,7 @@ class RoomCombat:
         mob.slot, mob.away = due, False
         mob.base_respawn_at = None
         self.respawn(mob)
+        holdings.restore_battle(self, mob, due)
         log.info("  ..    boss %d (%s) arrives in %s",
                  mob.eid, mob.stats.name, self.room.loc.title)
         self.escort_back()

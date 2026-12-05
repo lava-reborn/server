@@ -634,11 +634,13 @@ class Session:
             params = self.fee_gate(params)
             params = self.skill_gate(params)
         data = frame(_cmd[0], **params)
-        log.info("  S->C  %s", data[:-1].decode("utf-8", "replace"))
+        import packetlog
+        packetlog.outgoing(_cmd[0], params, data)
         self.writer.write(data)
 
     def handle(self, cmd, params):
-        log.info("  C->S  %s %s", cmd, params)
+        import packetlog
+        packetlog.incoming(cmd, params)
         # A closed session acts on nothing. Its socket can still hold frames
         # that arrived before the close -- the same character logging in on
         # a new socket closes this one from inside another handler -- and
@@ -1598,26 +1600,34 @@ class Session:
     def enforce_base_capture_entry(self):
         if not self.char_id or self.loc is None:
             return False
-        limit = holdings.capture_entry_limit(STORE, self.loc.id)
-        if limit is None or self.skill_level() <= limit:
+        import event_access
+        policy = event_access.denied(STORE, self.loc.id, self.skill_level(), rooms=ROOMS)
+        if policy is None:
             return False
-        self.leave_base_capture()
+        self.leave_restricted_event(policy)
         return True
 
     def leave_base_capture(self):
-        """Forced native map return; capture eviction cannot wait for combat."""
-        base = holdings.base_for(self.loc.id)
+        import event_access
+        self.leave_restricted_event(event_access.configured(self.loc.id))
+
+    def leave_restricted_event(self, policy):
+        """Forced map return cancels room-owned work before exposing the map."""
         self._global_entry = None
         self.resume_loading = False
         self.on_map = True
         self.cancel_travel()
         self.leave_room()
-        self.gx, self.gy = world.cell_of(base.loc)
+        cell = world.cell_of(policy.anchor)
+        if cell is not None:
+            self.gx, self.gy = cell
         self.send("gmap", x=self.gx, y=self.gy, v_rad=VIEW_RADIUS)
         self.send_marks()
         GMAP.enter(self)
         self.save_place()
-        self.answer("Во время захвата базы вход для персонажей выше 12-го уровня закрыт, пока хозяин не побеждён.")
+        import event_access
+        if policy.max_level is not None:
+            self.answer(event_access.message(policy))
 
     def enter_location(self, *, global_entry=None, reason='travel'):
         # Only an explicit map arrival carries its fractional entry point.
@@ -2772,6 +2782,12 @@ class Session:
             if was_chasing:
                 self.lose_chase()
             return
+        import event_access
+        if event_access.interception_blocked(STORE, *other.current_pos(), ROOMS):
+            if was_chasing:
+                self.lose_chase()
+            self.say('Во время события перехват здесь невозможен.')
+            return
         self.chase = pid
         self.chase_until = asyncio.get_running_loop().time() + self.CHASE_LIMIT
         self.pursue()
@@ -2886,6 +2902,11 @@ class Session:
             return
         gx, gy = math.floor(ox), math.floor(oy)
         loc = world.location(world.location_at(gx, gy))
+        import event_access
+        if event_access.interception_blocked(STORE, ox, oy, ROOMS):
+            self.stop_chase()
+            self.say('Во время события перехват здесь невозможен.')
+            return
         positions = None
         if loc.war and loc.pvp and not travel.newbie_ground(loc, gx, gy):
             room = ROOMS.get(travel.room_key(loc, gx, gy))
@@ -2907,6 +2928,11 @@ class Session:
         # position that was just confirmed to both clients.
         if not self.enter_cell(oriented=False):
             return
+        if self.on_map or self.loc.id != loc.id:
+            return
+        if event_access.interception_blocked(STORE, ox, oy, ROOMS):
+            self.leave_restricted_event(event_access.configured(loc.id))
+            return
         if other.on_map and (not other.closed or other.linger is not None):
             other.cancel_travel()
             other.gx, other.gy = self.gx, self.gy
@@ -2921,7 +2947,8 @@ class Session:
                     other._failed_location_entry = True
                     other.expire_linger()
                 raise
-            if not other.closed or other.linger is not None:
+            if ((not other.closed or other.linger is not None) and not self.on_map
+                    and not other.on_map and self.loc.id == other.loc.id):
                 combat.prepare_interception(self.combat, other.combat)
 
     def stop_chase(self):
@@ -5772,6 +5799,8 @@ async def main():
     # shows (errlog, README «Журнал ошибок»). What goes to stderr stays as
     # it is: the deploy gate reads it.
     errlog.install()
+    import packetlog
+    packetlog.configure()
     # Content is read before the first socket is open, never inside a
     # handler: a lazy load of the wiki tables once stalled the loop for two
     # seconds on whichever request touched an item first.
@@ -5797,6 +5826,8 @@ async def main():
     # box not in its room, its box's row missing or out of its window
     # (holdings.check).
     holdings.check()
+    import event_access
+    event_access.check()
     holdings.reset_warehouses(STORE)
     names.document()
     # Preserve old instances before ground rows are cached or clients connect.

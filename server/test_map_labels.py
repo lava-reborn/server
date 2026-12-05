@@ -43,9 +43,9 @@ check("the three exact generic overlay labels become specialist names on the cur
        if (x, y, was) in COMPATIBILITY and new is not None
        and (x, y) in SPECIALISTS}, SPECIALISTS)
 
-WAREHOUSE_LEVELS = {(5998, 1697): 8, (6002, 1738): 8, (5957, 1743): 12,
-                    (5913, 1976): 12, (5931, 2031): 16, (5883, 2060): 16,
-                    (6183, 1976): 17}
+WAREHOUSE_LEVELS = {(5998, 1697): 8, (6002, 1738): 8, (5957, 1743): 8,
+                    (5913, 1976): 13, (5931, 2031): 13, (5883, 2060): 13,
+                    (6183, 1976): 16}
 DONGOLA_WAREHOUSES = {(5913, 1976), (5931, 2031), (5883, 2060)}
 PRISONS = {(5985, 1744): "Тюрьма Вади-Хальфы", (5903, 1996): "Тюрьма Донголы",
            (6193, 1966): "Тюрьма Абу-Хамеда"}
@@ -64,11 +64,16 @@ def prison_wording(text, cell):
 
 
 def warehouse_wording(text, cell):
-    old_level = 19 if cell == (6183, 1976) else WAREHOUSE_LEVELS[cell]
     if cell in DONGOLA_WAREHOUSES:
         text = text.replace("Дележ добычи с 19:00 до 20:00", "Дележ добычи с 19:00 до 19:15")
-    return text.replace("игроками %d уровня" % old_level,
-                        "игроками %d+ уровня" % WAREHOUSE_LEVELS[cell])
+    low = WAREHOUSE_LEVELS[cell]
+    high = 16 if cell in DONGOLA_WAREHOUSES else None if cell == (6183, 1976) else 12
+    band = '%d+' % low if high is None else '%d–%d' % (low, high)
+    text = re.sub(r'Захват возможен.*?(?=<[bB][rR])',
+                  'Захват: два участника клана уровня '+band+'. Побеждает клан, нанёсший больше урона.', text)
+    text = re.sub(r'<br>Внимание!!!.*$', '', text, flags=re.I)
+    return text + '<br>Вход во время захвата и дележа: '+ ('без верхней границы уровня.' if high is None else 'до %d-го уровня.' % high)
+
 
 
 def rows_at(doc, x, y, was):

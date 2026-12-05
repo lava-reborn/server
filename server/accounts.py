@@ -471,6 +471,15 @@ CREATE TABLE IF NOT EXISTS boss_kills (
     spot TEXT PRIMARY KEY,
     slot REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS event_reward_protection (
+    loc_id INTEGER PRIMARY KEY,
+    protected_until REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS holding_battles (
+    site TEXT PRIMARY KEY,
+    slot REAL NOT NULL,
+    state_json TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS clan_holdings (
     -- Who holds a capturable site now (server/holdings.py): one row a held
     -- site, none for a site nobody holds. site is a key of data/
@@ -2513,6 +2522,40 @@ class Store:
         a boss: a boss written down already is written over."""
         self.db.replace("boss_kills", ("spot", "slot"), [(str(spot), float(slot))],
                         conflict=("spot",))
+        self.db.commit()
+
+    def event_reward_deadline(self, loc_id):
+        cache = getattr(self, '_event_reward_deadlines', None)
+        if cache is None:
+            cache = self._event_reward_deadlines = {}
+        loc_id = int(loc_id)
+        if loc_id not in cache:
+            row = self.db.execute('SELECT protected_until FROM event_reward_protection WHERE loc_id = ?',
+                                  (loc_id,)).fetchone()
+            cache[loc_id] = float(row['protected_until']) if row is not None else 0
+        return cache[loc_id]
+
+    def protect_event_rewards(self, loc_id, until):
+        loc_id, until = int(loc_id), float(until)
+        self.db.execute(
+            'INSERT INTO event_reward_protection (loc_id, protected_until) VALUES (?, ?)'
+            ' ON CONFLICT (loc_id) DO UPDATE SET protected_until = CASE'
+            ' WHEN excluded.protected_until > event_reward_protection.protected_until'
+            ' THEN excluded.protected_until ELSE event_reward_protection.protected_until END',
+            (loc_id, until))
+        self.db.commit()
+        self._event_reward_deadlines = getattr(self, '_event_reward_deadlines', {})
+        self._event_reward_deadlines[loc_id] = max(until, self._event_reward_deadlines.get(loc_id, 0))
+
+    def holding_battle(self, site):
+        row = self.db.execute('SELECT slot, state_json FROM holding_battles WHERE site = ?',
+                              (str(site),)).fetchone()
+        return (float(row['slot']), json.loads(row['state_json'])) if row is not None else None
+
+    def save_holding_battle(self, site, slot, state):
+        self.db.replace('holding_battles', ('site', 'slot', 'state_json'),
+                        [(str(site), float(slot), json.dumps(state, separators=(',', ':')))],
+                        conflict=('site',))
         self.db.commit()
 
     def boss_kills(self, spots):

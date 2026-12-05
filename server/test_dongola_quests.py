@@ -146,8 +146,8 @@ TICKET_TO_ABRI = 6547
 GATES_DOWN = {715: (208, 663), 716: (209, 664), 717: (210, 665)}
 GATES_UP = {718: (663, 208), 719: (664, 209), 720: (665, 210)}
 LOTTERIES = {721: (2648, 2400, False), 722: (2651, 300, True)}   # ticket, price, gold
-BOXES = {768: ("wh_dn_sever", 113, 7451, 6827, 12), 769: ("wh_dn_vostok", 114, 7452, 6828, 16),
-         770: ("wh_dn_ug", 112, 7453, 6829, 16)}
+BOXES = {768: ("wh_dn_sever", 113, 7451, 6827, 13), 769: ("wh_dn_vostok", 114, 7452, 6828, 13),
+         770: ("wh_dn_ug", 112, 7453, 6829, 13)}
 # The interiors of Донгола, none of them a place of the map: the prison's
 # blocks, the quarry, the mine under the three entrances, the sewers and
 # Zone 49 (DESIGN.md 4.3).
