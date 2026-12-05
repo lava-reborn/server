@@ -335,8 +335,9 @@ def final_damage(hp, sp, *, critical=False, hp_limit=None):
     """Apply impact limits before bounding a critical hit's stamina loss.
 
     Ammo multipliers and an HP guard must not leave a critical hit draining
-    more stamina than its final health damage. Ordinary armour absorption
-    keeps its independent stamina calculation.
+    more stamina than its final health damage. Ordinary projectiles have
+    already spent available SP in ammunition_damage; this cap affects only
+    their overflow into HP, never their ordinary SP loss.
     """
     if hp_limit is not None:
         hp = min(hp, max(0, hp_limit))
