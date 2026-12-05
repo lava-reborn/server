@@ -678,7 +678,7 @@ check("flood: every record of the start is still in the files",
       [m for st, m in start if (st, m) not in kept], [])
 check("flood: stderr has every one of them, as before",
       [sum("unimplemented command 'zz_flood_" in l for l in proc.err()),
-       proc.err().count("ValueError: substring not found")], [FLOOD, BAD])
+       proc.err().count(BAD_END)], [FLOOD, BAD])
 
 
 def flood_kind(template, first):
