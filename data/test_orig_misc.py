@@ -284,7 +284,7 @@ def main():
             return str(exc)
         return None
 
-    # Joe's owner-approved live exchanges are adaptations, not archive prose.
+    # Joe's reviewed live text may also restore the exact original wording.
     # Keep every original XML line and reject even one unreviewed live edit.
     for kind, count, start_id in ((224, 30, 47337), (225, 50, 47341), (226, 80, 47343),
                                   (227, 200, 47345), (228, 120, 47347),
@@ -297,7 +297,7 @@ def main():
         assert row["own_texts"] == ["start"] and row["start"] == expected, kind
         assert hashlib.sha256(expected.encode("utf-8")).hexdigest() == builder.REVIEWED_LIVE_TEXTS[kind, "start"], kind
         assert qs[str(kind)]["ids"][1] == start_id, kind
-        assert qs[str(kind)]["start"] == texts[start_id] != expected, kind
+        assert qs[str(kind)]["start"] == texts[start_id], kind
         assert built_with(row) is None, kind
         assert built_with(dict(row, start=expected + " Несогласованная награда.")) == \
             "quest %d: unreviewed live start" % kind, kind

@@ -652,11 +652,12 @@ try:
             time.sleep(0.3)
         return None
 
-    # Reach Камал before the timed first punch; handing the quest in must
-    # not spend its countdown walking across the tier to the recipient.
+    check("it comes up to him", beside(), True)
+    # Check pursuit before moving the fixture away from its current target.
+    # Reach Камал before the timed punch so hand-in does not spend the hold
+    # crossing the tier to the recipient.
     seen += testkit.contact_npc(c, kamal["id"])
     pos = c.scene_pos
-    check("it comes up to him", beside(), True)
     struck = punch()
     check("his fist lands on it", struck is not None, True)
     got = hand_in(c, kamal["id"], Q, 1.0)

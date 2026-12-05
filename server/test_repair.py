@@ -482,8 +482,9 @@ _gcid, _ = _store.create_character(_gacc, "Одарённый", 0, 1)
 _bare_gift = _store.create_item(_gcid, WALTHER, items.FIRE_ARM)["uniq"]
 _store.close()
 env = dict(os.environ, LAVA_PORT=str(PORT), LAVA_HOST="127.0.0.1", LAVA_DB=DB,
-           LAVA_POLICY_PORT="0", LAVA_GX=str(MARKET_CELL[0]), LAVA_GY=str(MARKET_CELL[1]))
-for _knob in ("LAVA_LOC", "LAVA_CHEATS", "LAVA_START", "LAVA_DB_URL"):
+           LAVA_POLICY_PORT="0", LAVA_GX=str(MARKET_CELL[0]), LAVA_GY=str(MARKET_CELL[1]),
+           LAVA_CHEATS="1")
+for _knob in ("LAVA_LOC", "LAVA_START", "LAVA_DB_URL"):
     env.pop(_knob, None)
 srv = subprocess.Popen([sys.executable, "server.py"], cwd=HERE, env=env,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
