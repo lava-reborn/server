@@ -192,7 +192,7 @@ def into(sess, loc_id):
     """To a location and in, as /goto and the client's lenter make it."""
     sess.admin_goto(loc_id)
     run(sess, "lenter;accept=1;")
-    take(sess)
+    return take(sess)
 
 
 def level(sess, n):
@@ -300,7 +300,7 @@ async def main():
 
     expected_levels = {'wh_sever': 8, 'wh_vostok': 8, 'wh_ug': 8,
                        'wh_dn_sever': 13, 'wh_dn_vostok': 13, 'wh_dn_ug': 13,
-                       'wh_ah_center': 0}
+                       'wh_ah_center': 17}
     check("all seven warehouses keep their agreed minimum levels",
           {key: site.min_level for key, site in holdings.sites().items()
            if site.kind == "warehouse"}, expected_levels)
@@ -690,9 +690,10 @@ async def main():
     for s in everybody[1:] + [alice2]:
         take(s)
     order("hold", clan=jackals, site="wh_sever")
+    entered = into(bob, SEVER)  # Only the new owner may enter during distribution.
     rc.keep_hours()
     check("a holder change still refreshes the money box for live quest offers",
-          (box() != before_id, any(n == "lch" and "newUser" in p for n, p in take(bob))),
+          (box() != before_id, any(n == "lch" and "newUser" in p for n, p in entered + take(bob))),
           (True, True))
     check("recapture does not reopen retired personal rewards",
           bob.quest_available(BOX_ROW), False)
@@ -708,6 +709,8 @@ async def main():
           (at(3, day=40), at(3, day=41), 0))
 
     # The 20:00 reset above left it neutral; an admin assigns this new cycle.
+    NOW[0] = at(21, 5, day=41)  # Flag updates outside capture/distribution gates.
+    into(carl, SEVER)
     order("hold", clan=wolves, site="wh_sever")
 
     # --- the admin's orders -------------------------------------------------------------------
@@ -808,11 +811,11 @@ async def main():
     ah_boss = next(m for m in ah_rc.mobs.values() if m.type_id == AH_BOSS)
     ah_flag = next(e for e, n in ah_room.npcs.items() if n.type_id == FLAG)
     site = holdings.site_at(CENTER)
-    check("the Центр Абу-Хамеда (128) has no participation minimum, its master the boss whose kill"
+    check("the Центр Абу-Хамеда (128) requires level 17 to capture, its master the boss whose kill"
           " takes it, there at 20:00 alone; its box's row 771, the holders'",
           (site.key, site.min_level, holdings.site_for(CENTER, AH_BOSS).key,
            bosses.hours_of(AH_BOSS), site.box, AH_ROW.holders, AH_ROW.level),
-          ("wh_ah_center", 0, "wh_ah_center", [20 * 60], AH_BOX, "wh_ah_center", 0))
+          ("wh_ah_center", 17, "wh_ah_center", [20 * 60], AH_BOX, "wh_ah_center", 17))
     NOW[0] = at(20, 5, day=50)
     ah_rc.keep_hours()
     check("  ..20:05: the master is there", ah_boss.alive and ah_boss.eid in ah_room.npcs, True)

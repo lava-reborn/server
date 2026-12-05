@@ -56,7 +56,7 @@ class EventAccess(unittest.TestCase):
             self.assertEqual(event_access.denied(self.store, loc, cap + 1, now=at(19, 20)) is None,
                              reward_end < 20)
         self.assertIsNone(event_access.denied(self.store, 128, 20, now=at(20, 5)))
-        self.assertEqual(holdings.site_at(128).min_level, 0)
+        self.assertEqual(holdings.site_at(128).min_level, 17)
         self.assertIsNone(event_access.denied(self.store, 128, 0, now=at(20, 5)))
 
     def test_loot_deadline_survives_room_recreation_and_does_not_spread_to_other_rooms(self):

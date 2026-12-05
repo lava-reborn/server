@@ -4,15 +4,14 @@ against a server of its own.
 What test_holdings.py checks in process, seen from the wire. In the Северный
 склад (111) a clan holds, the flag's userInfo_Trader carries clan= and is
 followed at once by a fellow about the flag's own id, which names the clan
-for any viewer -- a member of the holding clan with repair, a member of
-another clan and a player in no clan without it, nothing for sale to
-anybody. The flag of the «Склад» 1380, a warehouse nobody can take, is drawn as
+for the owning clan, with repair and nothing for sale. During distribution
+another clan and a player in no clan remain on the global map. The flag of
+the «Склад» 1380, a warehouse nobody can take, is drawn as
 before: for sale, mending, no clan, no fellow. Then the admin's orders,
 queued as the panel and tools/admin_account.py queue them (clan_admin.py
 hold and release): a release sends everybody in the room the flag again
-naming nobody and, on the room's next tick, the money box under a new id,
-so the client asks its rows afresh; a hold for another clan names it, and
-mends for its member alone.
+naming nobody, then evicts the former owner. A new owner may enter, sees
+its clan on the flag and exactly one money box under a fresh id.
 
     LAVA_RES=.../lava/res python3 server/test_holdings_wire.py
 """
@@ -153,9 +152,11 @@ def enter(c, login, name):
 def goto(c, loc):
     """/goto and the client's lenter: the frames of the arrival."""
     c.send("userMsg;entry=@/goto %d@;group=0;" % loc)
-    c.until(lambda f: f[0] == "lcall")
+    opening = c.until(lambda f: f[0] in ("lcall", "gmap"))
+    if any(n == 'gmap' for n, _p in opening):
+        return opening  # Admission denied: no local loading handshake follows.
     c.send("lenter;accept=1;")
-    return c.frames(1.2)
+    return opening + c.frames(1.2)
 
 
 def flag_of(frames):
@@ -217,11 +218,8 @@ try:
           " soc", after, ("fellow", {"id": flag_id, "reg": wolves, "soc": WOLVES}))
     for who in ("bob", "carol"):
         flag, after = flag_of(arrived[who])
-        check("%s, %s: the same caption and clan, and no repair" % (
-            who, "of the Шакалы" if who == "bob" else "in no clan"),
-            ({k: flag.get(k) for k in ("can_trade", "can_repair", "clan")} if flag else None,
-             after), ({"can_trade": 0, "can_repair": 0, "clan": wolves},
-                      ("fellow", {"id": flag_id, "reg": wolves, "soc": WOLVES})))
+        check("%s cannot enter another clan's distribution window" % who,
+              (flag, after, any(n == 'gmap' for n, _p in arrived[who])), (None, None, True))
 
     # --- a flag of no site: as it always was -----------------------------------------
     got = goto(c, ELSEWHERE)
@@ -237,33 +235,26 @@ try:
     # --- the admin's orders, while they stand there -----------------------------------
     check("the release, queued: done", order("release", wolves),
           "склад «Северный склад Вади-Хальфы» больше не за кланом «%s»: теперь он ничей" % WOLVES)
-    got = {who: cl.until(lambda f: f[0] == "lch" and f[1].get("lostUser") == box_id)
-           for who, cl in (("alice", a), ("bob", b), ("carol", c))}
-    for who in ("alice", "bob", "carol"):
-        sent = about(got[who], flag_id)
-        check("%s is sent the flag again: no clan, no repair, and no fellow" % who,
-              [(n, p.get("clan"), p.get("can_repair")) for n, p in sent],
-              [("userInfo_Trader", None, 0)])
-    news = [p["newUser"] for n, p in got["carol"] + c.frames(0.8)
-            if n == "lch" and "newUser" in p]
-    check("  ..and on the room's next tick the box disappears until there is a new owner",
-          (any(f == ("lch", {"lostUser": box_id}) for f in got["carol"]), news), (True, []))
+    got = a.until(lambda f: f[0] == 'gmap')
+    check("release refreshes the former owner's flag, then returns her to the map",
+          ([(n, p.get('clan'), p.get('can_repair')) for n,p in about(got,flag_id)],
+           any(n == 'gmap' for n,_p in got)), ([('userInfo_Trader',None,0)],True))
+    check("an unowned warehouse admits nobody during distribution",
+          any(n == 'gmap' for n,_p in goto(c,SEVER)), True)
     for cl in (a, b):
         cl.frames(0.5)
     check("a hold for the Шакалы, queued: done", order("hold", jackals),
           "склад «Северный склад Вади-Хальфы» теперь за кланом «%s» (был ничей)" % JACKALS)
-    got = b.until(lambda f: f[0] == "fellow" and f[1].get("id") == flag_id)
+    got = goto(b, SEVER)
     check("bob of the Шакалы is sent the flag naming his clan, mending for him, the fellow"
           " after it", [(n, p.get("clan"), p.get("can_repair")) if n == "userInfo_Trader"
                         else (n, p) for n, p in about(got, flag_id)],
           [("userInfo_Trader", jackals, 1), ("fellow", {"id": flag_id, "reg": jackals,
                                                         "soc": JACKALS})])
-    got = a.until(lambda f: f[0] == "fellow" and f[1].get("id") == flag_id)
-    check("  ..alice of the Волки the same caption, mending no more",
-          [(n, p.get("clan"), p.get("can_repair")) for n, p in about(got, flag_id)
-           if n == "userInfo_Trader"], [("userInfo_Trader", jackals, 0)])
-    restored = c.until(lambda f: f[0] == "userInfo_Commoner" and f[1].get("name") == BOX)
-    restored_ids = [p["id"] for name, p in restored
+    former = goto(a, SEVER)
+    check("the former owner cannot return during the new owner's distribution",
+          (flag_of(former), any(n == 'gmap' for n,_p in former)), ((None,None),True))
+    restored_ids = [p["id"] for name, p in got
                     if name == "userInfo_Commoner" and p.get("name") == BOX]
     check("the next owner restores exactly one shared money box under a fresh id",
           (len(restored_ids), bool(restored_ids) and restored_ids[0] != box_id), (1, True))

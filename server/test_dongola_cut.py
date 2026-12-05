@@ -377,7 +377,7 @@ try:
                           'Захват: два участника клана уровня 13–16. Побеждает клан, нанёсший больше урона.',was)
         expected = re.sub(r'<br>Внимание!!!.*$','',expected,flags=re.I)
         expected = expected.replace('Дележ добычи с 19:00 до 20:00','Дележ добычи с 19:00 до 19:15')
-        expected += '<br>Вход во время захвата и дележа: до 16-го уровня.'
+        expected += '<br>Вход во время захвата: до 16-го уровня. Во время дележа — только клан-владелец, любого уровня.'
         check("warehouse %s explains damage ranking, eligible levels and reward hours" % (cell,),
               retexts[cell], expected)
     check("  ..the camps say they are fought for gold, the chiefs' places that the chiefs come with it",

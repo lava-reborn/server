@@ -34,6 +34,9 @@ MOB_HIT_CAP = .95
 SINGLE_SHOT_SPREAD = .8
 RIFLE_SPREAD = .95
 MOB_BALANCE_DIVISOR = 1.5
+# Calibrate the contest to 25% at permanent CP/CE 40/40. Offensive
+# potential prevents low or zero CP receiving a free 25% critical chance.
+_PVP_CRIT_OFFSET = math.log((87 * -math.expm1(-2) - 22) / 22)
 
 
 @lru_cache(maxsize=1)
@@ -350,23 +353,24 @@ def critical(shooter, target, chance, optimal=True, *, ordinary=False):
 
 
 def pvp_critical_chance(cp, ce, temporary_cp=0, temporary_ce=0, optimal=True):
-    """Permanent ratings keep full weight; temporary ratings taper separately.
+    """Opposed ratings and offensive potential, bounded smoothly by 3..90%.
 
-    Offence approaches 90% smoothly. Total defence can remove at most half
-    that chance, including temporary anti-crit. No hard rating cutoff makes
-    additional legal equipment/attribute investment disappear at high ratings.
+    Permanent ratings retain full weight. Consumables taper equally towards
+    ten effective points, separately from equipment. CP/CE 40/40 gives 25%.
+    Forty points of advantage multiply the odds of the bounded share by e.
     """
-    def rating(permanent, temporary, limit):
+    def rating(permanent, temporary):
         extra = max(0, temporary)
-        return max(0, permanent) + limit * extra / (10 + extra)
+        return max(0, permanent) + 10 * (extra / (10 + extra))
 
-    # Anti-crit has a gentler derivative because its total reduction is capped.
-    # Give its consumable ladder a separate budget so Omega remains useful.
-    attack = rating(cp, temporary_cp, 10)
-    defence = rating(ce, temporary_ce, 30)
-    unopposed = 3 + 87 * -math.expm1(-attack / 87)
-    retained = .5 + .5 / (1 + defence / 40)
-    chance = max(3, min(90, unopposed * retained))
+    attack = rating(cp, temporary_cp)
+    defence = rating(ce, temporary_ce)
+    # A stable sigmoid avoids overflow even for administrative stats.
+    advantage = (attack - defence) / 40 - _PVP_CRIT_OFFSET
+    tail = math.exp(-abs(advantage))
+    share = 1 / (1 + tail) if advantage >= 0 else tail / (1 + tail)
+    potential = -math.expm1(-attack / 20)
+    chance = 3 + 87 * potential * share
     return chance if optimal else chance / 2
 
 
@@ -384,7 +388,10 @@ def ranged_critical(shooter, target, weapon, optimal, *, ordinary=False):
     if shooter.is_player and not optimal and not ordinary:
         return False
     import combat
-    return combat.roll(ranged_critical_chance(shooter, target, weapon, optimal, ordinary=ordinary))
+    chance = ranged_critical_chance(shooter, target, weapon, optimal, ordinary=ordinary)
+    if ordinary and shooter.is_player and target.is_player and weapon.base_crit is not None:
+        return combat.roll_fractional(chance)
+    return combat.roll(chance)
 
 
 def melee_critical(shooter, target, chance, *, ordinary=False):
@@ -393,7 +400,7 @@ def melee_critical(shooter, target, chance, *, ordinary=False):
         evade = combat.melee_crit_evade(target.character())
         temporary_cp = progression.temporary_crit(shooter.character(), melee=True)[0]
         temporary_ce = progression.temporary_crit(target.character(), melee=True)[1]
-        return combat.roll(pvp_critical_chance(chance + evade - temporary_cp,
+        return combat.roll_fractional(pvp_critical_chance(chance + evade - temporary_cp,
                            evade - temporary_ce, temporary_cp, temporary_ce))
     return critical(shooter, target, chance, ordinary=ordinary)
 

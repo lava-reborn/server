@@ -126,6 +126,7 @@ class Residence(unittest.TestCase):
         for level, expected in ((1, 115), (2, 130)):
             self.status(level)
             ch = progression.Character.load(self.store, self.cid)
+            ch.set_skill(progression.SHOOTING,1)
             ch.gain_spec_xp(2, 100)
             self.assertEqual(ch.spec[2][0], -1)
             ch.set_spec(2, 0)
@@ -150,6 +151,7 @@ class Residence(unittest.TestCase):
                             patch.object(progression.time, 'time', return_value=stamp):
                         self.ch = self.s.char = progression.Character.load(self.store, self.cid)
                         self.ch.set_skill(progression.INDUSTRY, 0)
+                        self.ch.set_skill(progression.SHOOTING, 1)
                         self.ch.set_spec(2, 0)
                         self.status(level)
                         active = {source: NS(source=source, deadline=stamp + 60)} if source else {}

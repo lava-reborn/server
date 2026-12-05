@@ -496,11 +496,11 @@ try:
         sites = json.load(fh)["sites"]
     s = sites.get("wh_ah_center", {})
     check("the Центр: a site of data/holdings.json (128, its master 7454, the box 6830), the"
-          " box's row 771 the holders', at any level, once a day, 48000 afro",
+          " capture from level 17; retired box row 771 remains separate from the gold service",
           ((s.get("loc"), s.get("boss"), s.get("box"), s.get("quest"), s.get("min_level")),
            real[BOX_ROW].holders, real[BOX_ROW].give, real[BOX_ROW].level,
            real[BOX_ROW].per_day, real[BOX_ROW].rew_afro, holdings.problems()),
-          ((128, 7454, 6830, BOX_ROW, 0), "wh_ah_center", [6830], 0, 1, 48000, []))
+          ((128, 7454, 6830, BOX_ROW, 17), "wh_ah_center", [6830], 17, 1, 48000, []))
     check("  ..in its own window of the label's «Дележ добычи с 19:00 до 19:15»: wh_box_ah",
           (sraw["windows"].get("wh_box_ah", {}).get("daily"),
            sraw["windows"].get("wh_box_ah", {}).get("minutes"),
@@ -631,6 +631,8 @@ _store.close()
 env = dict(os.environ, LAVA_PORT=str(PORT_NO), LAVA_HOST="127.0.0.1", LAVA_DB=DB,
            LAVA_CHEATS="1", LAVA_START="181", LAVA_START_AFRO="0", LAVA_SEED="11",
            LAVA_POLICY_PORT="0")
+# Fixture edits its logged-out character; presence is covered separately.
+env["LAVA_COMBAT_LINGER"] = "0"
 LOG = os.path.join(os.path.dirname(DB), "server.log")
 srv = subprocess.Popen([sys.executable, "server.py"], cwd=HERE, env=env,
                        stdout=open(LOG, "w"), stderr=subprocess.STDOUT, text=True)

@@ -448,6 +448,67 @@ class DisconnectedPresence(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(body.pos, pos)
         self.assertEqual(sum(s.char_id == body.char_id for s in hunter.room.players), 1)
 
+    async def test_offline_interception_keeps_visible_identifiable_attackable_body(self):
+        # Named combat location, peaceful city and shared wilderness template.
+        for index, (loc_id, point) in enumerate(((84, world.cell_of(84)), (41, world.cell_of(41)),
+                                               (world.location_at(5992, 1760), (5992, 1760)))):
+            for delay in (1, 29):
+                with self.subTest(loc=loc_id, delay=delay):
+                    body = self.player('CaughtBody' + str(index) + str(delay))
+                    hunter = self.player('CaughtHunter' + str(index) + str(delay))
+                    for sess in (body, hunter):
+                        sess.leave_room()
+                        sess.loc = world.location(loc_id)
+                        sess.gx, sess.gy = point
+                        sess.on_map = True
+                        self.gmap.enter(sess)
+                    body.handle('logout', {})
+                    state = body.linger
+                    self.clock.advance(delay)
+                    hunter.caught(body, *body.current_pos())
+                    hunter.handle('lenter', dict(accept=1))
+                    room, rc = hunter.room, hunter.room.combat
+                    self.assertIs(body.linger, state)
+                    self.assertIs(self.directory.by_pid(body.pid), body)
+                    self.assertIn(body, room.players)
+                    self.assertTrue(any(cmd == 'lch' and fields.get('newUser') == body.pid
+                                        for cmd, fields in hunter.writer.frames))
+                    hunter.handle('getInfo', dict(id=body.pid, type=0))
+                    self.assertTrue(any(cmd == 'userInfo_Player' and fields['id'] == body.pid
+                                        for cmd, fields in hunter.writer.frames))
+                    self.assertEqual(state.normal_until, state.started + 180)
+                    self.clock.advance(15)
+                    grace = body.combat.interception
+                    if grace is not None:
+                        grace.finish()
+                    self.assertIs(rc.actor(body.pid), body.combat)
+                    if room.loc.war and room.loc.pvp:
+                        self.assertTrue(body.combat.present(rc))
+                        self.assertIn(hunter.combat, body.combat.duels)
+                        # Resolve an actual aimed bullet, including geometry and
+                        # native damage application, rather than calling kill.
+                        base = next(c for c in range(room.loc.width * room.loc.height - 1)
+                                    if c % room.loc.width < room.loc.width - 1
+                                    and not {c, c + 1} & room.loc.obstacles)
+                        hunter.pos, body.pos = base, base + 1
+                        gun = combat.Weapon(1, 10, 10, 0, 10, 10, 1, 0, 0, None, None)
+                        before = body.character().vitals()
+                        with patch.object(combat, 'bullet_offset', return_value=0):
+                            rc.burst(hunter.combat, body.combat, body.pos, gun, 1)
+                        after = body.character().vitals()
+                        self.assertLess(after['hcur'] + after['scur'], before['hcur'] + before['scur'])
+                        self.clock.advance(state.normal_until - self.clock.time())
+                        self.assertIs(body.linger, state)  # Actual duel extends the ordinary expiry.
+                        self.clock.advance(state.until - self.clock.time())
+                        self.assert_gone(body, room)
+                    else:
+                        self.assertFalse(hunter.combat.pvp_allowed())
+                        self.assertNotIn(hunter.combat, body.combat.duels)
+                        self.clock.advance(state.normal_until - self.clock.time())
+                        self.assert_gone(body, room)
+                    body.close(force=True)
+                    hunter.close(force=True)
+
     async def test_transfer_and_intercept_at_the_same_deadline_have_one_winner(self):
         for catch_first in (True, False):
             with self.subTest(catch_first=catch_first):
@@ -585,11 +646,33 @@ class DisconnectedPresence(unittest.IsolatedAsyncioTestCase):
         self.assert_gone(body)
         self.assertEqual(body.loc.id, 41)
 
-    async def test_safe_mines_quarry_ranges_and_training_ground_leave_immediately(self):
+    async def test_safe_mines_quarry_and_ranges_leave_after_30_seconds(self):
         for loc in (41, 626, 628, 629, 630, 1025, 1028, 1048):
             body = self.player('Exempt' + str(loc), loc)
             body.close()
+            state = body.linger
+            self.assertIsNotNone(state)
+            self.clock.advance(29.999)
+            self.assertIn(body, body.room.players)
+            body.close()  # A repeated transport teardown must not reset 30s.
+            self.assertIs(body.linger, state)
+            self.clock.advance(.001)
             self.assert_gone(body)
+
+    async def test_safe_reconnect_cancels_the_old_30_second_presence(self):
+        body = self.player('SafeReturn', 41)
+        body.close()
+        state = body.linger
+        self.clock.advance(29)
+        self.reconnect(body)
+        body.handle('lenter', dict(accept=1))
+        self.clock.advance(1)
+        state.finish()
+        self.assertFalse(body.closed)
+        self.assertIn(body, body.room.players)
+        self.assertIsNone(body.linger)
+
+    async def test_private_training_disconnect_does_not_retain_a_public_body(self):
         body = self.player('TrainingBody')
         with patch.object(server.training_ground, 'suspend',
                           side_effect=lambda sess: setattr(sess, 'training_ground', None)):

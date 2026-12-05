@@ -6,6 +6,8 @@ from unittest.mock import Mock
 import accounts
 import combat
 import inventory
+import items
+import trophies
 from testkit import run_cases
 
 
@@ -60,6 +62,24 @@ class OwnLoot(unittest.IsolatedAsyncioTestCase):
         self.store.sweep_ground([row['uniq']], 0)
         self.assertEqual(self.store.on_ground(0), [])
         self.assertIsNone(self.store.item(row['uniq']))
+
+    async def test_earned_trophy_marks_finisher_and_restores_without_marking_other_players(self):
+        victim_item=self.row()
+        self.rc.add_to_bag(12,[victim_item],dropped_by=2)
+        killer=NS(level=0,store=self.store,sess=NS(char_id=1,nick='Killer',say=Mock()))
+        victim=NS(level=0,rc=self.rc,sess=NS(char_id=2,nick='Victim',pos=12))
+        row=trophies.drop(killer,victim,0,inventory.BAG)
+        self.assertIsNotNone(row)
+        self.assertEqual(row['root'],items.TROPHY)
+        self.assertEqual(self.frames[1][-1][1]['own_hex'],[12])
+        self.rc.loot={};self.rc.recover_ground(12)
+        bag=self.rc.loot[12]
+        self.assertTrue(bag.owns(1));self.assertTrue(bag.owns(2))
+        # Taking the earned trophy removes only the killer's visual mark.
+        self.store.pick_up([row['uniq']],1,inventory.BAG)
+        bag.uniqs.remove(row['uniq']);self.rc.mark_bag(bag)
+        self.assertEqual(self.frames[1][-1][1]['unown_hex'],[12])
+        self.assertTrue(bag.owns(2))
 
 
 if __name__ == '__main__':

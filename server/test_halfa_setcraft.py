@@ -436,6 +436,8 @@ _store.close()
 CRED = accounts.credential("tailor", "secret")
 env = dict(os.environ, LAVA_PORT=str(PORT), LAVA_HOST="127.0.0.1", LAVA_DB=DB,
            LAVA_CHEATS="1", LAVA_START="181", LAVA_SEED="5", LAVA_POLICY_PORT="0")
+# Fixture edits its logged-out character; presence is covered separately.
+env["LAVA_COMBAT_LINGER"] = "0"
 for _k in ("LAVA_QUESTS", "LAVA_PASSAGES"):
     env.pop(_k, None)
 srv = subprocess.Popen([sys.executable, "server.py"], cwd=HERE, env=env,

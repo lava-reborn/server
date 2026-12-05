@@ -528,6 +528,11 @@ class Character:
             return (0, 0)
         return SPEC_COST.get(active, SPEC_COST_MAX)
 
+    def spec_skill_ready(self, idx):
+        """Use the same effective parent skill for learning and natural XP."""
+        return (0 <= idx < SPECS
+                and self.skill_level(SPEC_SKILL[idx]) >= SPEC_MIN_SKILL[idx])
+
     def learn_spec(self, idx):
         """Buy a specialisation. Returns 0, or a cmdAck refusal code.
 
@@ -542,7 +547,7 @@ class Character:
         # The skill with the gear's bonus, as the window compares it
         # (SkillObject.level is value_bonus): a button it shows is one the
         # server takes.
-        if self.skill_level(SPEC_SKILL[idx]) < SPEC_MIN_SKILL[idx]:
+        if not self.spec_skill_ready(idx):
             return ERR_SKILL
         afro, gold = self.spec_cost()
         if not self.can_afford(afro, gold):
@@ -604,7 +609,7 @@ class Character:
 
     def carry_spec_xp(self, spec_idx, xp):
         """Keep fractional combat XP separate for each specialisation."""
-        if self.spec[spec_idx][0] >= SPEC_MAX:
+        if not self.spec_skill_ready(spec_idx) or not 0 <= self.spec[spec_idx][0] < SPEC_MAX:
             return 0
         return self.carry_xp(("spec", spec_idx), xp)
 
@@ -631,7 +636,8 @@ class Character:
         changed = {"skills": set(), "specs": set(), "attribs": set()}
         if total <= 0:
             return changed
-        spec_on = spec_idx is not None and self.spec[spec_idx][0] >= 0
+        spec_on = (spec_idx is not None and self.spec_skill_ready(spec_idx)
+                   and self.spec[spec_idx][0] >= 0)
         if spec_on_top:
             to_skill, to_spec = total, (total if spec_on else 0)
         else:
@@ -734,11 +740,13 @@ class Character:
         """Experience into a specialisation alone, none into its skill: a
         quest's rew_spec_xp (the wiki's «опыт спецу», «требуется открытая
         специализация»). The premium share on top, as gain_xp's. A
-        specialisation not learned takes nothing. Returns the indexes
+        specialisation not learned or below its parent skill gate takes nothing.
+        Previously earned XP is preserved. Returns the indexes
         changed, as gain_xp does."""
         changed = {"skills": set(), "specs": set(), "attribs": set()}
         total = int(base + base * PREMIUM_XP_BONUS[self.premium_level()]) if premium else int(base)
-        if total > 0 and 0 <= spec_idx < SPECS and self.spec[spec_idx][0] >= 0:
+        if (total > 0 and self.spec_skill_ready(spec_idx)
+                and self.spec[spec_idx][0] >= 0):
             self._spec_up(spec_idx, total, changed)
         return changed
 

@@ -377,8 +377,11 @@ def drop(killer, victim, owner, slot):
         if row is None:
             return None
         until = {row["uniq"]: now + LOOT_LIFETIME}
-        killer.store.lay_down(until, ground.place, cell)
-    rc.add_to_bag(cell, [row], until)
+        # Reuse the per-item visual marker: ordinary death items mark their
+        # former owner, while this newly earned trophy marks its finisher.
+        # Pickup reservations remain independent (FIRST_PICKUP above).
+        killer.store.lay_down(until, ground.place, cell, dropped_by=kc)
+    rc.add_to_bag(cell, [row], until, dropped_by=kc)
     killer.sess.say("С %s снят трофей «%s» — он в мешке на месте гибели. "
                     "Зарегистрировать его можно %s: так растёт навык бойца."
                     % (victim.sess.nick, name_of(type_id), WHERE))

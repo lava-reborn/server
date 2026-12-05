@@ -421,6 +421,11 @@ def roll(chance, rng=None):
     return (RNG if rng is None else rng).randint(1, 100) <= chance
 
 
+def roll_fractional(chance, rng=None):
+    """Continuous percent roll for opposed ordinary PvP ratings only."""
+    return (RNG if rng is None else rng).random() * 100 < chance
+
+
 # --- what a dead player loses -----------------------------------------------
 
 # The gold mark in a type's internal name, where the client's own table says

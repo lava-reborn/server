@@ -866,13 +866,17 @@ class Session:
                 other.evict_replaced("other_device")
 
     def should_linger(self):
-        """Dangerous ground, excluding the mines and training ranges."""
+        """A disconnected ordinary character leaves a finite local presence."""
         return (COMBAT_LINGER > 0 and self.char_id and not self.combat.dead
-                and (self.on_map or self.loc.war
-                and self.loc.id not in production.ORE_ROCKS
-                and self.loc.id not in {626, 628, 629, 630}  # quarry pits
-                and self.loc.id not in world.SHOOT_OVER
-                and self.training_ground is None))
+                and self.training_ground is None)
+
+    def presence_duration(self):
+        """Map/dangerous ground retain the combat window; safe logout is 30s."""
+        dangerous = (self.on_map or self.loc.war
+                     and self.loc.id not in production.ORE_ROCKS
+                     and self.loc.id not in {626, 628, 629, 630}
+                     and self.loc.id not in world.SHOOT_OVER)
+        return COMBAT_LINGER if dangerous else min(COMBAT_LINGER, disconnected.GLOBAL_DELAY)
 
     def presence_in_combat(self):
         """Only this actor's fight, including pursuers and its own PvP duels."""
@@ -923,7 +927,8 @@ class Session:
             active.pause()
         if retain:
             self.closed = True
-            self.linger = disconnected.Presence(self, COMBAT_LINGER, started=started)
+            duration = self.presence_duration()
+            self.linger = disconnected.Presence(self, duration, started=started)
             try:
                 self.barter.close()
                 self.cancel_travel()
@@ -951,7 +956,7 @@ class Session:
             finally:
                 self.writer.close()
             log.info("  ..    %s disconnected: ordinary %s seconds, maximum %s",
-                     self.nick, COMBAT_LINGER, disconnected.MAX_DURATION)
+                     self.nick, duration, disconnected.MAX_DURATION)
             return
         if self.linger is not None:
             self.linger.cancel()
@@ -1692,7 +1697,7 @@ class Session:
                   ws=int(ROOMS.get(self.room_key()).ws),
                   ie=0, g_id=travel.geo_id(self.loc, self.gx, self.gy))
         if self.closed and self.linger is not None:
-            self.linger.entered()
+            self.linger.entered(reason=reason)
             if self.linger is not None:
                 self.cmd_lenter({})
 
@@ -3005,7 +3010,8 @@ class Session:
             if positions is not None:
                 self.pos = positions[0]
             try:
-                other.go_to(self.loc.id, pos=positions[1] if positions is not None else None)
+                other.go_to(self.loc.id, reason='interception',
+                            pos=positions[1] if positions is not None else None)
             except Exception:
                 if other.closed and other.linger is not None:
                     other._failed_location_entry = True
@@ -4022,6 +4028,9 @@ class Session:
             return False
         if not quest.prerequisites_met(done, carried=carried):
             return False
+        if (quest.requires_spec or quest.rew_spec_xp) and (
+                not self.char_id or not quest.training_skill_ready(self.character())):
+            return False
         if carried:
             return True
         # A craftsman's step (setcraft.py) only for the piece in the bag.
@@ -4778,6 +4787,10 @@ class Session:
         # (quests: until_max) takes no fee for nothing: refused, the reason
         # in chat, the quest left in the journal to be dropped.
         ch = self.character()
+        if not quest.training_skill_ready(ch):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Недостаточный уровень навыка для обучения. Задание и предметы сохранены.")
+            return
         if any(ch.spec[i][0] < 0 for i in quest.requires_spec):
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             self.answer("Для сдачи задания требуется изученная специализация. Задание и предметы сохранены.")

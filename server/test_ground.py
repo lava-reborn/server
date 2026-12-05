@@ -355,6 +355,8 @@ BASE_ENV = dict(os.environ, LAVA_PORT=str(PORT), LAVA_HOST="127.0.0.1", LAVA_DB=
                 LAVA_AP_REGEN="25", LAVA_SEED="7", LAVA_POLICY_PORT="0",
                 LAVA_WEAR_DROP="100", LAVA_BAG_DROP="100",
                 LAVA_ENCOUNTER_CHANCE="1", LAVA_ENCOUNTER_COOLDOWN="600")
+# Fixture edits its logged-out character; presence is covered separately.
+BASE_ENV["LAVA_COMBAT_LINGER"] = "0"
 _log = []
 srv = None
 _drain = None

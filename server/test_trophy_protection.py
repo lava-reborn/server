@@ -106,7 +106,7 @@ class TrophyDrops(unittest.TestCase):
         self.assertEqual([(r['uniq'], r['loc'], r['cell'], r['expires_at']) for r in ground],
                          [(row['uniq'], 100, 42, NOW+combat.LOOT_LIFETIME)])
         self.rc.add_to_bag.assert_called_once_with(42, [row],
-                                                  {row['uniq']: NOW+combat.LOOT_LIFETIME})
+                                                  {row['uniq']: NOW+combat.LOOT_LIFETIME}, dropped_by=self.k)
 
     def test_expired_or_deleted_trophy_does_not_reset_pair_hour(self):
         row = self.drop()
@@ -247,6 +247,7 @@ class TrophyPickup(unittest.TestCase):
         # Reuse the native loot-window fixture, without inheriting/rerunning its tests.
         self.game = GroundTransfers(methodName='runTest')
         self.game.setUp()
+        self.game.room.players = []  # No connected observers in this pickup fixture.
         self.addCleanup(self.game.doCleanups)
         self.store = self.game.store
         self.k = self.game.cid

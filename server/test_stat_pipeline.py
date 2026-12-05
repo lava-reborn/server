@@ -486,7 +486,7 @@ class StatPipeline(unittest.IsolatedAsyncioTestCase):
                                 items.params_of(enemy_gun)['weapon_type'])[1]
                             self.assertEqual(target.crit_evade_ranged(), expected_anti)
                             for optimal in (False, True):
-                                with patch.object(combat, 'roll', return_value=True) as roll:
+                                with patch.object(combat, 'roll_fractional', return_value=True) as roll:
                                     self.assertTrue(rc.ranged_critical(f, target, weapon, optimal))
                                 expected = battle_balance.pvp_critical_chance(weapon.base_crit,
                                     expected_anti - 17, weapon.crit - weapon.base_crit, 17)

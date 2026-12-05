@@ -325,6 +325,8 @@ class Server:
                    LAVA_START_AFRO="0", LAVA_AP_REGEN="50", LAVA_RESPAWN="600", LAVA_SEED="12",
                    LAVA_LEAVE_COMBAT="2", LAVA_POLICY_PORT="0", LAVA_ENCOUNTER_CHANCE="0",
                    LAVA_BOSS_CLOCK=clock)
+        # Fixture edits its logged-out character; presence is covered separately.
+        env["LAVA_COMBAT_LINGER"] = "0"
         self.log = os.path.join(os.path.dirname(self.db), "server.log")
         self.proc = subprocess.Popen([sys.executable, "server.py"], cwd=HERE, env=env,
                                      stdout=open(self.log, "w"), stderr=subprocess.STDOUT,

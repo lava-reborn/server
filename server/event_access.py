@@ -143,9 +143,11 @@ def evict(rc):
     held = (holdings.holder(rc.store, holdings.site_at(policy.anchor))
             if policy.owner_only else None)
     for sess in list(room.players):
+        if not sess.char_id:
+            continue
         blocked = (not holdings.member_of(rc.store, held, sess.char_id) if policy.owner_only
                    else policy.max_level is not None and sess.skill_level() > policy.max_level)
-        if sess.char_id and blocked:
+        if blocked:
             sess.leave_restricted_event(policy)
 
 

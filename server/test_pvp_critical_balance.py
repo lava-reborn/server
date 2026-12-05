@@ -33,20 +33,33 @@ class PvPCriticalBalance(unittest.TestCase):
                     self.assertLessEqual(chance, 90)
                     self.assertEqual(balance.pvp_critical_chance(cp, ce, attack, defence, False), chance / 2)
 
-    def test_anticrit_never_removes_more_than_half_including_every_temporary_bonus(self):
-        for cp in (0, 5, 20, 60, 100, 300, 10000):
-            for temporary_cp in (0, 4, 30, 10000):
-                unopposed = balance.pvp_critical_chance(cp, 0, temporary_cp)
-                for ce in (0, 5, 40, 100, 1000, 10000):
-                    for temporary_ce in (0, 4, 30, 10000):
-                        for optimal in (True, False):
-                            defended = balance.pvp_critical_chance(cp, ce, temporary_cp,
-                                                                   temporary_ce, optimal)
-                            reference = unopposed if optimal else unopposed / 2
-                            self.assertGreaterEqual(defended, reference / 2)
-                            self.assertLessEqual(defended, reference)
+    def test_contest_calibration_and_defence_can_counter_large_attack_ratings(self):
+        self.assertAlmostEqual(balance.pvp_critical_chance(40, 40), 25)
+        self.assertAlmostEqual(balance.pvp_critical_chance(60, 40), 36.5041222428)
+        self.assertAlmostEqual(balance.pvp_critical_chance(40, 60), 18.0788111952)
+        self.assertLess(balance.pvp_critical_chance(100, 300),
+                        balance.pvp_critical_chance(100, 0) / 2)
         self.assertEqual(balance.pvp_critical_chance(10000, 0), 90)
         self.assertEqual(balance.pvp_critical_chance(10000, 0, optimal=False), 45)
+        self.assertEqual(balance.pvp_critical_chance(0, 10000), 3)
+
+    def test_weak_attack_does_not_receive_a_free_25_percent_chance(self):
+        self.assertEqual(balance.pvp_critical_chance(0, 0), 3)
+        # Native level-one pistol ratings before gear/specialisation growth.
+        self.assertAlmostEqual(balance.pvp_critical_chance(15.25, 5.5), 19.0270927853)
+        self.assertLess(balance.pvp_critical_chance(5, 5), balance.pvp_critical_chance(40, 40))
+        for rating in (0, 5, 40, 100, 1000):
+            self.assertAlmostEqual(balance.pvp_critical_chance(rating, rating, 30, 4),
+                                   balance.pvp_critical_chance(rating + 7.5, rating + 20/7))
+
+    def test_fractional_percent_roll_preserves_sub_percent_improvements(self):
+        for draw, chance, expected in ((.25, 25, False), (.25, 25.01, True),
+                                       (0, 0, False), (.999999, 100, True)):
+            rng = NS(random=lambda: draw)
+            self.assertEqual(combat.roll_fractional(chance, rng), expected)
+        with patch.object(combat.RNG, 'random', return_value=.2501):
+            self.assertFalse(combat.roll_fractional(balance.pvp_critical_chance(40, 40)))
+            self.assertTrue(combat.roll_fractional(balance.pvp_critical_chance(40.1, 40)))
 
     def test_extra_permanent_ratings_and_ordinary_pills_still_help_high_rating_builds(self):
         for cp, ce in ((10, 10), (40, 40), (100, 100), (300, 300), (1000, 1000)):
@@ -136,7 +149,8 @@ class PvPCriticalBalance(unittest.TestCase):
         target = NS(is_player=True, character=lambda: target_ch,
                     crit_evade_ranged=lambda: p.crit_chance(target_ch, items.PISTOL)[1])
         shooter = NS(is_player=True, character=lambda: ch)
-        with patch.object(combat, 'roll', side_effect=lambda chance: chance):
+        with patch.object(combat, 'roll_fractional', side_effect=lambda chance: chance), \
+                patch.object(combat, 'roll', side_effect=lambda chance: chance):
             before = balance.ranged_critical(shooter, target, weapon, True, ordinary=True)
             ch.effects = effects.zero()
             ch.set_gear(sets.zero())
@@ -159,9 +173,13 @@ class PvPCriticalBalance(unittest.TestCase):
         weapon = balance.weapon(raw, ch, dict(type_id=25026, cur_mode=0), {})
         for ordinary, optimal in ((True, True), (True, False), (False, True)):
             chance = balance.ranged_critical_chance(shooter, target, weapon, optimal, ordinary=ordinary)
-            with patch.object(combat, 'roll', return_value=True) as roll:
+            method = 'roll_fractional' if ordinary else 'roll'
+            other = 'roll' if ordinary else 'roll_fractional'
+            with patch.object(combat, method, return_value=True) as roll, \
+                    patch.object(combat, other) as untouched:
                 self.assertTrue(balance.ranged_critical(shooter, target, weapon, optimal, ordinary=ordinary))
                 roll.assert_called_once_with(chance)
+                untouched.assert_not_called()
         with patch.object(combat, 'roll') as roll:
             self.assertFalse(balance.ranged_critical(shooter, target, weapon, False))
             roll.assert_not_called()  # preserve the private range's RNG sequence
@@ -171,7 +189,8 @@ class PvPCriticalBalance(unittest.TestCase):
         a = NS(is_player=True, character=lambda: ch)
         b = NS(is_player=True, character=lambda: victim)
         raw = combat.melee_crit(ch, 1) - combat.melee_crit_evade(victim)
-        with patch.object(combat, 'roll', side_effect=lambda chance: chance):
+        with patch.object(combat, 'roll_fractional', side_effect=lambda chance: chance), \
+                patch.object(combat, 'roll', side_effect=lambda chance: chance):
             current = balance.melee_critical(a, b, raw, ordinary=True)
             self.assertEqual(current, balance.pvp_critical_chance(combat.melee_crit(ch,1),
                                                                combat.melee_crit_evade(victim)))

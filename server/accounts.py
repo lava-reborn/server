@@ -2472,7 +2472,10 @@ class Store:
         """Write down where things put on the ground lie and until when:
         things is {uniq: the epoch second it goes}, place the room's (loc,
         gx, gy) -- gx and gy None for a place that is one room -- and cell
-        the hex of the bag. A thing written down already is written over."""
+        the hex of the bag. A thing written down already is written over.
+        dropped_by is the visual marker's character: the former owner of
+        death loot, or the finisher for a freshly earned PvP trophy. It
+        grants no pickup rights; trophy reservations are stored separately."""
         loc, gx, gy = place
         self.db.replace("ground", self.GROUND_COLUMNS,
                         [(int(u), int(loc), None if gx is None else int(gx),

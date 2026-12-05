@@ -338,6 +338,7 @@ class _Seat(object):
 
     def __init__(self, room, char_id, nick, pos, live):
         self.room, self.char_id, self.nick = room, char_id, nick
+        self.writer = object()  # Transport identity for the recording session.
         self.pos, self.live = pos, live
         self.pid = rooms.player_id(char_id)
         self.inv = _Inv(self)
@@ -459,6 +460,10 @@ env = dict(os.environ, LAVA_PORT=str(PORT), LAVA_HOST="127.0.0.1", LAVA_DB=DB,
            LAVA_CHEATS="1", LAVA_GX="5970", LAVA_GY="1730", LAVA_AP_REGEN="25",
            LAVA_RESPAWN="120", LAVA_LEAVE_COMBAT="2", LAVA_SEED="7",
            LAVA_WEAR_DROP="0", LAVA_BAG_DROP="0")
+# This fixture logs out before editing its own SQLite rows. Peaceful bodies
+# now linger too; disable presence here so no live cached character overwrites
+# those edits on re-entry. Presence itself has a dedicated regression suite.
+env["LAVA_COMBAT_LINGER"] = "0"
 # The lines the server says by itself (Session.say) are off on a served
 # server; this suite reads them as the server's reasons, so it asks for
 # them by name.
@@ -749,7 +754,9 @@ try:
           (lying.get("char_id"), lying.get("slot"), lying.get("root")),
           (combat.LOOT_OWNER, BAG, items.TROPHY))
     check("the hunter sees one bag where the quarry fell",
-          [(p["s_status"], p["hex"]) for p in named(seen_h, "ss_loot")], [(1, [cell])])
+          [(p["s_status"], p["hex"]) for p in named(seen_h, "ss_loot") if p["hex"]], [(1, [cell])])
+    check("the earned trophy highlights that bag for the hunter without a duplicate sprite",
+          [p['own_hex'] for p in named(seen_h,'ss_loot') if p.get('own_hex')], [[cell]])
     check("and is told of the trophy and where to register it",
           [("трофей «Ухо»" in t and "Вади-Хальф" in t) for t in said(seen_h)
            if "трофей" in t], [True])

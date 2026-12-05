@@ -115,9 +115,10 @@ _c = Character()
 check("the fraction a hit leaves over waits for the next one",
       [_c.carry_xp(progression.SHOOTING, 2.5) for _ in range(4)], [2, 3, 2, 3])
 _c.set_spec(2, 0)  # XP distribution for an already learned specialisation.
+_c.set_skill(progression.SHOOTING, 1)
 _c.gain_xp(progression.SHOOTING, 100, spec_idx=2, spec_on_top=True)
 check("a kill feeds the skill whole and a learned specialisation the same on top",
-      (_c.skill[1][:2], _c.spec[2][:2]), ([1, 0], [0, 100]))
+      (_c.skill[1][:2], _c.spec[2][:2]), ([1, 100], [0, 100]))
 check("the first specialisation is free", ch.spec_cost(), (0, 0))
 
 # The frame: a mask and a dense list per group, values only for the set bits.
