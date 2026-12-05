@@ -322,9 +322,9 @@ def ammunition_damage(weapon, hp, sp, stamina_left):
 def final_damage(hp, sp, *, critical=False, hp_limit=None):
     """Apply impact limits before bounding a critical hit's stamina loss.
 
-    Ammo multipliers and an HP guard must not leave a critical hit draining
-    more stamina than its final health damage. Ordinary armour absorption
-    keeps its independent stamina calculation.
+    Ranged splitters already return zero SP for critical hits. The bound
+    also retains the existing NPC melee-pressure limit; ordinary armour
+    absorption keeps its independent stamina calculation.
     """
     if hp_limit is not None:
         hp = min(hp, max(0, hp_limit))
@@ -885,14 +885,13 @@ def melee_crit_evade(ch):
 
 
 def split_damage(dmg, armor, piercing, crit, sp_left, st_dmg=0):
-    """(to HP, to SP) of a bullet. On a critical hit, the owner's rule
-    (2026-10-10) is H to health and min(H, remaining SP) to stamina, with
-    no overflow into health and no additional weapon stamina component.
+    """(to HP, to SP) of a bullet. Archived critical hits bypass armour
+    and damage HP only, without an additional stamina component.
     On an ordinary hit armour redirects part of H to stamina, as in wiki
     "Броня", on top of the weapon's S; missing stamina spills into health.
     """
     if crit:
-        return dmg, min(dmg, max(0, sp_left))
+        return dmg, 0
     comp = max(0, int(armor - piercing))
     redirected = min(dmg, comp)
     s = st_dmg + redirected

@@ -909,7 +909,7 @@ class ReleaseCatalogue(unittest.TestCase):
         self.assertEqual(battle_balance.split(mob, player, 100, 1, False, 50, 20, ordinary=True), (150, 50))
         mob.stats.level = 18
         self.assertEqual(battle_balance.split(mob, player, 100, 1, False, 500, 20, ordinary=True), (150, 500))
-        self.assertEqual(battle_balance.split(mob, player, 100, 1, True, 500, 20, ordinary=True), (150, 500))
+        self.assertEqual(battle_balance.split(mob, player, 100, 1, True, 500, 20, ordinary=True), (150, 0))
         for role, site in (('boss', False), ('mob', True)):
             mob.stats.role, mob._holding_prepared = role, site
             self.assertEqual(battle_balance.split(mob, player, 100, 1, False, 500, 20, ordinary=True), (100, 20))
@@ -929,7 +929,10 @@ class ReleaseCatalogue(unittest.TestCase):
                         normal = battle_balance.split(mob, player, 100, 1, False, stamina, **args)
                         critical = battle_balance.split(mob, player, 100, 1, True, stamina, **args)
                         self.assertGreaterEqual(critical[0], normal[0])
-                        self.assertGreaterEqual(sum(critical), sum(normal))
+                        if melee:
+                            self.assertGreaterEqual(sum(critical), sum(normal))
+                        else:
+                            self.assertEqual(critical[1], 0)
                         self.assertLessEqual(normal[1], stamina)
                         self.assertLessEqual(critical[1], stamina)
         # Native ammunition SP damage still overflows; only the added pressure is capped.

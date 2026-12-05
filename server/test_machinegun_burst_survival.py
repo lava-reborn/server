@@ -125,7 +125,7 @@ class MachinegunBurstSurvival(unittest.TestCase):
         mob=mobs.Mob(2,20,1)
         self.assertIsNone(combat.machinegun_burst_limit(shooter,mob,weapon._replace(num_shots=10)))
 
-    def test_critical_stamina_never_exceeds_final_health_after_ammo_and_guard(self):
+    def test_critical_stamina_stays_zero_after_ammo_and_guard(self):
         for kind in (items.PISTOL, items.SMG, items.ASSAULT, items.RIFLE,
                      items.SHOTGUN, items.MACHINEGUN):
             with self.subTest(kind=kind):
@@ -137,15 +137,15 @@ class MachinegunBurstSurvival(unittest.TestCase):
                 hp, sp, _, _ = self.burst(rc, shooter, target, weapon)
                 hits = [p for cmd, p in frames if cmd == 'faHit']
                 self.assertEqual(len(hits), shots)
-                self.assertTrue(all(p['sdmg'] <= p['dmg'] for p in hits))
-                self.assertLessEqual(sp, hp)
+                self.assertTrue(all(p['sdmg'] == 0 for p in hits))
+                self.assertEqual(sp, 0)
                 self.assertEqual(sum(p['sdmg'] for p in hits), sp)
                 self.assertEqual(target.ch.sp, target.ch.sp_max - sp)
                 if kind == items.MACHINEGUN:
                     self.assertEqual(hp, target.ch.hp_max * 7 // 10)
                     self.assertTrue(any(p['dmg'] == p['sdmg'] == 0 for p in hits))
                 else:
-                    self.assertEqual((hp, sp), (220, 220))
+                    self.assertEqual((hp, sp), (220, 0))
 
     def test_noncritical_armour_absorption_retains_its_stamina_damage(self):
         shooter, target = Player(16, 0), Player(16)
@@ -171,7 +171,7 @@ class MachinegunBurstSurvival(unittest.TestCase):
                     self.assertEqual([p['crit'] for p in packets], list(mask))
                     # Rifles retain their ordinary 90% armour absorption ceiling.
                     ordinary = (2, 27) if kind == items.RIFLE else (0, 30)
-                    expected = [(22, 22) if crit else ordinary for crit in mask]
+                    expected = [(22, 0) if crit else ordinary for crit in mask]
                     self.assertEqual([(p['dmg'], p['sdmg']) for p in packets], expected)
                     self.assertEqual((hp, sp), tuple(map(sum, zip(*expected))))
                     self.assertEqual((hits, killed), (4, False))
@@ -196,8 +196,7 @@ class MachinegunBurstSurvival(unittest.TestCase):
                     self.assertEqual(sum(p['dmg'] for p in packets), hp)
                     self.assertEqual(sum(p['sdmg'] for p in packets), sp)
                     self.assertEqual((sp, target.ch.sp), (stamina, 0))
-                    self.assertTrue(all(0 <= p['sdmg'] <= p['dmg']
-                                        for p in packets if p['crit']))
+                    self.assertTrue(all(p['sdmg'] == 0 for p in packets if p['crit']))
                     self.assertTrue(all(p['dmg'] >= 0 and p['sdmg'] >= 0 for p in packets))
 
     def test_exhausted_machinegun_guard_still_allows_ordinary_armour_absorption(self):
@@ -211,9 +210,9 @@ class MachinegunBurstSurvival(unittest.TestCase):
         packets = [p for cmd, p in frames if cmd == 'faHit']
         limit = target.ch.hp_max * 7 // 10
         self.assertEqual((hp, sp, killed), (limit, target.ch.sp_max, False))
-        self.assertEqual((packets[0]['dmg'], packets[0]['sdmg']), (limit, limit))
+        self.assertEqual((packets[0]['dmg'], packets[0]['sdmg']), (limit, 0))
         self.assertEqual((packets[1]['dmg'], packets[1]['sdmg']),
-                         (0, target.ch.sp_max - limit))
+                         (0, target.ch.sp_max))
         self.assertEqual((packets[2]['dmg'], packets[2]['sdmg']), (0, 0))
 
     def test_free_aim_and_penetration_keep_critical_flags_and_limits_per_body(self):
@@ -238,7 +237,7 @@ class MachinegunBurstSurvival(unittest.TestCase):
                 for body in (front, back):
                     own = [(h, s, crit) for b, h, s, crit in fates if b is body]
                     self.assertEqual(len(own), 4)
-                    self.assertTrue(all(s <= h for h, s, crit in own if crit))
+                    self.assertTrue(all(s == 0 for h, s, crit in own if crit))
                     self.assertTrue(all(s > h for h, s, crit in own if not crit))
                     self.assertEqual(struck[body][:3],
                                      [sum(h for h, _, _ in own), sum(s for _, s, _ in own), 4])

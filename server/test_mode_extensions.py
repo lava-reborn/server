@@ -162,7 +162,7 @@ class CombatDefaults(unittest.TestCase):
             for stamina in (0, 10, 1000):
                 for critical in (False, True):
                     self.assertEqual(room.bullet_damage(fighter, target, weapon, damage, 5, critical, stamina),
-                                     (damage, min(damage, stamina)) if critical else
+                                     (damage, 0) if critical else
                                      (damage + max(0, 5 - stamina), min(5, stamina)))
                     self.assertEqual(room.melee_damage(fighter, target, damage, critical, stamina),
                                      (damage, 0))

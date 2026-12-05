@@ -70,9 +70,9 @@ class SimulatorEquations(unittest.TestCase):
         self.assertEqual(formulas.split(shooter, target, 100, 1, False, 200), (50, 50))
         self.assertEqual(formulas.split(shooter, target, 100, 1, False, 20), (80, 20))
 
-    def test_crit_bypasses_armour_but_uses_remaining_stamina_for_bullets(self):
+    def test_crit_bypasses_armour_without_using_stamina_for_bullets(self):
         shooter, target = self.actor(), self.actor()
-        self.assertEqual(formulas.split(shooter, target, 100, 1, True, 20, 300), (100, 20))
+        self.assertEqual(formulas.split(shooter, target, 100, 1, True, 20, 300), (100, 0))
         self.assertEqual(formulas.split(shooter, target, 100, 1, True, 20, melee=True), (100, 0))
 
     def test_gap_rule_uses_exact_level_table_and_only_player_against_mob(self):

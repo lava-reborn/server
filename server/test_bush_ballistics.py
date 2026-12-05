@@ -74,7 +74,7 @@ class BushBallistics(unittest.TestCase):
 
     def test_critical_hits_keep_foliage_reduction(self):
         _, _, damage = self.shoot((45,), critical=True)
-        self.assertEqual(damage[:3], [70, 70, 1])
+        self.assertEqual(damage[:3], [70, 0, 1])
 
     def test_tree_stone_or_wall_still_stops_shot_after_or_before_bush(self):
         for hard in (42, 47):
