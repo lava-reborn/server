@@ -425,7 +425,8 @@
       "holders": "wh_sever",
       "level": 8,
       "q_type": 0,
-      "why": "RECOVERED texts and pay, DESIGNED workings (server/holdings.py, data/holdings.json). The money box of the Северный склад (6824, «Ящик с деньгами<Br>Северный склад», location 111) pays the clan holding the warehouse: «Патроны и афро владельцам склада (Бж.)» (texts.xml 26363 name, 26364 start, №0000765: «патроны и 8000 афро ... не чаще 1 раза в сутки»), the first of the series of eight whose pay follows the boss levels [8, 8, 12, 12, 16, 16, 17, 22] -- so 765-767 are Вади-Хальфа's three, a strong pattern. The refugee's rate, the plan's default 15; the gold series (741-748) and «Проникнуть на ... склад» (789-791) are left out (data/holdings.json _meta.raid). Name and start are the original's but for one passage each (own_texts): the tier «(Бж.)» and the hint «Беженцы с видом на жительство получат награду в 16000 афро, беженцы с гражданством в 40000 афро», since this server has neither residence nor citizenship. The file has no notfinish or finish for the series. A talk at the box, complete as it is taken, handed in at the same box, which writes the history per_day reads (Session.cmd_q_co). The rounds the original names, DESIGNED: 50 of the cheapest pistol cartridge the black market's «Пистолеты и патроны» (1200) sells, «9мм НАТО $КС» (6092). Only between 19:00 and 20:00 (data/schedule.json wh_box, the map's «Дележ добычи с 19:00 до 20:00»), at the site's level (8, the label's «Захват возможен игроками 8 уровня»), to a member of the clan holding wh_sever for a day at least, one character of an account a day (holders; holdings.box_refusal). A service outside the daily limit, once a day (per_day 1, the original's)."
+      "why": "RECOVERED texts and pay, DESIGNED workings (server/holdings.py, data/holdings.json). The money box of the Северный склад (6824, «Ящик с деньгами<Br>Северный склад», location 111) pays the clan holding the warehouse: «Патроны и афро владельцам склада (Бж.)» (texts.xml 26363 name, 26364 start, №0000765: «патроны и 8000 афро ... не чаще 1 раза в сутки»), the first of the series of eight whose pay follows the boss levels [8, 8, 12, 12, 16, 16, 17, 22] -- so 765-767 are Вади-Хальфа's three, a strong pattern. The refugee's rate, the plan's default 15; the gold series (741-748) and «Проникнуть на ... склад» (789-791) are left out (data/holdings.json _meta.raid). Name and start are the original's but for one passage each (own_texts): the tier «(Бж.)» and the hint «Беженцы с видом на жительство получат награду в 16000 афро, беженцы с гражданством в 40000 афро», since this server has neither residence nor citizenship. The file has no notfinish or finish for the series. A talk at the box, complete as it is taken, handed in at the same box, which writes the history per_day reads (Session.cmd_q_co). The rounds the original names, DESIGNED: 50 of the cheapest pistol cartridge the black market's «Пистолеты и патроны» (1200) sells, «9мм НАТО $КС» (6092). Only between 19:00 and 20:00 (data/schedule.json wh_box, the map's «Дележ добычи с 19:00 до 20:00»), at the site's level (8, the label's «Захват возможен игроками 8 уровня»), to a member of the clan holding wh_sever for a day at least, one character of an account a day (holders; holdings.box_refusal). A service outside the daily limit, once a day (per_day 1, the original's).",
+      "max_level": 12
     },
     {
       "type": 766,
@@ -447,7 +448,8 @@
       "holders": "wh_vostok",
       "level": 8,
       "q_type": 0,
-      "why": "RECOVERED texts and pay, DESIGNED workings, as 765: the money box of the Восточный склад (6825, location 110), «Патроны и афро владельцам склада (Бж.)» №0000766 (texts.xml 26363 name, 26365 start: «патроны и 8000 афро»), less the tier and the hint of residence and citizenship (own_texts). 50 rounds of «9мм НАТО $КС» (6092), DESIGNED. 19:00-20:00 (data/schedule.json wh_box), level 8, to the clan holding wh_vostok (holders), as 765."
+      "why": "RECOVERED texts and pay, DESIGNED workings, as 765: the money box of the Восточный склад (6825, location 110), «Патроны и афро владельцам склада (Бж.)» №0000766 (texts.xml 26363 name, 26365 start: «патроны и 8000 афро»), less the tier and the hint of residence and citizenship (own_texts). 50 rounds of «9мм НАТО $КС» (6092), DESIGNED. 19:00-20:00 (data/schedule.json wh_box), level 8, to the clan holding wh_vostok (holders), as 765.",
+      "max_level": 12
     },
     {
       "type": 767,
@@ -467,9 +469,10 @@
       "per_day": 1,
       "service": true,
       "holders": "wh_ug",
-      "level": 12,
+      "level": 8,
       "q_type": 0,
-      "why": "RECOVERED texts and pay, DESIGNED workings, as 765: the money box of the Южный склад (6826, location 109), «Патроны и афро владельцам склада (Бж.)» №0000767 (texts.xml 26363 name, 26366 start: «патроны и 24000 афро», the series' first of the [12] pair), less the tier and the hint of residence and citizenship (own_texts). 50 rounds of «9мм НАТО $КС» (6092), DESIGNED. 19:00-20:00 (data/schedule.json wh_box), level 12 (the label's «Захват возможен игроками 12 уровня»), to the clan holding wh_ug (holders), as 765."
+      "why": "RECOVERED texts and pay, DESIGNED workings, as 765: the money box of the Южный склад (6826, location 109), «Патроны и афро владельцам склада (Бж.)» №0000767 (texts.xml 26363 name, 26366 start: «патроны и 24000 афро», the series' first of the [12] pair), less the tier and the hint of residence and citizenship (own_texts). 50 rounds of «9мм НАТО $КС» (6092), DESIGNED. 19:00-20:00 (data/schedule.json wh_box), level 12 (the label's «Захват возможен игроками 12 уровня»), to the clan holding wh_ug (holders), as 765.",
+      "max_level": 12
     },
     {
       "type": 10,
@@ -12923,9 +12926,10 @@
       "per_day": 1,
       "service": true,
       "holders": "wh_dn_sever",
-      "level": 12,
+      "level": 13,
       "q_type": 0,
-      "why": "RECOVERED texts and pay, DESIGNED workings, as Вади-Хальфа's 765-767 (the owner's «и потом сделай донголу тоже», 2026-10-13; the plan's decision 25): the money box of the Северный склад (6827, «Ящик с деньгами<Br>Северный склад», location 113), «Патроны и афро владельцам склада (Бж.)» №0000768 (texts.xml 26363 name, 26367 start: «патроны и 24000 афро»), the series' second of the [12] pair -- the levels of its bosses [8, 8, 12, 12, 16, 16, 17, 22] give 765-767 to Вади-Хальфа and 768-770 to Донгола, whose three warehouses' masters are [12], [16] and [16] (9613-9615) and whose labels L323-L325 say «Захват возможен игроками 12/16/16 уровня». Less the tier and the hint of residence and citizenship (own_texts). 50 rounds of «5.56х45мм НАТО $КС» (6097), DESIGNED, the cheapest round of the band's machine guns and assault rifles. Owner update 2026-12-03: only between 19:00 and 19:15 Moscow time (data/schedule.json wh_box_dn), at the site's level, to a member of the clan holding wh_dn_sever for a day at least, one character of an account a day (holders; holdings.box_refusal). A service outside the daily limit, once a day (per_day 1, the original's)."
+      "why": "RECOVERED texts and pay, DESIGNED workings, as Вади-Хальфа's 765-767 (the owner's «и потом сделай донголу тоже», 2026-10-13; the plan's decision 25): the money box of the Северный склад (6827, «Ящик с деньгами<Br>Северный склад», location 113), «Патроны и афро владельцам склада (Бж.)» №0000768 (texts.xml 26363 name, 26367 start: «патроны и 24000 афро»), the series' second of the [12] pair -- the levels of its bosses [8, 8, 12, 12, 16, 16, 17, 22] give 765-767 to Вади-Хальфа and 768-770 to Донгола, whose three warehouses' masters are [12], [16] and [16] (9613-9615) and whose labels L323-L325 say «Захват возможен игроками 12/16/16 уровня». Less the tier and the hint of residence and citizenship (own_texts). 50 rounds of «5.56х45мм НАТО $КС» (6097), DESIGNED, the cheapest round of the band's machine guns and assault rifles. Owner update 2026-12-03: only between 19:00 and 19:15 Moscow time (data/schedule.json wh_box_dn), at the site's level, to a member of the clan holding wh_dn_sever for a day at least, one character of an account a day (holders; holdings.box_refusal). A service outside the daily limit, once a day (per_day 1, the original's).",
+      "max_level": 16
     },
     {
       "type": 769,
@@ -12949,9 +12953,10 @@
       "per_day": 1,
       "service": true,
       "holders": "wh_dn_vostok",
-      "level": 16,
+      "level": 13,
       "q_type": 0,
-      "why": "RECOVERED texts and pay, DESIGNED workings, as Вади-Хальфа's 765-767 (the owner's «и потом сделай донголу тоже», 2026-10-13; the plan's decision 25): the money box of the Восточный склад (6828, «Ящик с деньгами<Br>Восточный склад», location 114), «Патроны и афро владельцам склада (Бж.)» №0000769 (texts.xml 26363 name, 26368 start: «патроны и 32000 афро»), the series' first of the [16] pair -- the levels of its bosses [8, 8, 12, 12, 16, 16, 17, 22] give 765-767 to Вади-Хальфа and 768-770 to Донгола, whose three warehouses' masters are [12], [16] and [16] (9613-9615) and whose labels L323-L325 say «Захват возможен игроками 12/16/16 уровня». Less the tier and the hint of residence and citizenship (own_texts). 50 rounds of «5.56х45мм НАТО $КС» (6097), DESIGNED, the cheapest round of the band's machine guns and assault rifles. Owner update 2026-12-03: only between 19:00 and 19:15 Moscow time (data/schedule.json wh_box_dn), at the site's level, to a member of the clan holding wh_dn_vostok for a day at least, one character of an account a day (holders; holdings.box_refusal). A service outside the daily limit, once a day (per_day 1, the original's)."
+      "why": "RECOVERED texts and pay, DESIGNED workings, as Вади-Хальфа's 765-767 (the owner's «и потом сделай донголу тоже», 2026-10-13; the plan's decision 25): the money box of the Восточный склад (6828, «Ящик с деньгами<Br>Восточный склад», location 114), «Патроны и афро владельцам склада (Бж.)» №0000769 (texts.xml 26363 name, 26368 start: «патроны и 32000 афро»), the series' first of the [16] pair -- the levels of its bosses [8, 8, 12, 12, 16, 16, 17, 22] give 765-767 to Вади-Хальфа and 768-770 to Донгола, whose three warehouses' masters are [12], [16] and [16] (9613-9615) and whose labels L323-L325 say «Захват возможен игроками 12/16/16 уровня». Less the tier and the hint of residence and citizenship (own_texts). 50 rounds of «5.56х45мм НАТО $КС» (6097), DESIGNED, the cheapest round of the band's machine guns and assault rifles. Owner update 2026-12-03: only between 19:00 and 19:15 Moscow time (data/schedule.json wh_box_dn), at the site's level, to a member of the clan holding wh_dn_vostok for a day at least, one character of an account a day (holders; holdings.box_refusal). A service outside the daily limit, once a day (per_day 1, the original's).",
+      "max_level": 16
     },
     {
       "type": 770,
@@ -12975,9 +12980,10 @@
       "per_day": 1,
       "service": true,
       "holders": "wh_dn_ug",
-      "level": 16,
+      "level": 13,
       "q_type": 0,
-      "why": "RECOVERED texts and pay, DESIGNED workings, as Вади-Хальфа's 765-767 (the owner's «и потом сделай донголу тоже», 2026-10-13; the plan's decision 25): the money box of the Южный склад (6829, «Ящик с деньгами<Br>Южный склад», location 112), «Патроны и афро владельцам склада (Бж.)» №0000770 (texts.xml 26363 name, 26369 start: «патроны и 32000 афро»), the series' second of the [16] pair -- the levels of its bosses [8, 8, 12, 12, 16, 16, 17, 22] give 765-767 to Вади-Хальфа and 768-770 to Донгола, whose three warehouses' masters are [12], [16] and [16] (9613-9615) and whose labels L323-L325 say «Захват возможен игроками 12/16/16 уровня». Less the tier and the hint of residence and citizenship (own_texts). 50 rounds of «5.56х45мм НАТО $КС» (6097), DESIGNED, the cheapest round of the band's machine guns and assault rifles. Owner update 2026-12-03: only between 19:00 and 19:15 Moscow time (data/schedule.json wh_box_dn), at the site's level, to a member of the clan holding wh_dn_ug for a day at least, one character of an account a day (holders; holdings.box_refusal). A service outside the daily limit, once a day (per_day 1, the original's)."
+      "why": "RECOVERED texts and pay, DESIGNED workings, as Вади-Хальфа's 765-767 (the owner's «и потом сделай донголу тоже», 2026-10-13; the plan's decision 25): the money box of the Южный склад (6829, «Ящик с деньгами<Br>Южный склад», location 112), «Патроны и афро владельцам склада (Бж.)» №0000770 (texts.xml 26363 name, 26369 start: «патроны и 32000 афро»), the series' second of the [16] pair -- the levels of its bosses [8, 8, 12, 12, 16, 16, 17, 22] give 765-767 to Вади-Хальфа and 768-770 to Донгола, whose three warehouses' masters are [12], [16] and [16] (9613-9615) and whose labels L323-L325 say «Захват возможен игроками 12/16/16 уровня». Less the tier and the hint of residence and citizenship (own_texts). 50 rounds of «5.56х45мм НАТО $КС» (6097), DESIGNED, the cheapest round of the band's machine guns and assault rifles. Owner update 2026-12-03: only between 19:00 and 19:15 Moscow time (data/schedule.json wh_box_dn), at the site's level, to a member of the clan holding wh_dn_ug for a day at least, one character of an account a day (holders; holdings.box_refusal). A service outside the daily limit, once a day (per_day 1, the original's).",
+      "max_level": 16
     },
     {
       "type": 771,
@@ -13001,9 +13007,10 @@
       "per_day": 1,
       "service": true,
       "holders": "wh_ah_center",
-      "level": 17,
+      "level": 0,
       "q_type": 0,
-      "why": "RECOVERED texts and pay, DESIGNED workings, as Вади-Хальфа's 765-767 and Донгола's 768-770 (the owner's «сделай потом абу хамед в таком же формате», 2026-10-14; the plan's decision 12): the money box of the Центр (6830, «Ящик с деньгами<Br>Главный склад Абу-Хамеда», location 128 stok_AH_vostok), «Патроны и афро владельцам склада (Бж.)» №0000771 (texts.xml 26363 name, 26370 start: «патроны и 48000 афро»), the series' seventh -- the levels of its bosses [8, 8, 12, 12, 16, 16, 17, 22] give 765-767 to Вади-Хальфа, 768-770 to Донгола and 771 to Абу-Хамед's Центр, whose master «[17] Хозяин склада» (7454, 9616) keeps it; 772 is the Ангары' 288 across the river, out of the game. Level 19, the map's L327 «Захват возможен игроками 19 уровня» (the master's [17] is weaker than the label). Less the tier and the hint of residence and citizenship (own_texts). 50 rounds of «7.62х54R $КС» (6099), DESIGNED, the cheapest round of the band's machine guns (the Печенег and the ПК the town sells). Only between 19:00 and 19:15 (data/schedule.json wh_box_ah, the label's «Дележ добычи с 19:00 до 19:15»), at the site's level, to a member of the clan holding wh_ah_center for a day at least, one character of an account a day (holders; holdings.box_refusal). A service outside the daily limit, once a day (per_day 1, the original's)."
+      "why": "RECOVERED texts and pay, DESIGNED workings, as Вади-Хальфа's 765-767 and Донгола's 768-770 (the owner's «сделай потом абу хамед в таком же формате», 2026-10-14; the plan's decision 12): the money box of the Центр (6830, «Ящик с деньгами<Br>Главный склад Абу-Хамеда», location 128 stok_AH_vostok), «Патроны и афро владельцам склада (Бж.)» №0000771 (texts.xml 26363 name, 26370 start: «патроны и 48000 афро»), the series' seventh -- the levels of its bosses [8, 8, 12, 12, 16, 16, 17, 22] give 765-767 to Вади-Хальфа, 768-770 to Донгола and 771 to Абу-Хамед's Центр, whose master «[17] Хозяин склада» (7454, 9616) keeps it; 772 is the Ангары' 288 across the river, out of the game. Level 19, the map's L327 «Захват возможен игроками 19 уровня» (the master's [17] is weaker than the label). Less the tier and the hint of residence and citizenship (own_texts). 50 rounds of «7.62х54R $КС» (6099), DESIGNED, the cheapest round of the band's machine guns (the Печенег and the ПК the town sells). Only between 19:00 and 19:15 (data/schedule.json wh_box_ah, the label's «Дележ добычи с 19:00 до 19:15»), at the site's level, to a member of the clan holding wh_ah_center for a day at least, one character of an account a day (holders; holdings.box_refusal). A service outside the daily limit, once a day (per_day 1, the original's).",
+      "max_level": null
     },
     {
       "type": 880,
@@ -15543,7 +15550,7 @@
       "type": 18220,
       "kind": "del_obj",
       "name": "Забрать золото клана",
-      "start": "Золото склада для клана: 3 G существующими золотыми слитками. Общую награду можно забрать один раз в сутки с этого склада. Получатель — глава или участник с правом расходовать афро из казны, состоящий в клане не менее 24 часов. Прежняя личная выдача патронов и афро отключена. Смена владельца склада не восстанавливает уже полученную за сутки награду.",
+      "start": "Золото склада для клана: 3 G существующими золотыми слитками. Общую награду можно забрать один раз в сутки с этого склада. Получатель — глава или участник с правом расходовать афро из казны, состоящий в клане не менее 24 часов. Прежняя личная выдача патронов и афро отключена. Смена владельца склада не восстанавливает уже полученную за сутки награду.<Br><Br>Награду может забрать участник 8–12-го уровня.",
       "notfinish": "Награда доступна уполномоченному участнику владеющего складом клана.",
       "finish": "Забрать золотые слитки для клана.",
       "own_texts": ["name", "start", "notfinish", "finish"],
@@ -15560,13 +15567,14 @@
       "level": 8,
       "q_type": 0,
       "holders": "wh_sever",
-      "why": "DESIGNED owner-approved 2026-11-22: separate native warehouse clan-gold service. Existing ingots only; unique persistent site/day claim, owner and 24h membership plus treasury rights, live box and carry limit; item grants, claim and history commit atomically. Personal ammo/afro claims and disabled gold treasury remain unchanged."
+      "why": "DESIGNED owner-approved 2026-11-22: separate native warehouse clan-gold service. Existing ingots only; unique persistent site/day claim, owner and 24h membership plus treasury rights, live box and carry limit; item grants, claim and history commit atomically. Personal ammo/afro claims and disabled gold treasury remain unchanged.",
+      "max_level": 12
     },
     {
       "type": 18221,
       "kind": "del_obj",
       "name": "Забрать золото клана",
-      "start": "Золото склада для клана: 3 G существующими золотыми слитками. Общую награду можно забрать один раз в сутки с этого склада. Получатель — глава или участник с правом расходовать афро из казны, состоящий в клане не менее 24 часов. Прежняя личная выдача патронов и афро отключена. Смена владельца склада не восстанавливает уже полученную за сутки награду.",
+      "start": "Золото склада для клана: 3 G существующими золотыми слитками. Общую награду можно забрать один раз в сутки с этого склада. Получатель — глава или участник с правом расходовать афро из казны, состоящий в клане не менее 24 часов. Прежняя личная выдача патронов и афро отключена. Смена владельца склада не восстанавливает уже полученную за сутки награду.<Br><Br>Награду может забрать участник 8–12-го уровня.",
       "notfinish": "Награда доступна уполномоченному участнику владеющего складом клана.",
       "finish": "Забрать золотые слитки для клана.",
       "own_texts": ["name", "start", "notfinish", "finish"],
@@ -15583,13 +15591,14 @@
       "level": 8,
       "q_type": 0,
       "holders": "wh_vostok",
-      "why": "DESIGNED owner-approved 2026-11-22: separate native warehouse clan-gold service. Existing ingots only; unique persistent site/day claim, owner and 24h membership plus treasury rights, live box and carry limit; item grants, claim and history commit atomically. Personal ammo/afro claims and disabled gold treasury remain unchanged."
+      "why": "DESIGNED owner-approved 2026-11-22: separate native warehouse clan-gold service. Existing ingots only; unique persistent site/day claim, owner and 24h membership plus treasury rights, live box and carry limit; item grants, claim and history commit atomically. Personal ammo/afro claims and disabled gold treasury remain unchanged.",
+      "max_level": 12
     },
     {
       "type": 18222,
       "kind": "del_obj",
       "name": "Забрать золото клана",
-      "start": "Золото склада для клана: 3 G существующими золотыми слитками. Общую награду можно забрать один раз в сутки с этого склада. Получатель — глава или участник с правом расходовать афро из казны, состоящий в клане не менее 24 часов. Прежняя личная выдача патронов и афро отключена. Смена владельца склада не восстанавливает уже полученную за сутки награду.",
+      "start": "Золото склада для клана: 3 G существующими золотыми слитками. Общую награду можно забрать один раз в сутки с этого склада. Получатель — глава или участник с правом расходовать афро из казны, состоящий в клане не менее 24 часов. Прежняя личная выдача патронов и афро отключена. Смена владельца склада не восстанавливает уже полученную за сутки награду.<Br><Br>Награду может забрать участник 8–12-го уровня.",
       "notfinish": "Награда доступна уполномоченному участнику владеющего складом клана.",
       "finish": "Забрать золотые слитки для клана.",
       "own_texts": ["name", "start", "notfinish", "finish"],
@@ -15603,16 +15612,17 @@
       ],
       "repeatable": 1,
       "service": true,
-      "level": 12,
+      "level": 8,
       "q_type": 0,
       "holders": "wh_ug",
-      "why": "DESIGNED owner-approved 2026-11-22: separate native warehouse clan-gold service. Existing ingots only; unique persistent site/day claim, owner and 24h membership plus treasury rights, live box and carry limit; item grants, claim and history commit atomically. Personal ammo/afro claims and disabled gold treasury remain unchanged."
+      "why": "DESIGNED owner-approved 2026-11-22: separate native warehouse clan-gold service. Existing ingots only; unique persistent site/day claim, owner and 24h membership plus treasury rights, live box and carry limit; item grants, claim and history commit atomically. Personal ammo/afro claims and disabled gold treasury remain unchanged.",
+      "max_level": 12
     },
     {
       "type": 18223,
       "kind": "del_obj",
       "name": "Забрать золото клана",
-      "start": "Золото склада для клана: 5 G существующими золотыми слитками. Общую награду можно забрать один раз в сутки с этого склада. Получатель — глава или участник с правом расходовать афро из казны, состоящий в клане не менее 24 часов. Прежняя личная выдача патронов и афро отключена. Смена владельца склада не восстанавливает уже полученную за сутки награду.",
+      "start": "Золото склада для клана: 5 G существующими золотыми слитками. Общую награду можно забрать один раз в сутки с этого склада. Получатель — глава или участник с правом расходовать афро из казны, состоящий в клане не менее 24 часов. Прежняя личная выдача патронов и афро отключена. Смена владельца склада не восстанавливает уже полученную за сутки награду.<Br><Br>Награду может забрать участник 13–16-го уровня.",
       "notfinish": "Награда доступна уполномоченному участнику владеющего складом клана.",
       "finish": "Забрать золотые слитки для клана.",
       "own_texts": ["name", "start", "notfinish", "finish"],
@@ -15626,16 +15636,17 @@
       ],
       "repeatable": 1,
       "service": true,
-      "level": 12,
+      "level": 13,
       "q_type": 0,
       "holders": "wh_dn_sever",
-      "why": "DESIGNED owner-approved 2026-11-22: separate native warehouse clan-gold service. Existing ingots only; unique persistent site/day claim, owner and 24h membership plus treasury rights, live box and carry limit; item grants, claim and history commit atomically. Personal ammo/afro claims and disabled gold treasury remain unchanged."
+      "why": "DESIGNED owner-approved 2026-11-22: separate native warehouse clan-gold service. Existing ingots only; unique persistent site/day claim, owner and 24h membership plus treasury rights, live box and carry limit; item grants, claim and history commit atomically. Personal ammo/afro claims and disabled gold treasury remain unchanged.",
+      "max_level": 16
     },
     {
       "type": 18224,
       "kind": "del_obj",
       "name": "Забрать золото клана",
-      "start": "Золото склада для клана: 5 G существующими золотыми слитками. Общую награду можно забрать один раз в сутки с этого склада. Получатель — глава или участник с правом расходовать афро из казны, состоящий в клане не менее 24 часов. Прежняя личная выдача патронов и афро отключена. Смена владельца склада не восстанавливает уже полученную за сутки награду.",
+      "start": "Золото склада для клана: 5 G существующими золотыми слитками. Общую награду можно забрать один раз в сутки с этого склада. Получатель — глава или участник с правом расходовать афро из казны, состоящий в клане не менее 24 часов. Прежняя личная выдача патронов и афро отключена. Смена владельца склада не восстанавливает уже полученную за сутки награду.<Br><Br>Награду может забрать участник 13–16-го уровня.",
       "notfinish": "Награда доступна уполномоченному участнику владеющего складом клана.",
       "finish": "Забрать золотые слитки для клана.",
       "own_texts": ["name", "start", "notfinish", "finish"],
@@ -15649,16 +15660,17 @@
       ],
       "repeatable": 1,
       "service": true,
-      "level": 16,
+      "level": 13,
       "q_type": 0,
       "holders": "wh_dn_vostok",
-      "why": "DESIGNED owner-approved 2026-11-22: separate native warehouse clan-gold service. Existing ingots only; unique persistent site/day claim, owner and 24h membership plus treasury rights, live box and carry limit; item grants, claim and history commit atomically. Personal ammo/afro claims and disabled gold treasury remain unchanged."
+      "why": "DESIGNED owner-approved 2026-11-22: separate native warehouse clan-gold service. Existing ingots only; unique persistent site/day claim, owner and 24h membership plus treasury rights, live box and carry limit; item grants, claim and history commit atomically. Personal ammo/afro claims and disabled gold treasury remain unchanged.",
+      "max_level": 16
     },
     {
       "type": 18225,
       "kind": "del_obj",
       "name": "Забрать золото клана",
-      "start": "Золото склада для клана: 5 G существующими золотыми слитками. Общую награду можно забрать один раз в сутки с этого склада. Получатель — глава или участник с правом расходовать афро из казны, состоящий в клане не менее 24 часов. Прежняя личная выдача патронов и афро отключена. Смена владельца склада не восстанавливает уже полученную за сутки награду.",
+      "start": "Золото склада для клана: 5 G существующими золотыми слитками. Общую награду можно забрать один раз в сутки с этого склада. Получатель — глава или участник с правом расходовать афро из казны, состоящий в клане не менее 24 часов. Прежняя личная выдача патронов и афро отключена. Смена владельца склада не восстанавливает уже полученную за сутки награду.<Br><Br>Награду может забрать участник 13–16-го уровня.",
       "notfinish": "Награда доступна уполномоченному участнику владеющего складом клана.",
       "finish": "Забрать золотые слитки для клана.",
       "own_texts": ["name", "start", "notfinish", "finish"],
@@ -15672,16 +15684,17 @@
       ],
       "repeatable": 1,
       "service": true,
-      "level": 16,
+      "level": 13,
       "q_type": 0,
       "holders": "wh_dn_ug",
-      "why": "DESIGNED owner-approved 2026-11-22: separate native warehouse clan-gold service. Existing ingots only; unique persistent site/day claim, owner and 24h membership plus treasury rights, live box and carry limit; item grants, claim and history commit atomically. Personal ammo/afro claims and disabled gold treasury remain unchanged."
+      "why": "DESIGNED owner-approved 2026-11-22: separate native warehouse clan-gold service. Existing ingots only; unique persistent site/day claim, owner and 24h membership plus treasury rights, live box and carry limit; item grants, claim and history commit atomically. Personal ammo/afro claims and disabled gold treasury remain unchanged.",
+      "max_level": 16
     },
     {
       "type": 18226,
       "kind": "del_obj",
       "name": "Забрать золото клана",
-      "start": "Золото склада для клана: 7 G существующими золотыми слитками. Общую награду можно забрать один раз в сутки с этого склада. Получатель — глава или участник с правом расходовать афро из казны, состоящий в клане не менее 24 часов. Прежняя личная выдача патронов и афро отключена. Смена владельца склада не восстанавливает уже полученную за сутки награду.",
+      "start": "Золото склада для клана: 7 G существующими золотыми слитками. Общую награду можно забрать один раз в сутки с этого склада. Получатель — глава или участник с правом расходовать афро из казны, состоящий в клане не менее 24 часов. Прежняя личная выдача патронов и афро отключена. Смена владельца склада не восстанавливает уже полученную за сутки награду.<Br><Br>Награду может забрать участник любого уровня.",
       "notfinish": "Награда доступна уполномоченному участнику владеющего складом клана.",
       "finish": "Забрать золотые слитки для клана.",
       "own_texts": ["name", "start", "notfinish", "finish"],
@@ -15696,10 +15709,11 @@
       ],
       "repeatable": 1,
       "service": true,
-      "level": 17,
+      "level": 0,
       "q_type": 0,
       "holders": "wh_ah_center",
-      "why": "DESIGNED owner-approved 2026-11-22: separate native warehouse clan-gold service. Existing ingots only; unique persistent site/day claim, owner and 24h membership plus treasury rights, live box and carry limit; item grants, claim and history commit atomically. Personal ammo/afro claims and disabled gold treasury remain unchanged."
+      "why": "DESIGNED owner-approved 2026-11-22: separate native warehouse clan-gold service. Existing ingots only; unique persistent site/day claim, owner and 24h membership plus treasury rights, live box and carry limit; item grants, claim and history commit atomically. Personal ammo/afro claims and disabled gold treasury remain unchanged.",
+      "max_level": null
     },
     {
       "type": 18300,

@@ -33,6 +33,23 @@ class Publisher(dict):
 
 
 class Lifecycle(unittest.TestCase):
+    def test_asset_unload_keeps_current_scenery_and_prunes_old_null_names(self):
+        released = []
+        sources = {'lib': object(), 'background': object(), 'palm': object(),
+                   'decoration': object(), 'old': object(), 'retired-null': None}
+        loader = dict(loadedSourceList=sources, unloadSource=lambda name: released.append(name))
+        loc = dict(libraryID='lib', back=dict(resType='ext', id='background'),
+                   sprites=Arr([dict(resType='ext', resID='palm'), dict(resType='lib', resID='ignored')]),
+                   bgDecorations=Arr([dict(resType='ext', resID='decoration')]))
+        self.call('__lcUnloadSources', loader, loc)
+        self.assertEqual(released, ['old'])
+        self.assertEqual(set(sources), {'lib', 'background', 'palm', 'decoration'})
+        for i in range(25):
+            sources['unused-%d' % i] = object()
+            self.call('__lcUnloadSources', loader, loc)
+        self.assertEqual(len(released), 26)
+        self.assertEqual(len(sources), 4)
+
     def setUp(self):
         self.timers, self.cleared = {}, []
         self.next_timer = 0

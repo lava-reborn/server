@@ -200,6 +200,26 @@ def __lcLoaderClear():
             sources[i].removeEventListener("onLoadError", this)
         i = i + 1
     this.__lcLoaderClearOrig()
+
+def __lcUnloadSources(locInfo):
+    # Native exist() scans every scenery record for each retained name,
+    # including the growing tail of null names from previous locations.
+    keep = {}
+    keep[locInfo.libraryID] = True
+    if locInfo.back.resType == "ext":
+        keep[locInfo.back.id] = True
+    groups = [locInfo.sprites, locInfo.bgDecorations]
+    g = 0
+    while g < len(groups):
+        rows = groups[g]
+        i = 0
+        while i < len(rows):
+            row = rows[i]
+            if row.resType == "ext":
+                keep[row.resID] = True
+            i = i + 1
+        g = g + 1
+    _global.__lcUnloadUnused(this, keep)
 '''
 
 
@@ -219,9 +239,27 @@ def kill_helpers(Asm):
     return a
 
 
+def unload_unused(Asm):
+    """Keep the native unload set; erase only its obsolete index entries."""
+    a = Asm()
+    a.push('sources').var('loader').member('loadedSourceList').op('definelocal')
+    a.var('sources').op('enumerate2').label('next')
+    a.push('key').op('stackswap').op('definelocal')
+    a.var('key').push(None).op('equals2').iftrue('done')
+    a.push('source').var('sources').var('key').op('getmember').op('definelocal')
+    a.var('source').op('not').iftrue('erase')
+    a.var('keep').var('key').op('getmember').iftrue('next')
+    a.var('key').push(1).var('loader').push('unloadSource').op('callmethod').op('pop')
+    a.label('erase').var('sources').var('key').op('delete').op('pop')
+    a.push(True).iftrue('next')
+    a.label('done').push(None).op('return')
+    return a
+
+
 def patches(Asm, undef):
     functions = Compiler(Asm, undef).functions(SOURCE)
     functions.append(('__lcKillHelpers', ('helpers',), kill_helpers(Asm)))
+    functions.append(('__lcUnloadUnused', ('loader', 'keep'), unload_unused(Asm)))
     bodies = {name: (params, body) for name, params, body in functions}
     wraps = []
     for path, method, keep, helper in (
@@ -236,6 +274,7 @@ def patches(Asm, undef):
         (('core', 'globmap', 'DisplayGlobalMap'), 'init', '__lcMapInitOrig', '__lcMapInit'),
         (('core', 'globmap', 'DisplayGlobalMap'), 'kill', '__lcMapKillOrig', '__lcMapKill'),
         (('core', 'location', 'LocSourceLoader'), 'clearList', '__lcLoaderClearOrig', '__lcLoaderClear'),
+        (('core', 'location', 'LocSourceLoader'), 'unloadAllSources', '__lcUnloadOrig', '__lcUnloadSources'),
         (('core', 'effects', 'DisplayFX'), 'init', '__lcEffectsInitOrig', '__lcEffectsInit'),
         (('core', 'effects', 'DisplayFX'), 'kill', '__lcEffectsKillOrig', '__lcEffectsKill'),
         (('core', 'location', 'CharInfo'), 'setNick', '__lcInfoNickOrig', '__lcInfoNick'),

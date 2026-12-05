@@ -1,0 +1,15 @@
+{
+  "camps": [
+    {"key": "nubia", "title": "Главарь Нубийской долины", "locations": [34], "bosses": [2103], "max_level": 4},
+    {"key": "colonists", "title": "Новые колонисты", "locations": [80, 82], "bosses": [269, 270], "max_level": 5},
+    {"key": "lusher", "title": "Лагерь Люшера", "locations": [81, 83], "bosses": [283, 284], "max_level": 7},
+    {"key": "janjaweed", "title": "Лагерь Джанджавидов", "locations": [84, 86], "bosses": [299, 300], "max_level": 9},
+    {"key": "maghrib", "title": "Лагерь Магриба", "locations": [85, 87], "bosses": [313, 314], "max_level": 9},
+    {"key": "slavers", "title": "Лагерь работорговцев", "locations": [88, 89], "bosses": [327, 328], "max_level": 12},
+    {"key": "flayers", "title": "Лагерь живодёров", "locations": [90, 92], "bosses": [360, 361], "max_level": 12},
+    {"key": "dsr", "title": "Лагерь ДСР", "locations": [91, 93], "bosses": [374, 375], "max_level": 16},
+    {"key": "peacekeepers", "title": "Лагерь миротворцев", "locations": [98, 99], "bosses": [407, 408], "max_level": 16},
+    {"key": "pirates", "title": "Лагерь пиратов", "locations": [132, 133], "bosses": [777, 778], "max_level": null},
+    {"key": "alliance", "title": "Северный Альянс", "locations": [168, 263, 274], "bosses": [8620, 1037, 1038], "max_level": null}
+  ]
+}

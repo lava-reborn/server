@@ -1,0 +1,138 @@
+"""Bounded ownership/respawn checks for the local-only PvP load command."""
+from types import SimpleNamespace as NS
+import unittest
+from unittest.mock import Mock, patch
+
+from training import skirmish
+from testkit import run_cases
+
+
+class SkirmishLifecycle(unittest.TestCase):
+    def setUp(self):
+        self.time = 10.
+        self.handles = []
+        def later(delay, callback):
+            handle = NS(cancel=Mock(), callback=callback)
+            self.handles.append(handle)
+            return handle
+        self.enterContext(patch.object(skirmish.asyncio, 'get_running_loop',
+                                      return_value=NS(call_later=later)))
+        self.enterContext(patch.object(skirmish.combat, 'now', side_effect=lambda:self.time))
+        self.turn = self.enterContext(patch.object(skirmish, 'turn'))
+        owner = self.owner = NS(closed=False, char_id=10, combat=NS(dead=False),loc=NS(width=40))
+        owner.room = NS(players={})
+        def actor(owner, index, controller):
+            enemy = NS(combat=NS(dead=False,cell=index,eid=index), pos=index)
+            bot = NS(index=index, controller=controller, enemy=enemy, closed=False)
+            def close(): bot.closed=True
+            bot.exit=Mock(side_effect=close)
+            return bot
+        self.factory = self.enterContext(patch.object(skirmish, 'LocalOpponent',side_effect=actor))
+
+    def test_one_timer_and_bounded_slots_across_deaths_and_respawns(self):
+        match = skirmish.Skirmish(self.owner, 2, 10)
+        self.addCleanup(match.exit)
+        self.assertEqual(len(match.actors),4)
+        self.assertEqual(len(self.handles),1)
+        first = match.actors[0]
+        first.enemy.combat.dead=True
+        match.died(first)
+        match.died(first)
+        self.assertEqual(len(match.pending),1)
+        self.time=13.
+        match.step()
+        first.exit.assert_called_once()
+        self.assertIs(match.actors[0],first)
+        self.time=15.
+        match.step()
+        self.assertIsNot(match.actors[0],first)
+        self.assertEqual(len(match.actors),4)
+        self.assertEqual(match.pending,{})
+        self.assertEqual(self.factory.call_count,5)
+        match.exit();match.exit()
+        self.assertTrue(match.closed)
+        self.assertIsNone(self.owner.local_test_skirmish)
+        self.assertIsNone(match.timer)
+
+    def test_room_change_and_deadline_clean_up_all_actors(self):
+        for reason in ('room','deadline'):
+            match=skirmish.Skirmish(self.owner,1,1)
+            actors=tuple(match.actors.values())
+            if reason=='room': self.owner.room=NS(players={})
+            else: self.time=match.deadline
+            match.step()
+            self.assertTrue(match.closed)
+            self.assertFalse(match.actors)
+            for actor in actors: actor.exit.assert_called_once()
+
+    def test_one_failed_cleanup_does_not_strand_the_other_actors(self):
+        match = skirmish.Skirmish(self.owner, 2, 1)
+        actors = tuple(match.actors.values())
+        actors[0].exit.side_effect = RuntimeError('synthetic cleanup failure')
+        with patch.object(skirmish.logging, 'exception') as report:
+            match.exit()
+        report.assert_called_once()
+        for actor in actors: actor.exit.assert_called_once()
+        self.assertIsNone(self.owner.local_test_skirmish)
+        self.assertFalse(match.actors)
+
+
+class NativeSkirmish(unittest.IsolatedAsyncioTestCase):
+    # Reuse the isolated native Session/private-store fixture, not a live server.
+    from test_release_combat import TimedItems as _fixture
+    asyncSetUp = _fixture.asyncSetUp
+    asyncTearDown = _fixture.asyncTearDown
+    location = _fixture.location
+
+    async def test_respawn_slots_reserve_capacity_and_refusal_keeps_previous_match(self):
+        import server
+        import world
+        self.location(world.pack(6040, 1763))
+        with patch.object(server, 'CHEATS', True):
+            self.s.admin_test_skirmish(2, 1)
+            match = self.s.local_test_skirmish
+            self.addCleanup(match.exit)
+            # The other owner has 12 slots, even if none are alive right now.
+            class Visitor: pass
+            visitor = Visitor()
+            visitor.local_test_skirmish = NS(actors=dict.fromkeys(range(12)), closed=False)
+            self.s.room.players[visitor] = True
+            try:
+                self.assertIn('16', self.s.admin_test_skirmish(3, 1))
+                self.assertIs(self.s.local_test_skirmish, match)
+                self.assertFalse(match.closed)
+            finally:
+                self.s.room.players.pop(visitor)
+
+    async def test_native_teams_reuse_identities_and_never_change_owner_items(self):
+        import combat
+        import server
+        import world
+        self.location(world.pack(6040, 1763))
+        before = list(self.store.db._db.iterdump())
+        with patch.object(server, 'CHEATS', False):
+            self.assertIn('локальном', self.s.admin_test_skirmish())
+        with patch.object(server, 'CHEATS', True):
+            self.s.admin_test_skirmish(2, 1)
+        match = self.s.local_test_skirmish
+        self.addCleanup(match.exit)
+        first = match.actors[0]
+        self.assertIsNotNone(match.target(first))
+        self.assertIn(match.target(first), [match.actors[i].enemy.combat for i in (1, 3)])
+        self.assertIsNone(first.timer)
+        pid = first.enemy.pid
+        first.enemy.combat.die(match.actors[1].enemy.combat)
+        died = match.pending[0]
+        match.timer.cancel()
+        with patch.object(combat, 'now', return_value=died + 5.1):
+            match.step()
+        self.assertTrue(first.closed)
+        self.assertEqual(match.actors[0].enemy.pid, pid)
+        self.assertEqual(len(self.s.room.players), 5)
+        match.exit()
+        self.assertEqual(list(self.s.room.players), [self.s])
+        self.assertEqual(list(self.store.db._db.iterdump()), before)
+
+
+if __name__=='__main__':
+    run_cases(SkirmishLifecycle, NativeSkirmish)

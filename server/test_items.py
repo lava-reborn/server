@@ -291,7 +291,7 @@ def deliberate(t):
                                      6097, 6109, 6121, 6133, 6145, 6157, 6169,
                                      6099, 6111, 6123, 6135, 6147, 6159, 6171])
     if t in RARE_REPAIR_TYPES:
-        p.update(repair_cost=2500000, repair_factory_scale=1)
+        p.update(repair_cost=500000 if t == 1547 else 2500000, repair_factory_scale=1)
     if t in (4881, 4882, 4883, 4884):
         p.update(quest=0, exchang=1, desc=items.DESC_ID_OFFSET + t,
                  weight={4881: 8000, 4882: 10000, 4883: 10000, 4884: 12000}[t])
@@ -384,7 +384,8 @@ for t in linked + sorted(manual) + pieces + sorted(set(cold) - set(linked)) + so
                 why.append("invalid explicit quest repair-only valuation")
         elif t in RARE_REPAIR_TYPES:
             if (root not in (items.FIRE_ARM, items.COLD_ARM) or p.get('g_cost')
-                    or p['repair_cost'] != 2500000 or p.get('repair_factory_scale') != 1):
+                    or p['repair_cost'] != (500000 if t == 1547 else 2500000)
+                    or p.get('repair_factory_scale') != 1):
                 why.append("invalid scarce weapon repair valuation")
         elif (root not in (items.FIRE_ARM, items.COLD_ARM, items.WEAR)
               or not p.get("g_cost") or p["repair_cost"] <= 0):

@@ -1128,6 +1128,9 @@ class Mob:
         self.loot_level = 0
         self.capture_harm = {}
         self.capture = None
+        self.capture_contributions = {}
+        self.capture_total = self.capture_sequence = 0
+        self._capture_cycle = None
         self.quest_wants = frozenset()
         self.box_player_kill = False
         self.box_weapon_type = None

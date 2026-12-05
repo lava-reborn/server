@@ -3381,6 +3381,11 @@ def injected(training=None):
         a.var('_global').push(name).function(params, body).op('setmember')
     wraps += loot['wraps']
     from client_lifecycle import patches as lifecycle_patches
+    from bitmap_cache import patches as bitmap_cache_patches
+    bitmap_cache = bitmap_cache_patches(Asm, UNDEF)
+    for name, params, body in bitmap_cache['globals']:
+        a.var('_global').push(name).function(params, body).op('setmember')
+    wraps += bitmap_cache['wraps']
     lifecycle = lifecycle_patches(Asm, UNDEF)
     for name, params, body in lifecycle['globals']:
         a.var('_global').push(name).function(params, body).op('setmember')
@@ -3398,6 +3403,8 @@ def injected(training=None):
         a.var('_global').push(name).function(params, body).op('setmember')
     wraps += trophy['wraps']
     a.push(0).var('_global').push('__lcInstallTimeout').op('callmethod').op('pop')
+    from chat_render import patches as chat_render_patches
+    wraps += chat_render_patches(Asm, UNDEF)['wraps']
     from chat_history import patches as history_patches
     history = history_patches(Asm, UNDEF)
     for name, params, body in history["globals"]:

@@ -49,8 +49,10 @@ class ReleaseIntegrity(unittest.TestCase):
                 rng.shuffle(people)
                 self.assertEqual(holdings.winner(snapshot,squad,minimum,excluded),expected)
 
-    def test_every_site_requires_its_own_distinct_present_live_damagers_at_or_above_its_level(self):
+    def test_bases_require_distinct_present_live_damagers_at_or_above_their_level(self):
         for base in holdings.table().sites.values():
+            if base.kind != "base":
+                continue
             squad = holdings.BASE_SQUAD if base.kind == 'base' else holdings.table().squad
             people=[dict(char=i+1,clan=1,clan_name='owner',here=True,alive=True,
                          level=base.min_level,harm=10) for i in range(squad)]

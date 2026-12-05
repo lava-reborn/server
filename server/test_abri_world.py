@@ -193,7 +193,7 @@ try:
            sorted(world.STANDING_OBJECTS[88]), sorted(world.STANDING_OBJECTS[92])),
           ("object", [857], [2163], [2164]))
     LEVELS = {1175: 10, 1176: 9, 5631: 11, 1177: 12, 130: 12, 590: 10, 591: 12, 1563: 10,
-              1564: 12, 2163: 9, 2164: 11, 2403: 9, 1412: 12, 1413: 12, 1414: 12}
+              1564: 12, 2163: 9, 2164: 11, 2403: 9, 1412: 10, 1413: 10, 1414: 9}
     check("the levels set by hand (data/build_mob_types.py DESIGNED_LEVELS)",
           {t: mobs.stats(t).level for t in LEVELS}, LEVELS)
     check("the bosses keep the hours; the treasurers stand all day (bosses.ALL_DAY)",
