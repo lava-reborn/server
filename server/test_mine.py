@@ -652,12 +652,11 @@ try:
             time.sleep(0.3)
         return None
 
-    check("it comes up to him", beside(), True)
-    # Check pursuit before moving the fixture away from its current target.
-    # Reach Камал before the timed punch so hand-in does not spend the hold
-    # crossing the tier to the recipient.
-    seen += testkit.contact_npc(c, kamal["id"])
+    # This walk exercises the bandit's pursuit, not just NPC setup. Keep it
+    # real so the bandit follows to Камал before the timed punch and hand-in.
+    seen += testkit.walk_frames(c, c.scene_cells[kamal["id"]])
     pos = c.scene_pos
+    check("it comes up to him", beside(), True)
     struck = punch()
     check("his fist lands on it", struck is not None, True)
     got = hand_in(c, kamal["id"], Q, 1.0)
