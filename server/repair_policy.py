@@ -21,6 +21,9 @@ REWARD_GOLD_REFERENCES[5269] = 6271
 SCARCE_EQUIPMENT = frozenset((1314, 1547, 1569, 1570, 1571))
 FULL_REPAIR_COST = 750000
 REPAIR_VALUATION = FULL_REPAIR_COST * 10 // 3
+# The undeciphered emitter has a separate repair-only tariff.
+# Restoration of lost maximum durability retains its existing tariff.
+REPAIR_VALUATIONS = {1547: 150000 * 10 // 3}
 FULL_RESTORE_COST = FULL_REPAIR_COST * 2
 
 
@@ -125,7 +128,7 @@ def valuation(type_id, params):
     import items
 
     if type_id in SCARCE_EQUIPMENT and params.get('max_break_abs'):
-        return REPAIR_VALUATION
+        return REPAIR_VALUATIONS.get(type_id, REPAIR_VALUATION)
     gold_reference = REWARD_GOLD_REFERENCES.get(type_id)
     if gold_reference is not None and params.get('max_break_abs'):
         return valuation(gold_reference, items.static_info(gold_reference)[1])

@@ -155,6 +155,95 @@ class MachinegunBurstSurvival(unittest.TestCase):
         self.assertEqual((hp, sp), (target.ch.hp_max * 7 // 10, target.ch.sp_max))
         self.assertGreater(sp, hp)
 
+    def test_mixed_critical_and_armour_hits_keep_each_bullet_policy(self):
+        for kind in (items.PISTOL, items.SMG, items.ASSAULT, items.RIFLE,
+                     items.SHOTGUN, items.MACHINEGUN):
+            for mask in ((True, False, True, False), (False, True, False, True)):
+                with self.subTest(kind=kind, mask=mask):
+                    shooter, target = Player(16, 0), Player(16)
+                    target.armor = lambda: 10**9
+                    rc, weapon, frames = self.scene(shooter, target, kind=kind, shots=4)
+                    rc.ranged_critical.side_effect = mask
+                    weapon = weapon._replace(dmin=20, dmax=20,
+                                             hp_multiplier=1.1, sp_multiplier=1.5)
+                    hp, sp, hits, killed = self.burst(rc, shooter, target, weapon)
+                    packets = [p for cmd, p in frames if cmd == 'faHit']
+                    self.assertEqual([p['crit'] for p in packets], list(mask))
+                    # Rifles retain their ordinary 90% armour absorption ceiling.
+                    ordinary = (2, 27) if kind == items.RIFLE else (0, 30)
+                    expected = [(22, 22) if crit else ordinary for crit in mask]
+                    self.assertEqual([(p['dmg'], p['sdmg']) for p in packets], expected)
+                    self.assertEqual((hp, sp), tuple(map(sum, zip(*expected))))
+                    self.assertEqual((hits, killed), (4, False))
+                    self.assertEqual(target.ch.sp, target.ch.sp_max - sp)
+                    # Greater aggregate SP is valid: ordinary armour hits caused it.
+                    self.assertGreater(sp, hp)
+
+    def test_mixed_hits_with_little_or_no_stamina_never_spend_it_twice(self):
+        for kind in (items.PISTOL, items.SMG, items.ASSAULT, items.RIFLE,
+                     items.SHOTGUN, items.MACHINEGUN):
+            for stamina in (0, 1, 30, 50):
+                with self.subTest(kind=kind, stamina=stamina):
+                    shooter, target = Player(16, 0), Player(16)
+                    target.ch.sp = stamina
+                    target.armor = lambda: 10**9
+                    rc, weapon, frames = self.scene(shooter, target, kind=kind, shots=4)
+                    rc.ranged_critical.side_effect = (False, True, False, True)
+                    weapon = weapon._replace(dmin=20, dmax=20,
+                                             hp_multiplier=1.1, sp_multiplier=1.5)
+                    hp, sp, _, _ = self.burst(rc, shooter, target, weapon)
+                    packets = [p for cmd, p in frames if cmd == 'faHit']
+                    self.assertEqual(sum(p['dmg'] for p in packets), hp)
+                    self.assertEqual(sum(p['sdmg'] for p in packets), sp)
+                    self.assertEqual((sp, target.ch.sp), (stamina, 0))
+                    self.assertTrue(all(0 <= p['sdmg'] <= p['dmg']
+                                        for p in packets if p['crit']))
+                    self.assertTrue(all(p['dmg'] >= 0 and p['sdmg'] >= 0 for p in packets))
+
+    def test_exhausted_machinegun_guard_still_allows_ordinary_armour_absorption(self):
+        shooter, target = Player(16, 0), Player(16)
+        target.armor = lambda: 10**9
+        rc, weapon, frames = self.scene(shooter, target, shots=3)
+        rc.ranged_critical.side_effect = (True, False, True)
+        weapon = weapon._replace(dmin=1000, dmax=1000,
+                                 hp_multiplier=1.1, sp_multiplier=1.5)
+        hp, sp, _, killed = self.burst(rc, shooter, target, weapon)
+        packets = [p for cmd, p in frames if cmd == 'faHit']
+        limit = target.ch.hp_max * 7 // 10
+        self.assertEqual((hp, sp, killed), (limit, target.ch.sp_max, False))
+        self.assertEqual((packets[0]['dmg'], packets[0]['sdmg']), (limit, limit))
+        self.assertEqual((packets[1]['dmg'], packets[1]['sdmg']),
+                         (0, target.ch.sp_max - limit))
+        self.assertEqual((packets[2]['dmg'], packets[2]['sdmg']), (0, 0))
+
+    def test_free_aim_and_penetration_keep_critical_flags_and_limits_per_body(self):
+        for free_aim in (False, True):
+            with self.subTest(free_aim=free_aim):
+                shooter, front, back = Player(16, 0), Player(16), Player(16, 2)
+                front.armor = back.armor = lambda: 10**9
+                rc, weapon, _ = self.scene(shooter, front, shots=4)
+                weapon = weapon._replace(dmin=20, dmax=20, through=True,
+                                         hp_multiplier=1.1, sp_multiplier=1.5)
+                mask = (True, False, False, True) * 2
+                rc.ranged_critical.side_effect = mask
+                flight = ([front, back] if free_aim else [back], None)
+                with patch.object(combat, 'shot_wall', return_value=None), \
+                        patch.object(combat, 'bodies_between', return_value=[]), \
+                        patch.object(combat, 'bullet_offset', return_value=0), \
+                        patch.object(combat, 'flight', return_value=flight):
+                    pairs, struck = rc.resolve(shooter, None if free_aim else front,
+                                               front.cell, weapon, 4)
+                fates = [f for _, bullet in pairs for f in bullet]
+                self.assertEqual([crit for _, _, _, crit in fates], list(mask))
+                for body in (front, back):
+                    own = [(h, s, crit) for b, h, s, crit in fates if b is body]
+                    self.assertEqual(len(own), 4)
+                    self.assertTrue(all(s <= h for h, s, crit in own if crit))
+                    self.assertTrue(all(s > h for h, s, crit in own if not crit))
+                    self.assertEqual(struck[body][:3],
+                                     [sum(h for h, _, _ in own), sum(s for _, s, _ in own), 4])
+                    self.assertEqual(struck[body][3], body.sp_now() - struck[body][1])
+
     def test_native_machinegun_mob_obeys_the_same_impact_boundary(self):
         for critical in (False,True):
             with self.subTest(critical=critical):
