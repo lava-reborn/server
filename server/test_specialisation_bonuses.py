@@ -204,7 +204,8 @@ class SpecialisationBonuses(unittest.IsolatedAsyncioTestCase):
         for index in range(12):
             with self.subTest(index=index):
                 ch = p.Character()
-                ch.learn_spec(index)
+                # XP behaviour is independent of the teacher's purchase gates.
+                ch.set_spec(index, 0)
                 changed = ch.gain_spec_xp(index, p.SPEC_XP_START)
                 self.assertEqual(ch.spec[index], [1, 0, p.spec_xp_max(1)])
                 self.assertEqual(changed['specs'], {index})
