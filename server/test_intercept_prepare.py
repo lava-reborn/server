@@ -183,7 +183,8 @@ async def main():
             with patch.object(combat, "bullet_offset", return_value=0):
                 rc.burst(c.combat, a.combat, a.pos, gun, 1)
             check("after preparation an ordinary shot can damage a participant",
-                  a.character().vitals()["hcur"] < before[0]["hcur"], True)
+                  sum(a.character().vitals()[key] for key in ("hcur", "scur"))
+                  < sum(before[0][key] for key in ("hcur", "scur")), True)
             for mover, viewer in ((a, b), (b, a)):
                 mover.writer.frames.clear()
                 viewer.writer.frames.clear()

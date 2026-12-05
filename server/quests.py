@@ -463,7 +463,7 @@ RECOVERABLE_TYPES = frozenset(t for _p, _cs, t in RECOVERABLE_STEPS)
 # and accounts.preserve_maghrib_festival(). Quest 58 also predates the
 # Schulz introduction (68): retain those already issued boss quests.
 # Fresh offers still need history.
-LEGACY_ACTIVE_PREREQUISITES = frozenset((58, 212, 213, 214, 216, 217, 18400))
+LEGACY_ACTIVE_PREREQUISITES = frozenset((58, 212, 213, 214, 216, 217, 224))
 BOER_ROUTES = {4193 + i: (889 + i, 893 + i) for i in range(4)}
 BOER_RECOVERY_SERVICES = {18430 + i: 4193 + i for i in range(4)}
 

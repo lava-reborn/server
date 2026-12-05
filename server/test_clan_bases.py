@@ -337,10 +337,10 @@ class ClanBases(unittest.TestCase):
             stranger = mobs.Mob(9999, 918, target.cell - 1)
             struck = rc.resolve(shooter, stranger, stranger.cell, weapon._replace(through=True), 1)[1]
             self.assertEqual(set(struck), {stranger})
-            self.assertEqual(struck[stranger][:2], [7, 9])
+            self.assertEqual(struck[stranger][:2], [0, 16])
             self.assertEqual(rc.bullet_damage.call_count, 1)
             with patch.object(self.store, 'clan_member', return_value=None):
-                self.assertEqual(rc.resolve(shooter, target, target.cell, weapon, 1)[1][target][:2], [7, 9])
+                self.assertEqual(rc.resolve(shooter, target, target.cell, weapon, 1)[1][target][:2], [0, 16])
 
     def test_burst_shares_defender_rights_and_rechecks_ownership_on_next_burst(self):
         self.capture()
@@ -409,7 +409,7 @@ class ClanBases(unittest.TestCase):
                         patch.object(rc, 'bullet_damage', return_value=(7, 9)), \
                         patch.object(rc, 'ranged_critical', return_value=False):
                     for aim in (target, None):
-                        self.assertEqual(rc.resolve(shooter, aim, target.cell, weapon, 1)[1][target][:2], [7, 9])
+                        self.assertEqual(rc.resolve(shooter, aim, target.cell, weapon, 1)[1][target][:2], [0, 16])
                 target.hp, target.sp = 1, 0
                 self.assertTrue(target.apply_damage(1, 0))
                 self.assertEqual(target.hp, 0)

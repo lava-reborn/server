@@ -206,9 +206,8 @@ _store.register("arena", "secret")
 _store.close()
 env = dict(os.environ, LAVA_PORT=str(PORT), LAVA_HOST="127.0.0.1", LAVA_DB=DB,
            LAVA_POLICY_PORT="0", LAVA_GX=str(ARENA_CELL[0]), LAVA_GY=str(ARENA_CELL[1]),
-           LAVA_START_AFRO=str(START_AFRO))
-for _knob in ("LAVA_LOC", "LAVA_CHEATS"):
-    env.pop(_knob, None)
+           LAVA_START_AFRO=str(START_AFRO), LAVA_CHEATS="1")
+env.pop("LAVA_LOC", None)
 srv = subprocess.Popen([sys.executable, "server.py"], cwd=HERE, env=env,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 _log = []

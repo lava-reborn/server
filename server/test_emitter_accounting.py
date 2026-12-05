@@ -131,22 +131,22 @@ class EmitterAccounting(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(next(r for r in fresh.rows() if r['uniq']==row['uniq'])['ammo_count'],10)
         self.assertEqual(next(r for r in fresh.rows() if r['uniq']==stack['uniq'])['count'],11)
 
-    async def test_fixed_shotgun_damage_each_real_ray_hp_and_armour_sp(self):
-        for armor in (0,100000):
+    async def test_fixed_shotgun_damage_each_real_ray_and_both_resource_bars(self):
+        for armor,stamina in ((0,0),(100000,100000)):
             self.mob.stats.armor=armor
             for mode,(damage,shots) in enumerate(((300,3),(250,6),(200,9))):
                 row=self.gun(mode=mode)
-                self.mob.hp=self.mob.sp=100000
+                self.mob.hp,self.mob.sp=100000,stamina
                 self.finish(self.start())
                 self.assertEqual(self.impacts(),[(damage,0,0) if not armor else (0,damage,0)]*shots)
-                self.assertEqual((100000-self.mob.hp,100000-self.mob.sp),
+                self.assertEqual((100000-self.mob.hp,stamina-self.mob.sp),
                                  (damage*shots,0) if not armor else (0,damage*shots))
 
     async def test_pistol_native_bounds_optimal_floor_and_critical_is_not_double_hp(self):
         self.mob.cell=3
         for critical in (False,True):
             row=self.gun(kind=1569)
-            self.mob.hp=self.mob.sp=100000
+            self.mob.hp,self.mob.sp=100000,100000 if critical else 0
             with patch.object(self.rc,'ranged_critical',return_value=critical):
                 self.finish(self.start())
             self.assertEqual(self.impacts(),[(600,600 if critical else 0,int(critical))])
@@ -156,7 +156,7 @@ class EmitterAccounting(unittest.IsolatedAsyncioTestCase):
         for distance,expected in ((1,200),(3,400),(7,140)):
             self.mob.cell=distance
             row=self.gun(kind=1569)
-            self.mob.hp=self.mob.sp=100000
+            self.mob.hp,self.mob.sp=100000,0
             with patch.object(combat.RNG,'randint',side_effect=lambda lo,hi:lo):
                 self.finish(self.start())
             self.assertEqual(self.impacts(),[(expected,0,0)])

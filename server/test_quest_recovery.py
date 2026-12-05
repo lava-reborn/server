@@ -17,6 +17,7 @@ import natty_pages
 import quests
 import rooms
 import server
+import world
 import test_release_battle as battle
 from testkit import run_cases
 from test_scanner_loot import FixedRandom
@@ -107,28 +108,33 @@ class QuestRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(t in self.s.inv.bag_pieces() for t in range(416, 420)))
         self.assertNotEqual(self.finish(final), [0])
 
-    async def test_personal_camp_token_cannot_be_replaced_by_ordinary_tokens(self):
+    async def test_mauser_uses_only_ordinary_patrol_tokens_and_camp_farming_is_closed(self):
         self.at(62, 103)
         self.done(222)
         intro = self.take(223)
         self.assertEqual(self.finish(intro), [0])
         qid = self.take(224)
-        self.s.inv.give_pieces(tokens.ORDINARY, 30)
+        # Model a previously owned retired stack, without reissuing it.
+        self.store.create_item(self.cid,tokens.FESTIVAL,**inventory.new_fields(tokens.FESTIVAL,30))
+        # A journal marked complete before the update must not bypass payment.
+        self.store.update_quest(qid,{'obj_num':[30]},True)
         self.assertNotEqual(self.finish(qid), [0])
         self.case.loc.id = 85
-        for i in range(30):
-            rows = self.corpse(305, scanner=3)
-            self.assertEqual([(r['type_id'], r['count']) for r in rows], [(tokens.FESTIVAL, 1)])
         self.assertEqual(self.corpse(305), [])
+        self.case.loc.id = 123
+        for i in range(30):
+            rows = self.corpse(98, scanner=3, restricted=False)
+            self.assertEqual([(r['type_id'], r['count']) for r in rows], [(tokens.ORDINARY, 1)])
         self.at(62, 103)
         self.assertEqual(self.finish(qid), [0])
-        self.assertEqual(self.s.inv.bag_pieces().get(tokens.ORDINARY), 30)
-        self.assertNotIn(tokens.FESTIVAL, self.s.inv.bag_pieces())
+        self.assertNotIn(tokens.ORDINARY, self.s.inv.bag_pieces())
+        self.assertEqual(self.s.inv.bag_pieces().get(tokens.FESTIVAL), 30)
         self.assertEqual(self.s.inv.bag_pieces().get(25666), 1)
         self.assertNotEqual(self.finish(qid), [0])
 
     async def test_personal_token_blocks_ground_mail_barter_and_sale(self):
-        row = self.s.inv.give_pieces(tokens.FESTIVAL, 1)[0]
+        self.assertTrue(items.out_of_game(tokens.FESTIVAL))
+        row = self.store.create_item(self.cid,tokens.FESTIVAL,**inventory.new_fields(tokens.FESTIVAL,1))
         self.assertTrue(items.params_of(tokens.FESTIVAL)['quest'])
         self.assertFalse(barter.tradable(tokens.FESTIVAL))
         self.assertFalse(mail.postable(tokens.FESTIVAL))
@@ -145,22 +151,26 @@ class QuestRecovery(unittest.IsolatedAsyncioTestCase):
         self.at(62, 103)
         self.done(223)
         self.s.inv.give_pieces(tokens.ORDINARY, 17)
-        qid = self.store.take_quest(self.cid, 224, {'obj_num': [17]}, False)
+        qid = self.store.take_quest(self.cid, 18400, {'obj_num': [17]}, False)
         before = self.store.items_of(self.cid)
         self.store.db.execute('DELETE FROM migrations WHERE name=?',
-                              ('maghrib-festival-personal-token-2026-11-30',))
+                              ('maghrib-festival-single-mauser-2026-12-05',))
         self.store.db.commit()
         accounts.migrate(self.store.db)
         accounts.migrate(self.store.db)
         row = self.store.quest(qid)
-        self.assertEqual(row['type'], tokens.LEGACY_QUEST)
+        self.assertEqual(row['type'], 224)
         self.assertEqual(json.loads(row['progress_json']), {'obj_num': [17]})
         self.assertEqual(self.store.items_of(self.cid), before)
-        self.assertNotIn(tokens.LEGACY_QUEST, quests.given_by(103))
-        self.assertFalse(self.s.quest_available(quests.get(224)))
+        self.assertNotIn(18400, quests.QUESTS)
+        self.assertTrue(self.s.quest_available(quests.get(224)))
+        self.store.update_quest(qid,{'obj_num':[30]},True)
+        self.assertNotEqual(self.finish(qid),[0])
         self.case.loc.id = 85
+        self.assertEqual(self.corpse(305), [])
+        self.case.loc.id = 123
         for _ in range(13):
-            rows = self.corpse(305, scanner=3)
+            rows = self.corpse(98, scanner=3, restricted=False)
             self.assertEqual([(r['type_id'], r['count']) for r in rows], [(tokens.ORDINARY, 1)])
         self.at(62, 103)
         self.assertEqual(self.finish(qid), [0])
@@ -177,10 +187,69 @@ class QuestRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.s.inv.bag_pieces().get(25666), 1)
 
 
+    def assert_mauser_history_preserved(self, completed_type):
+        self.at(62, 103)
+        self.done(223)
+        self.done(completed_type)
+        self.s.inv.give_pieces(tokens.ORDINARY, 30)
+        qid = self.store.take_quest(self.cid, 18400, {'obj_num': [30]}, True)
+        before = self.store.items_of(self.cid)
+        money = self.store.money(self.cid)
+        accounts.preserve_maghrib_festival(self.store.db)
+        self.store.db.commit()
+        self.store.quests_changed(self.cid)
+        self.assertTrue(self.store.quest_done(self.cid, 224))
+        self.assertIsNone(self.store.quest(qid))
+        self.assertFalse(self.s.quest_available(quests.get(224)))
+        self.assertNotEqual(self.finish(qid), [0])
+        # A stale complete journal must also be refused by the locked hand-in.
+        stale = self.store.take_quest(self.cid, 224, {'obj_num': [30]}, True)
+        self.assertNotEqual(self.finish(stale), [0])
+        self.assertEqual(self.store.items_of(self.cid), before)
+        self.assertEqual(self.store.money(self.cid), money)
+        self.assertNotIn(25666, self.s.inv.bag_pieces())
+
+    async def test_saved_mauser_cannot_pay_again_after_current_completion(self):
+        self.assert_mauser_history_preserved(224)
+
+    async def test_saved_mauser_cannot_pay_again_after_legacy_completion(self):
+        self.assert_mauser_history_preserved(18400)
+
+    async def test_two_old_mauser_journals_share_one_reward_and_preserve_unused_tokens(self):
+        self.at(62, 103)
+        self.done(223)
+        self.s.inv.give_pieces(tokens.ORDINARY, 60)
+        legacy = self.store.take_quest(self.cid, 18400, {'obj_num': [30]}, True)
+        current = self.store.take_quest(self.cid, 224, {'obj_num': [30]}, True)
+        accounts.preserve_maghrib_festival(self.store.db)
+        self.store.db.commit()
+        self.store.quests_changed(self.cid)
+        self.assertEqual([(r['q_id'], r['type']) for r in self.store.quests(self.cid)], [(legacy, 224)])
+        self.assertEqual(self.finish(legacy), [0])
+        before = self.store.items_of(self.cid)
+        self.assertNotEqual(self.finish(legacy), [0])
+        self.assertNotEqual(self.finish(current), [0])
+        self.assertEqual(self.store.items_of(self.cid), before)
+        self.assertEqual(self.s.inv.bag_pieces().get(tokens.ORDINARY), 30)
+        self.assertEqual(self.s.inv.bag_pieces().get(25666), 1)
+        self.assertIsNone(self.store.quest(legacy))
+
+
 class TokenSources(unittest.TestCase):
+    def test_only_one_mauser_exchange_and_one_reward_model(self):
+        mausers = [q for q in quests.QUESTS.values() if q.name.startswith('Веселый праздник: Маузер')]
+        self.assertEqual([q.type for q in mausers], [224])
+        q = mausers[0]
+        self.assertEqual((q.give, q.take), ([103], [103]))
+        self.assertEqual(q.wants(), [(tokens.ORDINARY, 30)])
+        self.assertEqual((q.rew_obj, q.num_rew_obj), ([25666], [1]))
+        self.assertFalse(q.repeatable)
+        self.assertEqual(mobs.stats(tokens.SHARED_PATROL).level, 19)
+        for qt in tokens.RETIRED_MAUSER_QUESTS:
+            self.assertIsNone(quests.get(qt))
+
     def test_actual_patrol_sources_and_quantity_ignore_scanners(self):
-        sources = tokens.patrol_sources()
-        self.assertEqual(len({loc for loc, _ in sources}), 7)
+        sources = {(123,98)}
         for loc, kind in sources:
             for scanner in (1, 3):
                 drops = mobs.loot_for(mobs.stats(kind), random.Random(17), {tokens.FESTIVAL, tokens.ORDINARY},
@@ -193,7 +262,29 @@ class TokenSources(unittest.TestCase):
             self.assertFalse(any(t in (tokens.ORDINARY, tokens.FESTIVAL) for t, _ in drops))
         loc, kind = next(iter(sources))
         self.assertEqual(mobs.loot_for(mobs.stats(kind), random.Random(17), (),
-                                      loc_id=loc, killer_level=20), [])
+                                      loc_id=loc, killer_level=24), [])
+
+    def test_no_exchange_has_a_camp_token_drop_or_accepts_retired_tokens(self):
+        for qt in (224,225,226,227,228,229):
+            q=quests.get(qt)
+            self.assertEqual({t for t,n in q.wants()},{tokens.ORDINARY})
+            self.assertFalse(q.drops)
+        for kind in range(301,312):
+            self.assertFalse({tokens.ORDINARY,tokens.FESTIVAL} & dict(mobs.quest_table(kind)).keys())
+        self.assertTrue(items.out_of_game(tokens.FESTIVAL))
+        self.assertFalse(any(tokens.FESTIVAL in [t for t,n in q.wants()] for q in quests.QUESTS.values()))
+
+    def test_all_low_level_sources_reject_wanted_legacy_tokens_even_with_scanner(self):
+        # Include the former authored seven-cell patrol ring and random ambushes.
+        sources={(loc,kind,None) for loc in (85,87,84) for kind in range(301,312)}
+        sources.update((loc,row['type'],None) for loc,rows in world.placements().items()
+                       for row in rows if row.get('patrol')==85 and row['type'] in range(301,312))
+        sources.add((world.pack(5993,1720),305,85))
+        for loc,kind,camp in sources:
+            for level in (7,24):
+                drops=mobs.loot_for(mobs.stats(kind),FixedRandom(),{286,60027},loc_id=loc,
+                    ambush_camp=camp,killer_level=level,multiplier=3,scanner_multiplier=3)
+                self.assertFalse(any(t in (286,60027) for t,n in drops),(loc,kind,level))
 
 
 if __name__ == '__main__':

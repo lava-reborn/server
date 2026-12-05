@@ -45,6 +45,29 @@ class SocketFixtures(unittest.TestCase):
                   ('lch', dict(dead=7))]
         self.assertEqual(testkit.scene_positions(events)[7], 11)
 
+    def test_contact_setup_places_character_without_a_timed_walk(self):
+        c = Client()
+        c.scene_id, c.scene_pos, c.scene_cells = 100, 0, {7: 10}
+        def place(text):
+            c.sent.append(text)
+            c.pending = [('actionCancel', dict(pos=9)),
+                         ('userMsg', dict(entry='Тестовая позиция установлена.'))]
+        c.send = place
+        with patch('world.location', return_value=NS(width=20, height=20)), \
+                patch('testkit.walk_frames', side_effect=AssertionError('unexpected walk')):
+            got = testkit.contact_npc(c, 7)
+        self.assertEqual(c.scene_pos, 9)
+        self.assertEqual(c.sent, ['userMsg;entry=@/test-contact 7@;group=0;'])
+        self.assertEqual([cmd for cmd, _ in got], ['actionCancel', 'userMsg'])
+
+    def test_contact_setup_leaves_unknown_actor_and_existing_contact_alone(self):
+        c = Client()
+        c.scene_id, c.scene_pos, c.scene_cells = 100, 0, {7: 1}
+        with patch('world.location', return_value=NS(width=20, height=20)):
+            self.assertEqual(testkit.contact_npc(c, 999), [])
+            self.assertEqual(testkit.contact_npc(c, 7), [])
+        self.assertEqual(c.sent, [])
+
     def test_collision_feedback_is_read_before_retrying_navigation(self):
         c = Client()
         c.scene_id, c.scene_pos, c.scene_cells = 100, 0, {}

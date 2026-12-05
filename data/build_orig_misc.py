@@ -718,7 +718,6 @@ VERIFIED = {
     227: (47344, 47345, 47338, 47339),
     228: (47346, 47347, 47338, 47339),
     229: (47348, 47349, 47338, 47339),
-    230: (47350, 47351, 47338, 47339),
     231: (47352, 47353, None, 47354),
     232: (47355, 47356, 47357, 47358),
     233: (47359, 47360, 47361, 47362),
@@ -1292,7 +1291,7 @@ PRISON_REWARD_START_REPLACEMENTS = {
 
 
 # Exact reviewed live narratives: quest recovery (219/224/452), Joe's
-# owner-approved token exchanges (225-229), the restored Zuberi route (250/256),
+# owner-approved token exchanges (224-229), the restored Zuberi route (250/256),
 # and the clarified Maris stone hint (573).
 # The adapted weapon-selection quest (703) keeps its original references too.
 # The 22 manual-exam names are approved live formatting, not archive edits.
@@ -1331,12 +1330,12 @@ REVIEWED_LIVE_TEXTS = {
     (256, 'notfinish'): '9d7885f10e12f8d9b15a3f32a60b03826ba4fd780f07f2ecb02effee186becb8',
     (256, 'start'): '5010f9455280e8c711075cc60175adb8c3e4de6cac35064e563b4c5db8376218',
     (219, 'start'): '5458d19860c0387929311f9dac03c7bcf8d90a62dd3a0872cd7d6a769728e37c',
-    (224, 'start'): '139133aee590d9d8fdcd392eff91ab533b07d4e32bbfd48bc03ad113eaee404e',
-    (225, 'start'): '4d50f86c2de297bc470e82e901f37b366eef8e677cd31bcff1437d0cc4ec01f8',
-    (226, 'start'): 'de33c6d9e12d686c8ff1f04b80f1a8060aa6b641861d7fc0d1a0ca8500a97d70',
-    (227, 'start'): '2d910d194d2a766ff60e5e4a44010e5c3832f9f6543541c0bf013e477e9a41d3',
-    (228, 'start'): '6755a7ed9a82e4e384aba1ef5ba538b16f8e27b22b307e579d0c8cfd5bc24821',
-    (229, 'start'): '570500824e009f4a764a5929dc0a99a63c315cff5629d25ae47773ccdeaadf9b',
+    (224, 'start'): 'a8af9af2c6fc69087349718e1bf7e114c432f07704242a02b21d172b28f7565d',
+    (225, 'start'): '1ac30251a422b88de06bf71094698257c0aca549732e8b7faa2d6ce59b34c8a7',
+    (226, 'start'): 'eb1a832dc95ecb7c11eec276bf3939f03b8d05b2f64307ccba18ff76bc513f0d',
+    (227, 'start'): '1819e34bb1517473695a372f49bfbc801c5a3c42fdcc46dcea413466daee52c7',
+    (228, 'start'): '01fe395a803227b7727440f6c9eff0cec8122359811761ef19df1005532ccbd3',
+    (229, 'start'): '102ed9322de76a35bdee4633d7053929f7be89ad1a1fe2bdc79dc63e50840f8b',
     (452, 'finish'): '1ef64bf8fd7c4a6ccd18c8686d303f81fd00538e956ae4e6ee8637a8b37d4181',
     (452, 'start'): '6df79b047f3ba25f146111668d05de6922b92b6972816df08ab06e9cddbfabbc',
     (573, 'finish'): 'd4194aacbdf3e2b293d78862c203263d58fc85f829718a922a0d0a2a240ea859',
