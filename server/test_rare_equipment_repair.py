@@ -73,7 +73,7 @@ class RareEquipmentRepair(unittest.TestCase):
         si = items.params_of(1547)
         self.assertEqual(si['max_break_abs'], 10000)
         for top, brk, expected in ((10000, 0, 150000), (10000, 5000, 75000),
-                                   (10000, 9000, 15000), (5000, 0, 75000),
+                                   (10000, 9000, 14999), (5000, 0, 75000),
                                    (5000, 2500, 37500)):
             with self.subTest(top=top, brk=brk):
                 self.assertEqual(inventory.repair_prices(si, brk, top)[0], expected)

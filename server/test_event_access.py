@@ -44,8 +44,8 @@ class EventAccess(unittest.TestCase):
     def test_eligible_ai_candidates_do_not_query_clock_or_storage(self):
         with patch.object(event_access, 'active', side_effect=AssertionError('unnecessary policy read')):
             self.assertIsNone(event_access.denied(self.store, 80, 5))
-            self.assertIsNone(event_access.denied(self.store, 111, 12))
-            self.assertIsNone(event_access.denied(self.store, 128, 20))
+            self.assertIsNone(event_access.denied(self.store, 111, 12, now=at(20, 5)))
+            self.assertIsNone(event_access.denied(self.store, 128, 20, now=at(20, 5)))
 
     def test_warehouse_entry_and_reward_windows_are_separate_from_capture_minimum(self):
         for loc, minimum, cap, reward_end in ((111, 8, 12, 20), (113, 13, 16, 19.25)):
@@ -66,6 +66,34 @@ class EventAccess(unittest.TestCase):
         self.assertIsNone(event_access.denied(self.store, 80, 6, now=at(21, 16)))
         private = NS(loc=world.location(80), key=(80, 1, 2))
         self.assertIsNone(event_access.denied(self.store, 80, 6, room=private, now=at(20, 5)))
+
+    def test_distribution_admits_only_current_owner_at_every_level(self):
+        for loc in (111, 113, 128):
+            site = holdings.site_at(loc)
+            # Rights/tenure are deliberately not entry requirements: they
+            # are rechecked atomically by the separate reward transaction.
+            with patch.object(holdings, 'holder', return_value={'clan_id': 10}), \
+                    patch.object(self.store, 'clan_member', return_value={'clan_id': 10}):
+                for level in (0, 7, 12, 16, 17, 20):
+                    self.assertIsNone(event_access.denied(self.store, loc, level,
+                                                          char_id=1, now=at(19, 5)))
+                foreign = NS(char_id=2, skill_level=lambda: 1, leave_restricted_event=Mock())
+                owner = NS(char_id=1, skill_level=lambda: 20, leave_restricted_event=Mock())
+                room = NS(loc=world.location(loc), key=loc, players=[owner, foreign])
+                with patch.object(self.store, 'clan_member', side_effect=lambda c:
+                                  {'clan_id': 10 if c == 1 else 20}), \
+                        patch.object(bosses, 'clock', return_value=at(19, 5)):
+                    event_access.evict(NS(room=room, store=self.store))
+                owner.leave_restricted_event.assert_not_called()
+                self.assertTrue(foreign.leave_restricted_event.call_args.args[0].owner_only)
+            for membership in (None, {'clan_id': 20}):
+                with patch.object(holdings, 'holder', return_value={'clan_id': 10}), \
+                        patch.object(self.store, 'clan_member', return_value=membership):
+                    policy = event_access.denied(self.store, loc, 1, char_id=1, now=at(19, 5))
+                    self.assertTrue(policy.owner_only)
+            with patch.object(holdings, 'holder', return_value=None):
+                self.assertIsNotNone(event_access.denied(self.store, loc, 17,
+                                                         char_id=1, now=at(19, 5)))
 
     def test_overtime_combat_remains_protected(self):
         boss = NS(type_id=269, away=False, alive=True, target=object(), aim=None)

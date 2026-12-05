@@ -1602,30 +1602,39 @@ class Session:
     def enforce_event_entry(self):
         if not self.char_id or self.loc is None:
             return False
+        base = holdings.base_for(self.loc.id)
+        if (base is not None and self.loc.id != base.loc
+                and holdings.paid_base_for(STORE, self.loc.id, self.char_id) is None):
+            self.leave_restricted_location(base.loc, holdings.BUNKER_ACCESS_ENDED)
+            return True
         import event_access
-        policy = event_access.denied(STORE, self.loc.id, self.skill_level(), rooms=ROOMS)
+        policy = event_access.denied(STORE, self.loc.id, self.skill_level(),
+                                     char_id=self.char_id, rooms=ROOMS)
         if policy is None:
             return False
         self.leave_restricted_event(policy)
         return True
 
     def leave_restricted_event(self, policy):
+        import event_access
+        self.leave_restricted_location(policy.anchor, event_access.message(policy))
+
+    def leave_restricted_location(self, anchor, message):
         """Forced map return cancels room-owned work before exposing the map."""
         self._global_entry = None
         self.resume_loading = False
         self.on_map = True
         self.cancel_travel()
         self.leave_room()
-        cell = world.cell_of(policy.anchor)
+        cell = world.cell_of(anchor)
         if cell is not None:
             self.gx, self.gy = cell
         self.send("gmap", x=self.gx, y=self.gy, v_rad=VIEW_RADIUS)
         self.send_marks()
         GMAP.enter(self)
         self.save_place()
-        import event_access
-        if policy.max_level is not None:
-            self.answer(event_access.message(policy))
+        if message:
+            self.answer(message)
 
     def enter_location(self, *, global_entry=None, reason='travel'):
         # Only an explicit map arrival carries its fractional entry point.
@@ -5083,7 +5092,7 @@ class Session:
             return
         log.info("  ..    quest #%d (%s) handed in: the way", q_id, quest.name)
         self.cancel_way()
-        self.follow_way(quest, self.room)
+        self.follow_way(quest, self.room, source_cell=self.live_cell())
 
     def cancel_way(self):
         """End the wait of a held way: the room left, the socket gone, a
@@ -5125,18 +5134,18 @@ class Session:
         if not self.closed:
             self.push_money()
 
-    def take_way(self, quest, room, said):
+    def take_way(self, quest, room, said, source_cell=None):
         """The timer of a held way: asked again (follow_way)."""
         self.way = None
         # A timer, not a command: nothing in handle() is around this to
         # keep a bug from taking the player's session with it.
         try:
-            self.follow_way(quest, room, said)
+            self.follow_way(quest, room, said, source_cell=source_cell)
         except Exception:
             log.exception("  !!    quest way %d from %s failed", quest.type,
                           self.loc.file)
 
-    def follow_way(self, quest, room, said=frozenset()):
+    def follow_way(self, quest, room, said=frozenset(), *, source_cell=None):
         """Move the player along a way handed in (hand_in_way), or wait for
         the fight that holds him and ask again.
 
@@ -5150,6 +5159,8 @@ class Session:
         """
         self.way = None
         self.way_quest = None
+        if source_cell is None:
+            source_cell = self.live_cell()
         if (self.closed or self.on_map or self.room is not room
                 or self.combat.dead):
             self.refund_way(quest)
@@ -5168,12 +5179,12 @@ class Session:
                     self.say(line)
                 said = said | {reason}
             self.way = asyncio.get_running_loop().call_later(
-                PASSAGE_RETRY, self.take_way, quest, room, said)
+                PASSAGE_RETRY, self.take_way, quest, room, said, source_cell)
             self.way_quest = quest
             return
         try:
             dest = travel.plan_quest_way(self.loc, quest.type,
-                                         round(self.gx), round(self.gy))
+                                         round(self.gx), round(self.gy), source_cell=source_cell)
             if prison_armbands.prison_of(dest.loc_id):
                 why = prison_armbands.entry_error(dest.loc_id, self.skill_level(), self.loc.id)
                 if why:

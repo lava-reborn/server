@@ -430,7 +430,8 @@ CREATE TABLE IF NOT EXISTS ground (
     gx         INTEGER,
     gy         INTEGER,
     cell       INTEGER NOT NULL,      -- the hex the bag lies on
-    expires_at REAL    NOT NULL       -- the epoch second it goes
+    expires_at REAL    NOT NULL,      -- the epoch second it goes
+    dropped_by INTEGER               -- death-bag highlight; never grants pickup rights
 );
 CREATE TABLE IF NOT EXISTS eden_ground (
     -- A harvested resource belongs to the finishing worker's current visit.
@@ -861,6 +862,7 @@ def migrate(db):
                           ("trophies", TROPHY_COLUMNS),
                           ("accounts", ACCOUNT_COLUMNS),
                           ("clan_holdings", [("paid_until", "REAL NOT NULL DEFAULT 0")]),
+                          ("ground", [("dropped_by", "INTEGER")]),
                           ("char_effects", [("checkpoint_at", "REAL")])):
         have = db.columns(table)
         for col, decl in wanted:
@@ -2464,9 +2466,9 @@ class Store:
         return max(0, n or 0)
 
     # --- the ground (the ground table, combat.RoomCombat.loot) -------------------
-    GROUND_COLUMNS = ("uniq", "loc", "gx", "gy", "cell", "expires_at")
+    GROUND_COLUMNS = ("uniq", "loc", "gx", "gy", "cell", "expires_at", "dropped_by")
 
-    def lay_down(self, things, place, cell):
+    def lay_down(self, things, place, cell, *, dropped_by=None):
         """Write down where things put on the ground lie and until when:
         things is {uniq: the epoch second it goes}, place the room's (loc,
         gx, gy) -- gx and gy None for a place that is one room -- and cell
@@ -2474,7 +2476,7 @@ class Store:
         loc, gx, gy = place
         self.db.replace("ground", self.GROUND_COLUMNS,
                         [(int(u), int(loc), None if gx is None else int(gx),
-                          None if gy is None else int(gy), int(cell), float(t))
+                          None if gy is None else int(gy), int(cell), float(t), dropped_by)
                          for u, t in things.items()], conflict=("uniq",))
         self.db.commit()
 
@@ -2483,7 +2485,7 @@ class Store:
         server puts back into the rooms as it starts (combat.restore_ground),
         after clear_ground has taken away what has nowhere to lie."""
         return [dict(r) for r in self.db.execute(
-            "SELECT g.uniq, g.loc, g.gx, g.gy, g.cell, g.expires_at FROM ground g"
+            "SELECT g.uniq, g.loc, g.gx, g.gy, g.cell, g.expires_at, g.dropped_by FROM ground g"
             " JOIN items i ON i.uniq = g.uniq WHERE i.char_id = ? ORDER BY g.uniq",
             (int(loot_owner),)).fetchall()]
 

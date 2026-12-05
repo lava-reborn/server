@@ -174,8 +174,8 @@ class MachinegunBurstSurvival(unittest.TestCase):
                     packets = [p for cmd, p in frames if cmd == 'faHit']
                     self.assertEqual([p['crit'] for p in packets], list(mask))
                     # The rifle's raw armour split still receives its ammo
-                    # modifiers, then ordinary damage goes to SP first.
-                    ordinary = (0, 29) if kind == items.RIFLE else (0, 30)
+                    # The rifle retains its penetrating HP component.
+                    ordinary = (2, 27) if kind == items.RIFLE else (0, 30)
                     expected = [(22, 22) if crit else ordinary for crit in mask]
                     self.assertEqual([(p['dmg'], p['sdmg']) for p in packets], expected)
                     self.assertEqual((hp, sp), tuple(map(sum, zip(*expected))))
@@ -249,17 +249,19 @@ class MachinegunBurstSurvival(unittest.TestCase):
                                      [sum(h for h, _, _ in own), sum(s for _, s, _ in own), 4])
                     self.assertEqual(struck[body][3], body.sp_now() - struck[body][1])
 
-    def test_ordinary_projectiles_spend_stamina_then_overflow_into_health(self):
+    def test_ordinary_projectiles_preserve_armour_split_then_overflow_into_health(self):
         for kind in (items.PISTOL, items.SMG, items.ASSAULT, items.RIFLE,
                      items.SHOTGUN, items.MACHINEGUN):
             for armour in (0, 10**9):
-                for stamina, expected in ((None, (0, 100)), (100, (0, 100)),
-                                          (25, (75, 25)), (0, (100, 0))):
+                for stamina in (None, 100, 25, 0):
                     with self.subTest(kind=kind, armour=armour, stamina=stamina):
                         shooter, target = Player(16, 0), Player(16)
                         target.ch.sp = target.ch.sp_max if stamina is None else stamina
                         before = target.sp_now()
                         target.armor = lambda: armour
+                        absorbed = (90 if kind == items.RIFLE else 100) if armour else 0
+                        spent = min(absorbed, before)
+                        expected = (100 - spent, spent)
                         rc, weapon, frames = self.scene(shooter, target, kind=kind, shots=1)
                         hp, sp, hits, _ = self.burst(rc, shooter, target, weapon)
                         self.assertEqual((hp, sp, hits), (*expected, 1))
@@ -270,10 +272,10 @@ class MachinegunBurstSurvival(unittest.TestCase):
     def test_ordinary_ammo_bonus_overflow_is_not_discarded_or_applied_twice(self):
         _, weapon, _ = self.scene(Player(16, 0), Player(16))
         weapon = weapon._replace(hp_multiplier=1.1, sp_multiplier=1.5)
-        for stamina, expected in ((1000, (0, 52)), (52, (0, 52)),
+        for stamina, expected in ((1000, (22, 30)), (52, (22, 30)),
                                   (12, (40, 12)), (0, (52, 0))):
             self.assertEqual(combat.ammunition_damage(weapon, 20, 20, stamina,
-                                                      stamina_first=True), expected)
+                                                      overflow_to_health=True), expected)
         # A critical cannot turn its missing SP component into extra HP.
         hp, sp = combat.ammunition_damage(weapon, 20, 20, 12)
         self.assertEqual(combat.final_damage(hp, sp, critical=True), (22, 12))

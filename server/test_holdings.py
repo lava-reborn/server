@@ -317,8 +317,11 @@ async def main():
                   % (key, minimum, second_level),
                   result is not None, second_level >= minimum)
         row = quests.get(site.quest)
-        check("%s: reward quest has the same capture band" % key,
+        check("%s: retired personal box retains its capture band" % key,
               (row.level, row.max_level), (minimum, site.max_level))
+        gold = quests.get(site.gold_quest)
+        check("%s: current clan gold has no level restriction" % key,
+              (gold.level, gold.max_level), (0, None))
 
     # The master's hours: one window a day, at 20:00, and none at the bosses'
     # 14, 18 and 22 -- the day before the fights below, he is not there.

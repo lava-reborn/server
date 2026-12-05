@@ -47,8 +47,9 @@ RES_OK = 0
 RES_REFUSED = 3
 RES_CANT_INVITE = 31
 
-# Designed: the panel has no hard limit, six keeps it readable.
-PARTY_MAX = 6
+# The native roster has no fixed-size limit. Invitations and acceptance
+# share the same capacity check, including concurrent pending invites.
+PARTY_MAX = 10
 
 
 class Party:

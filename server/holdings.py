@@ -412,8 +412,28 @@ def capture_active(store, s, now=None):
 
 def evict_capture_visitors(rc):
     """Apply the shared event gate before any scheduled actor is published."""
+    evict_bunker_visitors(rc)
     import event_access
     event_access.evict(rc)
+
+
+BUNKER_ACCESS_ENDED = 'Вы покинули бункер: аренда закончилась или доступ клана утрачен.'
+
+
+def evict_bunker_visitors(rc):
+    """Reuse the room tick; the public capture courtyard stays accessible."""
+    base = base_for(rc.room.loc.id)
+    if base is None or rc.room.loc.id == base.loc or not rc.room.players:
+        return
+    now = time.monotonic()
+    if now < getattr(rc, '_bunker_access_due', 0):
+        return
+    rc._bunker_access_due = now + 1
+    held = paid_holder(rc.store, base)
+    for sess in list(rc.room.players):
+        if (sess.char_id and not sess.closed
+                and not member_of(rc.store, held, sess.char_id)):
+            sess.leave_restricted_location(base.loc, BUNKER_ACCESS_ENDED)
 
 
 def _paid_at(held, now):
@@ -561,7 +581,7 @@ def problems():
     box, and the boss is one of the warehouse masters, who keep the
     warehouses' hour (bosses.WAREHOUSE_MASTERS); the box's row (data/
     quests.json) names the site in holders, asks
-    the site's level and is given and taken at the box; data/schedule.json
+    no level requirement for clan gold and is given and taken at the box; data/schedule.json
     keeps it in a window, gate "both"; and no row of the quests names a site
     that is not here."""
     import quests                       # late: quests is the server's to load first
@@ -634,7 +654,7 @@ def problems():
             q = quests.get(s.gold_quest)
             gold_gate = events.table().gates.get(s.gold_quest)
             if (q is None or not q.service or not q.repeatable or q.holders != key
-                    or q.level != s.min_level or q.max_level != s.max_level or q.give != [s.box] or q.take != [s.box]
+                    or q.level != 0 or q.max_level is not None or q.give != [s.box] or q.take != [s.box]
                     or not q.rew_also or q.rew_obj or q.rew_random or q.has_fee
                     or q.rew_afro or q.rew_gold or q.rew_xp or q.rew_spec_xp):
                 out.append("%s: invalid clan gold service quest" % key)

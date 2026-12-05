@@ -313,21 +313,19 @@ def prepare_ammunition(weapon, ammo):
     return prepared, dict(ammo, dam_mod=1, st_mod=1)
 
 
-def ammunition_damage(weapon, hp, sp, stamina_left, *, stamina_first=False):
-    """Apply bonuses once, then route ordinary projectiles through stamina.
+def ammunition_damage(weapon, hp, sp, stamina_left, *, overflow_to_health=False):
+    """Apply bonuses once without discarding the armour's HP/SP split.
 
     Keep the raw split available to policies and legacy callers. Native
-    ranged resolution requests stamina-first routing before its HP guard;
-    unspent damage, including ammunition bonuses, overflows into health.
+    Ordinary projectiles retain penetrating HP damage; only unspent SP
+    damage, including ammunition bonuses, overflows into health.
     Critical stamina is bounded by final_damage after that guard instead.
     """
     hp = math.floor(hp * weapon.hp_multiplier + 1e-9)
     sp = math.floor(sp * weapon.sp_multiplier + 1e-9)
     left = max(0, stamina_left)
-    if stamina_first:
-        total = hp + sp
-        spent = min(total, left)
-        return total - spent, spent
+    if overflow_to_health:
+        return hp + max(0, sp - left), min(sp, left)
     return hp, min(left, sp)
 
 
@@ -337,7 +335,7 @@ def final_damage(hp, sp, *, critical=False, hp_limit=None):
     Ammo multipliers and an HP guard must not leave a critical hit draining
     more stamina than its final health damage. Ordinary projectiles have
     already spent available SP in ammunition_damage; this cap affects only
-    their overflow into HP, never their ordinary SP loss.
+    their HP component, never their ordinary SP loss.
     """
     if hp_limit is not None:
         hp = min(hp, max(0, hp_limit))
@@ -960,6 +958,11 @@ class LootBag:
         self.until = {}
         self.expiry = None
         self.published = False
+        self.dropped_by = {}
+        self.marked_for = set()
+
+    def owns(self, char_id):
+        return bool(char_id and any(self.dropped_by.get(u) == char_id for u in self.uniqs))
 
 
 INTERCEPT_PREPARE = 15.0
@@ -1222,7 +1225,8 @@ class Fighter:
         import event_access
         if event_access.configured(getattr(rc.room.loc, 'id', None)) is None:
             return True
-        return event_access.denied(rc.store, rc.room.loc.id, self.level, room=rc.room) is None
+        return event_access.denied(rc.store, rc.room.loc.id, self.level,
+                                   char_id=self.sess.char_id, room=rc.room) is None
 
     def preparing(self):
         grace = getattr(self, "interception", None)
@@ -1312,7 +1316,8 @@ class Fighter:
         # or not.
         cells = rc.ground_cells()
         if cells:
-            self.sess.send("ss_loot", s_status=1, hex=cells)
+            own = [c for c in cells if rc.loot[c].owns(self.sess.char_id)]
+            self.sess.send("ss_loot", s_status=1, hex=cells, own_hex=own)
 
     def left(self):
         """Before Room.leave: whatever was in flight aims at nothing now,
@@ -1835,7 +1840,8 @@ class Fighter:
         loc = getattr(rc.room, 'loc', None) if rc is not None else None
         if loc is None or event_access.configured(getattr(loc, 'id', None)) is None:
             return False
-        policy = event_access.denied(rc.store, rc.room.loc.id, self.level, room=rc.room)
+        policy = event_access.denied(rc.store, rc.room.loc.id, self.level,
+                                     char_id=self.sess.char_id, room=rc.room)
         if policy is None:
             return False
         Fighter.action_cancelled(self, stop_aim=True)
@@ -2816,7 +2822,7 @@ class Fighter:
                 inv.push_di(dict(row, count=row["count"] - part))
         # die() froze the walk before announcing the corpse. Loot and the
         # PvP trophy use that authoritative death hex.
-        rc.add_to_bag(self.sess.pos, ground)
+        rc.add_to_bag(self.sess.pos, ground, dropped_by=self.sess.char_id)
         if off_body:
             inv.refresh_gear()
         self.sess.say(lost_line(plan))
@@ -3119,6 +3125,7 @@ class Fighter:
             if row["uniq"] in bag.uniqs:
                 bag.uniqs.remove(row["uniq"])
             bag.until.pop(row["uniq"], None)
+            bag.dropped_by.pop(row['uniq'], None)
         try:
             self.ack(inventory.RES_OK)
             if all_items:
@@ -3128,6 +3135,8 @@ class Fighter:
         finally:
             if not bag.uniqs:
                 self.rc.close_bag(bag.cell)
+            else:
+                self.rc.mark_bag(bag)
 
     # --- effects (6.12, the minimum) -------------------------------------------
     def e_get_si(self, p):
@@ -3941,7 +3950,7 @@ class RoomCombat:
                     dmg = max(1, dmg * BUSH_DAMAGE_NUMERATOR // BUSH_DAMAGE_DENOMINATOR) if dmg > 0 else 0
                     st_dmg = max(1, st_dmg * BUSH_DAMAGE_NUMERATOR // BUSH_DAMAGE_DENOMINATOR) if st_dmg > 0 else 0
                 h, s = self.bullet_damage(shooter, body, weapon, dmg, st_dmg, crit, rec[3])
-                h, s = ammunition_damage(weapon, h, s, rec[3], stamina_first=not crit)
+                h, s = ammunition_damage(weapon, h, s, rec[3], overflow_to_health=not crit)
                 if body not in machinegun_limits:
                     machinegun_limits[body] = machinegun_burst_limit(shooter, body, weapon)
                 limit = machinegun_limits[body]
@@ -4275,9 +4284,9 @@ class RoomCombat:
             else:
                 where.append('g.%s=?' % column)
                 args.append(value)
-        rows = list(self.store.db.execute(
-            'SELECT i.*,g.expires_at FROM ground g JOIN items i ON i.uniq=g.uniq '
-            'WHERE ' + ' AND '.join(where), args))
+        rows = [dict(r) for r in self.store.db.execute(
+            'SELECT i.*,g.expires_at,g.dropped_by FROM ground g JOIN items i ON i.uniq=g.uniq '
+            'WHERE ' + ' AND '.join(where), args)]
         if rows:
             self.add_to_bag(cell, rows, {r['uniq']: r['expires_at'] for r in rows})
 
@@ -4354,7 +4363,7 @@ class RoomCombat:
             delay = OBJECT_RESPAWN_DELAY if mob.stats.role == "object" else RESPAWN_DELAY
             asyncio.get_running_loop().call_later(delay, self.respawn, mob)
 
-    def add_to_bag(self, cell, rows, until=None):
+    def add_to_bag(self, cell, rows, until=None, *, dropped_by=None):
         """Put item rows into the bag on a cell, opening one where there is
         none. ss_loot;s_status=1 is what draws it (Location.ss_loot). Shared
         by a mob's loot, what a player drops where they died, a thing thrown
@@ -4371,12 +4380,15 @@ class RoomCombat:
         if not rows:
             return
         if self.heir is not None:
-            self.heir.add_to_bag(cell, rows, until)
+            self.heir.add_to_bag(cell, rows, until, dropped_by=dropped_by)
             return
         if until is None:
             t = time.time() + LOOT_LIFETIME
             until = {r["uniq"]: t for r in rows}
-            self.store.lay_down(until, self.place, cell)
+            if dropped_by is None:
+                self.store.lay_down(until, self.place, cell)
+            else:
+                self.store.lay_down(until, self.place, cell, dropped_by=dropped_by)
         bag = self.loot.get(cell)
         created = bag is None
         if created:
@@ -4385,12 +4397,36 @@ class RoomCombat:
             if r["uniq"] not in bag.uniqs:
                 bag.uniqs.append(r["uniq"])
             bag.until[r["uniq"]] = until[r["uniq"]]
+            owner = dropped_by if dropped_by is not None else r.get('dropped_by')
+            if owner:
+                bag.dropped_by[r['uniq']] = owner
         eden_ground.remember(self, bag, rows)
         prison_armbands.register_ground(self)
         self.arm_bag(bag)
         if created or not getattr(bag, 'published', True):
             self.room.broadcast(("ss_loot", dict(s_status=1, hex=[cell])))
             bag.published = True
+        self.mark_bag(bag)
+
+    def mark_bag(self, bag):
+        """One visual update per ownership change, no polling or access change."""
+        if not bag.dropped_by and not bag.marked_for:
+            return
+        players = list(self.room.players)
+        bag.marked_for.intersection_update(sess.char_id for sess in players)
+        owners = {bag.dropped_by[u] for u in bag.uniqs if u in bag.dropped_by}
+        for sess in players:
+            char_id = sess.char_id
+            own = bool(char_id and char_id in owners)
+            if own != (char_id in bag.marked_for):
+                if own:
+                    bag.marked_for.add(char_id)
+                else:
+                    bag.marked_for.discard(char_id)
+                # Empty native hex list: older clients safely ignore the
+                # optional marks instead of creating duplicate bag sprites.
+                rooms.send_to(sess, 'ss_loot', dict(s_status=1, hex=[],
+                              **({'own_hex': [bag.cell]} if own else {'unown_hex': [bag.cell]})))
 
     def arm_bag(self, bag):
         """The bag's timer, set for the first of its things to run out.
@@ -4444,7 +4480,8 @@ class RoomCombat:
         for cell, bag in list(self.loot.items()):
             if bag.expiry is not None:
                 bag.expiry.cancel()
-            heir.add_to_bag(cell, [dict(uniq=u) for u in bag.uniqs], dict(bag.until))
+            heir.add_to_bag(cell, [dict(uniq=u, dropped_by=bag.dropped_by.get(u))
+                                   for u in bag.uniqs], dict(bag.until))
         self.loot = {}
 
     def drop_loot(self, mob):
@@ -4577,9 +4614,11 @@ class RoomCombat:
             for uniq in gone:
                 bag.uniqs.remove(uniq)
                 bag.until.pop(uniq, None)
+                bag.dropped_by.pop(uniq, None)
             log.info("  ..    %s on cell %d of %s lay out its time: gone",
                      ", ".join(str(u) for u in gone), cell, self.room.loc.title)
         if bag.uniqs:
+            self.mark_bag(bag)
             self.arm_bag(bag)
         else:
             self.close_bag(cell)

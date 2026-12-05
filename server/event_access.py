@@ -3,7 +3,7 @@
 Cities remain open. Only named event rooms and linked base interiors acquire
 an upper-level gate. A warehouse's minimum capture level is not an entry gate.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 import json
 from pathlib import Path
@@ -21,6 +21,7 @@ class Policy:
     max_level: int | None
     bosses: frozenset
     kind: str
+    owner_only: bool = False
 
 
 @lru_cache(maxsize=1)
@@ -61,6 +62,13 @@ def _live_battle(policy, room):
                for m in rc.mobs.values())
 
 
+def distribution(policy, now):
+    if policy.kind != 'warehouse':
+        return False
+    site = holdings.site_at(policy.anchor)
+    return events.quest_open(site.gold_quest, carried=True, now=now)
+
+
 def active(store, loc_id, *, rooms=None, room=None, now=None):
     """The active policy, including overtime and durable post-kill protection.
 
@@ -77,10 +85,8 @@ def active(store, loc_id, *, rooms=None, room=None, now=None):
     site = holdings.site_at(loc_id)
     if site is not None and site.kind == 'base':
         return policy if holdings.capture_active(store, site, now) else None
-    if site is not None:
-        gate = events.table().gates.get(site.gold_quest)
-        if gate is not None and gate[0].slot(now) is not None:
-            return policy
+    if distribution(policy, now):
+        return replace(policy, owner_only=True)
     if any(bosses.keeps_hours(t, policy.anchor)
            and bosses.slot_of(t, now, policy.anchor) is not None for t in policy.bosses):
         return policy
@@ -93,11 +99,25 @@ def active(store, loc_id, *, rooms=None, room=None, now=None):
     return None
 
 
-def denied(store, loc_id, level, **context):
+def denied(store, loc_id, level, *, char_id=None, **context):
     configured_policy = configured(loc_id)
+    if configured_policy is None:
+        return None
+    if configured_policy.kind == 'warehouse':
+        now = context.get('now')
+        if now is None:
+            now = bosses.clock()
+            context['now'] = now
+        room = context.get('room')
+        if (distribution(configured_policy, now)
+                and (room is None or getattr(room, 'key', loc_id) == loc_id)):
+            site = holdings.site_at(loc_id)
+            held = holdings.holder(store, site, now)
+            return (None if char_id and holdings.member_of(store, held, char_id)
+                    else replace(configured_policy, owner_only=True))
     # Most AI candidates are eligible. Their presence cannot depend on the
     # clock, ownership or loot checkpoints: avoid those reads per mob/target.
-    if (configured_policy is None or configured_policy.max_level is None
+    if (configured_policy.max_level is None
             or level <= configured_policy.max_level):
         return None
     policy = active(store, loc_id, **context)
@@ -106,7 +126,11 @@ def denied(store, loc_id, level, **context):
 
 
 def message(policy):
-    return 'Во время события здесь могут находиться персонажи до %d-го уровня.' % policy.max_level
+    if policy.owner_only:
+        return 'Во время дележа добычи на склад допускается только клан-владелец.'
+    if policy.max_level is not None:
+        return 'Во время события здесь могут находиться персонажи до %d-го уровня.' % policy.max_level
+    return ''
 
 
 def evict(rc):
@@ -114,10 +138,14 @@ def evict(rc):
     if not room.players or getattr(room, 'key', room.loc.id) != room.loc.id:
         return
     policy = active(rc.store, room.loc.id, room=room)
-    if policy is None or policy.max_level is None:
+    if policy is None:
         return
+    held = (holdings.holder(rc.store, holdings.site_at(policy.anchor))
+            if policy.owner_only else None)
     for sess in list(room.players):
-        if sess.char_id and sess.skill_level() > policy.max_level:
+        blocked = (not holdings.member_of(rc.store, held, sess.char_id) if policy.owner_only
+                   else policy.max_level is not None and sess.skill_level() > policy.max_level)
+        if sess.char_id and blocked:
             sess.leave_restricted_event(policy)
 
 

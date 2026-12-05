@@ -168,6 +168,17 @@ class WarehouseBoxVisibility(unittest.TestCase):
         self.assertEqual([p['res'] for n, p in frames if n == 'cmdAck'], [0, server.RES_NO_SUCH])
         self.assertEqual(self.boxes(room), [])
 
+    def test_owner_reward_has_no_level_gate_but_still_checks_authority(self):
+        s, frames, room, rc, eid, qid = self.ready()
+        for level in (0, 1, 7, 13, 17):
+            for skill in s.char.skill:
+                skill[0] = level
+            s.char.recalc()
+            self.assertTrue(s.quest_available(quests.get(self.site.gold_quest)))
+        s.cmd_q_co(dict(mob=eid, q_id=qid, obj_idx=0))
+        self.assertEqual(s.inv.bag_pieces(), {7620: 3})
+        self.assertTrue(self.store.holding_gold_claimed(self.site.key, s.day_start()))
+
     def test_reward_rollback_keeps_the_same_box_and_allows_exactly_one_retry(self):
         s, frames, room, rc, eid, qid = self.ready()
         other = self.observer(room)

@@ -179,6 +179,7 @@ PAYS.update({t: (gun, 0) for t, (_n, gun) in GUNS.items()})
 PAYS.update({t: (chapter, 0) for t, (_p, chapter) in PARTS.items()})
 REPEATABLE = {181: 1, 182: 1, 216: 0, 221: 1}  # 216 permits returning after a death.
 REPEATABLE.update({t: 0 for t in PARTS})      # the journal's assemblies, any number of times
+REPEATABLE.update({t: 0 for t in GUNS})       # paid exchanges have no daily limit
 MT = world.mob_types()
 
 
@@ -274,13 +275,12 @@ try:
     check("  ..in the chain the texts draw", {t: q.need_all + q.need_any for t, q in rows.items()},
           CHAIN)
     check("  ..one-offs, but Бари's courier, Умар's kit and Фрэнк's raid (once a day) and the"
-          " journal's four assemblies (as often as a part is lost)",
+          " journal's four assemblies and paid weapon exchanges",
           {t: q.per_day for t, q in rows.items() if q.repeatable}, REPEATABLE)
     check("  ..no gold among them but Фрэнк's raid (0.05 G), nothing beside the reward; the"
-          " assemblies are services (no day's task, no place in the journal's count), nothing"
-          " else",
+          " assemblies and weapon exchanges are services (no day's task or journal slot)",
           ([(t, q.rew_gold) for t, q in rows.items() if q.rew_gold or q.rew_also or q.rew_random],
-           sorted(t for t, q in rows.items() if q.service)), ([(RAID, 5)], sorted(PARTS)))
+           sorted(t for t, q in rows.items() if q.service)), ([(RAID, 5)], sorted(set(PARTS) | set(GUNS))))
     check("  ..paying what each row's why says",
           {t: ((q.rew_obj[0] if q.rew_obj else None), q.rew_afro) for t, q in rows.items()
            if q.rew_obj or q.rew_afro}, PAYS)

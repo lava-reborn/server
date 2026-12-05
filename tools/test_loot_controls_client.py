@@ -21,6 +21,7 @@ class LootControls(unittest.TestCase):
             data=dict(BigUINT=lambda v: v, BigUINTCluster=lambda v: v),
             server=dict(mess=dict(CSM_SSUpdate=lambda code, obj: (code, obj)),
                         XMLCCallStack=dict(addCall=lambda *a: self.calls.append(('ack', a))))))
+        self.env['flash'] = dict(filters=dict(GlowFilter=lambda *args: args))
         self.functions = {}
         for name, params, body in patches(w.Asm, w.UNDEF)['globals']:
             fn = Function(params, body.assemble(), self.env)
@@ -76,6 +77,34 @@ class LootControls(unittest.TestCase):
         self.call('__lootKill', panel)
         self.assertEqual([c[0] if isinstance(c, tuple) else c for c in self.calls],
                          ['remove', 'loot', 'kill'])
+
+    def test_own_marks_are_retained_before_scene_build_and_cleared_on_removal(self):
+        location = dict(dispatchEvent=lambda event: self.calls.append(event),
+                        __ownLootOrig=lambda obj: self.calls.append('native'))
+        self.call('__ownLoot', location, dict(param=dict(s_status=1, hex=Arr([9]), own_hex=Arr([9]))))
+        self.assertTrue(location['__ownBags'][9])
+        bag = dict(pos=9)
+        scene = dict(currentLocation=location, lootBagList=Arr([bag]))
+        self.call('__ownBagMark', scene, dict(pos=9))
+        self.assertEqual(len(bag['filters']), 1)
+        filters = bag['filters']
+        self.call('__ownBagMark', scene, dict(pos=9))
+        self.assertIs(bag['filters'], filters)  # no repeated filter allocation
+        self.call('__ownLoot', location, dict(param=dict(s_status=1, hex=Arr(), unown_hex=Arr([9]))))
+        self.call('__ownBagMark', scene, dict(pos=9))
+        self.assertEqual(bag['filters'], [])
+        self.call('__ownLoot', location, dict(param=dict(s_status=0, hex=Arr([9]))))
+        self.assertFalse(location['__ownBags'][9])
+
+    def test_bag_scene_has_one_listener_and_releases_it(self):
+        location = dict(addEventListener=lambda *a: self.calls.append(('add', a)),
+                        removeEventListener=lambda *a: self.calls.append(('remove', a)))
+        scene = dict(currentLocation=location, __ownBagsInitOrig=lambda: None,
+                     __ownBagsKillOrig=lambda: self.calls.append('kill'))
+        self.call('__ownBagsInit', scene)
+        self.call('__ownBagsKill', scene)
+        self.assertEqual([x[0] if isinstance(x, tuple) else x for x in self.calls], ['add', 'remove', 'kill'])
+        self.assertEqual(self.calls[0][1], self.calls[1][1])
 
 
 if __name__ == '__main__':
