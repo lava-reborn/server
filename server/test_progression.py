@@ -114,7 +114,7 @@ check("a share of the kill pays its share; xp_mult counts once",
 _c = Character()
 check("the fraction a hit leaves over waits for the next one",
       [_c.carry_xp(progression.SHOOTING, 2.5) for _ in range(4)], [2, 3, 2, 3])
-_c.learn_spec(2)
+_c.set_spec(2, 0)  # XP distribution for an already learned specialisation.
 _c.gain_xp(progression.SHOOTING, 100, spec_idx=2, spec_on_top=True)
 check("a kill feeds the skill whole and a learned specialisation the same on top",
       (_c.skill[1][:2], _c.spec[2][:2]), ([1, 0], [0, 100]))
@@ -152,8 +152,23 @@ ch.hp = None
 ch = Character()
 for idx in range(8):
     beginner = Character()
-    check("combat specialisation %d is learnable at zero skill" % idx, beginner.learn_spec(idx), 0)
-    check("learning keeps all base skills at zero: %d" % idx, beginner.level, 0)
+    skill, minimum = progression.SPEC_SKILL[idx], progression.SPEC_MIN_SKILL[idx]
+    if minimum:
+        beginner.skill[skill][0] = minimum - 1
+        purse = (beginner.afro, beginner.gold)
+        check("specialisation %d refuses one below its threshold" % idx,
+              beginner.learn_spec(idx), progression.ERR_SKILL)
+        check("refusal neither charges nor learns %d" % idx,
+              ((beginner.afro, beginner.gold), beginner.spec[idx][0]), (purse, -1))
+    beginner.skill[skill][0] = minimum
+    check("specialisation %d accepts its exact threshold" % idx, beginner.learn_spec(idx), 0)
+    check("learning does not raise its base skill: %d" % idx, beginner.skill[skill][0], minimum)
+check("approved Shooting thresholds in spec index order", progression.SPEC_MIN_SKILL[2:8],
+      [1, 4, 10, 6, 13, 8])
+medical_veteran = Character()
+medical_veteran.set_skill(progression.MEDICINE, 17)
+check("another high skill cannot replace Shooting for machineguns",
+      medical_veteran.learn_spec(6), progression.ERR_SKILL)
 
 check("a hidden production spec cannot be bought", ch.learn_spec(12), progression.ERR_STATE)
 # The window compares minSkill with the skill and its gear bonus
@@ -174,7 +189,8 @@ check("the release's spec.xml says the server's minSkill",
 check("in id order", re.findall(r"<s id='(\d+)'", spec_xml), [str(i) for i in range(progression.SPECS)])
 # Price ladder starts on a fresh character; the earlier reset keeps its slot.
 ch = Character()
-check("pistols are free at skill 0", ch.learn_spec(2), 0)
+ch.bonus_skills[progression.SHOOTING] = 1
+check("pistols are free at effective Shooting 1", ch.learn_spec(2), 0)
 check("and now count as learned", (ch.spec[2], ch.specs_learned()), ([0, 0, 1250], 1))
 check("buying it twice is refused", ch.learn_spec(2), progression.ERR_STATE)
 check("the second costs 1000 afro", ch.spec_cost(), (1000, 0))
@@ -365,11 +381,11 @@ char_id, _slot = store.create_character(acc_id, "Ветеран", 0, "45676")
 check("creation seeds the stat rows", len(store.load_stats(char_id)), 25)
 ch = Character.load(store, char_id)
 check("a loaded newborn has the starting purse", (ch.afro, ch.gold), (1000, 0))
+ch.gain_xp(progression.SHOOTING, 150)
 ch.learn_spec(2)
 ch.learn_spec(0)
 ch.add_rep(50)
 ch.hp = 77
-ch.gain_xp(progression.SHOOTING, 150)
 ch.save(store)
 again = Character.load(accounts.Store(DB), char_id)
 check("specialisations survive a reload", (again.spec[2], again.spec[0]), ([0, 0, 1250], [0, 0, 1250]))
@@ -586,10 +602,17 @@ try:
     check("training opens beside the teacher", [n for n, _p in got], ["cmdAck"])
     check("with res=0", one(got, "cmdAck")["res"], 0)
 
-    # A beginner can learn shotguns through the real teacher protocol.
+    # The native teacher refuses below the new Shooting gate without charging.
+    c.send("ss_upd;obj=x3;s_status=2;")
+    got = c.until("userMsg")
+    check("shotguns at shooting zero are refused", one(got, "cmdAck")["res"], progression.ERR_SKILL)
+    c.send("userMsg;entry=@/skill 1 4@;group=0;")
+    c.until("userMsg")
+    c.send("ss_create;s_type=4;target=%d;" % teacher["newUser"])
+    c.until("cmdAck")
     c.send("ss_upd;obj=x3;s_status=2;")
     got = c.until("userInfo_Player")
-    check("shotguns at shooting zero: acknowledged", one(got, "cmdAck")["res"], 0)
+    check("shotguns at shooting four: acknowledged", one(got, "cmdAck")["res"], 0)
     check("shotgun spec is learned at its starting level", one(got, "rp_info")["a_specs"], [0])
     check("first spec still costs nothing", one(got, "userInfo_Player")["afro"], 1000)
     c.send("ss_upd;obj=x3;s_status=1;")
@@ -647,6 +670,9 @@ try:
     check("outside a session ss_upd is the generic ack", [n for n, _p in c.until("cmdAck")], ["cmdAck"])
 
     # --- the /skill and /spec cheats (LAVA_CHEATS) ---------------------------
+    # Restore the newborn baseline used by the independent cheat checks.
+    c.send("userMsg;entry=@/skill 1 0@;group=0;")
+    c.until("userMsg")
     # One ack each, and the card and the bars told: the level by
     # userInfo_Player as well, since the client drops a zero in rp_info; the
     # maximum of a bar by usrUp, the only frame that carries it.

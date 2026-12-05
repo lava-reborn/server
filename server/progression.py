@@ -54,11 +54,11 @@ def moves_vitals(changed):
     stamina a level of it)."""
     return bool(changed["attribs"] & VITAL_ATTRIBS)
 
-# Combat specialisations have no base-skill/character-level learning gate.
-# Noncombat entries retain their existing thresholds and hidden-spec rules.
+# Ranged learning gates use the Shooting skill, in the same order as
+# SPEC_TITLES. Existing learned specialisations are never reset by this table.
 # Keep the server and client/files/xmldocs/spec.xml in sync; item spec-level
 # requirements remain independent hard gates on equipping/using weapons.
-SPEC_MIN_SKILL = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+SPEC_MIN_SKILL = [0, 0, 1, 4, 10, 6, 13, 8, 0, 0, 0, 0, 0, 0, 0]
 
 # The skills as the teacher's window names them («Требует навык "Стрельбы"
 # не ниже 8»): PersAttributes.as:72-85.

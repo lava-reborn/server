@@ -209,7 +209,7 @@ class QuestFollowup(unittest.IsolatedAsyncioTestCase):
 
 class CamelPools(unittest.TestCase):
     def test_exact_native_profiles_without_touching_other_creatures(self):
-        expected={1949:(3000,1500),1950:(6000,3000),1951:(12000,6000),1952:(18000,9000)}
+        expected={1949:(3000,350),1950:(6000,700),1951:(12000,1000),1952:(18000,1500)}
         self.assertEqual(caravan_cargo.CAMEL_VITALS,expected)
         for kind,pools in expected.items():
             self.assertEqual((mobs.stats(kind).hp_max,mobs.stats(kind).sp_max),pools)

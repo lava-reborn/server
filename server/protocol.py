@@ -229,12 +229,21 @@ def decode(src):
     return name, params
 
 
+class FrameTooLarge(ValueError):
+    """A peer exceeded the configured per-frame byte limit."""
+
+
 class FrameReader:
     """Accumulates bytes, yields complete NUL-delimited frames."""
 
-    def __init__(self, policy=False):
+    def __init__(self, policy=False, *, max_frame_bytes=None):
+        if max_frame_bytes is not None and (
+                not isinstance(max_frame_bytes, int)
+                or isinstance(max_frame_bytes, bool) or max_frame_bytes < 1):
+            raise ValueError("max_frame_bytes must be a positive integer or None")
         self._buf = b""
         self._policy = policy
+        self._max_frame_bytes = max_frame_bytes
 
     def feed(self, data):
         self._buf += data
@@ -247,9 +256,16 @@ class FrameReader:
                 out.append(probe)
                 self._buf = self._buf[len(probe):]
                 continue
-            if TERM not in self._buf:
+            end = self._buf.find(TERM)
+            size = len(self._buf) if end < 0 else end
+            if self._max_frame_bytes is not None and size > self._max_frame_bytes:
+                # Drop the retained bytes before the connection is closed.
+                # Never include packet contents, which may contain credentials.
+                self._buf = b""
+                raise FrameTooLarge("frame exceeds %d bytes" % self._max_frame_bytes)
+            if end < 0:
                 break
-            raw, self._buf = self._buf.split(TERM, 1)
+            raw, self._buf = self._buf[:end], self._buf[end + 1:]
             if raw:
                 out.append(raw)
         return out
