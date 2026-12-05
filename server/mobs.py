@@ -793,8 +793,7 @@ def quest_drop_survives_cutoff(type_id):
     Soap, shovel, film and rope retain their native trade rules. The exception
     only supplies the active errand's missing count, at the existing chance.
     """
-    from maghrib_tokens import ORDINARY
-    return (personal_quest_item(type_id) or type_id == ORDINARY
+    return (personal_quest_item(type_id)
             or 420 <= type_id <= 435 or type_id in (3940, 5734, 5735, 6942))
 
 

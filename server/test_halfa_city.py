@@ -122,7 +122,7 @@ GUNS = {224: (30, 25666), 225: (50, 26087), 226: (80, 25556), 227: (200, 25145),
 PARTS = {233: (420, 416), 234: (424, 417), 235: (428, 418), 236: (432, 419)}
 HEAD, CHIEF, FRANK2 = 1322, 696, 193
 FEE_Q, VIAL, ONE_DROP, TWO_DROPS, SYRINGE = 209, 3957, 3958, 3959, 3552
-SHAWARMA, TOKEN = 3189, 60027
+SHAWARMA, TOKEN = 3189, 286
 MG_PATROL = list(range(301, 312))
 LUSHER = [271, 272, 273, 274, 276, 277, 278, 279, 280, 281, 282, 285, 336]
 
@@ -431,8 +431,9 @@ try:
     check("«Веселый праздник»: tokens for the guns, the counts the names' tasks say",
           {t: (rows[t].wants(), rows[t].rew_obj) for t in GUNS},
           {t: ([(TOKEN if t == 224 else 286, n)], [gun]) for t, (n, gun) in GUNS.items()})
-    check("  ..every Магриб patrol soldier of the camp carries a token for them, certain",
-          {m: dict(mobs.quest_table(m)).get(TOKEN) for m in MG_PATROL}, {m: 1.0 for m in MG_PATROL})
+    check("  ..camp soldiers cannot generate ordinary or retired festival tokens",
+          {m: [t for t,p in mobs.quest_table(m) if t in (286,60027)] for m in MG_PATROL},
+          {m: [] for m in MG_PATROL})
     check("the journal: four pages into each part, the four parts into «Верблюжьи холмы»",
           ({t: (rows[t].wants(), rows[t].rew_obj) for t in PARTS}, rows[232].wants()),
           ({t: ([(p, 1) for p in range(page, page + 4)], [ch]) for t, (page, ch) in PARTS.items()},

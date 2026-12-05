@@ -7200,13 +7200,13 @@
       "type": 224,
       "kind": "bring_l_obj",
       "name": "Веселый праздник: Маузер C96[Q][2]",
-      "start": "Солдаты находятся на север отсюда. Люшер укажет тебе путь!<Br><Br><b>Задача:</b> собрать 30 жетонов солдат Магриба в лагере.<Br><Br><b>Внимание!!! Задание рассчитано на группу игроков. Одинокого неподготовленного путника ждут неприятные сюрпризы.</b>",
+      "start": "Люшер укажет тебе путь!<Br><Br><b>Задача:</b> принести 30 обычных жетонов Магриба с Патрульных Магриба 19-го уровня.<Br><Br>Квестовые жетоны лагерных солдат не принимаются.",
       "notfinish": "Только поспеши до окончания фестиваля, а то я боюсь, что не успею.",
       "finish": "Ура, жетоны! Пойду расскажу мастерам, что я прошел испытание! Но сначала надо их выбросить, а то мастера не поверят моему рассказу.",
       "give": [103],
       "take": [103],
       "objs": [
-        {"obj": 60027, "num": 30, "mobs": [301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311], "drop": 1.0}
+        {"obj": 286, "num": 30}
       ],
       "rew_obj": [25666],
       "num_rew_obj": [1],
@@ -7216,9 +7216,9 @@
       "level": 8,
       "q_type": 0,
       "need_quest": 223,
-      "loc": 49096377,
+      "loc": 49047203,
       "finish_loc": 49047203,
-      "why": "RECOVERED texts (47336 name, 47337 start 'собрать 30 жетонов Патрульных Магриба', 47338 and 47339 shared, stored once) and reward (25666, the name's [Q] gun, the file's own (Q) family -- not premium), DESIGNED drop and one-off. 286 «Жетон Магриба» (Magrib_tokens) from the Магриб soldiers of the camp north-east of town (85, 87: 301-311), a slot drop, certain, while the quest is short of them ('рассчитано на группу'). After 223. Owner 2026-11-30: separate nontransferable festival token 60027 from camp locations 85/87. Existing rewards, chances and disabled offerings remain unchanged.",
+      "why": "Owner 2026-12-05: one-off exchange for 30 ordinary tokens 286 from current level-19 Magrib patrols only. Retired quest token 60027 cannot pay. No quest-generated token loot or automatic reward rollback; existing legacy exclusions and reward retained.",
       "own_texts": ["start"],
       "excludes": [18400]
     },
@@ -7226,13 +7226,13 @@
       "type": 18400,
       "kind": "bring_l_obj",
       "name": "Веселый праздник: Маузер C96[Q][2]",
-      "start": "Солдаты находятся на север отсюда. Люшер укажет тебе путь!<Br><Br><b>Задача:</b> собрать 30 жетонов Патрульных Магриба.<Br><Br><b>Внимание!!! Задание рассчитано на группу игроков. Одинокого неподготовленного путника ждут неприятные сюрпризы.</b>",
+      "start": "Люшер укажет тебе путь!<Br><Br><b>Задача:</b> принести 30 обычных жетонов Магриба с Патрульных Магриба 19-го уровня.<Br><Br>Квестовые жетоны лагерных солдат не принимаются.",
       "notfinish": "Только поспеши до окончания фестиваля, а то я боюсь, что не успею.",
       "finish": "Ура, жетоны! Пойду расскажу мастерам, что я прошел испытание! Но сначала надо их выбросить, а то мастера не поверят моему рассказу.",
       "give": [],
       "take": [103],
       "objs": [
-        {"obj": 286, "num": 30, "mobs": [301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311], "drop": 1.0}
+        {"obj": 286, "num": 30}
       ],
       "rew_obj": [25666],
       "num_rew_obj": [1],
@@ -7242,10 +7242,11 @@
       "level": 8,
       "q_type": 0,
       "need_quest": 223,
-      "loc": 49096377,
+      "loc": 49047203,
       "finish_loc": 49047203,
-      "why": "Compatibility only: migrate active pre-update 224 instances, keeping their q_id, progress and ordinary-token inputs. No new acquisition; old items and completed history are untouched.",
-      "excludes": [224]
+      "why": "Owner 2026-12-05: one-off exchange for 30 ordinary tokens 286 from current level-19 Magrib patrols only. Retired quest token 60027 cannot pay. No quest-generated token loot or automatic reward rollback; existing legacy exclusions and reward retained.",
+      "excludes": [224],
+      "own_texts": ["start"]
     },
     {
       "type": 225,
@@ -7382,7 +7383,7 @@
       "give": [],
       "take": [],
       "objs": [
-        {"obj": 286, "num": 180, "mobs": [301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311], "drop": 1.0}
+        {"obj": 286, "num": 180}
       ],
       "rew_obj": [45140],
       "num_rew_obj": [1],
