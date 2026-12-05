@@ -82,10 +82,21 @@ class MachinegunBurstSurvival(unittest.TestCase):
     def test_exact_health_threshold_and_stamina_do_not_change_the_rule(self):
         shooter, target = Player(16, 0), Player(16)
         _, weapon, _ = self.scene(shooter, target)
-        for hp, expected in ((89, None), (90, None), (91, 63), (100, 70)):
+        for hp, expected in ((79, None), (80, None), (81, 56), (90, 63), (100, 70)):
             for stamina in (0, 1, 100):
                 target.vitals = lambda: dict(hcur=hp, hmax=100, scur=stamina, smax=100)
                 self.assertEqual(combat.machinegun_burst_limit(shooter, target, weapon), expected)
+
+    def test_partly_hurt_above_eighty_percent_keeps_one_pull_guard(self):
+        for percent in (81, 85, 90):
+            with self.subTest(percent=percent):
+                shooter, target = Player(16, 0), Player(16)
+                target.ch.hp = target.ch.hp_max * percent // 100
+                before = target.ch.hp
+                rc, weapon, _ = self.scene(shooter, target)
+                hp, _, _, killed = self.burst(rc, shooter, target, weapon)
+                self.assertEqual((hp, killed, target.ch.hp),
+                                 (before * 7 // 10, False, before - before * 7 // 10))
 
     def test_wounded_lower_level_and_other_classes_stay_lethal(self):
         for shooter_level, target_level, kind, wounded in (
@@ -95,7 +106,7 @@ class MachinegunBurstSurvival(unittest.TestCase):
             with self.subTest(levels=(shooter_level, target_level), kind=kind, wounded=wounded):
                 shooter, target = Player(shooter_level, 0), Player(target_level)
                 if wounded:
-                    target.ch.hp = target.ch.hp_max * 9 // 10
+                    target.ch.hp = target.ch.hp_max * 8 // 10
                 rc, weapon, _ = self.scene(shooter, target, kind=kind)
                 self.assertTrue(self.burst(rc, shooter, target, weapon)[3])
 
@@ -113,6 +124,36 @@ class MachinegunBurstSurvival(unittest.TestCase):
         self.assertIsNone(combat.machinegun_burst_limit(shooter,target,weapon))
         mob=mobs.Mob(2,20,1)
         self.assertIsNone(combat.machinegun_burst_limit(shooter,mob,weapon._replace(num_shots=10)))
+
+    def test_critical_stamina_never_exceeds_final_health_after_ammo_and_guard(self):
+        for kind in (items.PISTOL, items.SMG, items.ASSAULT, items.RIFLE,
+                     items.SHOTGUN, items.MACHINEGUN):
+            with self.subTest(kind=kind):
+                shooter, target = Player(16, 0), Player(16)
+                shots = 10 if kind == items.MACHINEGUN else 2
+                rc, weapon, frames = self.scene(shooter, target, kind=kind,
+                                                shots=shots, critical=True)
+                weapon = weapon._replace(hp_multiplier=1.1, sp_multiplier=1.5)
+                hp, sp, _, _ = self.burst(rc, shooter, target, weapon)
+                hits = [p for cmd, p in frames if cmd == 'faHit']
+                self.assertEqual(len(hits), shots)
+                self.assertTrue(all(p['sdmg'] <= p['dmg'] for p in hits))
+                self.assertLessEqual(sp, hp)
+                self.assertEqual(sum(p['sdmg'] for p in hits), sp)
+                self.assertEqual(target.ch.sp, target.ch.sp_max - sp)
+                if kind == items.MACHINEGUN:
+                    self.assertEqual(hp, target.ch.hp_max * 7 // 10)
+                    self.assertTrue(any(p['dmg'] == p['sdmg'] == 0 for p in hits))
+                else:
+                    self.assertEqual((hp, sp), (220, 220))
+
+    def test_noncritical_armour_absorption_retains_its_stamina_damage(self):
+        shooter, target = Player(16, 0), Player(16)
+        rc, weapon, _ = self.scene(shooter, target)
+        rc.bullet_damage = lambda *args: (100, 100)
+        hp, sp, _, _ = self.burst(rc, shooter, target, weapon)
+        self.assertEqual((hp, sp), (target.ch.hp_max * 7 // 10, target.ch.sp_max))
+        self.assertGreater(sp, hp)
 
     def test_native_machinegun_mob_obeys_the_same_impact_boundary(self):
         for critical in (False,True):

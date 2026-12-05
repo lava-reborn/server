@@ -319,12 +319,25 @@ def ammunition_damage(weapon, hp, sp, stamina_left):
             min(max(0, stamina_left), math.floor(sp * weapon.sp_multiplier + 1e-9)))
 
 
+def final_damage(hp, sp, *, critical=False, hp_limit=None):
+    """Apply impact limits before bounding a critical hit's stamina loss.
+
+    Ammo multipliers and an HP guard must not leave a critical hit draining
+    more stamina than its final health damage. Ordinary armour absorption
+    keeps its independent stamina calculation.
+    """
+    if hp_limit is not None:
+        hp = min(hp, max(0, hp_limit))
+    return hp, min(sp, hp) if critical else sp
+
+
 def machinegun_burst_limit(shooter, target, weapon):
-    """Above 90% HP, leave at least 30% of impact HP after one MG pull.
+    """Above 80% HP, leave at least 30% of impact HP after one MG pull.
 
     Players three or more levels below the shooter are excluded. Once hurt
-    to 90% or less the player may be finished normally. Check once per body;
-    stamina, accuracy, criticals, ammo and AP retain their own calculations.
+    to 80% or less the player may be finished normally. Check once per body;
+    final_damage separately bounds critical stamina after this HP limit.
+    Accuracy, critical chance, ammunition and AP keep their own rules.
     """
     if not target.is_player or weapon.num_shots <= 1:
         return None
@@ -339,7 +352,7 @@ def machinegun_burst_limit(shooter, target, weapon):
     if shooter.level - target.level >= 3:
         return None
     vital = target.vitals()
-    if vital['hcur'] * 10 <= vital['hmax'] * 9:
+    if vital['hcur'] * 10 <= vital['hmax'] * 8:
         return None
     return vital['hcur'] * 7 // 10
 
@@ -2233,6 +2246,7 @@ class Fighter:
             crit = rc.melee_critical(self, target, melee_crit(ch, spec) - target.crit_evade_melee())
             dmg = RNG.randint(dmg_range[0], dmg_range[1])
             h, s = rc.melee_damage(self, target, dmg, crit, target.sp_now())
+            h, s = final_damage(h, s, critical=crit)
             pool = target.hp if not target.is_player else 0
             fields = dict(id=self.eid, target=target.eid, dmg=h, sdmg=s,
                           crit=int(crit), recovery_ms=recovery_ms)
@@ -3628,6 +3642,7 @@ class RoomCombat:
             crit = self.melee_critical(mob, target, st.crit - target.crit_evade_melee())
             dmg = RNG.randint(st.dmg_min, st.dmg_max)
             h, s = self.melee_damage(mob, target, dmg, crit, target.sp_now())
+            h, s = final_damage(h, s, critical=crit)
             self.room.broadcast(("caHit", dict(id=mob.eid, target=target.eid,
                                                dmg=h, sdmg=s, crit=int(crit))))
             self.hit_landed(mob, target)
@@ -3881,8 +3896,8 @@ class RoomCombat:
                 if body not in machinegun_limits:
                     machinegun_limits[body] = machinegun_burst_limit(shooter, body, weapon)
                 limit = machinegun_limits[body]
-                if limit is not None:
-                    h = min(h, max(0, limit - rec[0]))
+                h, s = final_damage(h, s, critical=crit,
+                                    hp_limit=None if limit is None else limit - rec[0])
                 rec[0] += h
                 rec[1] += s
                 rec[2] += 1
