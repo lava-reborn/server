@@ -82,13 +82,13 @@ class MachinegunBurstSurvival(unittest.TestCase):
     def test_exact_health_threshold_and_stamina_do_not_change_the_rule(self):
         shooter, target = Player(16, 0), Player(16)
         _, weapon, _ = self.scene(shooter, target)
-        for hp, expected in ((79, None), (80, None), (81, 56), (90, 63), (100, 70)):
+        for hp, expected in ((80, None), (81, None), (85, None), (89, None), (90, None), (91, 63), (99, 69), (100, 70)):
             for stamina in (0, 1, 100):
                 target.vitals = lambda: dict(hcur=hp, hmax=100, scur=stamina, smax=100)
                 self.assertEqual(combat.machinegun_burst_limit(shooter, target, weapon), expected)
 
-    def test_partly_hurt_above_eighty_percent_keeps_one_pull_guard(self):
-        for percent in (81, 85, 90):
+    def test_partly_hurt_above_ninety_percent_keeps_one_pull_guard(self):
+        for percent in (91, 95, 99):
             with self.subTest(percent=percent):
                 shooter, target = Player(16, 0), Player(16)
                 target.ch.hp = target.ch.hp_max * percent // 100
@@ -106,7 +106,7 @@ class MachinegunBurstSurvival(unittest.TestCase):
             with self.subTest(levels=(shooter_level, target_level), kind=kind, wounded=wounded):
                 shooter, target = Player(shooter_level, 0), Player(target_level)
                 if wounded:
-                    target.ch.hp = target.ch.hp_max * 8 // 10
+                    target.ch.hp = target.ch.hp_max * 9 // 10
                 rc, weapon, _ = self.scene(shooter, target, kind=kind)
                 self.assertTrue(self.burst(rc, shooter, target, weapon)[3])
 

@@ -332,10 +332,10 @@ def final_damage(hp, sp, *, critical=False, hp_limit=None):
 
 
 def machinegun_burst_limit(shooter, target, weapon):
-    """Above 80% HP, leave at least 30% of impact HP after one MG pull.
+    """Above 90% HP, leave at least 30% of impact HP after one MG pull.
 
     Players three or more levels below the shooter are excluded. Once hurt
-    to 80% or less the player may be finished normally. Check once per body;
+    to 90% or less the player may be finished normally. Check once per body;
     final_damage separately bounds critical stamina after this HP limit.
     Accuracy, critical chance, ammunition and AP keep their own rules.
     """
@@ -352,7 +352,7 @@ def machinegun_burst_limit(shooter, target, weapon):
     if shooter.level - target.level >= 3:
         return None
     vital = target.vitals()
-    if vital['hcur'] * 10 <= vital['hmax'] * 8:
+    if vital['hcur'] * 10 <= vital['hmax'] * 9:
         return None
     return vital['hcur'] * 7 // 10
 
