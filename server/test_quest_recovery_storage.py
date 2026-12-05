@@ -105,7 +105,7 @@ class RecoveryStorage(unittest.TestCase):
         self.assertEqual(self.store.quest(other)['type'], 233)
 
     def test_retired_mauser_history_closes_the_single_exchange_without_touching_items(self):
-        for kind in (230, 18400):
+        for kind in (223, 230, 18400):
             self.store.db.execute('INSERT INTO char_quests_done (char_id,type,done_at) VALUES (?,?,?)',
                                   (self.cid, kind, 123456))
         self.store.db.commit()
@@ -125,7 +125,8 @@ class RecoveryStorage(unittest.TestCase):
         self.assertEqual(self.store.items_of(self.cid), before)
         after = [dict(r) for r in self.store.db.execute(
             'SELECT * FROM char_quests_done WHERE char_id=? ORDER BY id', (self.cid,))]
-        self.assertEqual(after, [dict(r, type=224) for r in history])
+        self.assertEqual(after, [dict(r, type=224) if r['type'] in (230, 18400) else r
+                                 for r in history])
 
 
 if __name__ == '__main__':
