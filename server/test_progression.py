@@ -602,10 +602,17 @@ try:
     check("training opens beside the teacher", [n for n, _p in got], ["cmdAck"])
     check("with res=0", one(got, "cmdAck")["res"], 0)
 
-    # A beginner can learn shotguns through the real teacher protocol.
+    # The native teacher refuses below the new Shooting gate without charging.
+    c.send("ss_upd;obj=x3;s_status=2;")
+    got = c.until("userMsg")
+    check("shotguns at shooting zero are refused", one(got, "cmdAck")["res"], progression.ERR_SKILL)
+    c.send("userMsg;entry=@/skill 1 4@;group=0;")
+    c.until("userMsg")
+    c.send("ss_create;s_type=4;target=%d;" % teacher["newUser"])
+    c.until("cmdAck")
     c.send("ss_upd;obj=x3;s_status=2;")
     got = c.until("userInfo_Player")
-    check("shotguns at shooting zero: acknowledged", one(got, "cmdAck")["res"], 0)
+    check("shotguns at shooting four: acknowledged", one(got, "cmdAck")["res"], 0)
     check("shotgun spec is learned at its starting level", one(got, "rp_info")["a_specs"], [0])
     check("first spec still costs nothing", one(got, "userInfo_Player")["afro"], 1000)
     c.send("ss_upd;obj=x3;s_status=1;")
@@ -663,6 +670,9 @@ try:
     check("outside a session ss_upd is the generic ack", [n for n, _p in c.until("cmdAck")], ["cmdAck"])
 
     # --- the /skill and /spec cheats (LAVA_CHEATS) ---------------------------
+    # Restore the newborn baseline used by the independent cheat checks.
+    c.send("userMsg;entry=@/skill 1 0@;group=0;")
+    c.until("userMsg")
     # One ack each, and the card and the bars told: the level by
     # userInfo_Player as well, since the client drops a zero in rp_info; the
     # maximum of a bar by usrUp, the only frame that carries it.
