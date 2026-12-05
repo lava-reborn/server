@@ -44,7 +44,7 @@ In process:
     the labels L317-L319 named; the lotteries: weighted expected value below
     the ticket, including the approved jackpots, the town's band 16-20 covered;
   * the Центр: a site of data/holdings.json, its box's row 771 the holders',
-    level 19, once a day, 48000 afro, in its own window wh_box_ah of 19:00
+    any level, once a day, 48000 afro, in its own window wh_box_ah of 19:00
     for a quarter of an hour;
   * the Академия: 75 lessons, level 17, once a day, each after the one
     before it in its group, the specialisations' only for a learned one,
@@ -496,11 +496,11 @@ try:
         sites = json.load(fh)["sites"]
     s = sites.get("wh_ah_center", {})
     check("the Центр: a site of data/holdings.json (128, its master 7454, the box 6830), the"
-          " box's row 771 the holders', at level 17 (release requirement), once a day, 48000 afro",
+          " box's row 771 the holders', at any level, once a day, 48000 afro",
           ((s.get("loc"), s.get("boss"), s.get("box"), s.get("quest"), s.get("min_level")),
            real[BOX_ROW].holders, real[BOX_ROW].give, real[BOX_ROW].level,
            real[BOX_ROW].per_day, real[BOX_ROW].rew_afro, holdings.problems()),
-          ((128, 7454, 6830, BOX_ROW, 16), "wh_ah_center", [6830], 16, 1, 48000, []))
+          ((128, 7454, 6830, BOX_ROW, 0), "wh_ah_center", [6830], 0, 1, 48000, []))
     check("  ..in its own window of the label's «Дележ добычи с 19:00 до 19:15»: wh_box_ah",
           (sraw["windows"].get("wh_box_ah", {}).get("daily"),
            sraw["windows"].get("wh_box_ah", {}).get("minutes"),

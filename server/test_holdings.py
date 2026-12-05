@@ -300,13 +300,14 @@ async def main():
 
     expected_levels = {'wh_sever': 8, 'wh_vostok': 8, 'wh_ug': 8,
                        'wh_dn_sever': 13, 'wh_dn_vostok': 13, 'wh_dn_ug': 13,
-                       'wh_ah_center': 16}
+                       'wh_ah_center': 0}
     check("all seven warehouses keep their agreed minimum levels",
           {key: site.min_level for key, site in holdings.sites().items()
            if site.kind == "warehouse"}, expected_levels)
     for key, minimum in expected_levels.items():
         site = holdings.sites()[key]
-        for second_level in (minimum - 1, minimum, minimum + 1, 20):
+        levels = (minimum - 1, minimum, minimum + 1, 20) if minimum else (0, 1, 20)
+        for second_level in levels:
             snap = dict(pool=100, killer=1, killer_clan=wolves, fighters=[
                 dict(char=cid, clan=wolves, clan_name="Волки", here=True,
                      alive=True, level=lvl, harm=20)
@@ -804,11 +805,11 @@ async def main():
     ah_boss = next(m for m in ah_rc.mobs.values() if m.type_id == AH_BOSS)
     ah_flag = next(e for e, n in ah_room.npcs.items() if n.type_id == FLAG)
     site = holdings.site_at(CENTER)
-    check("the Центр Абу-Хамеда (128) is a site of level 17, its master the boss whose kill"
+    check("the Центр Абу-Хамеда (128) has no participation minimum, its master the boss whose kill"
           " takes it, there at 20:00 alone; its box's row 771, the holders'",
           (site.key, site.min_level, holdings.site_for(CENTER, AH_BOSS).key,
            bosses.hours_of(AH_BOSS), site.box, AH_ROW.holders, AH_ROW.level),
-          ("wh_ah_center", 16, "wh_ah_center", [20 * 60], AH_BOX, "wh_ah_center", 16))
+          ("wh_ah_center", 0, "wh_ah_center", [20 * 60], AH_BOX, "wh_ah_center", 0))
     NOW[0] = at(20, 5, day=50)
     ah_rc.keep_hours()
     check("  ..20:05: the master is there", ah_boss.alive and ah_boss.eid in ah_room.npcs, True)
