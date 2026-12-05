@@ -313,18 +313,30 @@ def prepare_ammunition(weapon, ammo):
     return prepared, dict(ammo, dam_mod=1, st_mod=1)
 
 
-def ammunition_damage(weapon, hp, sp, stamina_left):
-    """Apply bonuses once to resolved damage, with no bonus to absorbed HP."""
-    return (math.floor(hp * weapon.hp_multiplier + 1e-9),
-            min(max(0, stamina_left), math.floor(sp * weapon.sp_multiplier + 1e-9)))
+def ammunition_damage(weapon, hp, sp, stamina_left, *, stamina_first=False):
+    """Apply bonuses once, then route ordinary projectiles through stamina.
+
+    Keep the raw split available to policies and legacy callers. Native
+    ranged resolution requests stamina-first routing before its HP guard;
+    unspent damage, including ammunition bonuses, overflows into health.
+    Critical stamina is bounded by final_damage after that guard instead.
+    """
+    hp = math.floor(hp * weapon.hp_multiplier + 1e-9)
+    sp = math.floor(sp * weapon.sp_multiplier + 1e-9)
+    left = max(0, stamina_left)
+    if stamina_first:
+        total = hp + sp
+        spent = min(total, left)
+        return total - spent, spent
+    return hp, min(left, sp)
 
 
 def final_damage(hp, sp, *, critical=False, hp_limit=None):
     """Apply impact limits before bounding a critical hit's stamina loss.
 
-    Ranged splitters already return zero SP for critical hits. The bound
-    also retains the existing NPC melee-pressure limit; ordinary armour
-    absorption keeps its independent stamina calculation.
+    Ammo multipliers and an HP guard must not leave a critical hit draining
+    more stamina than its final health damage. Ordinary armour absorption
+    keeps its independent stamina calculation.
     """
     if hp_limit is not None:
         hp = min(hp, max(0, hp_limit))
@@ -885,13 +897,14 @@ def melee_crit_evade(ch):
 
 
 def split_damage(dmg, armor, piercing, crit, sp_left, st_dmg=0):
-    """(to HP, to SP) of a bullet. Archived critical hits bypass armour
-    and damage HP only, without an additional stamina component.
+    """(to HP, to SP) of a bullet. On a critical hit, the owner's rule
+    (2026-10-10) is H to health and min(H, remaining SP) to stamina, with
+    no overflow into health and no additional weapon stamina component.
     On an ordinary hit armour redirects part of H to stamina, as in wiki
     "Броня", on top of the weapon's S; missing stamina spills into health.
     """
     if crit:
-        return dmg, 0
+        return dmg, min(dmg, max(0, sp_left))
     comp = max(0, int(armor - piercing))
     redirected = min(dmg, comp)
     s = st_dmg + redirected
@@ -3927,7 +3940,7 @@ class RoomCombat:
                     dmg = max(1, dmg * BUSH_DAMAGE_NUMERATOR // BUSH_DAMAGE_DENOMINATOR) if dmg > 0 else 0
                     st_dmg = max(1, st_dmg * BUSH_DAMAGE_NUMERATOR // BUSH_DAMAGE_DENOMINATOR) if st_dmg > 0 else 0
                 h, s = self.bullet_damage(shooter, body, weapon, dmg, st_dmg, crit, rec[3])
-                h, s = ammunition_damage(weapon, h, s, rec[3])
+                h, s = ammunition_damage(weapon, h, s, rec[3], stamina_first=not crit)
                 if body not in machinegun_limits:
                     machinegun_limits[body] = machinegun_burst_limit(shooter, body, weapon)
                 limit = machinegun_limits[body]

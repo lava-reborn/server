@@ -292,9 +292,8 @@ def split(shooter, target, damage, piercing, critical, stamina_left, stamina_dam
         pressure_stamina = int(pressure_stamina * factor)
     left = max(0, stamina_left)
     if critical:
-        # Archived ranged criticals bypass armour and leave stamina intact.
-        # The separate NPC melee pressure policy is unchanged.
-        return damage, min(pressure_stamina, left) if melee else 0
+        stamina = 0 if melee else min(damage, left)
+        return damage, stamina + min(pressure_stamina, max(0, left - stamina))
     raw_armour = max(0, target.armor())
     ceiling = world_boss_defence(target, ordinary) if shooter.is_player else None
     armour = (min(raw_armour, ceiling[1]) if ceiling is not None else raw_armour) / max(.5, piercing)

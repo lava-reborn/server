@@ -161,7 +161,7 @@ class CoastalCombat(unittest.IsolatedAsyncioTestCase):
         character=p.Character()
         character.set_skill(p.SHOOTING,17)
         target=NS(is_player=True,character=lambda:character,armor=lambda:0)
-        for critical,expected in ((False,(40,0)),(True,(40,0))):
+        for critical,expected in ((False,(40,0)),(True,(40,40))):
             with self.subTest(critical=critical):
                 self.assertEqual(balance.split(shooter,target,40,.9,critical,1000,
                                                ordinary=True),expected)

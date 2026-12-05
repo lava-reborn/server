@@ -177,7 +177,7 @@ class WeaponModeBalance(unittest.TestCase):
             pairs, struck = room.resolve(shooter, target, target.cell, weapon, 3)
         self.assertEqual(scatter.call_count, 3)
         self.assertEqual(len(pairs), 3)
-        self.assertEqual(struck[target][:3], [20, 0, 2])
+        self.assertEqual(struck[target][:3], [0, 20, 2])
 
     def test_mode_accuracy_limits_are_applied_without_changing_other_modes(self):
         for source, caps in ((25150, (1, 1, .78)), (25166, (1, 1, .78)),
