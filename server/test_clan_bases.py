@@ -442,6 +442,7 @@ class ClanBases(unittest.TestCase):
         target = next(m for m in rc.mobs.values() if m.type_id in self.base.guards)
         fighter, _ch, _room, _used, _frames, _row = attack_fixture(6241)
         fighter.rc, fighter.sess.loc = rc, room.loc
+        fighter.level = self.base.min_level
         fighter.sess.char_id = self.cid
         fighter.hold_stats = fighter.release_stats = lambda: None
         fighter.award_xp = Mock()
@@ -1385,10 +1386,10 @@ class WarehouseGold(unittest.TestCase):
         self.s, self.frames = self.native(self.cid)
 
     def native(self, cid):
-        s = session(self.store, level=20, char_id=cid)
+        s = session(self.store, level=self.site.min_level, char_id=cid)
         s.char = progression.Character.load(self.store, cid)
         for skill in s.char.skill:
-            skill[0] = 20
+            skill[0] = self.site.min_level
         s.char.recalc()
         s.char.save(self.store)
         s.active = self.store.character(cid)
@@ -1461,6 +1462,9 @@ class WarehouseGold(unittest.TestCase):
             if site.kind != 'warehouse':
                 continue
             with self.subTest(site=site.key):
+                for skill in s.char.skill:
+                    skill[0] = site.min_level
+                s.char.recalc()
                 self.store.holding_set(site.key, self.clan, 'admin')
                 s.loc = world.location(site.loc)
                 s.room = rooms.Room(s.loc, rooms.IdAllocator(), world.mob_types())
@@ -1490,9 +1494,9 @@ class WarehouseGold(unittest.TestCase):
         self.store.holding_set(self.site.key, self.clan, 'admin')
         self.s, self.frames = self.native(self.cid)
         for skill in self.s.char.skill:
-            skill[0] = 17
+            skill[0] = 0
         self.s.char.recalc()
-        self.assertEqual(self.s.skill_level(), 17)
+        self.assertEqual(self.s.skill_level(), 0)
         self.assertTrue(self.s.quest_available(quests.get(self.site.gold_quest)))
         qid = self.ready()
         self.claim(qid)
@@ -1507,16 +1511,16 @@ class WarehouseGold(unittest.TestCase):
         self.assertEqual(self.claims()[0]['char_id'], self.cid)
         self.assertEqual(self.claims()[0]['site'], self.site.key)
 
-    def test_abu_gold_window_remains_1900_to_1915_and_requires_level_17(self):
+    def test_abu_gold_window_remains_1900_to_1915_for_any_level(self):
         self.site = holdings.site('wh_ah_center')
         self.store.holding_set(self.site.key, self.clan, 'admin')
         self.s, self.frames = self.native(self.cid)
         q = quests.get(self.site.gold_quest)
         start = datetime.fromtimestamp(self.clock, bosses.ZONE).replace(minute=0).timestamp()
         for level, moment, available in (
-                (17, start - 1, False), (16, start, False),
-                (17, start, True), (17, start + 899, True),
-                (17, start + 900, False)):
+                (0, start - 1, False), (0, start, True),
+                (1, start, True), (17, start + 899, True),
+                (0, start + 900, False)):
             with self.subTest(level=level, time=moment):
                 for skill in self.s.char.skill:
                     skill[0] = level

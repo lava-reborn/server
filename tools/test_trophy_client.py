@@ -1,5 +1,6 @@
 """Execute emitted Trophy UI AVM1 bytecode; this is not a Flash render test."""
 from copy import deepcopy
+import math
 from pathlib import Path
 import sys
 import unittest
@@ -41,7 +42,9 @@ class Item:
 
 class TrophyClient(unittest.TestCase):
     def setUp(self):
-        self.env = dict(_global={}, String=lambda value: Text('undefined' if value is None else str(value)))
+        self.env = dict(_global={}, String=lambda value: Text('undefined' if value is None else str(value)),
+                        Key=dict(removeListener=lambda pane: None),
+                        Math=dict(max=max, floor=math.floor, ceil=math.ceil))
         feature = patches(w.Asm, w.UNDEF)
         for name, args, body in feature['globals']:
             self.env['_global'][name] = Function(args, body.assemble(), self.env)
@@ -62,6 +65,7 @@ class TrophyClient(unittest.TestCase):
             panel['kills'] += 1
             panel['scroll_listeners'][:] = [c for c in panel['scroll_listeners'] if c is not card]
         card['kill'] = kill
+        card['removeMovieClip'] = lambda: card.update(removed=True)
         return card
 
     def panel(self, items):
@@ -83,7 +87,9 @@ class TrophyClient(unittest.TestCase):
         def unselect():
             panel['unselects'] += 1
         panel.update(__trListOrig=native, setTrophyList=self.wraps['setTrophyList'],
-                     trophyListPan=dict(chekSize=scroll, kill=lambda: None), unselect=unselect)
+                     trophyManager=dict(trophy_arr=items),
+                     trophyListPan=dict(chekSize=scroll, kill=lambda: None,
+                                        removeEventListener=lambda *args: None), unselect=unselect)
         self.call('setTrophyList', panel)
         return panel
 
@@ -273,6 +279,46 @@ class TrophyClient(unittest.TestCase):
             self.call('sortBy', panel, None, field)
         self.assertEqual((panel['creates'], panel['builds']), (120, 1))
         self.assertEqual(len(panel['items']), 120)
+
+    def test_large_collection_renders_a_bounded_viewport_and_keeps_all_items(self):
+        items = [Item(i) for i in range(240)]
+        owner = dict(creates=0, kills=0, scroll_listeners=[], unselect=lambda: None,
+                     trophyManager=dict(trophy_arr=Rows(items)), search_txt=dict(text=Text('')),
+                     cancelSearch_btn={}, publicTrophyList_arr=Rows())
+        content = {}
+        def extent(name, depth):
+            clip = dict(clear=lambda: None, beginFill=lambda *a: None, moveTo=lambda *a: None,
+                        lineTo=lambda *a: None, endFill=lambda: None)
+            content[name] = clip
+            return clip
+        content.update(createEmptyMovieClip=extent, getNextHighestDepth=lambda: 1)
+        pane = dict(content=content, cont_mc=dict(_y=0), setSize=lambda *a: None,
+                    fillContent=lambda: None, chekSize=lambda: None, kill=lambda: None,
+                    addEventListener=lambda *a: None, removeEventListener=lambda *a: None)
+        owner['trophyListPan'] = pane
+        def add(item):
+            card = self.card(owner, item)
+            owner['creates'] += 1
+            return card
+        owner['addTrophy'] = add
+        self.call('setTrophyList', owner)
+        self.assertEqual(len(owner['__trRows']), 240)
+        self.assertEqual(sum(len(item.listeners) for item in items), 18)
+        first_card = owner['__trRows'][0]['trophy_mc']
+        owner['currSelect'] = first_card  # selection/dialog retains its identity offscreen
+        pane['cont_mc']['_y'] = -850
+        self.env['_global']['__trViewport'].invoke(None, [owner])
+        self.assertEqual(sum(len(item.listeners) for item in items), 19)
+        self.assertFalse(first_card['_visible'])
+        owner['currSelect'] = None
+        self.env['_global']['__trViewport'].invoke(None, [owner])
+        self.assertEqual(sum(len(item.listeners) for item in items), 18)
+        self.assertTrue(first_card['removed'])
+        self.assertEqual([row['item'] for row in owner['__trRows']], items)
+        owner['__trKillOrig'] = lambda: None
+        self.call('kill', owner)
+        self.assertEqual(sum(len(item.listeners) for item in items), 0)
+        self.assertEqual(owner['scroll_listeners'], [])
 
     def manager(self, registry, calls):
         manager = dict()

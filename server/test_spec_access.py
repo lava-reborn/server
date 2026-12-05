@@ -20,6 +20,9 @@ class SpecAccess(unittest.TestCase):
         self.cid, _ = self.store.create_character(aid, 'SpecAccess', 0, '1')
         self.store.set_money(self.cid, 10000, 100000)
         self.ch = p.Character.load(self.store, self.cid)
+        # These cases exercise paid capacity, not the separate learning gate.
+        self.ch.set_skill(p.SHOOTING, 17)
+        self.ch.save(self.store)
 
     def action(self, idx, learn=True):
         status = p.UPD_LEARN if learn else p.UPD_FORGET

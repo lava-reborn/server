@@ -1,4 +1,4 @@
-"""Warehouse last-hit capture and passive ownership use live memberships."""
+"""Warehouse damage-ranked capture and passive ownership use live memberships."""
 import os
 import unittest
 from types import SimpleNamespace as NS
@@ -34,15 +34,17 @@ class WarehouseCaptureRules(unittest.TestCase):
 
     def capture_scene(self, site, seats, harm):
         room = NS(loc=world.location(site.loc), players=seats, npcs={})
-        rc = NS(store=self.store, room=room)
+        rc = NS(store=self.store, room=room, boss_spot=lambda mob: 'warehouse-test-'+site.key)
         mob = NS(type_id=site.boss, slot=SLOT, hp_max=1000, sp_max=1000,
-                 capture_harm=harm)
+                 capture_harm=harm, hp=1000, sp=1000)
+        for seat in seats:
+            seat.combat.rc = rc
+            holdings.record_contribution(seat.combat, mob, harm.get(seat.char_id, 0))
         return rc, mob
 
-    def test_all_seven_warehouses_use_two_contributors_and_the_finishing_clan(self):
+    def test_all_seven_warehouses_use_damage_ranking_and_settle_each_cycle_once(self):
         self.assertEqual(len(self.sites()), 7)
-        self.assertEqual(holdings.table().squad, 2)
-        self.assertEqual(holdings.BASE_SQUAD, 3)
+        self.assertEqual((holdings.table().squad, holdings.BASE_SQUAD), (2, 3))
         own = [self.cid, self.supporters()[0]['char']]
         account, _ = self.store.register('warehouse-rival', 'test-only')
         rival, _ = self.store.create_character(account, 'WarehouseRival', 0, '1')
@@ -56,50 +58,40 @@ class WarehouseCaptureRules(unittest.TestCase):
                 mob.capture = holdings.snapshot(rc, mob, seats[0].combat)
                 with patch.object(holdings, 'refresh'):
                     self.assertEqual(holdings.settle(rc, mob), 'capture')
-                self.assertEqual(self.store.holding(site.key)['clan_id'], self.clan)
-                self.assertEqual(self.store.holding(site.key)['by_char'], self.cid)
+                held = self.store.holding(site.key)
+                self.assertEqual((held['clan_id'], held['by_char']), (rival_clan, rival))
                 self.assertIsNone(holdings.settle(rc, mob))
-                # The same participants defend by finishing, without resetting ownership age.
-                since = self.store.holding(site.key)['since']
                 mob.capture = holdings.snapshot(rc, mob, seats[0].combat)
-                self.assertEqual(holdings.settle(rc, mob), 'defend')
-                self.assertEqual(self.store.holding(site.key)['since'], since)
+                self.assertIsNone(holdings.settle(rc, mob))
+                self.assertEqual(self.store.holding(site.key)['since'], held['since'])
 
-    def test_no_fallback_when_finishing_clan_lacks_a_qualified_squad(self):
+    def test_eligibility_is_checked_at_hit_and_not_retroactively_at_death(self):
         own = [self.cid, self.supporters()[0]['char']]
+        cases = ('one', 'predead', 'low', 'high', 'no_damage', 'duplicate',
+                 'dead_after', 'away_after', 'left_clan_after', 'no_killer')
         for site in self.sites():
-            for case in ('one', 'dead', 'away', 'low', 'no_damage', 'clanless', 'no_killer', 'duplicate', 'left_clan'):
-                with self.subTest(site=site.key, case=case):
+            for index, case in enumerate(cases):
+                with self.subTest(site=site.key, case=case), patch('bosses.clock', return_value=SLOT+index*86400+1):
                     seats = self.fighters(own, site.min_level)
-                    rc, mob = self.capture_scene(site, seats, dict.fromkeys(own, 1))
-                    if case == 'one':
-                        mob.capture_harm.pop(own[-1])
-                    elif case == 'dead':
-                        seats[-1].combat.dead = True
-                    elif case == 'away':
-                        rc.room.players = seats[:-1]
-                    elif case == 'low':
-                        seats[-1].combat.level -= 1
-                    elif case == 'no_damage':
-                        mob.capture_harm[own[-1]] = 0
-                    if case == 'left_clan':
-                        self.assertTrue(self.store.clan_member_remove(own[-1], self.clan))
+                    harm = dict.fromkeys(own, 10)
+                    if case == 'one': harm.pop(own[-1])
+                    if case == 'predead': seats[-1].combat.dead = True
+                    if case == 'low': seats[-1].combat.level -= 1
+                    if case == 'high': seats[-1].combat.level = (site.max_level or 20)+1
+                    if case == 'no_damage': harm[own[-1]] = 0
+                    if case == 'duplicate': seats = seats[:1]+seats[:1]
+                    rc, mob = self.capture_scene(site, seats, harm)
+                    mob.slot = SLOT+index*86400
+                    if case == 'dead_after': seats[-1].combat.dead = True
+                    if case == 'away_after': rc.room.players = []
+                    if case == 'left_clan_after': self.store.clan_member_remove(own[-1], self.clan)
                     killer = None if case == 'no_killer' else seats[0].combat
-                    snap = holdings.snapshot(rc, mob, killer)
-                    if case == 'clanless':
-                        snap['killer_clan'] = None
-                    elif case == 'duplicate':
-                        snap['fighters'] = snap['fighters'][:1] + [snap['fighters'][0]]
-                    # A different clan's complete high-damage squad cannot inherit the kill.
-                    snap['fighters'] += [dict(char=10000 + i, clan=999, clan_name='Damage leaders',
-                                              here=True, alive=True, level=20, harm=500)
-                                         for i in range(2)]
-                    self.assertIsNone(holdings.winner(snap, holdings.table().squad, site.min_level))
-                    mob.capture = snap
-                    self.assertEqual(holdings.settle(rc, mob), 'none')
-                    self.assertIsNone(self.store.holding(site.key))
-                    if case == 'left_clan':
-                        self.store.clan_member_add(own[-1], self.clan, 0, '')
+                    mob.capture = holdings.snapshot(rc, mob, killer)
+                    valid = case in ('dead_after', 'away_after', 'left_clan_after', 'no_killer') or case == 'high' and site.max_level is None
+                    with patch.object(holdings, 'refresh'):
+                        self.assertEqual(holdings.settle(rc, mob), 'capture' if valid else 'none')
+                    self.assertEqual(self.store.holding(site.key) is not None, valid)
+                    if case == 'left_clan_after': self.store.clan_member_add(own[-1], self.clan, 0, '')
 
     def test_warehouse_defenders_are_passive_but_retaliate_against_the_owner(self):
         member = self.supporters()[0]['char']

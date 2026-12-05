@@ -53,6 +53,7 @@ import io
 import json
 import logging
 import os
+import re
 import sys
 import tempfile
 
@@ -367,15 +368,18 @@ try:
     check("the new market loses «Обмен G комплектов», the quarter its ingot exchange, the pier its New"
           " Year tree, the masters' camp its armour", {c: retexts.get(c) for c in TEXTS}, TEXTS)
     OTHERS = {(5883, 2035), (5882, 2036), (5921, 2011), (5920, 2010), (5921, 1982)}
-    warehouses = {(5913, 1976): 12, (5931, 2031): 16, (5883, 2060): 16}
+    warehouses = {(5913, 1976): 13, (5931, 2031): 13, (5883, 2060): 13}
     check("  ..the other retexts over Донгола are camps, factory, prison hours and warehouse minimums: no other",
           sorted(set(retexts) - set(TEXTS)), sorted(OTHERS | {(5903, 1996)} | set(warehouses)))
     for cell, minimum in warehouses.items():
         was = next(e['was'] for e in LABELS if (e['x'], e['y']) == cell and 'text' in e)
-        check("warehouse %s changes only agreed minimum level and 15-minute reward window" % (cell,),
-              retexts[cell], was.replace('игроками %d уровня' % minimum,
-                                        'игроками %d+ уровня' % minimum)
-              .replace('Дележ добычи с 19:00 до 20:00', 'Дележ добычи с 19:00 до 19:15'))
+        expected = re.sub(r'Захват возможен.*?(?=<[bB][rR])',
+                          'Захват: два участника клана уровня 13–16. Побеждает клан, нанёсший больше урона.',was)
+        expected = re.sub(r'<br>Внимание!!!.*$','',expected,flags=re.I)
+        expected = expected.replace('Дележ добычи с 19:00 до 20:00','Дележ добычи с 19:00 до 19:15')
+        expected += '<br>Вход во время захвата и дележа: до 16-го уровня.'
+        check("warehouse %s explains damage ranking, eligible levels and reward hours" % (cell,),
+              retexts[cell], expected)
     check("  ..the camps say they are fought for gold, the chiefs' places that the chiefs come with it",
           {c: ("Сражение за золото в 00:00, 02:00, 04:00, 06:00, 08:00, 10:00, 12:00, 14:00, 16:00, 18:00, 20:00 и 22:00" in retexts[c]
                or "В 00:00, 02:00, 04:00, 06:00, 08:00, 10:00, 12:00, 14:00, 16:00, 18:00, 20:00 и 22:00 часто кто-то приезжает с золотом." in retexts[c])

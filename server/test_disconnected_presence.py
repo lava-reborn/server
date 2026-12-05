@@ -3,10 +3,12 @@ import asyncio
 import logging
 import os
 import unittest
+from datetime import datetime
 from unittest.mock import patch
 
 os.environ.setdefault('LAVA_DB', ':memory:')
 import accounts
+import bosses
 import clans
 import combat
 import disconnected
@@ -86,6 +88,10 @@ class DisconnectedPresence(unittest.IsolatedAsyncioTestCase):
         self.manager = rooms.Rooms(server.MOB_TYPES)
         self.sessions = []
         self.clock = Clock()
+        # These exercise ordinary PvP, outside scheduled camp events. Event
+        # interception refusals are covered separately in test_event_access.
+        outside_events = datetime(2026, 12, 5, 21, 5, tzinfo=bosses.ZONE).timestamp()
+        self.enterContext(patch.object(bosses, 'clock', return_value=outside_events))
         for name, value in (
             ('STORE', self.store), ('ONLINE', self.directory), ('GMAP', self.gmap),
             ('ROOMS', self.manager), ('PARTIES', party.Parties(self.directory)),

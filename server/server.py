@@ -633,11 +633,13 @@ class Session:
             params = self.fee_gate(params)
             params = self.skill_gate(params)
         data = frame(_cmd[0], **params)
-        log.info("  S->C  %s", data[:-1].decode("utf-8", "replace"))
+        import packetlog
+        packetlog.outgoing(_cmd[0], params, data)
         self.writer.write(data)
 
     def handle(self, cmd, params):
-        log.info("  C->S  %s %s", cmd, params)
+        import packetlog
+        packetlog.incoming(cmd, params)
         # A closed session acts on nothing. Its socket can still hold frames
         # that arrived before the close -- the same character logging in on
         # a new socket closes this one from inside another handler -- and
@@ -1035,6 +1037,9 @@ class Session:
         self.close(force=True)
 
     def leave_room(self):
+        match = getattr(self, 'local_test_skirmish', None)
+        if match is not None:
+            match.exit()
         # A barter is between two people standing side by side, so it ends
         # with the room, whichever way out this is.
         self.barter.left()
@@ -1443,7 +1448,7 @@ class Session:
                         PARTIES.online(old)
                         CLANS.online(old)
                         broadcast_online_count()
-                        if not old.on_map and old.enforce_base_capture_entry():
+                        if not old.on_map and old.enforce_event_entry():
                             return
                         if old.on_map:
                             old.resume_loading = False
@@ -1594,29 +1599,33 @@ class Session:
         self.enter_location()
 
     # --- world -----------------------------------------------------------
-    def enforce_base_capture_entry(self):
+    def enforce_event_entry(self):
         if not self.char_id or self.loc is None:
             return False
-        limit = holdings.capture_entry_limit(STORE, self.loc.id)
-        if limit is None or self.skill_level() <= limit:
+        import event_access
+        policy = event_access.denied(STORE, self.loc.id, self.skill_level(), rooms=ROOMS)
+        if policy is None:
             return False
-        self.leave_base_capture()
+        self.leave_restricted_event(policy)
         return True
 
-    def leave_base_capture(self):
-        """Forced native map return; capture eviction cannot wait for combat."""
-        base = holdings.base_for(self.loc.id)
+    def leave_restricted_event(self, policy):
+        """Forced map return cancels room-owned work before exposing the map."""
         self._global_entry = None
         self.resume_loading = False
         self.on_map = True
         self.cancel_travel()
         self.leave_room()
-        self.gx, self.gy = world.cell_of(base.loc)
+        cell = world.cell_of(policy.anchor)
+        if cell is not None:
+            self.gx, self.gy = cell
         self.send("gmap", x=self.gx, y=self.gy, v_rad=VIEW_RADIUS)
         self.send_marks()
         GMAP.enter(self)
         self.save_place()
-        self.answer("Во время захвата базы вход для персонажей выше 12-го уровня закрыт, пока хозяин не побеждён.")
+        import event_access
+        if policy.max_level is not None:
+            self.answer(event_access.message(policy))
 
     def enter_location(self, *, global_entry=None, reason='travel'):
         # Only an explicit map arrival carries its fractional entry point.
@@ -1649,7 +1658,7 @@ class Session:
         # "online" to the roster holders. Also once a session.
         if not self.closed:
             CLANS.online(self)
-        if self.enforce_base_capture_entry():
+        if self.enforce_event_entry():
             return
         # Check the linked range once per selected character, not per move/map.
         if not self.closed and self.training_resume_char != self.char_id:
@@ -1738,7 +1747,7 @@ class Session:
         the failure path only.
         """
         self._quest_status_snapshot = None
-        if not self.on_map and self.enforce_base_capture_entry():
+        if not self.on_map and self.enforce_event_entry():
             return
         if self.on_map and getattr(self, 'eden_sentence', None):
             self.send('cmdAck', res=RES_NO_WAY)
@@ -1836,7 +1845,7 @@ class Session:
         # or went while nobody stood here arrives or leaves now, before the
         # snapshot shows the newcomer who is in (combat.RoomCombat.keep_hours).
         self.combat.rc.keep_hours()
-        if self.enforce_base_capture_entry():
+        if self.enforce_event_entry():
             return
         self.room.enter(self)
         self.combat.entered()
@@ -2181,10 +2190,16 @@ class Session:
         if CHEATS and text.split(" ")[0] in ("/goto", "/give", "/money",
                                              "/skill", "/spec", "/base-respawn", "/boss-now",
                                              "/base-now", "/boss-spawn", "/test-bot", "/test-bot-stop", "/test-time-reset",
-                                             "/test-allies", "/test-allies-stop", "/lab-respawn", "/box-now", "/test-contact"):
+                                             "/test-allies", "/test-allies-stop", "/lab-respawn", "/box-now", "/test-contact",
+                                             "/test-skirmish", "/test-skirmish-stop"):
             args = text.split()[1:]
             try:
-                if text.split()[0] in ('/test-allies', '/test-allies-stop'):
+                if text.split()[0] in ('/test-skirmish', '/test-skirmish-stop'):
+                    stop = text.split()[0] == '/test-skirmish-stop'
+                    out = ('Используйте /test-skirmish [пары 1–8] [минуты 1–30] или /test-skirmish-stop.'
+                           if len(args) > 2 or stop and args else self.admin_test_skirmish(
+                               int(args[0]) if args else 5, int(args[1]) if len(args) == 2 else 10, stop=stop))
+                elif text.split()[0] in ('/test-allies', '/test-allies-stop'):
                     count = int(args[0]) if len(args) == 1 else 4
                     out = ('Используйте /test-allies [1–9] или /test-allies-stop.' if len(args) > 1
                            or (text.split()[0] == '/test-allies-stop' and args) else
@@ -2631,6 +2646,39 @@ class Session:
         return ('Босс появился рядом со штатной охраной этой локации. '
                 'Часы тестового сервера переведены к его окну появления.')
 
+    def admin_test_skirmish(self, pairs=5, minutes=10, stop=False):
+        if not CHEATS:
+            return 'Команда доступна только в локальном тестовом комплекте.'
+        previous = getattr(self, 'local_test_skirmish', None)
+        if stop:
+            if previous is not None:
+                previous.exit()
+            return 'Тестовый бой остановлен.'
+        if not 1 <= pairs <= 8 or not 1 <= minutes <= 30:
+            return 'Допустимы 1–8 пар и 1–30 минут.'
+        if self.on_map or self.room is None or self.combat.dead or not self.combat.pvp_allowed():
+            return 'Войдите живым персонажем на локацию с разрешённым PvP.'
+        import event_access
+        if event_access.configured(self.loc.id) is not None:
+            return 'Для проверки выберите локацию без захватов и лагерных событий.'
+        # Reserve respawn slots too: a dead actor may already have left the
+        # room while its match is still active and about to recreate it.
+        matches = {id(match): match for actor in self.room.players
+                   if (match := getattr(actor, 'local_test_skirmish', None)) is not None}
+        reserved = sum(len(match.actors) for match in matches.values()
+                       if match is not previous and not match.closed)
+        reserved += sum(getattr(actor, 'peer', None) == 'local-test-bot'
+                        and getattr(getattr(actor, 'ground', None), 'controller', None) is None
+                        for actor in self.room.players)
+        if reserved + pairs * 2 > 16:
+            return 'На локации допускается не больше 16 тестовых ботов.'
+        if previous is not None:
+            previous.exit()
+        training_ground.local_skirmish(self, pairs, minutes)
+        return ('Начат тестовый бой: %d против %d на %d минут. Боты копируют ваше снаряжение, '
+                'сражаются между собой и возвращаются через 5 секунд после смерти. '
+                'Для остановки: /test-skirmish-stop.') % (pairs, pairs, minutes)
+
     def admin_test_bot(self, stop=False):
         if not CHEATS:
             return 'Команда доступна только в локальном тестовом комплекте.'
@@ -2791,6 +2839,12 @@ class Session:
             if was_chasing:
                 self.lose_chase()
             return
+        import event_access
+        if event_access.interception_blocked(STORE, *other.current_pos(), ROOMS):
+            if was_chasing:
+                self.lose_chase()
+            self.say('Во время события перехват здесь невозможен.')
+            return
         self.chase = pid
         self.chase_until = asyncio.get_running_loop().time() + self.CHASE_LIMIT
         self.pursue()
@@ -2905,6 +2959,11 @@ class Session:
             return
         gx, gy = math.floor(ox), math.floor(oy)
         loc = world.location(world.location_at(gx, gy))
+        import event_access
+        if event_access.interception_blocked(STORE, ox, oy, ROOMS):
+            self.stop_chase()
+            self.say('Во время события перехват здесь невозможен.')
+            return
         positions = None
         if loc.war and loc.pvp and not travel.newbie_ground(loc, gx, gy):
             room = ROOMS.get(travel.room_key(loc, gx, gy))
@@ -2920,11 +2979,14 @@ class Session:
         self.stop_chase()
         self.cancel_travel()
         self.arrive(ox, oy)
-        self.say("Вы настигли %s." % other.nick)
-        other.say("%s настиг вас." % self.nick)
         # The pursuer goes in first, so the cell is resolved from the
         # position that was just confirmed to both clients.
         if not self.enter_cell(oriented=False):
+            return
+        if self.on_map or self.loc.id != loc.id:
+            return
+        if event_access.interception_blocked(STORE, ox, oy, ROOMS):
+            self.leave_restricted_event(event_access.configured(loc.id))
             return
         if other.on_map and (not other.closed or other.linger is not None):
             other.cancel_travel()
@@ -2940,8 +3002,11 @@ class Session:
                     other._failed_location_entry = True
                     other.expire_linger()
                 raise
-            if not other.closed or other.linger is not None:
+            if ((not other.closed or other.linger is not None) and not self.on_map
+                    and not other.on_map and self.loc.id == other.loc.id):
                 combat.prepare_interception(self.combat, other.combat)
+                self.say("Вы настигли %s." % other.nick)
+                other.say("%s настиг вас." % self.nick)
 
     def stop_chase(self):
         if self.chase_timer is not None:
@@ -5715,8 +5780,9 @@ async def handle_client(reader, writer):
                     continue
                 try:
                     name, params = decode(raw)
-                except Exception:
-                    log.exception("  bad frame %r", raw[:200])
+                except Exception as exc:
+                    import packetlog
+                    packetlog.malformed(raw, exc)
                     # One answer to every command the client waits on, even
                     # one that cannot be read (a modified client's
                     # «c_ga;gold=nan;»): its name says whether it waits,
@@ -5784,6 +5850,8 @@ async def main():
     # shows (errlog, README «Журнал ошибок»). What goes to stderr stays as
     # it is: the deploy gate reads it.
     errlog.install()
+    import packetlog
+    packetlog.configure()
     # Content is read before the first socket is open, never inside a
     # handler: a lazy load of the wiki tables once stalled the loop for two
     # seconds on whichever request touched an item first.
@@ -5809,6 +5877,8 @@ async def main():
     # box not in its room, its box's row missing or out of its window
     # (holdings.check).
     holdings.check()
+    import event_access
+    event_access.check()
     holdings.reset_warehouses(STORE)
     names.document()
     # Preserve old instances before ground rows are cached or clients connect.

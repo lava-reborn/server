@@ -186,6 +186,7 @@ class EmitterProfiles(unittest.IsolatedAsyncioTestCase):
             zuberi_full_repairs = {35836: 35625, 35837: 21375, 35838: 42750,
                                    35839: 28500, 35840: 14250}
             expected = (zuberi_full_repairs[kind] if kind in zuberi_full_repairs else
+                        150000 if kind == 1547 else
                         750000 if kind in repair_policy.SCARCE_EQUIPMENT else int(si['cost']*.3))
             self.frames.clear()
             self.s.inv.repair(dict(obj=inventory.oid_of(row)),inventory.UPD_REPAIR)
