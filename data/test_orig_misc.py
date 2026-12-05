@@ -286,11 +286,14 @@ def main():
 
     # Joe's owner-approved live exchanges are adaptations, not archive prose.
     # Keep every original XML line and reject even one unreviewed live edit.
-    for kind, count, start_id in ((225, 50, 47341), (226, 80, 47343),
+    for kind, count, start_id in ((224, 30, 47337), (225, 50, 47341), (226, 80, 47343),
                                   (227, 200, 47345), (228, 120, 47347),
                                   (229, 150, 47349)):
         row = by_type[str(kind)]
-        expected = "Принеси мне %d жетонов солдат Магриба, и я помогу тебе оружием." % count
+        expected = ("Солдаты находятся на север отсюда. Люшер укажет тебе путь!<Br><Br>"
+                    "<b>Задача:</b> собрать %d жетонов Патрульных Магриба.<Br><Br>"
+                    "<b>Внимание!!! Задание рассчитано на группу игроков. "
+                    "Одинокого неподготовленного путника ждут неприятные сюрпризы.</b>" % count)
         assert row["own_texts"] == ["start"] and row["start"] == expected, kind
         assert hashlib.sha256(expected.encode("utf-8")).hexdigest() == builder.REVIEWED_LIVE_TEXTS[kind, "start"], kind
         assert qs[str(kind)]["ids"][1] == start_id, kind

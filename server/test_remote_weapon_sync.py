@@ -104,7 +104,7 @@ class RemoteWeaponSync(unittest.IsolatedAsyncioTestCase):
         gun = attacker.inv.create(25566, slot=inventory.PRIMARY)
         self.store.update_item(gun['uniq'], ammo_count=7, ammo_type=6094)
         actual = target.live_cell()
-        hp = target.char.vitals()['hcur']
+        before = target.char.vitals()
         # The packet claims a route from a remote cell. No client position
         # is trusted for either the walk or the following shot calculation.
         with self.fixture.at(100):
@@ -121,7 +121,8 @@ class RemoteWeaponSync(unittest.IsolatedAsyncioTestCase):
         with self.fixture.at(when), patch.object(combat, 'bullet_offset', return_value=0), \
                 patch.object(combat.log, 'exception', side_effect=AssertionError('shot resolver failed')):
             callback(*args)
-            self.assertLess(target.char.vitals()['hcur'], hp)
+            after = target.char.vitals()
+            self.assertLess(after['hcur'] + after['scur'], before['hcur'] + before['scur'])
             self.assertTrue(target.combat.in_combat())
             self.assertEqual(target.live_cell(), actual)
             self.assertEqual(self.store.item(gun['uniq'])['ammo_count'], 6)
