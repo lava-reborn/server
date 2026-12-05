@@ -58,7 +58,6 @@ import inventory
 import items
 import keepsakes
 import mail
-import maghrib_tokens
 import mobs
 import movement
 import names
@@ -2179,7 +2178,7 @@ class Session:
         if CHEATS and text.split(" ")[0] in ("/goto", "/give", "/money",
                                              "/skill", "/spec", "/base-respawn", "/boss-now",
                                              "/base-now", "/boss-spawn", "/test-bot", "/test-bot-stop", "/test-time-reset",
-                                             "/test-allies", "/test-allies-stop", "/lab-respawn", "/box-now"):
+                                             "/test-allies", "/test-allies-stop", "/lab-respawn", "/box-now", "/test-contact"):
             args = text.split()[1:]
             try:
                 if text.split()[0] in ('/test-allies', '/test-allies-stop'):
@@ -2210,6 +2209,8 @@ class Session:
                 elif text.startswith("/base-respawn"):
                     out = ("Используйте /base-respawn без аргументов."
                            if args else self.admin_base_respawn())
+                elif text.split()[0] == '/test-contact':
+                    out = self.admin_test_contact(int(args[0]))
                 elif text.startswith("/goto"):
                     if len(args) >= 2:
                         out = self.admin_goto(None, args[0], args[1])
@@ -2669,6 +2670,24 @@ class Session:
             raise
         return ('Рядом появились союзники твоего клана: %d. Снаряжение и навыки скопированы; '
                 'у каждого 20 доз боевой G-медицины. Срок — 30 минут или до выхода с локации.' % count)
+
+    def admin_test_contact(self, npc_id):
+        """Place an isolated CHEATS fixture beside an actor, without a walk."""
+        if not self.char_id or self.on_map or self.room is None or self.combat.dead:
+            return 'Тестовый персонаж не находится в локации.'
+        npc = self.room.npc(npc_id)
+        if npc is None:
+            return 'Персонаж для тестового контакта не найден.'
+        occupied = movement.get(self.room).occupied(exclude=self)
+        cells = [c for c in progression.hex_neighbours(npc.cell, self.loc.width, self.loc.height)
+                 if c not in self.loc.obstacles and c not in occupied]
+        if not cells:
+            return 'Рядом нет свободного места для тестового контакта.'
+        self.cancel_passage()
+        self.pos = min(cells)
+        self.send('actionCancel', pos=self.pos)
+        self.room.broadcast(('actionCancel', dict(id=self.pid, pos=self.pos)), exclude=self)
+        return 'Тестовая позиция установлена.'
 
     def admin_goto(self, loc_id=None, gx=None, gy=None):
         """Open a location, or the one standing on a map cell.
@@ -3869,13 +3888,6 @@ class Session:
                 or quests.boer_recovery_plan(
                     STORE, self.char_id, quest.type, self.inv.bag_pieces()) is None):
             return False
-        if quest.type == 224:
-            legacy = maghrib_tokens.LEGACY_QUEST
-            # This is a compatibility version of the same one-off, not a
-            # mutually exclusive story branch that feeds() may reopen.
-            if ((legacy in state.active or state.done(legacy)) if state is not None else
-                    (STORE.has_quest(self.char_id, legacy) or STORE.quest_done(self.char_id, legacy))):
-                return False
         if not eden.allowed(self, quest):
             return False
         if not self.base_entry_allowed(quest):

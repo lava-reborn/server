@@ -321,9 +321,10 @@ async def _the_box():
                 if c not in loc.obstacles)
     gun = combat.Weapon(num_shots=1, dmin=10, dmax=10, opt_lo=0, opt_hi=0, max_range=10,
                         piercing=100, cone=0, crit=0, skill=None, spec=None)
-    h, _s, hits, killed = rc.burst(_Shooter(near), box, box.cell, gun, 1)
-    check("the «ящик спирта» of 64 takes a shot: 10 off its %d hit points" % box.hp_max,
-          (hits, h, box.hp, killed), (1, 10, box.hp_max - 10, False))
+    hp, sp = box.hp, box.sp
+    h, s, hits, killed = rc.burst(_Shooter(near), box, box.cell, gun, 1)
+    check("the «ящик спирта» of 64 takes a shot: 10 damage, matching both bars",
+          (hits, h + s, box.hp, box.sp, killed), (1, 10, hp - h, sp - s, False))
     killer = _Killer()
     rc.after_hostile(killer, box)
     check("  ..and does not turn on whoever shot it, nor put the room at war",
@@ -365,7 +366,7 @@ async def _the_target():
     killer = _Killer()
     outcomes = []
     killed = False
-    for _ in range(target.hp_max // 10 + 2):
+    for _ in range((target.hp + target.sp) // 10 + 2):
         _h, _s, hits, killed = rc.burst(_Shooter(spot), target, target.cell, gun, 1)
         outcomes.append(hits)
         rc.after_hostile(killer, target)

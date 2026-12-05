@@ -54,7 +54,7 @@ class MaghribWeaponExchanges(unittest.IsolatedAsyncioTestCase):
         qid=self.take(223,103);self.finish(qid,103)
 
     def patrol_tokens(self,count):
-        loc,kind=min(maghrib_tokens.patrol_sources())
+        loc,kind=ufo_patrols.SITE,98
         self.visit(loc);rc=self.s.room.combat
         actor=next(m for m in rc.mobs.values() if m.type_id==kind)
         for mob in list(rc.mobs.values()):
@@ -123,15 +123,18 @@ class MaghribWeaponExchanges(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(60027,self.s.inv.bag_pieces())
 
     async def test_personal_festival_tokens_cannot_pay_an_ordinary_exchange(self):
-        self.begin();qid=self.take(225,103)
-        self.s.inv.give_pieces(60027,50)
+        self.begin()
+        pending={qt:self.take(qt,103) for qt in (224,225,226,227,228,229)}
+        for _ in range(2):
+            self.store.create_item(self.s.char_id,60027,**inventory.new_fields(60027,100))
         before=self.store.money(self.s.char_id)
-        self.s.writer.frames.clear();self.s.cmd_q_co(dict(mob=self.npc(103),q_id=qid,obj_idx=0))
-        self.assertNotEqual([p['res']for c,p in self.s.writer.frames if c=='cmdAck'],[0])
-        self.assertEqual(self.s.inv.bag_pieces().get(60027),50)
-        self.assertNotIn(26087,self.s.inv.bag_pieces())
+        for qt,qid in pending.items():
+            self.s.writer.frames.clear();self.s.cmd_q_co(dict(mob=self.npc(103),q_id=qid,obj_idx=0))
+            self.assertNotEqual([p['res']for c,p in self.s.writer.frames if c=='cmdAck'],[0])
+            self.assertNotIn(quests.get(qt).rew_obj[0],self.s.inv.bag_pieces())
+        self.assertEqual(self.s.inv.bag_pieces().get(60027),200)
         self.assertEqual(self.store.money(self.s.char_id),before)
-        self.assertEqual(quests.get(224).wants(),[(60027,30)])
+        self.assertEqual(quests.get(224).wants(),[(286,30)])
         for qt,num,*_ in OFFERS:
             self.assertEqual(quests.get(qt).wants(),[(286,num)])
             self.assertTrue(all(not slot[2]for slot in quests.get(qt).objs))
@@ -320,7 +323,7 @@ class CurrentPatrolTokenSources(unittest.TestCase):
             self.assertEqual([(t,n)for t,n in drops if t in (286,60027)],[(286,1)])
         self.assertEqual(mobs.loot_for(st,random.Random(17),(),loc_id=ufo_patrols.SITE,
                                      killer_level=st.level+5),[])
-        loc,kind=min(maghrib_tokens.patrol_sources())
+        loc,kind=world.pack(5993,1720),305
         self.assertEqual(mobs.loot_for(mobs.stats(kind),random.Random(17),(),loc_id=loc,killer_level=20),[])
     def test_camp_interiors_unknown_source_and_other_boss_type_do_not_gain_ordinary_tokens(self):
         for loc,kind in ((85,98),(87,98),(615,98),(None,98),(-1,98),(ufo_patrols.SITE,301),

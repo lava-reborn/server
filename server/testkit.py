@@ -404,7 +404,8 @@ def kill_and_fade(rc, mob):
 
 
 def contact_npc(client, npc_id):
-    """Explicit fixture approach; preserve deliberately invalid NPC requests."""
+    """Prepare contact instantly on a CHEATS server; keep native reach checks."""
+    from protocol import decode
     import progression
     import world
     target = getattr(client, 'scene_cells', {}).get(npc_id)
@@ -413,7 +414,17 @@ def contact_npc(client, npc_id):
     loc = world.location(client.scene_id)
     if progression.within_reach(client.scene_pos, target, loc.width, loc.height):
         return []
-    return walk_frames(client, target)
+    client.send('userMsg;entry=@/test-contact %d@;group=0;' % npc_id)
+    out = []
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        out += client.frames(0.05)
+        decoded = [decode(frame) if isinstance(frame, str) else frame for frame in out]
+        if any(cmd == 'userMsg' and p.get('entry') == 'Тестовая позиция установлена.'
+               for cmd, p in decoded):
+            assert progression.within_reach(client.scene_pos, target, loc.width, loc.height)
+            return out
+    raise AssertionError((client.scene_id, npc_id, 'fixture contact did not complete'))
 
 
 def scene_positions(frames):

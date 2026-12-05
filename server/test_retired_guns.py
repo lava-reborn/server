@@ -90,7 +90,8 @@ cat = items.catalogue()
 BY_NAME = {n: t for t, (_r, n) in cat.items()}
 with open(os.path.join(DATA, "retired.json"), encoding="utf-8") as _fh:
     DOC = json.load(_fh)["items"]
-GONE = {int(k): v for k, v in DOC.items() if not k.startswith("_")}
+GONE = {int(k): v for k, v in DOC.items()
+        if not k.startswith("_") and items.root_of(int(k)) == items.FIRE_ARM}
 STEYR, STEYR_G, STEYR_P = 25501, 25502, 25503
 CHANG, CHANG_G = 25527, 25528
 STEYR_CLIP = 25504                      # sub_machine_guns_1_lvl_13_mod_clipsize
@@ -111,7 +112,7 @@ def shown(t):
 print("the list")
 NAMED = sorted(t for t, v in orig_texts.item_names().items()
                if re.match(r"^(Steyr TMP|Chang Feng)\b", v or ""))
-check("data/retired.json items: every type the original names Steyr TMP or Chang Feng, 106,"
+check("data/retired.json guns: every type the original names Steyr TMP or Chang Feng, 106,"
       " and nothing else", (sorted(GONE), len(GONE)), (NAMED, 106))
 check("  ..each with its why, the section with its own, the owner's words in it",
       ([t for t, why in GONE.items() if len(why) < 20],
@@ -123,7 +124,7 @@ check("  ..each a gun of the two lines (sub_machine_guns_1_lvl_13 Steyr TMP, _14
        or shown(t).startswith("Steyr TMP") != ("_lvl_13" in cat[t][1])], [])
 check("the server reads it: items.retired and out_of_game for every one, premium for the 52"
       " (P) and (S) (CL) copies alone",
-      (sorted(items.retired_items()) == sorted(GONE),
+      (sorted(t for t in items.retired_items() if items.root_of(t) == items.FIRE_ARM) == sorted(GONE),
        [t for t in GONE if not (items.retired(t) and items.out_of_game(t))],
        sum(1 for t in GONE if items.premium(t)),
        [t for t in KEPT if items.out_of_game(t)]),

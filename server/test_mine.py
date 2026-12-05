@@ -652,9 +652,9 @@ try:
             time.sleep(0.3)
         return None
 
-    # Reach Камал before the timed first punch; handing the quest in must
-    # not spend its countdown walking across the tier to the recipient.
-    seen += testkit.contact_npc(c, kamal["id"])
+    # This walk exercises the bandit's pursuit, not just NPC setup. Keep it
+    # real so the bandit follows to Камал before the timed punch and hand-in.
+    seen += testkit.walk_frames(c, c.scene_cells[kamal["id"]])
     pos = c.scene_pos
     check("it comes up to him", beside(), True)
     struck = punch()

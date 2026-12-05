@@ -1197,6 +1197,7 @@ try:
     r.frames(0.6 + 0.3 * len(path or near[:1]))
     fell = []
     for _ in range(40):
+        testkit.wait_recovery(r)
         r.send("ss_use;type=16;obj=x0;target=%s;" % entity(rooms.player_id(WORKER)))
         r.until(lambda f: f[0] in ("caHit", "caMiss") or (f[0] == "cmdAck" and f[1]["res"]), 3)
         fell += [p for n, p in c.sync() if n == "lch" and p.get("dead") == 0]

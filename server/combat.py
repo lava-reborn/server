@@ -313,10 +313,35 @@ def prepare_ammunition(weapon, ammo):
     return prepared, dict(ammo, dam_mod=1, st_mod=1)
 
 
-def ammunition_damage(weapon, hp, sp, stamina_left):
-    """Apply bonuses once to resolved damage, with no bonus to absorbed HP."""
-    return (math.floor(hp * weapon.hp_multiplier + 1e-9),
-            min(max(0, stamina_left), math.floor(sp * weapon.sp_multiplier + 1e-9)))
+def ammunition_damage(weapon, hp, sp, stamina_left, *, stamina_first=False):
+    """Apply bonuses once, then route ordinary projectiles through stamina.
+
+    Keep the raw split available to policies and legacy callers. Native
+    ranged resolution requests stamina-first routing before its HP guard;
+    unspent damage, including ammunition bonuses, overflows into health.
+    Critical stamina is bounded by final_damage after that guard instead.
+    """
+    hp = math.floor(hp * weapon.hp_multiplier + 1e-9)
+    sp = math.floor(sp * weapon.sp_multiplier + 1e-9)
+    left = max(0, stamina_left)
+    if stamina_first:
+        total = hp + sp
+        spent = min(total, left)
+        return total - spent, spent
+    return hp, min(left, sp)
+
+
+def final_damage(hp, sp, *, critical=False, hp_limit=None):
+    """Apply impact limits before bounding a critical hit's stamina loss.
+
+    Ammo multipliers and an HP guard must not leave a critical hit draining
+    more stamina than its final health damage. Ordinary projectiles have
+    already spent available SP in ammunition_damage; this cap affects only
+    their overflow into HP, never their ordinary SP loss.
+    """
+    if hp_limit is not None:
+        hp = min(hp, max(0, hp_limit))
+    return hp, min(sp, hp) if critical else sp
 
 
 def machinegun_burst_limit(shooter, target, weapon):
@@ -324,7 +349,8 @@ def machinegun_burst_limit(shooter, target, weapon):
 
     Players three or more levels below the shooter are excluded. Once hurt
     to 90% or less the player may be finished normally. Check once per body;
-    stamina, accuracy, criticals, ammo and AP retain their own calculations.
+    final_damage separately bounds critical stamina after this HP limit.
+    Accuracy, critical chance, ammunition and AP keep their own rules.
     """
     if not target.is_player or weapon.num_shots <= 1:
         return None
@@ -2224,6 +2250,7 @@ class Fighter:
             crit = rc.melee_critical(self, target, melee_crit(ch, spec) - target.crit_evade_melee())
             dmg = RNG.randint(dmg_range[0], dmg_range[1])
             h, s = rc.melee_damage(self, target, dmg, crit, target.sp_now())
+            h, s = final_damage(h, s, critical=crit)
             pool = target.hp if not target.is_player else 0
             fields = dict(id=self.eid, target=target.eid, dmg=h, sdmg=s,
                           crit=int(crit), recovery_ms=recovery_ms)
@@ -3617,6 +3644,7 @@ class RoomCombat:
             crit = self.melee_critical(mob, target, st.crit - target.crit_evade_melee())
             dmg = RNG.randint(st.dmg_min, st.dmg_max)
             h, s = self.melee_damage(mob, target, dmg, crit, target.sp_now())
+            h, s = final_damage(h, s, critical=crit)
             self.room.broadcast(("caHit", dict(id=mob.eid, target=target.eid,
                                                dmg=h, sdmg=s, crit=int(crit))))
             self.hit_landed(mob, target)
@@ -3866,12 +3894,12 @@ class RoomCombat:
                     dmg = max(1, dmg * BUSH_DAMAGE_NUMERATOR // BUSH_DAMAGE_DENOMINATOR) if dmg > 0 else 0
                     st_dmg = max(1, st_dmg * BUSH_DAMAGE_NUMERATOR // BUSH_DAMAGE_DENOMINATOR) if st_dmg > 0 else 0
                 h, s = self.bullet_damage(shooter, body, weapon, dmg, st_dmg, crit, rec[3])
-                h, s = ammunition_damage(weapon, h, s, rec[3])
+                h, s = ammunition_damage(weapon, h, s, rec[3], stamina_first=not crit)
                 if body not in machinegun_limits:
                     machinegun_limits[body] = machinegun_burst_limit(shooter, body, weapon)
                 limit = machinegun_limits[body]
-                if limit is not None:
-                    h = min(h, max(0, limit - rec[0]))
+                h, s = final_damage(h, s, critical=crit,
+                                    hp_limit=None if limit is None else limit - rec[0])
                 rec[0] += h
                 rec[1] += s
                 rec[2] += 1

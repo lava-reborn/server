@@ -47,9 +47,9 @@ class BushBallistics(unittest.TestCase):
 
     def test_bush_hit_loses_thirty_percent_of_both_damage_components(self):
         _, clear, damage = self.shoot()
-        self.assertEqual(damage[:3], [100, 40, 1])
+        self.assertEqual(damage[:3], [0, 140, 1])
         loc, covered, damage = self.shoot((44, 45, 46))
-        self.assertEqual(damage[:3], [70, 28, 1])
+        self.assertEqual(damage[:3], [0, 98, 1])
         self.assertIsNone(clear[0][0])
         self.assertIsNone(covered[0][0])
         self.assertEqual(loc.obstacles, {44, 45, 46})
@@ -59,18 +59,18 @@ class BushBallistics(unittest.TestCase):
         with patch.object(combat, 'bullet_offset', return_value=0):
             _, struck = rc.resolve(shooter, bodies[0], bodies[0].cell,
                                    weapon._replace(dmin=90, dmax=90), 1)
-        self.assertEqual(struck[bodies[0]][:3], [63, 28, 1])
+        self.assertEqual(struck[bodies[0]][:3], [0, 91, 1])
 
     def test_multiple_bush_cells_do_not_compound_damage_loss(self):
         for cells in ((43,), (43, 44, 47, 48)):
             with self.subTest(cells=cells):
                 _, pairs, damage = self.shoot(cells, shots=4)
-                self.assertEqual(damage[:3], [280, 112, 4])
+                self.assertEqual(damage[:3], [0, 392, 4])
                 self.assertEqual(len(pairs), 4)
 
     def test_bush_beyond_target_does_not_reduce_its_damage(self):
         _, _, damage = self.shoot((52, 53))
-        self.assertEqual(damage[:3], [100, 40, 1])
+        self.assertEqual(damage[:3], [0, 140, 1])
 
     def test_critical_hits_keep_foliage_reduction(self):
         _, _, damage = self.shoot((45,), critical=True)
@@ -90,8 +90,8 @@ class BushBallistics(unittest.TestCase):
         with patch.object(combat, 'bullet_offset', return_value=0):
             _, struck = rc.resolve(shooter, bodies[0], bodies[0].cell,
                                    weapon._replace(through=True), 1)
-        self.assertEqual(struck[bodies[0]][:3], [100, 40, 1])
-        self.assertEqual(struck[bodies[1]][:3], [35, 14, 1])
+        self.assertEqual(struck[bodies[0]][:3], [0, 140, 1])
+        self.assertEqual(struck[bodies[1]][:3], [0, 49, 1])
 
     def test_stray_ray_records_only_bushes_it_actually_crosses(self):
         loc, _, shooter, bodies, _ = self.scene((45,), targets=(50,))
@@ -134,7 +134,7 @@ class BushBallistics(unittest.TestCase):
                     with patch.object(combat,'bullet_offset',return_value=0):
                         _,struck = rc.resolve(shooter,None if free else body,
                             mark+2 if free else mark,weapon,1)
-                    self.assertEqual(struck[body][:3],[70,28,1])
+                    self.assertEqual(struck[body][:3],[0,98,1])
 
     def test_range_counter_exception_remains_shootable_without_foliage_loss(self):
         loc, rc, shooter, bodies, weapon = self.scene(hard=(45,))
@@ -142,7 +142,7 @@ class BushBallistics(unittest.TestCase):
         self.assertIsNone(combat.shot_wall(loc, shooter.cell, bodies[0].cell))
         with patch.object(combat, 'bullet_offset', return_value=0):
             _, struck = rc.resolve(shooter, bodies[0], bodies[0].cell, weapon, 1)
-        self.assertEqual(struck[bodies[0]][:3], [100, 40, 1])
+        self.assertEqual(struck[bodies[0]][:3], [0, 140, 1])
 
     def test_burst_prepares_obstacle_view_once_for_all_pellets(self):
         loc, rc, shooter, bodies, weapon = self.scene((45,))
@@ -200,9 +200,9 @@ class BushBallistics(unittest.TestCase):
             self.assertEqual(loc.obstacles, {45, hard})
 
     def test_ranged_mob_bullets_lose_the_same_thirty_percent_as_player_bullets(self):
-        for bushes, hard, expected in (((), (), [100, 40, 1]),
-                                       ((45,), (), [70, 28, 1]),
-                                       ((43, 45, 47), (), [70, 28, 1]),
+        for bushes, hard, expected in (((), (), [0, 140, 1]),
+                                       ((45,), (), [0, 98, 1]),
+                                       ((43, 45, 47), (), [0, 98, 1]),
                                        ((45,), (47,), None)):
             with self.subTest(bushes=bushes, hard=hard):
                 _, rc, mob, bodies, weapon, _, _ = self.mob_scene(bushes, hard)

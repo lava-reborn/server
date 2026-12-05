@@ -98,6 +98,32 @@ class QuestContact(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.command('q_co', mob=self.npc, q_id=self.qid(231)), [0])
         self.assertTrue(self.store.quest_done(self.s.char_id, 231))
 
+    async def test_cheat_contact_only_prepares_position_and_native_quest_still_checks_it(self):
+        self.s.pos = self.far
+        before = self.state()
+        self.assertEqual(self.take(231), [progression.ERR_TOO_FAR])
+        with patch.object(server, 'CHEATS', True):
+            self.command('userMsg', entry='/test-contact %d' % self.npc, group=0)
+        self.assertIsNone(self.s.walk)
+        self.assertTrue(progression.within_reach(
+            self.s.live_cell(), self.entry.cell, self.s.loc.width, self.s.loc.height))
+        self.assertEqual(self.state(), before)
+        self.assertEqual(self.take(231), [0])
+
+    async def test_cheat_contact_does_not_move_for_an_unknown_actor(self):
+        self.s.pos = self.far
+        with patch.object(server, 'CHEATS', True):
+            self.command('userMsg', entry='/test-contact 999999999', group=0)
+        self.assertEqual(self.s.pos, self.far)
+        self.assertFalse(any(cmd == 'actionCancel' for cmd, _ in self.s.writer.frames))
+
+    async def test_fixture_contact_command_is_disabled_without_cheats(self):
+        self.s.pos = self.far
+        with patch.object(server, 'CHEATS', False), patch.object(self.s, 'admin_test_contact') as place:
+            self.command('userMsg', entry='/test-contact %d' % self.npc, group=0)
+        place.assert_not_called()
+        self.assertEqual(self.s.pos, self.far)
+
     async def test_far_hand_in_preserves_inputs_then_near_reward_and_replay_once(self):
         qid = self.ready_final()
         self.s.pos = self.far
