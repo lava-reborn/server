@@ -187,6 +187,42 @@ class QuestRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.s.inv.bag_pieces().get(25666), 1)
 
 
+    def assert_mauser_compatibility_reward_refused(self, active_type, completed_type):
+        self.at(62, 103)
+        self.done(223)
+        self.done(completed_type)
+        self.s.inv.give_pieces(tokens.ORDINARY, 30)
+        qid = self.store.take_quest(self.cid, active_type, {'obj_num': [30]}, True)
+        before = self.store.items_of(self.cid)
+        money = self.store.money(self.cid)
+        self.assertFalse(self.s.quest_available(quests.get(active_type)))
+        self.assertNotEqual(self.finish(qid), [0])
+        self.assertIsNotNone(self.store.quest(qid))
+        self.assertEqual(self.store.items_of(self.cid), before)
+        self.assertEqual(self.store.money(self.cid), money)
+        self.assertNotIn(25666, self.s.inv.bag_pieces())
+
+    async def test_saved_legacy_mauser_cannot_pay_again_after_current_completion(self):
+        self.assert_mauser_compatibility_reward_refused(tokens.LEGACY_QUEST, 224)
+
+    async def test_saved_current_mauser_cannot_pay_again_after_legacy_completion(self):
+        self.assert_mauser_compatibility_reward_refused(224, tokens.LEGACY_QUEST)
+
+    async def test_two_old_mauser_journals_share_one_reward_and_preserve_unused_tokens(self):
+        self.at(62, 103)
+        self.done(223)
+        self.s.inv.give_pieces(tokens.ORDINARY, 60)
+        current = self.store.take_quest(self.cid, 224, {'obj_num': [30]}, True)
+        legacy = self.store.take_quest(self.cid, tokens.LEGACY_QUEST, {'obj_num': [30]}, True)
+        self.assertEqual(self.finish(current), [0])
+        before = self.store.items_of(self.cid)
+        self.assertNotEqual(self.finish(legacy), [0])
+        self.assertEqual(self.store.items_of(self.cid), before)
+        self.assertEqual(self.s.inv.bag_pieces().get(tokens.ORDINARY), 30)
+        self.assertEqual(self.s.inv.bag_pieces().get(25666), 1)
+        self.assertIsNotNone(self.store.quest(legacy))
+
+
 class TokenSources(unittest.TestCase):
     def test_actual_patrol_sources_and_quantity_ignore_scanners(self):
         sources = {(123,98)}

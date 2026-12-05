@@ -3917,7 +3917,8 @@ class Session:
         # A previously repeatable quest may have become one-off while its
         # next instance was still in the journal. History wins over it;
         # cancellation remains available and does not consume its inputs.
-        if self.char_id and not quest.repeatable and done(quest.type):
+        if self.char_id and not quest.repeatable and any(
+                done(t) for t in maghrib_tokens.completion_types(quest.type)):
             return False
         # A row a timed window keeps (events.py, data/schedule.json quests):
         # on offer -- and, carried, at its taker's -- only while it is open.
@@ -4660,7 +4661,9 @@ class Session:
         # Read live history while quest_write holds the character lock,
         # before taking any input or paying anything. This also closes old
         # active instances after a repeatable quest becomes one-off.
-        if not quest.repeatable and STORE.quest_done(self.char_id, quest.type):
+        if not quest.repeatable and any(
+                STORE.quest_done(self.char_id, t)
+                for t in maghrib_tokens.completion_types(quest.type)):
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             self.answer("Это задание уже выполнено этим персонажем. Повторная награда недоступна.")
             return
