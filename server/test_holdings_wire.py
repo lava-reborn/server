@@ -258,8 +258,10 @@ try:
                     if name == "userInfo_Commoner" and p.get("name") == BOX]
     check("the next owner restores exactly one shared money box under a fresh id",
           (len(restored_ids), bool(restored_ids) and restored_ids[0] != box_id), (1, True))
-    check("no line of it in anybody's chat",
-          [n for cl in (a, b, c) for n, _p in cl.frames(0.3) if n == "userMsg"], [])
+    check("ownership updates add no chat beyond the explicit entry refusals",
+          [p.get('entry') for cl in (a, b, c) for n, p in cl.frames(0.3)
+           if n == 'userMsg' and p.get('entry') !=
+              'Во время дележа добычи на склад допускается только клан-владелец.'], [])
     for cl in (a, b, c):
         cl.send("logout;")
         cl.close()

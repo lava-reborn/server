@@ -76,7 +76,7 @@ class ReleaseConsistency(unittest.TestCase):
     def test_warehouse_keeps_its_daily_window(self):
         self.assertEqual(tuple(bosses.warehouse_hours_from(bosses.DEFAULT_WAREHOUSE_HOURS)), (1200,))
         self.assertEqual(bosses.DEFAULT_STAY, 60)
-        # Capture/master hours stay fixed; Dongola and Abu share a 15-minute reward window.
+        # Capture/master hours stay fixed; every city has a 15-minute reward window.
         expected = {(5998, 1697): 'wh_sever', (6002, 1738): 'wh_vostok', (5957, 1743): 'wh_ug',
                     (5913, 1976): 'wh_dn_sever', (5931, 2031): 'wh_dn_vostok', (5883, 2060): 'wh_dn_ug',
                     (6183, 1976): 'wh_ah_center'}
@@ -87,11 +87,11 @@ class ReleaseConsistency(unittest.TestCase):
             site = holdings.site(expected[x, y])
             band = ('%d–%d' % (site.min_level, site.max_level) if site.max_level is not None
                     else '%d+' % site.min_level)
-            self.assertIn(('два участника клана уровня ' + band) if site.min_level
-                          else 'два участника клана любого уровня', text)
+            phrase = ('два участника клана от 17-го уровня' if site.key == 'wh_ah_center'
+                      else 'два участника клана уровня ' + band)
+            self.assertIn(phrase, text)
             self.assertIn('больше урона', text)
-            short = (x, y) in {(5913, 1976), (5931, 2031), (5883, 2060), (6183, 1976)}
-            self.assertEqual(times(text), (1200, 1260, 1140, 1155 if short else 1200))
+            self.assertEqual(times(text), (1200, 1260, 1140, 1155))
 
     def test_leader_hint_matches_one_ingot_without_changing_two_ingot_exchange(self):
         text = quests.QUESTS[10].texts[quests.START]

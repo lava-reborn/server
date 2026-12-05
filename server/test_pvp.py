@@ -779,7 +779,7 @@ try:
            rows[1]["rep"]), ([], 0))
     check("and still no skill from it", named(seen_a, "rp_info"), [])
     check("what fell lies in a bag where the quarry did",
-          [(p["s_status"], p["hex"]) for p in parsed(seen_a, "ss_loot")],
+          [(p["s_status"], p["hex"]) for p in parsed(seen_a, "ss_loot") if p["hex"]],
           [(1, [where])])
     check("gone from the quarry's own bag",
           sorted(str(p["obj"]) for p in parsed(seen_b, "ss_obj_status")

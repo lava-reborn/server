@@ -20,6 +20,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(tempfile.mkdtemp(), "online.db")
 os.environ["LAVA_DB"] = DB
 os.environ["LAVA_POLICY_PORT"] = "0"
+# Count immediate cleanup here; disconnected bodies are covered separately.
+os.environ["LAVA_COMBAT_LINGER"] = "0"
 sys.path.insert(0, HERE)
 import accounts  # noqa: E402
 from protocol import decode  # noqa: E402

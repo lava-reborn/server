@@ -18,7 +18,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.environ.update(LAVA_DB=os.path.join(tempfile.mkdtemp(), "schulz.db"),
-                  LAVA_CHEATS="1", LAVA_START="181")
+                  LAVA_CHEATS="1", LAVA_START="181", LAVA_COMBAT_LINGER="0")
 os.environ.pop("LAVA_QUESTS", None)
 sys.path.insert(0, HERE)
 import accounts  # noqa: E402

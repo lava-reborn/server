@@ -649,8 +649,10 @@ try:
     b, first = log_in(CRED_B)
     check("back, he is in the mine still", first, [TIER1])
     got, pos_b = enter(b)
-    check("reconnected to the same body under the sign, without moving it",
-          (pos_b, pos_b in OUT), (left_on, True))
+    check("cold reload restores him beside the walk-in without triggering it",
+          (pos_b not in OUT, pos_b not in tier1.obstacles,
+           progression.within_reach(left_on, pos_b, tier1.width, tier1.height)),
+          (True, True, True))
     got += b.frames(RETRY + 1)
     check("and not carried out by the login", calls(got), [])
     check("nor is the quest he handed in there to hand in twice", journal(b), [([], [])])

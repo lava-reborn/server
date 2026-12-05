@@ -75,11 +75,10 @@ class WarehouseDailyReset(unittest.TestCase):
     def test_city_box_windows_gate_both_offer_and_late_hand_in(self):
         # A quest taken at 19:14 cannot be handed in after the city's cutoff.
         for site in self.sites:
-            short = site.key.startswith(('wh_dn_', 'wh_ah_'))
             for hour, minute, second, opened in (
                     (18, 59, 59, False), (19, 0, 0, True),
-                    (19, 14, 59, True), (19, 15, 0, not short),
-                    (19, 59, 59, not short), (20, 0, 0, False)):
+                    (19, 14, 59, True), (19, 15, 0, False),
+                    (19, 59, 59, False), (20, 0, 0, False)):
                 self.now = datetime(2026, 11, 26, hour, minute, second,
                                     tzinfo=bosses.ZONE).timestamp()
                 for quest in (site.quest, site.gold_quest):
