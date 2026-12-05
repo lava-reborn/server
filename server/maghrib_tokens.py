@@ -5,16 +5,12 @@ FESTIVAL only identifies retired tokens in old inventories.
 
 ORDINARY = 286
 FESTIVAL = 60027
-LEGACY_QUEST = 18400
-MAUSER_QUESTS = (224, LEGACY_QUEST)
+MAUSER_QUEST = 224
+# Storage migration only; these no longer have playable quest definitions.
+RETIRED_MAUSER_QUESTS = (230, 18400)
 CAMP = 85
 CAMP_LOCATIONS = frozenset((85, 87))
 SHARED_PATROL = 98
-
-
-def completion_types(quest_type):
-    """Current and legacy Mauser journals share one reward history."""
-    return MAUSER_QUESTS if quest_type in MAUSER_QUESTS else (quest_type,)
 
 
 def is_patrol(loc_id, mob_type, ambush_camp=None):

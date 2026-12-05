@@ -115,10 +115,10 @@ B81 = [180, 181, 182]
 ELECTION = list(range(183, 208))
 CINEMA = list(range(208, 219))
 SINGLES = [219, 220, 221]
-NATTY_JOE = list(range(222, 238))
+NATTY_JOE = [t for t in range(222, 238) if t != 230]
 ALL = B81 + ELECTION + CINEMA + SINGLES + NATTY_JOE
 GUNS = {224: (30, 25666), 225: (50, 26087), 226: (80, 25556), 227: (200, 25145),
-        228: (120, 25851), 229: (150, 25335), 230: (180, 45140)}
+        228: (120, 25851), 229: (150, 25335)}
 PARTS = {233: (420, 416), 234: (424, 417), 235: (428, 418), 236: (432, 419)}
 HEAD, CHIEF, FRANK2 = 1322, 696, 193
 FEE_Q, VIAL, ONE_DROP, TWO_DROPS, SYRINGE = 209, 3957, 3958, 3959, 3552
@@ -237,7 +237,7 @@ try:
         return bool(real[t].give) and all(live(n) for n in real[t].need_all)
 
     # From 238 on the rows are stage 3's, appended after these.
-    check("the fifty-eight town quests are in the table, 180-237",
+    check("the town quests are in the table; the retired second Mauser exchange is absent",
           sorted(t for t in real if 180 <= t <= 237), ALL)
     check("  ..appended after the valley's 67, in type order",
           [r["type"] for r in _TABLE["quests"] if r["type"] <= 237][-len(ALL):], ALL)
@@ -299,7 +299,7 @@ try:
            and rows[t].texts[k] != quests.served(rows[t], k, orig[t][key])], [])
     check("  ..each step's own lines: «Медик Умар» the Вади-Хальфа copy, the guns their names",
           (pinned[182], [pinned[t][0] for t in sorted(GUNS)], pinned[184][1]),
-          ([41396, 41397, 41398, 41399], [47336, 47340, 47342, 47344, 47346, 47348, 47350], 47401))
+          ([41396, 41397, 41398, 41399], [47336, 47340, 47342, 47344, 47346, 47348], 47401))
     check("  ..the guns' names as the original writes them",
           [rows[t].name for t in (224, 227)],
           ["Веселый праздник: Маузер C96[Q][2]", "Веселый праздник: Lewis[Q][16]"])
@@ -315,8 +315,8 @@ try:
            [t for t in things if items.premium(t)]), ([], []))
     check("  ..the guns are the (Q) family's, by the name the quest gives them",
           [names.text(items.STRING_ID_OFFSET + gun).split("$")[0] for _n, gun in
-           (GUNS[224], GUNS[227], GUNS[230])],
-          ["Маузер C96 (Q)", "Lewis (Q)", "Маузер C96 (Q)"])
+           (GUNS[224], GUNS[227])],
+          ["Маузер C96 (Q)", "Lewis (Q)"])
 
     def unarmed(x):
         """Why a weapon paid would not be the weapon its name says, or None:
@@ -417,7 +417,7 @@ try:
     check("  ..each thing to bring either drops so, or is paid by the row before, or is found"
           " as loot (the rope, 6942)",
           sorted((t, o) for t, slots in drops.items() for o, _n, _ms, c in slots if not c),
-          [(182, 5382), (219, 6942)] + [(t,286) for t in range(225,230)]
+          [(182, 5382), (219, 6942)] + [(t,286) for t in range(224,230)]
           + [(232, 416), (232, 417), (232, 418), (232, 419)])
     check("  ..Умар's parcel is Бари's courier's pay, the parts the pages' quests' pay",
           (rows[181].rew_obj, [rows[t].rew_obj for t in sorted(PARTS)]),

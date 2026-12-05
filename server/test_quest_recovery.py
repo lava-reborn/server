@@ -151,19 +151,19 @@ class QuestRecovery(unittest.IsolatedAsyncioTestCase):
         self.at(62, 103)
         self.done(223)
         self.s.inv.give_pieces(tokens.ORDINARY, 17)
-        qid = self.store.take_quest(self.cid, 224, {'obj_num': [17]}, False)
+        qid = self.store.take_quest(self.cid, 18400, {'obj_num': [17]}, False)
         before = self.store.items_of(self.cid)
         self.store.db.execute('DELETE FROM migrations WHERE name=?',
-                              ('maghrib-festival-personal-token-2026-11-30',))
+                              ('maghrib-festival-single-mauser-2026-12-05',))
         self.store.db.commit()
         accounts.migrate(self.store.db)
         accounts.migrate(self.store.db)
         row = self.store.quest(qid)
-        self.assertEqual(row['type'], tokens.LEGACY_QUEST)
+        self.assertEqual(row['type'], 224)
         self.assertEqual(json.loads(row['progress_json']), {'obj_num': [17]})
         self.assertEqual(self.store.items_of(self.cid), before)
-        self.assertNotIn(tokens.LEGACY_QUEST, quests.given_by(103))
-        self.assertFalse(self.s.quest_available(quests.get(224)))
+        self.assertNotIn(18400, quests.QUESTS)
+        self.assertTrue(self.s.quest_available(quests.get(224)))
         self.store.update_quest(qid,{'obj_num':[30]},True)
         self.assertNotEqual(self.finish(qid),[0])
         self.case.loc.id = 85
@@ -187,43 +187,67 @@ class QuestRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.s.inv.bag_pieces().get(25666), 1)
 
 
-    def assert_mauser_compatibility_reward_refused(self, active_type, completed_type):
+    def assert_mauser_history_preserved(self, completed_type):
         self.at(62, 103)
         self.done(223)
         self.done(completed_type)
         self.s.inv.give_pieces(tokens.ORDINARY, 30)
-        qid = self.store.take_quest(self.cid, active_type, {'obj_num': [30]}, True)
+        qid = self.store.take_quest(self.cid, 18400, {'obj_num': [30]}, True)
         before = self.store.items_of(self.cid)
         money = self.store.money(self.cid)
-        self.assertFalse(self.s.quest_available(quests.get(active_type)))
+        accounts.preserve_maghrib_festival(self.store.db)
+        self.store.db.commit()
+        self.store.quests_changed(self.cid)
+        self.assertTrue(self.store.quest_done(self.cid, 224))
+        self.assertIsNone(self.store.quest(qid))
+        self.assertFalse(self.s.quest_available(quests.get(224)))
         self.assertNotEqual(self.finish(qid), [0])
-        self.assertIsNotNone(self.store.quest(qid))
+        # A stale complete journal must also be refused by the locked hand-in.
+        stale = self.store.take_quest(self.cid, 224, {'obj_num': [30]}, True)
+        self.assertNotEqual(self.finish(stale), [0])
         self.assertEqual(self.store.items_of(self.cid), before)
         self.assertEqual(self.store.money(self.cid), money)
         self.assertNotIn(25666, self.s.inv.bag_pieces())
 
-    async def test_saved_legacy_mauser_cannot_pay_again_after_current_completion(self):
-        self.assert_mauser_compatibility_reward_refused(tokens.LEGACY_QUEST, 224)
+    async def test_saved_mauser_cannot_pay_again_after_current_completion(self):
+        self.assert_mauser_history_preserved(224)
 
-    async def test_saved_current_mauser_cannot_pay_again_after_legacy_completion(self):
-        self.assert_mauser_compatibility_reward_refused(224, tokens.LEGACY_QUEST)
+    async def test_saved_mauser_cannot_pay_again_after_legacy_completion(self):
+        self.assert_mauser_history_preserved(18400)
 
     async def test_two_old_mauser_journals_share_one_reward_and_preserve_unused_tokens(self):
         self.at(62, 103)
         self.done(223)
         self.s.inv.give_pieces(tokens.ORDINARY, 60)
+        legacy = self.store.take_quest(self.cid, 18400, {'obj_num': [30]}, True)
         current = self.store.take_quest(self.cid, 224, {'obj_num': [30]}, True)
-        legacy = self.store.take_quest(self.cid, tokens.LEGACY_QUEST, {'obj_num': [30]}, True)
-        self.assertEqual(self.finish(current), [0])
+        accounts.preserve_maghrib_festival(self.store.db)
+        self.store.db.commit()
+        self.store.quests_changed(self.cid)
+        self.assertEqual([(r['q_id'], r['type']) for r in self.store.quests(self.cid)], [(legacy, 224)])
+        self.assertEqual(self.finish(legacy), [0])
         before = self.store.items_of(self.cid)
         self.assertNotEqual(self.finish(legacy), [0])
+        self.assertNotEqual(self.finish(current), [0])
         self.assertEqual(self.store.items_of(self.cid), before)
         self.assertEqual(self.s.inv.bag_pieces().get(tokens.ORDINARY), 30)
         self.assertEqual(self.s.inv.bag_pieces().get(25666), 1)
-        self.assertIsNotNone(self.store.quest(legacy))
+        self.assertIsNone(self.store.quest(legacy))
 
 
 class TokenSources(unittest.TestCase):
+    def test_only_one_mauser_exchange_and_one_reward_model(self):
+        mausers = [q for q in quests.QUESTS.values() if q.name.startswith('Веселый праздник: Маузер')]
+        self.assertEqual([q.type for q in mausers], [224])
+        q = mausers[0]
+        self.assertEqual((q.give, q.take), ([103], [103]))
+        self.assertEqual(q.wants(), [(tokens.ORDINARY, 30)])
+        self.assertEqual((q.rew_obj, q.num_rew_obj), ([25666], [1]))
+        self.assertFalse(q.repeatable)
+        self.assertEqual(mobs.stats(tokens.SHARED_PATROL).level, 19)
+        for qt in tokens.RETIRED_MAUSER_QUESTS:
+            self.assertIsNone(quests.get(qt))
+
     def test_actual_patrol_sources_and_quantity_ignore_scanners(self):
         sources = {(123,98)}
         for loc, kind in sources:
@@ -241,7 +265,7 @@ class TokenSources(unittest.TestCase):
                                       loc_id=loc, killer_level=24), [])
 
     def test_no_exchange_has_a_camp_token_drop_or_accepts_retired_tokens(self):
-        for qt in (224,225,226,227,228,229,230,tokens.LEGACY_QUEST):
+        for qt in (224,225,226,227,228,229):
             q=quests.get(qt)
             self.assertEqual({t for t,n in q.wants()},{tokens.ORDINARY})
             self.assertFalse(q.drops)

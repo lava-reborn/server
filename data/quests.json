@@ -7218,34 +7218,7 @@
       "need_quest": 223,
       "loc": 49047203,
       "finish_loc": 49047203,
-      "why": "Owner 2026-12-05: one-off exchange for 30 ordinary tokens 286 from current level-19 Magrib patrols only. Retired quest token 60027 cannot pay. No quest-generated token loot or automatic reward rollback; existing legacy exclusions and reward retained.",
-      "own_texts": ["start"],
-      "excludes": [18400]
-    },
-    {
-      "type": 18400,
-      "kind": "bring_l_obj",
-      "name": "Веселый праздник: Маузер C96[Q][2]",
-      "start": "Солдаты находятся на север отсюда. Люшер укажет тебе путь!<Br><Br><b>Задача:</b> собрать 30 жетонов Патрульных Магриба.<Br><Br><b>Внимание!!! Задание рассчитано на группу игроков. Одинокого неподготовленного путника ждут неприятные сюрпризы.</b>",
-      "notfinish": "Только поспеши до окончания фестиваля, а то я боюсь, что не успею.",
-      "finish": "Ура, жетоны! Пойду расскажу мастерам, что я прошел испытание! Но сначала надо их выбросить, а то мастера не поверят моему рассказу.",
-      "give": [],
-      "take": [103],
-      "objs": [
-        {"obj": 286, "num": 30}
-      ],
-      "rew_obj": [25666],
-      "num_rew_obj": [1],
-      "rew_afro": 0,
-      "rew_gold": 0,
-      "repeatable": 0,
-      "level": 8,
-      "q_type": 0,
-      "need_quest": 223,
-      "loc": 49047203,
-      "finish_loc": 49047203,
-      "why": "Owner 2026-12-05: one-off exchange for 30 ordinary tokens 286 from current level-19 Magrib patrols only. Retired quest token 60027 cannot pay. No quest-generated token loot or automatic reward rollback; existing legacy exclusions and reward retained.",
-      "excludes": [224],
+      "why": "Owner 2026-12-05: the only Mauser exchange, 30 ordinary tokens 286 from current level-19 Magrib patrols for one native gun 25666. Retired token 60027 cannot pay. Old journal and reward history map to this type; no additional quest-generated token drop or reward rollback.",
       "own_texts": ["start"]
     },
     {
@@ -7372,30 +7345,6 @@
       "finish_loc": 49047203,
       "why": "RECOVERED original texts 47340-47349, native Q object 25335, and archived original-game Wiki article «Valmet M76F» (revision 11258). Owner 2026-12-03: restore other-weapon exchanges for transferable patrol token 286. Джо (103), оазис Вади-Хальфы, after 223; 150 ordinary tokens for one native gun. Source combat modes, calibre, shooting requirement, clip, wear, weight and catalogue price are restored in items_wiki.json by direct original-type name mapping. Existing one-off and level-8 admission retained; no additional camp quest drop or premium status. All festival exchanges use ordinary level-19 patrol tokens; no camp quest-token source.",
       "own_texts": ["start"]
-    },
-    {
-      "type": 230,
-      "kind": "bring_l_obj",
-      "name": "Веселый праздник: Маузер C96[Q][15]",
-      "start": "Солдаты находятся на север отсюда. Люшер укажет тебе путь!<Br><Br><b>Задача:</b> собрать 180 жетонов Патрульных Магриба.<Br><Br><b>Внимание!!! Задание рассчитано на группу игроков. Одинокого неподготовленного путника ждут неприятные сюрпризы.</b>",
-      "notfinish": "Только поспеши до окончания фестиваля, а то я боюсь, что не успею.",
-      "finish": "Ура, жетоны! Пойду расскажу мастерам, что я прошел испытание! Но сначала надо их выбросить, а то мастера не поверят моему рассказу.",
-      "give": [],
-      "take": [],
-      "objs": [
-        {"obj": 286, "num": 180}
-      ],
-      "rew_obj": [45140],
-      "num_rew_obj": [1],
-      "rew_afro": 0,
-      "rew_gold": 0,
-      "repeatable": 0,
-      "level": 8,
-      "q_type": 0,
-      "need_quest": 223,
-      "loc": 49096377,
-      "finish_loc": 49047203,
-      "why": "Disabled: reward 45140 still has no valid item record. Input remains 180 ordinary tokens 286 from current level-19 Magrib patrols only, without any quest-generated token drop. Availability and reward are unchanged."
     },
     {
       "type": 231,

@@ -869,7 +869,7 @@ def migrate(db):
     db.commit()
     run_once(db, "trophy-drop-cooldown-2026-12-02", preserve_trophy_drop_times)
     run_once(db, "trophy-drop-pairs-2026-12-03", preserve_trophy_drop_pairs)
-    run_once(db, "maghrib-festival-personal-token-2026-11-30", preserve_maghrib_festival)
+    run_once(db, "maghrib-festival-single-mauser-2026-12-05", preserve_maghrib_festival)
     run_once(db, "laborant-warehouse-cycle-2026-12-02", preserve_laborant_cycle)
     run_once(db, "heal-relink-2026-09-23", relink_heals)
     run_once(db, "retire-black-market-placeholders-2026-09-28", retire_placeholders)
@@ -936,14 +936,26 @@ def preserve_laborant_cycle(db):
 
 
 def preserve_maghrib_festival(db):
-    """Grandfather active festival instances without changing any owned item.
+    """Keep one Mauser quest, its progress and the original reward history.
 
-    Their stable q_id and saved progress now use the legacy definition. Old
-    completed 224 history still closes the one-off; legacy completion excludes
-    a new 224 too. Never infer which owner's ordinary token was quest loot.
+    Retain the oldest active instance's q_id and progress if old definitions
+    coexist. Already rewarded journals are removed without charging inputs
+    or paying again. Owned items and history timestamps are never changed.
     """
-    from maghrib_tokens import LEGACY_QUEST
-    db.execute("UPDATE char_quests SET type=? WHERE type=224", (LEGACY_QUEST,))
+    from maghrib_tokens import MAUSER_QUEST, RETIRED_MAUSER_QUESTS
+    types = (MAUSER_QUEST, *RETIRED_MAUSER_QUESTS)
+    marks = ','.join('?' for _ in types)
+    for previous in RETIRED_MAUSER_QUESTS:
+        db.execute("UPDATE char_quests_done SET type=? WHERE type=?",
+                   (MAUSER_QUEST, previous))
+    db.execute("DELETE FROM char_quests WHERE type IN (" + marks + ")"
+               " AND char_id IN (SELECT char_id FROM char_quests_done WHERE type=?)",
+               (*types, MAUSER_QUEST))
+    db.execute("DELETE FROM char_quests WHERE type IN (" + marks + ")"
+               " AND q_id NOT IN (SELECT MIN(q_id) FROM char_quests"
+               " WHERE type IN (" + marks + ") GROUP BY char_id)", (*types, *types))
+    for previous in RETIRED_MAUSER_QUESTS:
+        db.execute("UPDATE char_quests SET type=? WHERE type=?", (MAUSER_QUEST, previous))
 
 
 def restore_spec_access(db):

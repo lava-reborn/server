@@ -91,18 +91,41 @@ class RecoveryStorage(unittest.TestCase):
         self.assertEqual(charged['n'], 1)
 
     def test_migration_rolls_back_as_a_unit_and_preserves_instance(self):
-        qid = self.store.take_quest(self.cid, 224, {'obj_num': [17]}, False)
+        qid = self.store.take_quest(self.cid, 18400, {'obj_num': [17]}, False)
         other = self.store.take_quest(self.cid, 233, {'obj_num': [1, 0, 0, 0]}, False)
+        before = dict(self.store.quest(qid))
         with self.assertRaises(RuntimeError):
             with storage.atomic(self.store.db):
                 accounts.preserve_maghrib_festival(self.store.db)
                 raise RuntimeError('after migration update')
-        self.assertEqual(self.store.quest(qid)['type'], 224)
-        old = dict(self.store.quest(qid), type=maghrib_tokens.LEGACY_QUEST)
+        self.assertEqual(dict(self.store.quest(qid)), before)
         with storage.atomic(self.store.db):
             accounts.preserve_maghrib_festival(self.store.db)
-        self.assertEqual(dict(self.store.quest(qid)), old)
+        self.assertEqual(dict(self.store.quest(qid)), dict(before, type=224))
         self.assertEqual(self.store.quest(other)['type'], 233)
+
+    def test_retired_mauser_history_closes_the_single_exchange_without_touching_items(self):
+        for kind in (230, 18400):
+            self.store.db.execute('INSERT INTO char_quests_done (char_id,type,done_at) VALUES (?,?,?)',
+                                  (self.cid, kind, 123456))
+        self.store.db.commit()
+        qids = [self.store.take_quest(self.cid, kind, {'obj_num': [30]}, True)
+                for kind in (224, 230, 18400)]
+        other = self.store.take_quest(self.cid, 233, {'obj_num': [1, 0, 0, 0]}, False)
+        self.session(self.store).inv.give_pieces(maghrib_tokens.ORDINARY, 60)
+        before = self.store.items_of(self.cid)
+        history = [dict(r) for r in self.store.db.execute(
+            'SELECT * FROM char_quests_done WHERE char_id=? ORDER BY id', (self.cid,))]
+        with storage.atomic(self.store.db):
+            accounts.preserve_maghrib_festival(self.store.db)
+        with storage.atomic(self.store.db):
+            accounts.preserve_maghrib_festival(self.store.db)
+        self.assertTrue(all(self.store.quest(qid) is None for qid in qids))
+        self.assertEqual(self.store.quest(other)['type'], 233)
+        self.assertEqual(self.store.items_of(self.cid), before)
+        after = [dict(r) for r in self.store.db.execute(
+            'SELECT * FROM char_quests_done WHERE char_id=? ORDER BY id', (self.cid,))]
+        self.assertEqual(after, [dict(r, type=224) for r in history])
 
 
 if __name__ == '__main__':
