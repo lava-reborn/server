@@ -306,8 +306,8 @@ class SingleShotAccuracy(unittest.TestCase):
                 patch.object(holdings, 'defender_friendly', return_value=False):
             pairs, struck = rc.resolve(shooter, mark, mark.cell, weapon, 1)
         self.assertNotIn(mark, struck)
-        self.assertEqual(struck[stray][:3], [0, 24, 1])
-        self.assertEqual(pairs, [(None, [(stray, 0, 24, False)])])
+        self.assertEqual(struck[stray][:3], [15, 9, 1])
+        self.assertEqual(pairs, [(None, [(stray, 15, 9, False)])])
         scatter.assert_called_once()
 
     def test_default_private_and_npc_scatter_remain_unchanged(self):

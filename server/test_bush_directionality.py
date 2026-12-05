@@ -41,7 +41,7 @@ class BushDirectionality(unittest.TestCase):
             for aimed in (True,False):
                 with self.subTest(a=a,b=b,aimed=aimed):
                     _,damage=self.shoot(a,b,{self.CENTER},target=aimed,shots=4)
-                    self.assertEqual(damage[:3],[0,392,4])
+                    self.assertEqual(damage[:3],[280,112,4])
 
     def test_center_crossings_at_24_angles_and_both_row_parities(self):
         for center in (820,860):
@@ -52,12 +52,12 @@ class BushDirectionality(unittest.TestCase):
                 b=mobs.cell_at(cx-7*math.cos(angle),cy-7*math.sin(angle),40,40)
                 with self.subTest(center=center,angle=k*15):
                     _,damage=self.shoot(a,b,{center})
-                    self.assertEqual(damage[:3],[0,98,1])
+                    self.assertEqual(damage[:3],[70,28,1])
 
     def test_bush_after_target_stays_harmless_in_both_directions(self):
         for a,b in ((814,818),(826,822)):
             _,damage=self.shoot(a,b,{820})
-            self.assertEqual(damage[:3],[0,140,1])
+            self.assertEqual(damage[:3],[100,40,1])
 
     def test_vertical_shared_cell_edge_does_not_make_a_hole(self):
         # Odd-row centers x20.5 run along even-row cell20/cell21's shared
@@ -66,7 +66,7 @@ class BushDirectionality(unittest.TestCase):
             for bushes in ({820},{821},{820,821}):
                 with self.subTest(a=a,b=b,bushes=bushes):
                     _,damage=self.shoot(a,b,bushes)
-                    self.assertEqual(damage[:3],[0,98,1])
+                    self.assertEqual(damage[:3],[70,28,1])
 
     def test_bush_behind_off_axis_body_never_protects_it(self):
         # A radial distance to an off-axis center is longer than its
@@ -75,22 +75,22 @@ class BushDirectionality(unittest.TestCase):
         for aim,offset,body,bush in ((1210,0,767,768),(1030,-.4,578,617)):
             with self.subTest(aim=aim,offset=offset,body=body,bush=bush):
                 _,damage=self.shoot(205,body,{bush},target=False,aim=aim,offset=offset)
-                self.assertEqual(damage[:3],[0,140,1])
+                self.assertEqual(damage[:3],[100,40,1])
 
     def test_diagonal_bush_after_target_and_wall_immediately_after_target(self):
         for a,b,behind in ((328,820,861),(861,369,328)):
             with self.subTest(a=a,b=b,behind=behind):
                 _,damage=self.shoot(a,b,{behind})
-                self.assertEqual(damage[:3],[0,140,1])
+                self.assertEqual(damage[:3],[100,40,1])
         for a,b,bush,wall in ((328,820,656,861),(861,369,533,328)):
             with self.subTest(a=a,b=b,bush=bush,wall=wall):
                 _,damage=self.shoot(a,b,{bush},{wall})
-                self.assertEqual(damage[:3],[0,98,1])
+                self.assertEqual(damage[:3],[70,28,1])
 
     def test_multiple_plants_never_stack_reduction(self):
         for a,b in ((810,830),(830,810)):
             _,damage=self.shoot(a,b,{815,820,825},shots=9)
-            self.assertEqual(damage[:3],[0,882,9])
+            self.assertEqual(damage[:3],[630,252,9])
 
     def test_hard_cover_before_and_after_foliage_blocks_both_sides(self):
         for a,b in ((810,830),(830,810)):

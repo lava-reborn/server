@@ -338,8 +338,7 @@ class HookFailures(unittest.IsolatedAsyncioTestCase):
                     patch.object(combat, 'flight', return_value=([], None)), \
                     patch.object(combat, 'bullet_offset', return_value=0):
                 pairs, struck = rc.resolve(actor, target, target.cell, weapon, 1)
-            # Hooks still dispatch; the final critical boundary caps SP to HP.
-            self.assertEqual(struck[target][:3], [11, 11, 1])
+            self.assertEqual(struck[target][:3], [11, 22, 1])
             self.assertTrue(pairs[0][1][0][3])
         with patch.object(combat, 'roll', return_value=True):
             mob = NS(is_player=False, alive=True, cell=0, eid=3, ap=100,
@@ -350,7 +349,7 @@ class HookFailures(unittest.IsolatedAsyncioTestCase):
             f.hold_stats = f.release_stats = f.award_xp = lambda *a: None
             combat.Fighter.strike_now(f, target, None, (1, 1), combat.SPEC_FIST, 0)
         self.assertEqual(target.apply_damage.call_args_list[-2:],
-                         [unittest.mock.call(33, 33), unittest.mock.call(33, 33)])
+                         [unittest.mock.call(33, 44), unittest.mock.call(33, 44)])
         self.assertEqual(seen, [('ranged', True), ('bullet', True),
                                ('ranged', False), ('bullet', False),
                                ('melee', False), ('strike', False),

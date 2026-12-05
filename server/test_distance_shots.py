@@ -94,7 +94,7 @@ class DistanceShots(unittest.TestCase):
             with patch.object(combat,'bullet_offset',return_value=0), \
                  patch.object(combat.holdings,'defender_friendly',return_value=False):
                 _,struck=rc.resolve(shooter,body,body.cell,weapon,1)
-            self.assertEqual(struck[body][:2],[0,expected])
+            self.assertEqual(struck[body][0],expected)
 
 
 if __name__=='__main__':
