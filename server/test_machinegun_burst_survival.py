@@ -253,18 +253,19 @@ class MachinegunBurstSurvival(unittest.TestCase):
         for kind in (items.PISTOL, items.SMG, items.ASSAULT, items.RIFLE,
                      items.SHOTGUN, items.MACHINEGUN):
             for armour in (0, 10**9):
-                for stamina, expected in ((1000, (0, 100)), (100, (0, 100)),
+                for stamina, expected in ((None, (0, 100)), (100, (0, 100)),
                                           (25, (75, 25)), (0, (100, 0))):
                     with self.subTest(kind=kind, armour=armour, stamina=stamina):
                         shooter, target = Player(16, 0), Player(16)
-                        target.ch.sp = stamina
+                        target.ch.sp = target.ch.sp_max if stamina is None else stamina
+                        before = target.sp_now()
                         target.armor = lambda: armour
                         rc, weapon, frames = self.scene(shooter, target, kind=kind, shots=1)
                         hp, sp, hits, _ = self.burst(rc, shooter, target, weapon)
                         self.assertEqual((hp, sp, hits), (*expected, 1))
                         packet = next(p for cmd, p in frames if cmd == 'faHit')
                         self.assertEqual((packet['dmg'], packet['sdmg']), expected)
-                        self.assertEqual(target.ch.sp, stamina - sp)
+                        self.assertEqual(target.ch.sp, before - sp)
 
     def test_ordinary_ammo_bonus_overflow_is_not_discarded_or_applied_twice(self):
         _, weapon, _ = self.scene(Player(16, 0), Player(16))
