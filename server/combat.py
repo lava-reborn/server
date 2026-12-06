@@ -2122,6 +2122,16 @@ class Fighter:
                     and not Fighter.allied(self, target))
         pool = target.hp if target is not None and not target.is_player else 0
         others = []
+        try:
+            member = holdings.contribution_member(self)
+        except Exception:
+            # Refuse before damage, ammunition or recovery is committed: a
+            # missing clan lookup must not silently erase a paid capture hit.
+            log.exception('Could not prepare warehouse contribution for %s', self.eid)
+            Fighter.action_cancelled(self, stop_aim=True)
+            self.c_ap()
+            return
+        capture = {} if member is holdings.CONTRIBUTION_UNSET else {'capture_member': member}
         params = items.params_of(row['type_id'])
         recovery_ms = Fighter.commit_animation(self, params, weapon.num_shots,
                                                aimed_for=aimed_for, mode=mode)
@@ -2154,14 +2164,20 @@ class Fighter:
             dead for _body, _h, _s, dead, _pool in others) else None)
         self.hold_stats()
         try:
-            if target is not None and not target.is_player:
-                # Health up to what the mob had, and the stamina lost to
-                # the weapon and armour (burst takes no more SP than there is):
-                # both are harm done, see award_xp.
-                self.award_xp(weapon.skill, weapon.spec, min(h, pool) + s, target)
-            for body, oh, os_, _dead, opool in others:
+            # Every damaged body must reach its ledger, even if an earlier
+            # victim's XP handler failed (including a warehouse behind it).
+            failure = None
+            outcomes = ([(target, h, s, killed, pool)] if target is not None else []) + others
+            for body, oh, os_, _dead, opool in outcomes:
                 if not body.is_player:
-                    self.award_xp(weapon.skill, weapon.spec, min(oh, opool) + os_, body)
+                    try:
+                        self.award_xp(weapon.skill, weapon.spec, min(oh, opool) + os_, body, **capture)
+                    except Exception as exc:
+                        log.exception('Damage XP accounting failed for mob %s', body.eid)
+                        if failure is None:
+                            failure = exc
+            if failure is not None:
+                raise failure
         finally:
             # Damage has already landed. An XP failure must not leave a
             # zero-HP actor alive, holding aggro and the room at war.
@@ -2293,13 +2309,24 @@ class Fighter:
                 # Commit the finite dose before damage/notifications. A failed
                 # reply or damage handler must not leave a reusable last dose.
                 sess.inv.wear(row, 1)
-        recovery_ms = Fighter.commit_animation(self, items.params_of(row['type_id']) if uniq is not None else None)
         aim_cell = target.cell if target is not None else hexcell
         killed = False
         reach = (target is not None and target.present(rc)
                  and mobs.adjacent(self.cell, target.cell, loc))
         hit = (reach and not holdings.defender_friendly(rc, target, self)
                and roll(melee_hit_chance(ch, spec) - target.dodge_melee()))
+        capture = {}
+        if hit:
+            try:
+                member = holdings.contribution_member(self, target)
+            except Exception:
+                log.exception('Could not prepare warehouse contribution for %s', self.eid)
+                Fighter.action_cancelled(self, stop_aim=True)
+                self.c_ap()
+                return
+            if member is not holdings.CONTRIBUTION_UNSET:
+                capture['capture_member'] = member
+        recovery_ms = Fighter.commit_animation(self, items.params_of(row['type_id']) if uniq is not None else None)
         if hit:
             crit = rc.melee_critical(self, target, melee_crit(ch, spec) - target.crit_evade_melee())
             dmg = RNG.randint(dmg_range[0], dmg_range[1])
@@ -2338,7 +2365,7 @@ class Fighter:
                 # left the first half of every knife fight training nothing.
                 # melee_split never takes more stamina than there is; health
                 # is capped here.
-                self.award_xp(progression.MELEE, spec, min(h, pool) + s, target)
+                self.award_xp(progression.MELEE, spec, min(h, pool) + s, target, **capture)
         finally:
             # A swing at anything that was never within reach provokes
             # nothing: no duel with a player, no creature turned on him. The
@@ -2574,7 +2601,7 @@ class Fighter:
                 self.sess.push_vitals()
 
     # --- experience ---------------------------------------------------------
-    def award_xp(self, skill, spec, dealt, target):
+    def award_xp(self, skill, spec, dealt, target, *, capture_member=holdings.CONTRIBUTION_UNSET):
         """Record actual HP/SP harm; experience is paid only at the death.
 
         Each skill/spec keeps its own harm and damage-time reward, including
@@ -2588,36 +2615,38 @@ class Fighter:
         st = getattr(target, "stats", None)
         if st is None or dealt <= 0 or not getattr(target, "alive", True):
             return
-        ledger = getattr(target, "xp_ledger", None)
-        if ledger is not None:
-            owner = getattr(self.sess, "char_id", None)
-            key = owner if owner is not None else self
-            row = ledger.setdefault(key, [0.0, 0.0, skill, spec, {}, owner])
-            row[0] += dealt
-            row[2], row[3] = skill, spec
-            ch = self.character()
-            trained_spec = (spec if spec is not None and 0 <= spec < progression.SPECS
-                            and ch.spec[spec][0] >= 0 else None)
-            bucket = row[4].setdefault((skill, trained_spec), [0.0, 0.0])
-            bucket[0] += dealt
-            bucket[1] += Fighter.xp_reward(self, skill, dealt, target)
-            # Later levelling or departure must not lower the level used
-            # for loot. Keep the contributor's level at the time of the hit.
-            target.loot_level = max(getattr(target, 'loot_level', 0), self.level)
-        # The same harm on the capture ledger, by character: what a
-        # warehouse's boss is taken by (holdings.py; mobs.Mob.capture_harm).
-        harm = getattr(target, "capture_harm", None)
-        char_id = getattr(self.sess, "char_id", None)
-        if harm is not None and char_id:
-            harm[int(char_id)] = harm.get(int(char_id), 0) + dealt
-        if getattr(target, 'type_id', None) in bosses.WAREHOUSE_MASTERS:
-            try:
-                holdings.record_contribution(self, target, dealt)
-            except Exception:
-                # Damage has already landed. Do not strand a lethal hit before
-                # kill(); its atomic settlement retries the complete ledger.
-                log.exception('Warehouse contribution checkpoint failed for mob %s',
-                              getattr(target, 'eid', target.type_id))
+        try:
+            ledger = getattr(target, "xp_ledger", None)
+            if ledger is not None:
+                owner = getattr(self.sess, "char_id", None)
+                key = owner if owner is not None else self
+                row = ledger.setdefault(key, [0.0, 0.0, skill, spec, {}, owner])
+                row[0] += dealt
+                row[2], row[3] = skill, spec
+                ch = self.character()
+                trained_spec = (spec if spec is not None and 0 <= spec < progression.SPECS
+                                and ch.spec[spec][0] >= 0 else None)
+                bucket = row[4].setdefault((skill, trained_spec), [0.0, 0.0])
+                bucket[0] += dealt
+                bucket[1] += Fighter.xp_reward(self, skill, dealt, target)
+                # Later levelling or departure must not lower the level used
+                # for loot. Keep the contributor's level at the time of the hit.
+                target.loot_level = max(getattr(target, 'loot_level', 0), self.level)
+            # The same harm on the capture ledger, by character: what a
+            # warehouse's boss is taken by (holdings.py; mobs.Mob.capture_harm).
+            harm = getattr(target, "capture_harm", None)
+            char_id = getattr(self.sess, "char_id", None)
+            if harm is not None and char_id:
+                harm[int(char_id)] = harm.get(int(char_id), 0) + dealt
+        finally:
+            if getattr(target, 'type_id', None) in bosses.WAREHOUSE_MASTERS:
+                try:
+                    holdings.record_contribution(self, target, dealt, member=capture_member)
+                except Exception:
+                    # The complete in-memory ledger survives a failed write;
+                    # lethal settlement persists it atomically with the winner.
+                    log.exception('Warehouse contribution checkpoint failed for mob %s',
+                                  getattr(target, 'eid', target.type_id))
 
     def xp_reward(self, skill, share, target):
         """Value at the damaging action, before any fractional rounding."""

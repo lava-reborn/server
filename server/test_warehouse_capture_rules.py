@@ -1,6 +1,7 @@
 """Warehouse damage-ranked capture and passive ownership use live memberships."""
 import os
 import unittest
+from types import MethodType
 from types import SimpleNamespace as NS
 from unittest.mock import Mock, patch
 
@@ -12,7 +13,142 @@ import holdings
 import mobs
 import world
 from test_clan_bases import ClanBases, SLOT
-from testkit import run_cases
+from testkit import attack_fixture, run_cases
+
+
+class WarehouseAttackContribution(unittest.TestCase):
+    """Attack completion and real checkpoint writes, with deterministic impacts."""
+    def setUp(self):
+        import accounts
+        self.store = accounts.Store(':memory:')
+        self.addCleanup(self.store.close)
+        self.enterContext(patch.object(combat.Fighter, 'reject_event_action', return_value=False))
+        self.enterContext(patch.object(combat.Fighter, 'xp_reward', return_value=1))
+        self.enterContext(patch.object(combat, 'roll', return_value=True))
+        self.enterContext(patch.object(combat, 'now', return_value=100))
+        self.enterContext(patch.object(mobs, 'adjacent', return_value=True))
+
+    def attack(self, kind):
+        f, ch, room, _used, frames, row = attack_fixture()
+        f.level, f.ap, f.present = 8, 100, lambda _rc: True
+        room.loc, room.key, room.ws = world.location(111), 111, True
+        f.sess.loc = room.loc
+        f.sess.inv.push_di = Mock()
+        f.store = self.store
+        f.store.item = lambda _uniq: row
+        f.store.update_item = lambda _uniq, **fields: row.update(fields)
+        f.hold_stats = f.release_stats = lambda: None
+        f.award_xp = MethodType(combat.Fighter.award_xp, f)
+        rc = f.rc
+        rc.store, rc.within_fire = self.store, lambda *_args: True
+        rc.after_hostile, rc.kill, rc.push_vitals, rc.hit_landed = Mock(), Mock(), Mock(), Mock()
+        rc.melee_critical, rc.melee_damage = lambda *_args: False, lambda *_args: (50, 0)
+        target = NS(is_player=False, alive=True, eid=100, type_id=7448, cell=1,
+                    hp=50, sp=0, hp_max=50, sp_max=0, slot=SLOT, stats=NS(),
+                    xp_ledger={}, capture_harm={}, present=lambda _rc: True,
+                    sp_now=lambda: 0, dodge_melee=lambda: 0, crit_evade_melee=lambda: 0)
+        def damage(h, s):
+            target.hp = max(0, target.hp - h)
+            target.sp = max(0, target.sp - s)
+            return target.hp == 0
+        target.apply_damage = Mock(side_effect=damage)
+        def burst(shooter, mark, cell, weapon, live, others, **_kw):
+            killed = target.apply_damage(50, 0)
+            if kind == 'collateral':
+                others.append((target, 50, 0, killed, 50))
+                return 0, 0, 0, False
+            return 50, 0, 1, killed
+        rc.burst = Mock(side_effect=burst)
+        weapon = NS(num_shots=1, max_range=10, skill=combat.progression.SHOOTING, spec=None)
+        if kind == 'melee':
+            run = lambda: combat.Fighter.strike_now(f, target, None, (50, 50), combat.SPEC_FIST, 5)
+        else:
+            run = lambda: combat.Fighter.fire_now(f, row['uniq'],
+                None if kind == 'collateral' else target, 1, weapon, 5)
+        return f, target, frames, row, run
+
+    def test_membership_failure_cancels_before_damage_and_resource_consumption(self):
+        for kind in ('ranged', 'collateral', 'melee'):
+            with self.subTest(kind=kind):
+                f, target, frames, row, run = self.attack(kind)
+                before = (row['ammo_count'], row['brk'], f.ap)
+                with patch.object(self.store, 'clan_member', side_effect=RuntimeError('membership unavailable')):
+                    run()
+                target.apply_damage.assert_not_called()
+                f.rc.kill.assert_not_called()
+                f.rc.burst.assert_not_called()
+                self.assertEqual((row['ammo_count'], row['brk'], f.ap), before)
+                self.assertFalse(getattr(f, 'recovery_until', 0))
+                self.assertIn(('actionCancel', dict(release=1, stop_aim=1)), frames)
+                self.assertIn(('c_ap', dict(ap=100)), frames)
+                self.assertIsNone(self.store.holding_battle('wh_sever'))
+
+    def test_lethal_hits_use_pre_damage_membership_without_a_second_read(self):
+        for kind in ('ranged', 'collateral', 'melee'):
+            with self.subTest(kind=kind):
+                f, target, _frames, _row, run = self.attack(kind)
+                def membership(_char):
+                    self.assertEqual(target.hp, 50)
+                    return dict(clan_id=10, clan_name='A')
+                with patch.object(self.store, 'clan_member', side_effect=membership) as read:
+                    run()
+                read.assert_called_once_with(1)
+                self.assertEqual(target.capture_contributions['1:10']['harm'], 50)
+                self.assertEqual(target.capture_total, 50)
+                f.rc.kill.assert_called_once()
+                slot, state = self.store.holding_battle('wh_sever')
+                self.assertEqual((slot, state['hp'], state['total']), (SLOT, 0, 50))
+                self.assertEqual(state['contributions'], target.capture_contributions)
+
+    def test_capture_membership_is_not_queried_outside_public_warehouses(self):
+        f, _target, _frames, _row, _run = self.attack('ranged')
+        with patch.object(self.store, 'clan_member', side_effect=AssertionError('unexpected lookup')):
+            self.assertIs(holdings.contribution_member(f, NS(type_id=0)), holdings.CONTRIBUTION_UNSET)
+            f.store = object()  # Private test actors use their own inventory store.
+            self.assertIs(holdings.contribution_member(f), holdings.CONTRIBUTION_UNSET)
+            f.store = self.store
+            f.rc.room.key = (111, 1)
+            self.assertIs(holdings.contribution_member(f), holdings.CONTRIBUTION_UNSET)
+            f.rc.room.loc = world.location(31)
+            f.rc.room.key = 31
+            self.assertIs(holdings.contribution_member(f), holdings.CONTRIBUTION_UNSET)
+
+    def test_xp_failure_still_checkpoints_capture_and_finishes_death(self):
+        for kind in ('ranged', 'collateral', 'melee'):
+            with self.subTest(kind=kind):
+                f, target, _frames, _row, run = self.attack(kind)
+                with patch.object(self.store, 'clan_member', return_value=dict(clan_id=10, clan_name='A')), \
+                        patch.object(combat.Fighter, 'xp_reward', side_effect=RuntimeError('XP unavailable')):
+                    with self.assertRaisesRegex(RuntimeError, 'XP unavailable'):
+                        run()
+                f.rc.kill.assert_called_once()
+                self.assertEqual(self.store.holding_battle('wh_sever')[1]['contributions'],
+                                 target.capture_contributions)
+                self.assertEqual(target.capture_contributions['1:10']['harm'], 50)
+
+    def test_checkpoint_write_failure_keeps_complete_in_memory_ledger(self):
+        f, target, _frames, _row, run = self.attack('ranged')
+        with patch.object(self.store, 'clan_member', return_value=dict(clan_id=10, clan_name='A')), \
+                patch.object(self.store, 'save_holding_battle', side_effect=RuntimeError('write unavailable')):
+            run()
+        f.rc.kill.assert_called_once()
+        self.assertEqual((target.capture_total, target.capture_contributions['1:10']['harm']), (50, 50))
+
+    def test_primary_xp_failure_does_not_skip_collateral_warehouse_credit(self):
+        f, target, _frames, row, _run = self.attack('collateral')
+        guard = NS(is_player=False, eid=99, hp=1)
+        award = f.award_xp
+        def credit(skill, spec, harm, body, **kw):
+            if body is guard:
+                raise RuntimeError('primary XP unavailable')
+            award(skill, spec, harm, body, **kw)
+        f.award_xp = credit
+        weapon = NS(num_shots=1, max_range=10, skill=combat.progression.SHOOTING, spec=None)
+        with patch.object(self.store, 'clan_member', return_value=dict(clan_id=10, clan_name='A')):
+            with self.assertRaisesRegex(RuntimeError, 'primary XP unavailable'):
+                combat.Fighter.fire_now(f, row['uniq'], guard, None, weapon, 5)
+        f.rc.kill.assert_called_once()
+        self.assertEqual(target.capture_contributions['1:10']['harm'], 50)
 
 
 class WarehouseCaptureRules(unittest.TestCase):
@@ -174,4 +310,4 @@ class WarehouseCaptureRules(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    run_cases(WarehouseCaptureRules)
+    run_cases(WarehouseCaptureRules, WarehouseAttackContribution)

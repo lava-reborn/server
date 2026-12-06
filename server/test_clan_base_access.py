@@ -568,6 +568,37 @@ class LocalBossSpawning(BaseScene):
                 self.assertTrue(all(m.away for m in guards if m.type_id in base.guards))
                 self.assertTrue(all(m.alive and not m.away for m in guards if m.type_id in base.troops))
 
+    def test_boss_now_discards_only_local_warehouse_checkpoint_in_same_window(self):
+        moment = datetime(2026, 11, 23, 20, 5, tzinfo=bosses.ZONE).timestamp()
+        site = holdings.site_at(111)
+        with patch.object(server, 'CHEATS', True), \
+                patch.object(bosses.time, 'time', return_value=moment), patch.object(bosses, '_OFFSET', 0):
+            rc = self.room_combat(site.loc)
+            rc.keep_hours()
+            master = next(m for m in rc.bosses if m.type_id == site.boss)
+            slot = master.slot
+            self.store.holding_set(site.key, self.clan, 'admin', slot=slot, when=moment)
+            owner = dict(self.store.holding(site.key))
+            other_state = dict(hp=123, sp=45, total=10, sequence=0, contributions={})
+            self.store.save_holding_battle('wh_yug', slot, other_state)
+            for settled in (False, True):
+                with self.subTest(settled=settled):
+                    state = dict(hp=0 if settled else 250, sp=0 if settled else 100,
+                                 total=500, sequence=1, settled=settled,
+                                 contributions={'1:10': dict(char=1, clan=10, clan_name='A', harm=500, order=1)})
+                    self.store.save_holding_battle(site.key, slot, state)
+                    if settled:
+                        self.store.boss_killed(rc.boss_spot(master), slot)
+                    self.assertTrue(any('появился рядом' in text for text in self.command('/boss-now')))
+                    self.assertTrue(master.alive and not master.away)
+                    self.assertEqual(master.slot, slot)
+                    self.assertEqual((master.hp, master.sp), (master.hp_max, master.sp_max))
+                    self.assertEqual((master.capture_total, master.capture_contributions), (0, {}))
+                    self.assertIsNone(self.store.holding_battle(site.key))
+                    self.assertEqual(self.store.holding_battle('wh_yug'), (slot, other_state))
+                    self.assertEqual(dict(self.store.holding(site.key)), owner)
+                    self.assertNotIn(rc.boss_spot(master), self.store.boss_kills([rc.boss_spot(master)]))
+
     def test_refuses_invalid_arguments_production_and_active_escort(self):
         rc = self.room_combat(31)
         with patch.object(server, 'CHEATS', False):

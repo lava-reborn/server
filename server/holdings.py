@@ -933,19 +933,43 @@ def keep_battle_damage(rc, mob):
     return s is not None and s.kind == 'warehouse' and mob.slot is not None
 
 
-def record_contribution(fighter, mob, dealt):
+CONTRIBUTION_UNSET = object()
+
+
+def contribution_member(fighter, mob=None):
+    """Freeze capture eligibility before an attack changes any target's pools."""
+    rc = fighter.rc
+    loc = getattr(rc.room, 'loc', None) if rc is not None else None
+    s = site_at(getattr(loc, 'id', None))
+    if (s is None or s.kind != 'warehouse'
+            or mob is not None and getattr(mob, 'type_id', None) != s.boss
+            or getattr(fighter, 'store', rc.store) is not rc.store
+            or getattr(rc.room, 'key', rc.room.loc.id) != rc.room.loc.id):
+        return CONTRIBUTION_UNSET
+    char_id = fighter.sess.char_id
+    if (not char_id or fighter.dead or fighter.level < s.min_level
+            or s.max_level is not None and fighter.level > s.max_level):
+        return None
+    member = rc.store.clan_member(char_id)
+    return dict(member) if member is not None else None
+
+
+def record_contribution(fighter, mob, dealt, *, member=CONTRIBUTION_UNSET):
     """One paid action, not one bullet: persist pool and clan ledger together."""
     rc = fighter.rc
     s = site_at(rc.room.loc.id) if rc is not None else None
     if (s is None or s.kind != 'warehouse' or getattr(mob, 'type_id', None) != s.boss
             or getattr(rc.room, 'key', rc.room.loc.id) != rc.room.loc.id):
         return
+    if member is CONTRIBUTION_UNSET:
+        member = contribution_member(fighter, mob)
+        if member is CONTRIBUTION_UNSET:
+            return
     if not hasattr(mob, 'capture_contributions'):
         mob.capture_contributions, mob.capture_total, mob.capture_sequence = {}, 0, 0
     harm = min(max(0, dealt), max(0, mob.hp_max + mob.sp_max - mob.capture_total))
     mob.capture_total += harm
     char_id = fighter.sess.char_id
-    member = rc.store.clan_member(char_id) if char_id else None
     if (member is not None and harm > 0 and not fighter.dead and fighter.level >= s.min_level
             and (s.max_level is None or fighter.level <= s.max_level)):
         mob.capture_sequence += 1

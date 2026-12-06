@@ -150,6 +150,17 @@ class EventAccess(unittest.TestCase):
         self.assertIsNone(self.store.holding_battle('wh_sever'))
         self.assertIsNone(holdings.snapshot(rc, mob, player))
 
+    def test_failed_membership_read_does_not_consume_capture_pool(self):
+        rc = NS(store=self.store, room=NS(loc=world.location(111)))
+        mob = NS(type_id=7448, slot=at(20), hp_max=1000, sp_max=500, hp=900, sp=300,
+                 capture_total=200, capture_sequence=0, capture_contributions={})
+        player = NS(rc=rc, sess=NS(char_id=1), dead=False, level=8)
+        with patch.object(self.store, 'clan_member', side_effect=RuntimeError('membership unavailable')):
+            with self.assertRaisesRegex(RuntimeError, 'membership unavailable'):
+                holdings.record_contribution(player, mob, 100)
+        self.assertEqual((mob.capture_total, mob.capture_sequence, mob.capture_contributions), (200, 0, {}))
+        self.assertIsNone(self.store.holding_battle('wh_sever'))
+
     def test_failed_battle_read_can_retry_without_losing_saved_damage(self):
         contribution = dict(char=1, clan=10, clan_name='A', harm=300, order=1)
         state = dict(hp=900, sp=300, total=300, sequence=1,

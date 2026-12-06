@@ -2646,6 +2646,11 @@ class Session:
         with storage.atomic(STORE.db):
             for mob in rc.bosses:
                 STORE.db.execute('DELETE FROM boss_kills WHERE spot = ?', (rc.boss_spot(mob),))
+            warehouse = holdings.site_at(self.loc.id)
+            if warehouse is not None and warehouse.kind == 'warehouse':
+                # This command starts a fresh local attempt even in the same
+                # spawn window; normal room entry must still restore damage.
+                STORE.db.execute('DELETE FROM holding_battles WHERE site = ?', (warehouse.key,))
         for mob in actors:
             movement.get(self.room).forget(mob)
             if mob.alive:
