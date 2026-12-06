@@ -3454,6 +3454,8 @@ def injected(training=None):
     wraps += quest_window_patches(Asm, UNDEF)['wraps']
     from eden_inventory_client import patches as eden_inventory_patches
     wraps += eden_inventory_patches(Asm, UNDEF)['wraps']
+    from dead_loading_client import patches as dead_loading_patches
+    wraps += dead_loading_patches(Asm, UNDEF)['wraps']
     from restore_price_client import patches as restore_patches
     restoration = restore_patches(Asm, UNDEF)
     for name, params, body in restoration["globals"]:
