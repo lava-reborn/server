@@ -247,7 +247,7 @@ class BaseTrade(unittest.TestCase):
                 for row in self.inv.rows():
                     self.store.delete_item(row['uniq'])
 
-    def test_all_three_paid_bases_pay_eighty_five_percent_for_equipment(self):
+    def test_all_three_paid_bases_keep_seventy_percent_for_equipment(self):
         for loc in (609, 1443, 1445):
             self.base_room(loc)
             for trader in self.site.traders:
@@ -262,13 +262,13 @@ class BaseTrade(unittest.TestCase):
                     self.assertEqual(items.params_of(25636)['cost'], 2800)
                     before = self.store.money(self.cid)
                     self.assertEqual(self.sell(row, 1), inventory.RES_OK)
-                    self.assertEqual(self.store.money(self.cid), (before[0] + 2380, before[1]))
+                    self.assertEqual(self.store.money(self.cid), (before[0] + 1960, before[1]))
                     self.assertIsNone(self.store.item(row['uniq']))
-                    # The confirmed G-equipment route uses the same base share.
+                    # The confirmed G-equipment route retains the same exclusion.
                     row = self.give(26075)
                     params = items.params_of(row['type_id'])
                     expected = math.floor(params['g_cost'] * progression.GOLD_TO_AFRO_RATE
-                                          / progression.GOLD_OUNCE * 85 / 100)
+                                          / progression.GOLD_OUNCE * 70 / 100)
                     before = self.store.money(self.cid)
                     request, quote = self.quote(row)
                     self.assertEqual(quote['price'], expected)
@@ -724,7 +724,7 @@ class BaseTrade(unittest.TestCase):
                 self.assertIsNone(self.store.item(row['uniq']))
 
     def test_mob_trash_loot_has_matching_higher_base_quote_and_actual_credit(self):
-        for loc_id in (609, 1443):
+        for loc_id in (609, 1443, 1445):
             self.base_room(loc_id)
             self.open(1013)
             for source in (6941, 6944, 6945):
@@ -740,13 +740,13 @@ class BaseTrade(unittest.TestCase):
                     self.assertEqual(self.store.money(self.cid), (before[0] + quoted, before[1]))
                     self.assertEqual(self.store.item(row['uniq'])['count'], 5 - count)
 
-    def test_weapons_armour_and_belts_receive_base_buyback_with_wear(self):
+    def test_weapons_armour_and_belts_keep_ordinary_buyback_with_wear(self):
         for source in (25287, 25288, 10061, 3577):
             params = items.params_of(source)
             self.assertIn(items.root_of(source), items.BREAKABLE_ROOTS)
             fields = gold_trade.client_fields(source)
             key = 'g' if gold_trade.gold_priced(source, params) else 'a'
-            self.assertGreater(fields[key + '_base_sale_unit'], fields[key + '_sale_unit'])
+            self.assertEqual(fields[key + '_base_sale_unit'], fields[key + '_sale_unit'])
         for loc_id in (609, 1443, 1445):
             self.base_room(loc_id)
             self.open(1013)

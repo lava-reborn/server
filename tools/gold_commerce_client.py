@@ -153,7 +153,10 @@ def __gcAddCost(rows):
         return
     value = Math.max(1, Math.floor(unit * _global.__gcSaleQuality(item)))
     rows.push(["Выкуп на базе, за 1 шт.:", String(value) + " Афро"])
-    rows.push(["Ставка выкупа:", "85% вместо 70%, с учётом износа и лимитов"])
+    if item.rootID == 0 or item.rootID == 1 or item.rootID == 5:
+        rows.push(["Ставка выкупа:", "Обычная: 70%, с учётом износа и лимитов"])
+    else:
+        rows.push(["Ставка выкупа:", "85% вместо 70%, с учётом лимитов"])
 
 
 def __gcShowCost(item, align):
