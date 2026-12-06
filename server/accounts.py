@@ -433,6 +433,17 @@ CREATE TABLE IF NOT EXISTS ground (
     expires_at REAL    NOT NULL,      -- the epoch second it goes
     dropped_by INTEGER               -- death-bag highlight; never grants pickup rights
 );
+CREATE INDEX IF NOT EXISTS ground_by_place_cell ON ground (loc, cell);
+CREATE TABLE IF NOT EXISTS ground_bag_marks (
+    -- Personal PvP kill marks belong to the whole bag, not its remaining rows.
+    -- -1 represents a room without global coordinates (ground uses NULL).
+    loc INTEGER NOT NULL,
+    gx INTEGER NOT NULL,
+    gy INTEGER NOT NULL,
+    cell INTEGER NOT NULL,
+    killer_id INTEGER NOT NULL,
+    PRIMARY KEY (loc, gx, gy, cell, killer_id)
+);
 CREATE TABLE IF NOT EXISTS eden_ground (
     -- A harvested resource belongs to the finishing worker's current visit.
     -- Explicit cleanup is also required: storage intentionally disables FK
@@ -881,6 +892,7 @@ def migrate(db):
     run_once(db, "trophy-drop-cooldown-2026-12-02", preserve_trophy_drop_times)
     run_once(db, "trophy-drop-pairs-2026-12-03", preserve_trophy_drop_pairs)
     run_once(db, "death-loot-finisher-marks-2026-12-06", preserve_finisher_marks)
+    run_once(db, "death-loot-bag-marks-2026-12-06", preserve_bag_marks)
     run_once(db, "maghrib-festival-single-mauser-2026-12-05", preserve_maghrib_festival)
     run_once(db, "laborant-warehouse-cycle-2026-12-02", preserve_laborant_cycle)
     run_once(db, "heal-relink-2026-09-23", relink_heals)
@@ -1033,6 +1045,14 @@ def preserve_finisher_marks(db):
     db.execute('UPDATE ground SET dropped_by=NULL WHERE dropped_by IS NOT NULL'
                ' AND NOT EXISTS (SELECT 1 FROM trophies WHERE trophies.uniq=ground.uniq'
                ' AND trophies.killer_id=ground.dropped_by AND trophies.pickup_until>0)')
+
+
+def preserve_bag_marks(db):
+    """Keep reliable existing killer marks for the bag's entire lifetime."""
+    db.execute('INSERT INTO ground_bag_marks (loc,gx,gy,cell,killer_id)'
+               ' SELECT DISTINCT loc,COALESCE(gx,-1),COALESCE(gy,-1),cell,dropped_by'
+               ' FROM ground WHERE dropped_by IS NOT NULL'
+               ' ON CONFLICT (loc,gx,gy,cell,killer_id) DO NOTHING')
 
 
 def ran(db, name):
@@ -2475,10 +2495,31 @@ class Store:
                                 % due, (owner, now)).rowcount
             self.db.execute("DELETE FROM ground WHERE expires_at <= ? OR uniq NOT IN"
                             " (SELECT uniq FROM items WHERE char_id = ?)", (now, owner))
+            self.db.execute("DELETE FROM ground_bag_marks WHERE NOT EXISTS"
+                            " (SELECT 1 FROM ground g WHERE g.loc=ground_bag_marks.loc"
+                            " AND COALESCE(g.gx,-1)=ground_bag_marks.gx"
+                            " AND COALESCE(g.gy,-1)=ground_bag_marks.gy"
+                            " AND g.cell=ground_bag_marks.cell)")
         return max(0, n or 0)
 
     # --- the ground (the ground table, combat.RoomCombat.loot) -------------------
     GROUND_COLUMNS = ("uniq", "loc", "gx", "gy", "cell", "expires_at", "dropped_by")
+
+    @staticmethod
+    def bag_key(place, cell):
+        loc, gx, gy = place
+        return (int(loc), -1 if gx is None else int(gx),
+                -1 if gy is None else int(gy), int(cell))
+
+    def bag_killers(self, place, cell):
+        return {r['killer_id'] for r in self.db.execute(
+            'SELECT killer_id FROM ground_bag_marks WHERE loc=? AND gx=? AND gy=? AND cell=?',
+            self.bag_key(place, cell)).fetchall()}
+
+    def clear_bag_marks(self, place, cell):
+        self.db.execute('DELETE FROM ground_bag_marks WHERE loc=? AND gx=? AND gy=? AND cell=?',
+                        self.bag_key(place, cell))
+        self.db.commit()
 
     def lay_down(self, things, place, cell, *, dropped_by=None):
         """Write down where things put on the ground lie and until when:
@@ -2489,11 +2530,24 @@ class Store:
         the former owner, including a freshly earned PvP trophy. It
         grants no pickup rights; trophy reservations are stored separately."""
         loc, gx, gy = place
-        self.db.replace("ground", self.GROUND_COLUMNS,
-                        [(int(u), int(loc), None if gx is None else int(gx),
-                          None if gy is None else int(gy), int(cell), float(t), dropped_by)
-                         for u, t in things.items()], conflict=("uniq",))
-        self.db.commit()
+        if not things:
+            return
+        key = self.bag_key(place, cell)
+        with storage.atomic(self.db):
+            # A fully collected bag may have vanished just before a crash.
+            # A new pile at that hex must not inherit its former kill marks.
+            exists = self.db.execute('SELECT 1 FROM ground WHERE loc=? AND COALESCE(gx,-1)=?'
+                                     ' AND COALESCE(gy,-1)=? AND cell=? LIMIT 1', key).fetchone()
+            if not exists:
+                self.clear_bag_marks(place, cell)
+            self.db.replace("ground", self.GROUND_COLUMNS,
+                            [(int(u), int(loc), None if gx is None else int(gx),
+                              None if gy is None else int(gy), int(cell), float(t), dropped_by)
+                             for u, t in things.items()], conflict=("uniq",))
+            if dropped_by:
+                self.db.execute('INSERT INTO ground_bag_marks (loc,gx,gy,cell,killer_id)'
+                                ' VALUES (?,?,?,?,?) ON CONFLICT (loc,gx,gy,cell,killer_id)'
+                                ' DO NOTHING', (*key, int(dropped_by)))
 
     def on_ground(self, loot_owner):
         """The ground rows of every thing lying out, by serial: what the game

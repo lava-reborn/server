@@ -972,10 +972,11 @@ class LootBag:
         self.expiry = None
         self.published = False
         self.dropped_by = {}
+        self.killers = set()
         self.marked_for = set()
 
     def owns(self, char_id):
-        return bool(char_id and any(self.dropped_by.get(u) == char_id for u in self.uniqs))
+        return bool(char_id and char_id in self.killers)
 
 
 INTERCEPT_PREPARE = 15.0
@@ -1331,6 +1332,9 @@ class Fighter:
         if cells:
             own = [c for c in cells if rc.loot[c].owns(self.sess.char_id)]
             self.sess.send("ss_loot", s_status=1, hex=cells, own_hex=own)
+            # The snapshot already publishes marks; avoid duplicate updates.
+            for cell in own:
+                rc.loot[cell].marked_for.add(self.sess.char_id)
 
     def left(self):
         """Before Room.leave: whatever was in flight aims at nothing now,
@@ -4441,6 +4445,7 @@ class RoomCombat:
         created = bag is None
         if created:
             bag = self.loot[cell] = LootBag(cell, [])
+            bag.killers.update(self.store.bag_killers(self.place, cell))
         for r in rows:
             if r["uniq"] not in bag.uniqs:
                 bag.uniqs.append(r["uniq"])
@@ -4448,6 +4453,7 @@ class RoomCombat:
             owner = dropped_by if dropped_by is not None else r.get('dropped_by')
             if owner:
                 bag.dropped_by[r['uniq']] = owner
+                bag.killers.add(owner)
         eden_ground.remember(self, bag, rows)
         prison_armbands.register_ground(self)
         self.arm_bag(bag)
@@ -4457,24 +4463,19 @@ class RoomCombat:
         self.mark_bag(bag)
 
     def mark_bag(self, bag):
-        """One visual update per ownership change, no polling or access change."""
-        if not bag.dropped_by and not bag.marked_for:
+        """A PvP killer's personal mark lasts until the whole bag disappears."""
+        if not bag.killers:
             return
         players = list(self.room.players)
         bag.marked_for.intersection_update(sess.char_id for sess in players)
-        owners = {bag.dropped_by[u] for u in bag.uniqs if u in bag.dropped_by}
         for sess in players:
             char_id = sess.char_id
-            own = bool(char_id and char_id in owners)
-            if own != (char_id in bag.marked_for):
-                if own:
-                    bag.marked_for.add(char_id)
-                else:
-                    bag.marked_for.discard(char_id)
+            if bag.owns(char_id) and char_id not in bag.marked_for:
+                bag.marked_for.add(char_id)
                 # Empty native hex list: older clients safely ignore the
                 # optional marks instead of creating duplicate bag sprites.
                 rooms.send_to(sess, 'ss_loot', dict(s_status=1, hex=[],
-                              **({'own_hex': [bag.cell]} if own else {'unown_hex': [bag.cell]})))
+                              own_hex=[bag.cell]))
 
     def arm_bag(self, bag):
         """The bag's timer, set for the first of its things to run out.
@@ -4617,9 +4618,11 @@ class RoomCombat:
         return rows
 
     def close_bag(self, cell):
-        bag = self.loot.pop(cell, None)
+        bag = self.loot.get(cell)
         if bag is None:
             return
+        self.store.clear_bag_marks(self.place, cell)
+        self.loot.pop(cell)
         if bag.expiry is not None:
             bag.expiry.cancel()
         for f in self.fighters():

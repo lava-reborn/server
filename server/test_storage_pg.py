@@ -42,7 +42,7 @@ import progression  # noqa: E402
 import storage  # noqa: E402
 
 checks = 0
-TABLES = ("eden_ground", "eden_palm_state", "char_eden", "char_eden_visits",
+TABLES = ("ground_bag_marks", "eden_ground", "eden_palm_state", "char_eden", "char_eden_visits",
           "char_training_profiles", "mail", "map_marks", "items", "char_quests_done", "char_quests",
           "char_spec_access", "char_stats", "online", "heartbeat", "admin_actions", "auction_lots",
           "migrations", "trophies", "clan_ledger", "clan_relations", "clan_members",
@@ -602,6 +602,25 @@ for col, kind in (("expires_at", "double precision"), ("gx", "bigint"), ("uniq",
                         " 'ground' AND column_name = ?", (col,)).fetchone()["data_type"] == kind,
        "ground.%s — %s" % (col, kind))
 ok(store.characters(aid) is not None, "и соединение после земли живое")
+
+# A personal kill mark survives collecting its original row while the pile remains.
+marked = store.create_item(0, 6910, 4)['uniq']
+neutral = store.create_item(0, 6910, 4)['uniq']
+store.lay_down({marked:T+100}, (100,None,None), 4363, dropped_by=char_id)
+store.lay_down({neutral:T+100}, (100,None,None), 4363)
+store.pick_up([marked],char_id,2048)
+ok(store.bag_killers((100,None,None),4363)=={char_id}
+   and store.bag_killers((100,5,6),4363)==set(),
+   "метка убийцы относится ко всему мешку и только к его локации")
+store.clear_ground(0,T)
+ok(store.bag_killers((100,None,None),4363)=={char_id},
+   "перезапуск не снимает метку с непустого мешка")
+store.pick_up([neutral],char_id,2048)
+store.clear_ground(0,T)
+ok(store.bag_killers((100,None,None),4363)==set(),
+   "после исчезновения мешка сохранённая метка очищается")
+store.delete_item(marked)
+store.delete_item(neutral)
 
 # PvP drop cooldown belongs to the killer/victim pair; pickup to the finisher.
 at = int(time.time())
