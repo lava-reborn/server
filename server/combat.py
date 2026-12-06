@@ -4291,6 +4291,13 @@ class RoomCombat:
 
     def materialize_loot(self, mob):
         """Commit once; retry publication separately without re-rolling loot."""
+        frozen = getattr(mob, '_warehouse_loot', None)
+        if frozen is not None:
+            mob.quest_wants = frozenset(frozen['quest_wants'])
+            for key in holdings.WAREHOUSE_LOOT_FIELDS:
+                setattr(mob, key, frozen[key])
+            if hasattr(mob, '_loot_quest_killer'):
+                del mob._loot_quest_killer
         if hasattr(mob, '_loot_quest_killer'):
             killer = mob._loot_quest_killer
             if not mob._loot_factors_ready:
@@ -4303,6 +4310,7 @@ class RoomCombat:
             # never replace a failed query with an empty quest reward list.
             mob.quest_wants = self.quest_wants(mob, killer)
             del mob._loot_quest_killer
+        warehouse = holdings.prepare_warehouse_loot(self, mob)
         manager = getattr(self.room, 'caravans', None)
         if getattr(mob, '_loot_guard_commit_uncertain', False):
             if transmutation.checkpoint_committed(self, mob):
@@ -4328,6 +4336,8 @@ class RoomCombat:
                 with storage.atomic(self.store.db):
                     eligible = (manager is None or manager.checkpoint(self, mob))
                     eligible = eligible and transmutation.checkpoint(self, mob)
+                    if warehouse is not None:
+                        eligible = eligible and not holdings.warehouse_loot_paid(self, mob)
                     if eligible:
                         import event_access
                         event_access.protect_rewards(self, mob, LOOT_LIFETIME + CORPSE_DELAY)
@@ -4335,14 +4345,18 @@ class RoomCombat:
                     until = {r['uniq']: time.time() + LOOT_LIFETIME for r in loot}
                     if loot:
                         self.store.lay_down(until, self.place, mob.cell)
+                    if warehouse is not None and eligible:
+                        holdings.checkpoint_warehouse_loot(self, mob)
             except storage.CommitError:
                 durable = (manager is not None and manager.is_actor(mob)
-                           or transmutation.is_guard(self.room, mob))
+                           or transmutation.is_guard(self.room, mob) or warehouse is not None)
                 if eligible and transmutation.is_guard(self.room, mob):
                     mob._loot_guard_commit_uncertain = True
                 if not durable:
                     mob._loot_commit_uncertain = True
                 raise
+            if warehouse is not None:
+                warehouse['paid'] = True
             mob._loot_materialized = True
             mob._loot_publish_pending = True
             if not eligible and transmutation.is_guard(self.room, mob):
@@ -4720,6 +4734,7 @@ class RoomCombat:
         if hasattr(mob, '_loot_quest_killer'):
             del mob._loot_quest_killer
         mob._loot_factors_ready = False
+        mob._warehouse_loot = None
         mob.reset()
         battle_balance.prepare_world_boss_defence(self, mob)
         mob._loot_materialized = False

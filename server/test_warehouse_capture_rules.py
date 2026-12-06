@@ -237,6 +237,93 @@ class WarehouseSettlementRecovery(unittest.TestCase):
         self.assertIsNone(mob.capture)
         self.assertIsNone(self.store.holding(site.key))
 
+    def test_restart_pays_pending_loot_without_replaying_committed_capture(self):
+        async def check():
+            site, old, mob = self.scene()
+            mob.cell += 1
+            cell = mob.cell
+            with patch.object(old, 'drop_loot', side_effect=RuntimeError('loot insert unavailable')), \
+                    patch.object(combat.RoomCombat, 'loot_multiplier', side_effect=[0.4, 0.8]):
+                old.kill(mob, None)
+                old.corpse_gone(mob, [])
+            self.addCleanup(mob._corpse_timer.cancel)
+            state = self.store.holding_battle(site.key)[1]
+            self.assertTrue(state['settled'])
+            self.assertFalse(state['loot']['paid'])
+            self.assertEqual(self.store.holding(site.key)['clan_id'], self.clan)
+            self.assertEqual(self.store.db.execute('SELECT COUNT(*) AS n FROM ground').fetchone()['n'], 0)
+            rc = combat.RoomCombat(
+                rooms.Room(world.location(site.loc), rooms.IdAllocator(), world.mob_types()), self.store)
+            dead = next(m for m in rc.mobs.values() if m.type_id == site.boss)
+            with patch.object(mobs, 'loot_for', return_value=[(217, 2)]) as roll, \
+                    patch.object(rc, 'settle_xp') as xp:
+                rc.keep_hours()
+                self.assertEqual(roll.call_count, 1)
+                self.assertEqual(roll.call_args.kwargs['multiplier'], 0.4)
+                self.assertEqual(roll.call_args.kwargs['gold_multiplier'], 0.8)
+                xp.assert_called_once_with(dead)
+                self.assertEqual(dead.cell, cell)
+                self.assertTrue(dead.away and not dead.alive)
+                self.assertTrue(self.store.holding_battle(site.key)[1]['loot']['paid'])
+                rows = list(self.store.db.execute('SELECT * FROM ground'))
+                self.assertTrue(rows)
+                rc.keep_hours()
+                again = combat.RoomCombat(
+                    rooms.Room(world.location(site.loc), rooms.IdAllocator(), world.mob_types()), self.store)
+                again.keep_hours()
+                self.assertEqual(roll.call_count, 1)
+                self.assertEqual(list(self.store.db.execute('SELECT * FROM ground')), rows)
+                self.assertEqual(len(self.store.holding_log(site.key)), 1)
+        asyncio.run(check())
+
+    def test_loot_receipt_rolls_back_with_items_and_recovers_an_uncertain_commit(self):
+        async def check():
+            site, rc, mob = self.scene()
+            with patch.object(rc, 'drop_loot', side_effect=RuntimeError('pending loot')):
+                rc.kill(mob, None)
+            self.addCleanup(mob._corpse_timer.cancel)
+            for operation in ('lay_down', 'save_holding_battle'):
+                with patch.object(mobs, 'loot_for', return_value=[(217, 2)]), \
+                        patch.object(self.store, operation, side_effect=RuntimeError('loot write failed')):
+                    with self.assertRaisesRegex(RuntimeError, 'loot write failed'):
+                        rc.materialize_loot(mob)
+                self.assertFalse(self.store.holding_battle(site.key)[1]['loot']['paid'])
+                self.assertEqual(self.store.db.execute('SELECT COUNT(*) AS n FROM items WHERE char_id = 0').fetchone()['n'], 0)
+            raw = self.store.db.raw
+            def no_commit():
+                raise ConnectionError('commit did not reach database')
+            proxy = NS(commit=no_commit, rollback=raw.rollback)
+            with patch.object(mobs, 'loot_for', return_value=[(217, 2)]), \
+                    patch.object(type(self.store.db), 'raw', property(lambda _db: proxy)), \
+                    self.assertRaises(storage.CommitError):
+                rc.materialize_loot(mob)
+            self.assertFalse(self.store.holding_battle(site.key)[1]['loot']['paid'])
+            self.assertEqual(list(self.store.db.execute('SELECT * FROM ground')), [])
+            def lost_reply():
+                raw.commit()
+                raise ConnectionError('commit reply lost')
+            proxy = NS(commit=lost_reply, rollback=raw.rollback)
+            with patch.object(mobs, 'loot_for', return_value=[(217, 2)]), \
+                    patch.object(type(self.store.db), 'raw', property(lambda _db: proxy)), \
+                    self.assertRaises(storage.CommitError):
+                rc.materialize_loot(mob)
+            self.assertTrue(self.store.holding_battle(site.key)[1]['loot']['paid'])
+            # A later pending-capture checkpoint must not undo the committed
+            # receipt just because the in-memory COMMIT outcome is unknown.
+            mob.capture = holdings.snapshot(rc, mob, None)
+            state = self.store.holding_battle(site.key)[1]
+            state['settled'] = False
+            self.store.save_holding_battle(site.key, mob.slot, state)
+            holdings.checkpoint_pending_death(rc, mob)
+            self.assertTrue(self.store.holding_battle(site.key)[1]['loot']['paid'])
+            before = list(self.store.db.execute('SELECT * FROM ground'))
+            self.assertTrue(before)
+            with patch.object(rc, 'drop_loot', side_effect=AssertionError('duplicate loot')):
+                rc.materialize_loot(mob)
+            self.assertEqual(list(self.store.db.execute('SELECT * FROM ground')), before)
+            self.assertIn(mob.cell, rc.loot)
+        asyncio.run(check())
+
     def test_boss_disappearing_alive_does_not_complete_capture(self):
         site, rc, mob = self.scene()
         mob.hp = mob.hp_max // 2

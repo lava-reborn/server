@@ -884,8 +884,8 @@ def warehouse_winner(snap, squad):
     return clan, group['name'], min(group['harm'], snap['pool']), credited['char']
 
 
-def _battle_state(mob, settled=False):
-    return {'hp': max(0, mob.hp), 'sp': max(0, mob.sp),
+def _battle_state(mob, settled=False, *, previous=None):
+    state = {'hp': max(0, mob.hp), 'sp': max(0, mob.sp),
             'total': getattr(mob, 'capture_total', 0),
             'sequence': getattr(mob, 'capture_sequence', 0),
             'contributions': getattr(mob, 'capture_contributions', {}),
@@ -895,6 +895,47 @@ def _battle_state(mob, settled=False):
                    for owner, row in getattr(mob, 'xp_ledger', {}).items()
                    if type(owner) is int and len(row) >= 6],
             'settled': settled}
+    if getattr(mob, '_warehouse_loot', None) is not None:
+        state['loot'] = dict(mob._warehouse_loot)
+    if previous is not None and previous.get('loot', {}).get('paid'):
+        # A confirmed receipt must survive capture retries, even when the
+        # original loot COMMIT succeeded without a driver confirmation.
+        state['loot'] = previous['loot']
+    return state
+
+
+# Only plain loot inputs cross a restart; never retain a live killer/session.
+WAREHOUSE_LOOT_FIELDS = ('blueprint_killer_level', 'box_player_kill', 'box_weapon_type',
+                         'loot_multiplier', 'gold_loot_multiplier', 'scanner_multiplier')
+
+
+def prepare_warehouse_loot(rc, mob):
+    if (getattr(mob, 'alive', True) or not keep_battle_damage(rc, mob)
+            or getattr(rc.room, 'key', rc.room.loc.id) != rc.room.loc.id):
+        return None
+    if getattr(mob, '_warehouse_loot', None) is None:
+        mob._warehouse_loot = dict(
+            paid=False, cell=mob.cell, quest_wants=sorted(mob.quest_wants),
+            **{key: getattr(mob, key, None) for key in WAREHOUSE_LOOT_FIELDS})
+    return mob._warehouse_loot
+
+
+def warehouse_loot_paid(rc, mob):
+    """Read inside the loot transaction, including an uncertain prior COMMIT."""
+    s = site_for(rc.room.loc.id, mob.type_id)
+    saved = rc.store.holding_battle(s.key)
+    return bool(saved is not None and saved[0] == mob.slot
+                and saved[1].get('loot', {}).get('paid'))
+
+
+def checkpoint_warehouse_loot(rc, mob):
+    """The receipt and ground items commit together; capture is independent."""
+    s = site_for(rc.room.loc.id, mob.type_id)
+    saved = rc.store.holding_battle(s.key)
+    settled = saved is not None and saved[0] == mob.slot and saved[1].get('settled', False)
+    state = _battle_state(mob, settled=settled)
+    state['loot'] = dict(mob._warehouse_loot, paid=True)
+    rc.store.save_holding_battle(s.key, mob.slot, state)
 
 
 def restore_battle(rc, mob, slot):
@@ -920,6 +961,19 @@ def restore_battle(rc, mob, slot):
         mob.capture_harm = {}
         for row in mob.capture_contributions.values():
             mob.capture_harm[row['char']] = mob.capture_harm.get(row['char'], 0) + row['harm']
+        loot = state.get('loot')
+        if mob.hp <= 0 and loot is not None:
+            mob._warehouse_loot = dict(loot)
+            mob.cell = loot['cell']
+            mob.quest_wants = frozenset(loot['quest_wants'])
+            for key in WAREHOUSE_LOOT_FIELDS:
+                setattr(mob, key, loot[key])
+            if not mob.alive and (not loot['paid'] or getattr(mob, '_loot_publish_pending', False)):
+                # The capture can be final while its loot write is still pending.
+                # Materialization has its own receipt, so retrying cannot duplicate it.
+                rc.materialize_loot(mob)
+                if not loot['paid']:
+                    rc.settle_xp(mob)
         if mob.hp <= 0 and not state.get('settled'):
             if mob.alive:
                 # A crash can land after the lethal checkpoint, before kill().
@@ -948,7 +1002,8 @@ def checkpoint_pending_death(rc, mob):
         saved = rc.store.holding_battle(snap['site'])
         if saved is not None and saved[0] == snap['slot'] and saved[1].get('settled'):
             return  # The capture committed, but its confirmation was lost.
-        rc.store.save_holding_battle(snap['site'], snap['slot'], _battle_state(mob))
+        previous = saved[1] if saved is not None and saved[0] == snap['slot'] else None
+        rc.store.save_holding_battle(snap['site'], snap['slot'], _battle_state(mob, previous=previous))
         rc.store.boss_killed(rc.boss_spot(mob), snap['slot'])
 
 
@@ -1040,7 +1095,8 @@ def settle_warehouse(rc, mob, snap, s):
             store.holding_logged(s.key, 'none', previous, slot=snap['slot'], when=snap['at'])
         if snap['slot'] is not None:
             store.boss_killed(spot, snap['slot'])
-            store.save_holding_battle(s.key, snap['slot'], _battle_state(mob, settled=True))
+            state = _battle_state(mob, settled=True, previous=saved[1] if same_cycle else None)
+            store.save_holding_battle(s.key, snap['slot'], state)
     mob.capture = None
     log.info('  ..    warehouse %s: %s by damage, clan=%s, harm=%s, credited=%s, window=%s',
              s.key, status, won[0] if won else None, won[2] if won else 0,
