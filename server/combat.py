@@ -300,8 +300,8 @@ def pull(si, mode, ammo):
 # hit_cap bounds the ordinary player's accuracy through that same scatter;
 # the range's original rules and NPC attacks retain the default of 1.
 Weapon = namedtuple("Weapon", "num_shots dmin dmax opt_lo opt_hi max_range "
-                              "piercing cone crit skill spec through at_players sdmin sdmax hit_cap hp_multiplier sp_multiplier base_crit accuracy_curve accuracy_floor",
-                    defaults=(False, True, 0, 0, 1.0, 1.0, 1.0, None, None, None))
+                              "piercing cone crit skill spec through at_players sdmin sdmax hit_cap hp_multiplier sp_multiplier base_crit accuracy_curve accuracy_floor player_hit_multiplier",
+                    defaults=(False, True, 0, 0, 1.0, 1.0, 1.0, None, None, None, 1.0))
 
 
 def prepare_ammunition(weapon, ammo):
@@ -376,6 +376,12 @@ def checked_weapon(original, prepared):
         raise ValueError("Weapon preparation must return a Weapon")
     weapon_accuracy.validate(prepared.accuracy_curve)
     weapon_accuracy.validate_floor(prepared.accuracy_floor)
+    if (isinstance(prepared.player_hit_multiplier, bool)
+            or not isinstance(prepared.player_hit_multiplier, (int, float))
+            or not math.isfinite(prepared.player_hit_multiplier)
+            or not 0 < prepared.player_hit_multiplier <= 1
+            or prepared.player_hit_multiplier < 1 and prepared.accuracy_curve is None):
+        raise ValueError('Invalid prepared player accuracy multiplier')
     if (isinstance(prepared.hit_cap, bool) or not isinstance(prepared.hit_cap, (int, float))
             or not math.isfinite(prepared.hit_cap) or not 0 < prepared.hit_cap <= 1):
         raise ValueError("Invalid prepared weapon field: hit_cap")
@@ -3959,7 +3965,13 @@ class RoomCombat:
                 if holdings.defender_friendly(self, body, shooter, cache=friendly_defenders):
                     break
                 d = mobs.hex_distance(shooter.cell, body.cell, width)
-                if curved and quantile > weapon_hit_probability(weapon, d):
+                # Reuse the one native scatter quantile; only player attacks
+                # receive this coefficient. Geometry, NPC attacks and crit rolls
+                # retain their original prepared weapon and independent state.
+                hit_probability = weapon_hit_probability(weapon, d) if curved else 1
+                if curved and shooter.is_player:
+                    hit_probability *= weapon.player_hit_multiplier
+                if curved and quantile > hit_probability:
                     continue
                 rec = struck.setdefault(body, [0, 0, 0, body.sp_now()])
                 optimal = weapon_accuracy.in_optimal(d, weapon.opt_lo, weapon.opt_hi)

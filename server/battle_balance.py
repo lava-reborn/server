@@ -463,6 +463,22 @@ def weapon_accuracy_falloffs():
     return MappingProxyType(profiles)
 
 
+@lru_cache(maxsize=1)
+def player_machinegun_accuracy():
+    """Family -> relative short/middle/long player hit probabilities."""
+    raw = json.loads(PATH.with_name('combat_balance.json').read_text(encoding='utf-8'))
+    rows = raw.get('player_machinegun_accuracy', {})
+    if (raw.get('source_commit') != data()['source_commit']
+            or not isinstance(rows, dict)
+            or any(not isinstance(key, str) or not key.isdecimal()
+                   or not isinstance(values, list) or len(values) != 3
+                   or any(isinstance(v, bool) or not isinstance(v, (int, float))
+                          or not math.isfinite(v) or not 0 < v <= 1 for v in values)
+                   for key, values in rows.items())):
+        raise ValueError('Invalid player machinegun accuracy')
+    return MappingProxyType({int(key): tuple(values) for key, values in rows.items()})
+
+
 def weapon(weapon, character, row, ammo):
     """Ordinary equipment already holds the reviewed base damage and ranges."""
     import inventory
@@ -513,6 +529,14 @@ def weapon(weapon, character, row, ammo):
         modification = craft.mod_of(row['type_id'])
         base_params = items.params_of(modification[0]) if modification else None
         family = modification[0] if modification else row['type_id']
+        player_accuracy = player_machinegun_accuracy().get(family)
+        if player_accuracy is not None and kind == items.MACHINEGUN:
+            # Use configured mode capacity, not a nearly empty magazine.
+            if type(mode) is not int or not 0 <= mode < len(modes) or not modes[mode]:
+                raise ValueError('Invalid player machinegun mode')
+            shots = modes[mode]
+            prepared = prepared._replace(player_hit_multiplier=player_accuracy[
+                0 if shots <= 4 else 1 if shots <= 7 else 2])
         falloff = weapon_accuracy_falloffs().get(family)
         curve = weapon_accuracy.build(prepared, character, params,
                                       inventory.item_level(row['type_id']), mode,
