@@ -10,6 +10,8 @@ import logging
 import os
 import random
 import sys
+import tempfile
+import threading
 import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import patch
@@ -361,8 +363,147 @@ class QuestTransactions(unittest.TestCase):
         self.assertEqual(db.execute("SELECT COUNT(*) AS n FROM atomic_probe").fetchone()["n"], 0)
 
 
+class AccountDailyGold(unittest.TestCase):
+    setUp = QuestTransactions.setUp
+    hand_in = QuestTransactions.hand_in
+
+    def give(self, type_id):
+        return self.s.inv.create(type_id)
+
+    def take_ready(self):
+        self.give(6043)
+        progress = self.q.bag_progress(self.s.inv.bag_pieces())
+        return self.store.take_quest(self.s.char_id, self.q.type, progress, True)
+
+    def prepare(self):
+        self.q.per_day, self.q.rew_gold = 1, 2
+        self.day = self.s.day_start()
+        account = self.store.character(self.cid)['account_id']
+        cid, _ = self.store.create_character(account, 'DailyAlt', 0, '1')
+        other = session(self.store, char_id=cid)
+        other.char = progression.Character.load(self.store, cid)
+        for skill in other.char.skill:
+            skill[0] = 20
+        other.char.recalc()
+        other.char.save(self.store)
+        other.active = self.store.character(cid)
+        other.transport, other.closed = None, False
+        other.over_weight = lambda *_args: False
+        other.fee_shown, other.skill_shown = {}, {}
+        other.send = lambda command, **p: self.frames.append((command, p))
+        contact(other, 1)
+        return other
+
+    def test_only_daily_direct_gold_rewards_are_account_limited(self):
+        self.assertEqual({q.type for q in quests.QUESTS.values() if q.account_daily_gold},
+                         {51, 54, 55, 62, 221, 18460})
+        for kind in (9, 10, 20, 23, 140, 157, 301, 18223, 18405):
+            self.assertFalse(quests.get(kind).account_daily_gold, kind)
+        for q in quests.QUESTS.values():
+            if q.account_daily_gold:
+                note = 'Задание можно выполнить один раз в сутки на аккаунт.'
+                self.assertEqual(q.texts[1].count(note), 1)
+                self.assertEqual(quests.served(q, quests.START, q.texts[1]), q.texts[1])
+
+    def test_other_character_cannot_take_or_finish_until_the_exact_next_reset(self):
+        other = self.prepare()
+        qid = self.take_ready()
+        first = self.s
+        self.s = other
+        alt_qid = self.take_ready()
+        cached = other.quest_status_state(self.q.type)
+        self.s = first
+        before_gold = first.char.gold
+        self.hand_in(qid)
+        self.assertEqual(first.char.gold - before_gold, 2)
+        self.assertFalse(other.quest_available(self.q))
+        self.assertFalse(other.quest_available(self.q, cached))
+        self.s = other
+        before = other.char.gold, other.inv.rows()
+        with patch.object(server.time, 'time', return_value=self.day + 86399.99):
+            self.hand_in(alt_qid)
+            self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'][-1],
+                             server.RES_NOT_AVAILABLE)
+            other.cmd_q_st(dict(mob=1, q_idx=0))
+        self.assertEqual((other.char.gold, other.inv.rows()), before)
+        self.assertIsNotNone(self.store.quest(alt_qid))
+        with patch.object(server.time, 'time', return_value=self.day + 86400):
+            self.assertTrue(other.quest_available(self.q))
+            self.hand_in(alt_qid)
+        self.assertIsNone(self.store.quest(alt_qid))
+        self.assertEqual(other.char.gold - before[0], 2)
+
+    def test_failed_reward_releases_claim_and_preserves_input_for_retry(self):
+        other = self.prepare()
+        qid = self.take_ready()
+        with patch.object(self.s.inv, 'give_pieces', side_effect=RuntimeError('reward failed')):
+            self.hand_in(qid)
+        self.assertFalse(self.store.account_daily_quest_claimed(other.char_id, self.q.type, self.day))
+        self.assertIsNotNone(self.store.quest(qid))
+        self.assertEqual(self.s.inv.bag_pieces().get(6043), 1)
+        self.hand_in(qid)
+        self.assertTrue(self.store.account_daily_quest_claimed(other.char_id, self.q.type, self.day))
+
+    def test_legacy_history_counts_but_other_quests_and_accounts_are_independent(self):
+        other = self.prepare()
+        self.store.finish_quest(0, self.cid, self.q.type, when=self.day + 1)
+        self.assertFalse(other.quest_available(self.q))
+        with storage.atomic(self.store.db):
+            self.assertFalse(self.store.claim_account_daily_quest(other.char_id, self.q.type, self.day))
+            self.assertTrue(self.store.claim_account_daily_quest(other.char_id, 51, self.day))
+        aid, _ = self.store.register('daily-independent', 'test-only')
+        cid, _ = self.store.create_character(aid, 'DailyIndependent', 0, '1')
+        with storage.atomic(self.store.db):
+            self.assertTrue(self.store.claim_account_daily_quest(cid, self.q.type, self.day))
+        # A new claim persists independently of character history cleanup.
+        self.store.db.execute('DELETE FROM char_quests_done')
+        self.store.db.commit()
+        self.assertTrue(self.store.account_daily_quest_claimed(cid, self.q.type, self.day))
+
+    def test_two_connections_competing_from_different_characters_claim_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'daily-gold.sqlite')
+            setup = accounts.Store(path)
+            aid, _ = setup.register('daily-race', 'test-only')
+            chars = [setup.create_character(aid, 'DailyRace%d' % n, 0, '1')[0] for n in range(2)]
+            setup.close()
+            gate, results, errors = threading.Barrier(2), [], []
+            def race(cid):
+                store = None
+                try:
+                    store = accounts.Store(path)
+                    gate.wait(timeout=5)
+                    with storage.atomic(store.db):
+                        won = store.claim_account_daily_quest(cid, 51, 86400)
+                        if won:
+                            store.finish_quest(0, cid, 51, when=86401)
+                        results.append(won)
+                except Exception as exc:
+                    errors.append(repr(exc))
+                finally:
+                    if store is not None:
+                        store.close()
+            threads = [threading.Thread(target=race, args=(cid,)) for cid in chars]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=10)
+            self.assertFalse(any(thread.is_alive() for thread in threads))
+            self.assertEqual(errors, [])
+            self.assertEqual(sorted(results), [False, True])
+
+    def test_new_account_does_not_inherit_claims_under_reused_id(self):
+        self.store.db.execute(
+            'INSERT INTO account_daily_quest_claims (account_id,type,day) VALUES (?,?,?)', (2, 51, 86400))
+        self.store.db.commit()
+        aid, _ = self.store.register('new-daily-account', 'test-only')
+        self.assertEqual(aid, 2)
+        cid, _ = self.store.create_character(aid, 'NewDailyAccount', 0, '1')
+        self.assertFalse(self.store.account_daily_quest_claimed(cid, 51, 86400))
+
+
 if __name__ == "__main__":
     try:
-        run_cases(QuestTransactions)
+        run_cases(QuestTransactions, AccountDailyGold)
     finally:
         server.STORE.close()

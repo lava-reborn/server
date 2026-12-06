@@ -154,6 +154,12 @@ CREATE TABLE IF NOT EXISTS char_quests_done (
 CREATE INDEX IF NOT EXISTS quests_by_char_type ON char_quests (char_id, type);
 CREATE INDEX IF NOT EXISTS quests_done_by_char_type_time
     ON char_quests_done (char_id, type, done_at, id);
+CREATE TABLE IF NOT EXISTS account_daily_quest_claims (
+    account_id INTEGER NOT NULL,
+    type       INTEGER NOT NULL,
+    day        INTEGER NOT NULL,
+    PRIMARY KEY (account_id, type)
+);
 CREATE TABLE IF NOT EXISTS mail (
     -- One row per letter, seen from two sides: the addressee's inbox and
     -- the sender's outbox are the same row under two deletion flags, so a
@@ -1968,6 +1974,9 @@ class Store:
             new_id = self.db.insert(
                 "INSERT INTO accounts (login, hash, created) VALUES (?, ?, ?)",
                 (login, cred, int(time.time())), returning="id")
+            # SQLite may reuse a deleted account's id; its quota is not
+            # inherited by a newly registered account under that number.
+            self.db.execute('DELETE FROM account_daily_quest_claims WHERE account_id = ?', (new_id,))
             self.db.commit()
             return new_id, None
         except storage.IntegrityError:
@@ -3090,6 +3099,34 @@ class Store:
             " WHERE c.account_id = ? AND d.done_at >= ? AND d.type IN (%s)"
             % ", ".join("?" * len(types)),
             (int(account_id), int(since), *types)).fetchone()["c"]
+
+    def account_daily_quest_claimed(self, char_id, quest_type, day):
+        """Live account quota, including hand-ins made before this policy."""
+        return self.db.execute(
+            "SELECT c.account_id FROM characters c WHERE c.id = ? AND ("
+            " EXISTS (SELECT 1 FROM account_daily_quest_claims a"
+            " WHERE a.account_id = c.account_id AND a.type = ? AND a.day >= ?)"
+            " OR EXISTS (SELECT 1 FROM char_quests_done d JOIN characters peer ON peer.id = d.char_id"
+            " WHERE peer.account_id = c.account_id AND d.type = ? AND d.done_at >= ?))",
+            (int(char_id), int(quest_type), int(day), int(quest_type), int(day))).fetchone() is not None
+
+    def claim_account_daily_quest(self, char_id, quest_type, day):
+        """Reserve inside the reward transaction; one winner across characters.
+
+        The unique key arbitrates concurrent hand-ins without a read/write gap.
+        Keeping the last day bounds storage and preserves the quota when a
+        character is deleted. Rolling back a failed reward releases it too.
+        """
+        hit = self.db.execute(
+            "INSERT INTO account_daily_quest_claims (account_id, type, day)"
+            " SELECT c.account_id, ?, ? FROM characters c WHERE c.id = ?"
+            " AND NOT EXISTS (SELECT 1 FROM char_quests_done d"
+            " JOIN characters peer ON peer.id = d.char_id"
+            " WHERE peer.account_id = c.account_id AND d.type = ? AND d.done_at >= ?)"
+            " ON CONFLICT (account_id, type) DO UPDATE SET day = EXCLUDED.day"
+            " WHERE account_daily_quest_claims.day < EXCLUDED.day",
+            (int(quest_type), int(day), int(char_id), int(quest_type), int(day))).rowcount
+        return hit == 1
 
     # --- mail ------------------------------------------------------------
     # Rows are returned as dicts, like items: mail.py reads and rewrites

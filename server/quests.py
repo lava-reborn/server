@@ -804,6 +804,11 @@ class Quest:
         return bool(self.cost_afro or self.cost_gold)
 
     @property
+    def account_daily_gold(self):
+        """Daily G rewards share one hand-in across an account's characters."""
+        return bool(self.repeatable and self.per_day and self.rew_gold > 0)
+
+    @property
     def fee_at_take(self):
         """Whether the fee is paid when the quest is taken, not at the
         hand-in: a kill quest's (the docstring's cost_afro)."""
@@ -1370,6 +1375,13 @@ def served(q, k, line):
         if note not in line:
             line += note
     line = per_day_start(line, q.per_day)
+    if q.account_daily_gold:
+        note = 'Задание можно выполнить один раз в сутки на аккаунт.'
+        line, replaced = re.subn(
+            r'(?:данное\s+)?задание можно выполнять не чаще \d+ раза? в сутки\.?',
+            note, line, flags=re.IGNORECASE)
+        if not replaced and note not in line:
+            line += '<Br><Br><b>Примечание:</b> ' + note
     if q.complete_skills:
         labels = ("Ближний бой", "Стрельба", "Медицина", "Промышленность")
         goals = "; ".join("%s: %d-й уровень" % (labels[i], level)

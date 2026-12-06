@@ -4023,6 +4023,9 @@ class Session:
         # cancellation remains available and does not consume its inputs.
         if self.char_id and not quest.repeatable and done(quest.type):
             return False
+        if self.char_id and quest.account_daily_gold and STORE.account_daily_quest_claimed(
+                self.char_id, quest.type, self.day_start()):
+            return False
         # A row a timed window keeps (events.py, data/schedule.json quests):
         # on offer -- and, carried, at its taker's -- only while it is open.
         if not events.quest_open(quest.type, carried):
@@ -4771,6 +4774,11 @@ class Session:
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             self.answer("Это задание уже выполнено этим персонажем. Повторная награда недоступна.")
             return
+        if quest.account_daily_gold and STORE.account_daily_quest_claimed(
+                self.char_id, quest.type, self.day_start()):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Это задание уже выполнено сегодня одним из персонажей аккаунта. Повторите после суточного сброса.")
+            return
         if (quest.type == transmutation.TRANSMUTATION
                 and (self.skill_level() < transmutation.QUEST_LEVEL
                      or not STORE.quest_done(self.char_id, transmutation.ENTRANCE))):
@@ -4968,6 +4976,12 @@ class Session:
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             self.answer("Эта астроблема уже исследована или недоступна.")
             return
+        daily_gold_at = time.time() if quest.account_daily_gold else None
+        if daily_gold_at is not None and not STORE.claim_account_daily_quest(
+                self.char_id, quest.type, self.day_start(daily_gold_at)):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Это задание уже выполнено сегодня одним из персонажей аккаунта. Предметы сохранены.")
+            return
         # A craftsman's step changes the mod, not the wear (setcraft.py), and
         # so does a gun's upgrade or a knife's sharpening, the gun's rounds
         # given back first (craft.py).
@@ -4981,6 +4995,8 @@ class Session:
         craft.hand_in(self, quest)
         if quest.type in quests.LABORANT_QUESTS:
             STORE.finish_quest(q_id, self.char_id, quest.type, when=lab_now, require_active=True)
+        elif daily_gold_at is not None:
+            STORE.finish_quest(q_id, self.char_id, quest.type, when=daily_gold_at, require_active=True)
         else:
             STORE.finish_quest(q_id, self.char_id, quest.type, require_active=True)
         self.fee_shown.pop(q_id, None)
