@@ -6,8 +6,10 @@ from unittest.mock import patch
 
 import accounts
 import combat
+import eden_ground
 import inventory
 import items
+import prison_armbands
 import progression
 from testkit import run_cases
 
@@ -67,6 +69,19 @@ class GroundTransfers(unittest.TestCase):
     def pickup(self, row=None):
         params = dict(s_status=1, obj=inventory.oid_of(row)) if row else dict(s_status=3)
         return combat.Fighter.ss_upd(self.fighter, params)
+
+    def test_special_ground_pickup_closes_committed_empty_bag_even_if_ack_fails(self):
+        for pickup in (eden_ground.take, prison_armbands.pickup):
+            with self.subTest(pickup=pickup.__module__):
+                row = self.ground()
+                bag = self.rc.loot[0]
+                with patch.object(self.fighter, 'ack', side_effect=RuntimeError('socket closed')):
+                    with self.assertRaisesRegex(RuntimeError, 'socket closed'):
+                        pickup(self.fighter, bag, [row])
+                self.assertEqual(self.store.item(row['uniq'])['char_id'], self.cid)
+                self.assertEqual(self.store.on_ground(combat.LOOT_OWNER), [])
+                self.assertNotIn(0, self.rc.loot)
+                self.assertIn(('ss_loot', dict(s_status=0, hex=[0])), self.frames)
 
     def test_failed_ground_write_keeps_complete_stack_and_sends_only_refusal(self):
         row = self.give()

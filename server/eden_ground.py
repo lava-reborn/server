@@ -159,14 +159,17 @@ def take(fighter, bag, requested, partial=False):
         bag.until.pop(row['uniq'], None)
         bag.dropped_by.pop(row['uniq'], None)
         getattr(bag, '_eden_rows', {}).pop(row['uniq'], None)
-    inventory.pickup_ack(fighter, rows, partial)
-    for row in fighter.ran_out:
-        inv.push_status(row, 0)
-    fighter.ran_out = []
-    if not bag.uniqs:
-        fighter.rc.close_bag(bag.cell)
-    else:
-        fighter.rc.mark_bag(bag)
+    try:
+        inventory.pickup_ack(fighter, rows, partial)
+        for row in fighter.ran_out:
+            inv.push_status(row, 0)
+        fighter.ran_out = []
+    finally:
+        # Ownership is committed: a failed reply must not retain an empty pile.
+        if not bag.uniqs:
+            fighter.rc.close_bag(bag.cell)
+        else:
+            fighter.rc.mark_bag(bag)
 
 
 def withdraw_owned_ground(store, char_id):
