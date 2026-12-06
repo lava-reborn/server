@@ -280,9 +280,11 @@ class Laborant(unittest.TestCase):
                 self.store.holding_clear('wh_ah_center', 'admin')
                 # Each notification-failure phase starts a separate native kill.
                 source = next(m for m in self.rc.mobs.values() if m.type_id == 7454)
-                self.store.db.execute('DELETE FROM boss_kills WHERE spot=?',
-                                      (self.rc.boss_spot(source),))
-                self.store.db.commit()
+                with storage.atomic(self.store.db):
+                    self.store.db.execute('DELETE FROM boss_kills WHERE spot=?',
+                                          (self.rc.boss_spot(source),))
+                    self.store.db.execute('DELETE FROM holding_battles WHERE site=?',
+                                          ('wh_ah_center',))
                 fresh = rooms.Room(self.room.loc, rooms.IdAllocator(), server.world.mob_types())
                 rc = combat.room_combat(fresh, self.store)
                 self.s.room, self.s.loc = fresh, fresh.loc
@@ -294,15 +296,22 @@ class Laborant(unittest.TestCase):
                 boss = next(m for m in rc.mobs.values() if m.type_id == 7454)
                 self.assertTrue(boss.alive)
                 boss.capture_harm = {self.cid: 1, self.other: 1}
+                boss.capture_contributions = {
+                    str(cid): dict(char=cid, clan=self.clan, clan_name='Lab clan', harm=1, order=i)
+                    for i, cid in enumerate((self.cid, self.other), 1)}
+                boss.hp = boss.sp = 0
                 async def kill_and_fade():
-                    rc.kill(boss, self.s.combat)
-                    self.assertIsNotNone(boss.capture)
                     def broken(*_args, **_kwargs):
                         raise BrokenPipeError('spectator disconnected after kill')
+                    if failed_phase == 'flag':
+                        stale.send_npc_info = broken
+                    rc.kill(boss, self.s.combat)
+                    # The owner and death checkpoint now commit at the kill,
+                    # before either notification path or the corpse timer.
+                    self.assertIsNone(boss.capture)
+                    self.assertEqual(self.store.holding('wh_ah_center')['clan_id'], self.clan)
                     if failed_phase == 'corpse':
                         stale.send = broken
-                    else:
-                        stale.send_npc_info = broken
                     rc.corpse_gone(boss, [stale, self.s])
                     events.keep(rc)
                 self.s.frames.clear()
@@ -312,6 +321,7 @@ class Laborant(unittest.TestCase):
                 self.assertTrue(boss.away)
                 self.assertEqual(self.store.boss_kills([rc.boss_spot(boss)]),
                                  {rc.boss_spot(boss): boss.slot})
+                self.assertTrue(self.store.holding_battle('wh_ah_center')[1]['settled'])
                 self.assertTrue(self.s.quest_available(quests.get(quests.LABORANT_DETAIL)))
                 flag = next(e for e, n in fresh.npcs.items() if n.type_id == 1011)
                 self.assertTrue(any(n == 'userInfo_Trader' and p.get('id') == flag

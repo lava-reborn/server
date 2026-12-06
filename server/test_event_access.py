@@ -1,0 +1,194 @@
+"""Event boundaries and durable damage attribution; run by CI, no game client."""
+import os
+os.environ['LAVA_BOSS_HOURS'] = '0,2,4,6,8,10,12,14,16,18,20,22'
+os.environ['LAVA_WAREHOUSE_HOURS'] = '20'
+os.environ['LAVA_BOSS_TZ'] = 'Europe/Moscow'
+os.environ['LAVA_BOSS_STAY'] = '60'
+os.environ.pop('LAVA_BOSS_CLOCK', None)
+from datetime import datetime
+from types import SimpleNamespace as NS
+import unittest
+from unittest.mock import Mock, patch
+
+import accounts
+import bosses
+import event_access
+import holdings
+import world
+from testkit import run_cases
+
+
+def at(hour, minute=0):
+    return datetime(2026, 12, 5, hour, minute, tzinfo=bosses.ZONE).timestamp()
+
+
+class EventAccess(unittest.TestCase):
+    def setUp(self):
+        self.store = accounts.Store(':memory:')
+        self.addCleanup(self.store.db.close)
+
+    def test_native_config_and_upper_limits(self):
+        event_access.check()
+        for loc, limit in ((34, 4), (80, 5), (81, 7), (84, 9), (85, 9),
+                           (88, 12), (90, 12), (91, 16), (98, 16), (132, 20), (168, 20)):
+            self.assertEqual(event_access.configured(loc).max_level, limit)
+        self.assertIsNone(event_access.configured(52))  # peaceful Maghrib training
+
+    def test_camp_boundary_has_no_lower_entry_limit(self):
+        for loc, cap in ((80, 5), (81, 7), (88, 12), (98, 16), (132, 20), (168, 20)):
+            for level in (0, cap - 1, cap, cap + 1, 20):
+                blocked = event_access.denied(self.store, loc, level, now=at(20, 1))
+                self.assertEqual(blocked is not None, level > cap)
+            self.assertIsNone(event_access.denied(self.store, loc, 20, now=at(21, 1)))
+
+    def test_eligible_ai_candidates_do_not_query_clock_or_storage(self):
+        with patch.object(event_access, 'active', side_effect=AssertionError('unnecessary policy read')):
+            self.assertIsNone(event_access.denied(self.store, 80, 5))
+            self.assertIsNone(event_access.denied(self.store, 111, 12, now=at(20, 5)))
+            self.assertIsNone(event_access.denied(self.store, 128, 20, now=at(20, 5)))
+
+    def test_warehouse_entry_and_reward_windows_are_separate_from_capture_minimum(self):
+        for loc, minimum, cap, reward_end in ((111, 8, 12, 19.25), (113, 13, 16, 19.25)):
+            site = holdings.site_at(loc)
+            self.assertEqual((site.min_level, site.max_level), (minimum, cap))
+            self.assertIsNone(event_access.denied(self.store, loc, minimum - 1, now=at(20, 5)))
+            self.assertIsNotNone(event_access.denied(self.store, loc, cap + 1, now=at(19, 5)))
+            self.assertEqual(event_access.denied(self.store, loc, cap + 1, now=at(19, 20)) is None,
+                             reward_end < 20)
+        self.assertIsNone(event_access.denied(self.store, 128, 20, now=at(20, 5)))
+        self.assertEqual(holdings.site_at(128).min_level, 17)
+        self.assertIsNone(event_access.denied(self.store, 128, 0, now=at(20, 5)))
+        self.assertEqual(holdings.site_at(128).max_level, 20)
+        self.assertIsNotNone(event_access.denied(self.store, 128, 21, now=at(20, 5)))
+
+    def test_event_configs_have_explicit_finite_caps(self):
+        for policy in event_access.camps().values():
+            self.assertIs(type(policy.max_level), int)
+            self.assertLessEqual(policy.max_level, 20)
+        for site in holdings.sites().values():
+            self.assertIs(type(site.max_level), int)
+            self.assertLessEqual(site.max_level, 20)
+
+    def test_loot_deadline_survives_room_recreation_and_does_not_spread_to_other_rooms(self):
+        self.store.protect_event_rewards(80, at(21, 15))
+        self.assertIsNotNone(event_access.denied(self.store, 80, 6, now=at(21, 10)))
+        self.assertIsNone(event_access.denied(self.store, 82, 6, now=at(21, 10)))
+        self.assertIsNone(event_access.denied(self.store, 80, 6, now=at(21, 16)))
+        private = NS(loc=world.location(80), key=(80, 1, 2))
+        self.assertIsNone(event_access.denied(self.store, 80, 6, room=private, now=at(20, 5)))
+
+    def test_distribution_admits_only_current_owner_at_every_level(self):
+        for loc in (111, 113, 128):
+            site = holdings.site_at(loc)
+            # Rights/tenure are deliberately not entry requirements: they
+            # are rechecked atomically by the separate reward transaction.
+            with patch.object(holdings, 'holder', return_value={'clan_id': 10}), \
+                    patch.object(self.store, 'clan_member', return_value={'clan_id': 10}):
+                for level in (0, 7, 12, 16, 17, 20):
+                    self.assertIsNone(event_access.denied(self.store, loc, level,
+                                                          char_id=1, now=at(19, 5)))
+                foreign = NS(char_id=2, skill_level=lambda: 1, leave_restricted_event=Mock())
+                owner = NS(char_id=1, skill_level=lambda: 20, leave_restricted_event=Mock())
+                room = NS(loc=world.location(loc), key=loc, players=[owner, foreign])
+                with patch.object(self.store, 'clan_member', side_effect=lambda c:
+                                  {'clan_id': 10 if c == 1 else 20}), \
+                        patch.object(bosses, 'clock', return_value=at(19, 5)):
+                    event_access.evict(NS(room=room, store=self.store))
+                owner.leave_restricted_event.assert_not_called()
+                self.assertTrue(foreign.leave_restricted_event.call_args.args[0].owner_only)
+            for membership in (None, {'clan_id': 20}):
+                with patch.object(holdings, 'holder', return_value={'clan_id': 10}), \
+                        patch.object(self.store, 'clan_member', return_value=membership):
+                    policy = event_access.denied(self.store, loc, 1, char_id=1, now=at(19, 5))
+                    self.assertTrue(policy.owner_only)
+            with patch.object(holdings, 'holder', return_value=None):
+                self.assertIsNotNone(event_access.denied(self.store, loc, 17,
+                                                         char_id=1, now=at(19, 5)))
+
+    def test_overtime_combat_remains_protected(self):
+        boss = NS(type_id=269, away=False, alive=True, target=object(), aim=None)
+        room = NS(loc=world.location(80), key=80, combat=NS(mobs={1: boss}))
+        self.assertIsNotNone(event_access.denied(self.store, 80, 6, room=room, now=at(21, 5)))
+        boss.target = None
+        self.assertIsNone(event_access.denied(self.store, 80, 6, room=room, now=at(21, 5)))
+
+    def test_interception_is_blocked_for_the_cell_not_the_players_level(self):
+        with patch.object(world, 'location_at', return_value=80), patch.object(bosses, 'clock', return_value=at(20, 5)):
+            self.assertTrue(event_access.interception_blocked(self.store, 123.8, 456.2, NS(rooms={})))
+        with patch.object(world, 'location_at', return_value=52):
+            self.assertFalse(event_access.interception_blocked(self.store, 123.8, 456.2, NS(rooms={})))
+
+    def test_damage_is_bound_to_hit_time_clan_and_level_and_survives_departure(self):
+        rc = NS(store=self.store, room=NS(loc=world.location(111)))
+        mob = NS(type_id=7448, slot=at(20), hp_max=1000, sp_max=500, hp=900, sp=300)
+        player = NS(rc=rc, sess=NS(char_id=1), dead=False, level=8)
+        with patch.object(self.store, 'clan_member', return_value={'clan_id': 10, 'clan_name': 'A'}):
+            holdings.record_contribution(player, mob, 100)
+            player.sess.char_id = 2
+            holdings.record_contribution(player, mob, 150)
+            player.sess.char_id, player.level = 3, 13
+            holdings.record_contribution(player, mob, 200)  # real harm, not eligible capture credit
+        with patch.object(self.store, 'clan_member', return_value={'clan_id': 20, 'clan_name': 'B'}):
+            player.sess.char_id, player.level = 1, 8
+            holdings.record_contribution(player, mob, 300)
+        player.dead, player.rc = True, None
+        snap = dict(pool=1500, contributions=list(mob.capture_contributions.values()))
+        self.assertEqual(holdings.warehouse_winner(snap, 2), (10, 'A', 250, 2))
+        restored = NS(type_id=7448, hp_max=1000, sp_max=500)
+        rc.push_vitals, rc.kill = Mock(), Mock()
+        holdings.restore_battle(rc, restored, at(20))
+        self.assertEqual((restored.hp, restored.sp, restored.capture_total), (900, 300, 750))
+        self.assertEqual(restored.capture_contributions, mob.capture_contributions)
+        holdings.restore_battle(rc, restored, at(20) + 86400)
+        self.assertEqual(restored.capture_contributions, {})
+
+    def test_private_copy_cannot_record_a_real_warehouse_capture(self):
+        rc = NS(store=self.store, room=NS(loc=world.location(111), key=(111, 99)))
+        mob = NS(type_id=7448, slot=at(20))
+        player = NS(rc=rc, sess=NS(char_id=1), dead=False, level=8)
+        holdings.record_contribution(player, mob, 100)
+        self.assertIsNone(self.store.holding_battle('wh_sever'))
+        self.assertIsNone(holdings.snapshot(rc, mob, player))
+
+    def test_failed_membership_read_does_not_consume_capture_pool(self):
+        rc = NS(store=self.store, room=NS(loc=world.location(111)))
+        mob = NS(type_id=7448, slot=at(20), hp_max=1000, sp_max=500, hp=900, sp=300,
+                 capture_total=200, capture_sequence=0, capture_contributions={})
+        player = NS(rc=rc, sess=NS(char_id=1), dead=False, level=8)
+        with patch.object(self.store, 'clan_member', side_effect=RuntimeError('membership unavailable')):
+            with self.assertRaisesRegex(RuntimeError, 'membership unavailable'):
+                holdings.record_contribution(player, mob, 100)
+        self.assertEqual((mob.capture_total, mob.capture_sequence, mob.capture_contributions), (200, 0, {}))
+        self.assertIsNone(self.store.holding_battle('wh_sever'))
+
+    def test_failed_battle_read_can_retry_without_losing_saved_damage(self):
+        contribution = dict(char=1, clan=10, clan_name='A', harm=300, order=1)
+        state = dict(hp=900, sp=300, total=300, sequence=1,
+                     contributions={'1:10': contribution})
+        self.store.save_holding_battle('wh_sever', at(20), state)
+        saved = self.store.holding_battle('wh_sever')
+        rc = NS(store=self.store, room=NS(loc=world.location(111)),
+                push_vitals=Mock(), kill=Mock())
+        mob = NS(type_id=7448, hp_max=1000, sp_max=500, hp=1000, sp=500)
+        with patch.object(self.store, 'holding_battle',
+                          side_effect=[RuntimeError('checkpoint read failed'), saved]):
+            with self.assertRaisesRegex(RuntimeError, 'checkpoint read failed'):
+                holdings.restore_battle(rc, mob, at(20))
+            self.assertIsNone(getattr(mob, '_capture_cycle', None))
+            holdings.restore_battle(rc, mob, at(20))
+        holdings.restore_battle(rc, mob, at(20))
+        self.assertEqual((mob.hp, mob.sp, mob.capture_total), (900, 300, 300))
+        self.assertEqual(mob.capture_contributions, state['contributions'])
+        self.assertEqual(mob.capture_harm, {1: 300})
+        rc.push_vitals.assert_called_once_with(mob)
+        rc.kill.assert_not_called()
+
+    def test_equal_totals_use_earlier_total_and_require_two_distinct_characters(self):
+        rows = [dict(char=c, clan=k, clan_name=str(k), harm=h, order=n)
+                for c, k, h, n in ((1, 10, 100, 1), (2, 10, 100, 2),
+                                   (3, 20, 100, 3), (4, 20, 100, 4), (5, 30, 1000, 5))]
+        self.assertEqual(holdings.warehouse_winner(dict(pool=2000, contributions=rows), 2), (10, '10', 200, 1))
+
+
+if __name__ == '__main__':
+    run_cases(EventAccess)

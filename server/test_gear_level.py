@@ -221,6 +221,8 @@ _store.close()
 env = dict(os.environ, LAVA_PORT=str(PORT), LAVA_HOST="127.0.0.1", LAVA_DB=DB,
            LAVA_POLICY_PORT="0", LAVA_GX="5970", LAVA_GY="1730",
            LAVA_START_AFRO=str(START_AFRO), LAVA_CHEATS="1")
+# Fixture edits its logged-out character; presence is covered separately.
+env["LAVA_COMBAT_LINGER"] = "0"
 # The lines the server says by itself (Session.say) are off on a served
 # server; this suite reads them as the server's reasons, so it asks for
 # them by name.

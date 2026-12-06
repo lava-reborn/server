@@ -1,0 +1,138 @@
+"""Player accuracy in PvP/PvE, one native ray and unchanged NPC attacks."""
+import copy
+import math
+import unittest
+from types import SimpleNamespace as NS
+from unittest.mock import patch
+
+import battle_balance as bb
+import combat as c
+import craft
+import items
+from test_weapon_accuracy import prepared
+from test_original_weapon_balance import prepared_weapon
+from testkit import run_cases
+
+
+EXPECTED={7051:(.98,.93,.85),24990:(.99,.93,.85),25023:(1.,.96,.90),7052:(1.,.95,.90)}
+
+
+class Actor(NS):
+    __hash__=object.__hash__
+    __eq__=object.__eq__
+
+
+class PlayerMachinegunAccuracy(unittest.TestCase):
+    def test_exact_coefficients_and_full_mode_capacity_not_remaining_ammo(self):
+        for source,coefficients in EXPECTED.items():
+            for mode in range(3):
+                gun,*_=prepared(source,mode,4)
+                self.assertEqual(gun.player_hit_multiplier,coefficients[mode])
+                self.assertEqual(gun._replace(num_shots=1).player_hit_multiplier,coefficients[mode])
+                c.checked_weapon(gun,gun)
+        for source,mode in ((25145,0),(25007,1),(25320,2),(26177,1)):
+            self.assertEqual(prepared(source,mode,4)[0].player_hit_multiplier,1.)
+
+    def test_every_blueprint_inherits_family_coefficient_without_catalogue_mutation(self):
+        families=set()
+        for source,(root,_name) in items.catalogue().items():
+            if root!=items.FIRE_ARM:continue
+            modification=craft.mod_of(source)
+            if not modification or modification[0] not in EXPECTED:continue
+            if items.out_of_game(source) or items.acquisition_blocked(source):continue
+            before=copy.deepcopy(items.params_of(source))
+            for mode in range(3):
+                gun,*_=prepared(source,mode,4)
+                self.assertEqual(gun.player_hit_multiplier,EXPECTED[modification[0]][mode])
+                self.assertIsNotNone(gun.accuracy_curve)
+            self.assertEqual(items.params_of(source),before)
+            families.add(modification[0])
+        # PKM has no blueprint family; both craftable gold families are covered.
+        self.assertEqual(families,{24990,25023})
+
+    def test_preparation_preserves_damage_ranges_timing_and_critical_inputs(self):
+        for source in (*EXPECTED,25145,25007):
+            for mode,count in enumerate(items.params_of(source)['fire_mods']):
+                if not count:continue
+                _gun,ch,*_=prepared(source,mode,4)
+                for ammo_id in items.params_of(source)['comp_array']:
+                    ammo=items.params_of(ammo_id)
+                    adjusted=prepared_weapon(source,mode,ch,ammo)
+                    with patch.object(bb,'player_machinegun_accuracy',return_value={}):
+                        original=prepared_weapon(source,mode,ch,ammo)
+                    self.assertEqual(adjusted._replace(player_hit_multiplier=1.),original)
+
+    def resolve(self,source=24990,shooter_player=True,target_player=True,free=False,collateral=False):
+        gun,*_=prepared(source,2,4)
+        gun=gun._replace(through=collateral)
+        old=c.weapon_hit_probability(gun,15)
+        quantile=old*(1+gun.player_hit_multiplier)/2
+        vital=lambda:dict(hcur=500,hmax=1000,scur=10000,smax=10000)
+        shooter=Actor(is_player=shooter_player,cell=0,eid=1,level=17,stats=NS(weapon_type_id=source))
+        target=Actor(is_player=target_player,cell=15,eid=2,level=17,vitals=vital,sp_now=lambda:10000)
+        other=Actor(is_player=False,cell=16,eid=3,level=17,vitals=vital,sp_now=lambda:10000)
+        room=c.RoomCombat.__new__(c.RoomCombat)
+        room.room=NS(loc=NS(id=0,width=128,height=2,obstacles=set()))
+        room.bodies=lambda *_:{}
+        room.bullet_damage=lambda *_:(1,0)
+        crits=[]
+        room.ranged_critical=lambda *args:crits.append(args) or False
+        followers=[target] if free else [other] if collateral else []
+        with patch.object(c,'shot_wall',return_value=None),patch.object(c,'bodies_between',return_value=[]), \
+             patch.object(c,'flight',return_value=(followers,None)), \
+             patch.object(c,'bullet_offset',return_value=quantile/2) as scatter, \
+             patch.object(c.RNG,'randint',side_effect=lambda lo,hi:lo), \
+             patch.object(c.holdings,'defender_friendly',return_value=False):
+            _pairs,struck=room.resolve(shooter,None if free else target,target.cell,gun,gun.num_shots)
+        self.assertEqual(scatter.call_count,gun.num_shots)
+        return gun,target,other,struck,crits
+
+    def test_probability_uses_existing_quantile_without_second_random_draw(self):
+        gun,target,_other,struck,crits=self.resolve()
+        self.assertNotIn(target,struck)
+        self.assertEqual(crits,[])
+
+    def test_player_to_npc_uses_the_same_adjustment_as_pvp(self):
+        for target in (False,True):
+            _gun,body,_other,struck,crits=self.resolve(target_player=target)
+            self.assertNotIn(body,struck)
+            self.assertEqual(crits,[])
+
+    def test_npc_to_players_and_npcs_keeps_original_hits_and_damage(self):
+        for target in (False,True):
+            gun,body,_other,struck,crits=self.resolve(shooter_player=False,target_player=target)
+            self.assertEqual(struck[body][:3],[gun.num_shots,0,gun.num_shots])
+            self.assertEqual(len(crits),gun.num_shots)
+
+    def test_free_aim_cannot_bypass_player_probability_for_either_target_kind(self):
+        for player in (False,True):
+            _gun,target,_other,struck,_crits=self.resolve(target_player=player,free=True)
+            self.assertNotIn(target,struck)
+
+    def test_collateral_npc_cannot_bypass_player_accuracy_after_player_miss(self):
+        _gun,target,npc,struck,_crits=self.resolve(collateral=True)
+        self.assertNotIn(target,struck)
+        self.assertNotIn(npc,struck)
+
+    def test_specialisation_and_blueprint_graphs_keep_their_order(self):
+        for source in EXPECTED:
+            for mode in range(3):
+                previous=[0.]*5
+                for spec in range(7):
+                    gun,*_=prepared(source,mode,spec)
+                    probabilities=[c.weapon_hit_probability(gun,d)*gun.player_hit_multiplier
+                                   for d in (5,10,15,20,25)]
+                    self.assertTrue(all(a<=b+1e-10 for a,b in zip(previous,probabilities)))
+                    previous=probabilities
+
+    def test_invalid_prepared_coefficient_is_refused(self):
+        gun,*_=prepared(24990,2,4)
+        for value in (0,-1,1.01,True,math.nan,math.inf):
+            with self.assertRaises(ValueError):
+                c.checked_weapon(gun,gun._replace(player_hit_multiplier=value))
+        with self.assertRaises(ValueError):
+            c.checked_weapon(gun,gun._replace(accuracy_curve=None))
+
+
+if __name__=='__main__':
+    run_cases(PlayerMachinegunAccuracy)

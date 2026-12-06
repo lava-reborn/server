@@ -160,6 +160,14 @@ def __gcAddCost(rows):
 
 
 def __gcShowCost(item, align):
+    # Cards can outlive the rate/side copied when the bag created them.
+    # Resolve their current role before either native or custom pricing.
+    pan = lol.core.SceneShifter._ref.UIPanels.trade.instance.content
+    if lol.gpui.StaffInterface.ssType == "trade" and pan and pan.trader and item:
+        this.showItemSellMod = item.tradeID == None
+        this.cost_mod = pan.trader.pmod
+        if this.showItemSellMod:
+            this.cost_mod = pan.trader.smod
     this.__gcShowCostOrig(item, align)
     if lol.gpui.StaffInterface.ssType != "trade":
         return

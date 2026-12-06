@@ -422,11 +422,11 @@ check("Lewis keeps exactly its two documented native Q services at Подмас�
          r["give"], r["take"]) for r in native_q],
        quests.get(227).rew_obj),
       ([(25145, 25146, 867, [345], [345]), (25145, 25147, 882, [345], [345])], [25145]))
-check("Донгола's craft: output level minus three through 20; assembly keeps 9-16, industrial salvage is available without a character-level cap",
-      (sorted({(r["repeatable"], r["service"], r["level"], r.get("max_level", 0)) for r in DN_ROWS}),
+check("Донгола's craft: output level minus three through 20; assembly and salvage from nine without an upper cap",
+      (sorted({(r["repeatable"], r["service"], r["level"], r.get("max_level")) for r in DN_ROWS},key=repr),
        sorted({r["craft"]["family"] for r in DN_ROWS}),
        [r["type"] for r in DN_ROWS if quests.get(r["type"]) is None]),
-      (sorted([(1, True, level, 20) for level in range(6, 14)] + [(1, True, 9, 16), (1, True, 0, 0)]),
+      (sorted([(1, True, level, 20) for level in range(6, 14)] + [(1, True, 9, None)],key=repr),
        ["assembly", "decode", "knife", "salvage", "upgrade"], []))
 check("the masters stand in the masters' camps the labels name: assault rifles and machine guns"
       " in 96, rifles and sub-machine guns in 97",

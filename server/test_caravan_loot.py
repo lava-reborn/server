@@ -53,7 +53,7 @@ class CaravanLoot(unittest.TestCase):
             stats = mobs.stats(type_id)
             types = equipment.categories(stats, 100)[1][1]
             self.assertTrue(types, type_id)
-            self.assertEqual(equipment.categories(stats, 100)[1][2], .20)
+            self.assertEqual(equipment.categories(stats, 100)[1][2], .05)
             for gun in types:
                 with self.subTest(mob=type_id, gun=gun):
                     self.assertEqual(items.root_of(gun), items.FIRE_ARM)
@@ -78,10 +78,10 @@ class CaravanLoot(unittest.TestCase):
                          {'smg'})
         self.assertEqual(caravan_loot.weapon_types(melee, 109), ())
 
-    def test_absolute_twenty_percent_boundaries_share_one_equipment_slot(self):
+    def test_absolute_five_percent_boundaries_share_one_equipment_slot(self):
         stats = mobs.stats(1930)
         weapon_start = camp_loot.BASE_CHANCE
-        weapon_end = weapon_start + .20
+        weapon_end = weapon_start + .05
         for factor in (1, 2, 2.6):
             for point, expected_kind in ((weapon_start, 'weapon'),
                                          (weapon_end - 1e-8, 'weapon'),
@@ -104,6 +104,16 @@ class CaravanLoot(unittest.TestCase):
     def test_scanner_uses_existing_rare_cap_and_grey_coast_gates(self):
         stats = mobs.stats(1930)
         native_roll = equipment.roll
+        # Midpoints of 100 equal intervals measure the actual native drop
+        # window deterministically: 5% base, 10% with either scanner tier.
+        for scanner, expected_weapons in ((1, 5), (2, 10), (3, 10)):
+            weapons = 0
+            for point in range(100):
+                loot = mobs.loot_for(stats, FixedRandom((point + .5) / 100),
+                                     loc_id=100, killer_level=stats.level,
+                                     multiplier=scanner, scanner_multiplier=scanner)
+                weapons += sum(equipment.kind_of(t) == 'weapon' for t, _n in loot)
+            self.assertEqual(weapons, expected_weapons, scanner)
         for scanner, combined, expected in ((1, 1, 1), (2, 2, 2),
                                              (3, 3, 2), (3, 3.9, 2.6)):
             with patch.object(equipment, 'roll', wraps=native_roll) as rolled:

@@ -22249,7 +22249,7 @@
     244
    ],
    "kind": "del_obj",
-   "level": 0,
+   "level": 9,
    "name": "Разобрать сломаную винтовку 2кл.",
    "notfinish": "",
    "obj": 0,
@@ -22307,7 +22307,7 @@
     244
    ],
    "kind": "del_obj",
-   "level": 0,
+   "level": 9,
    "name": "Разобрать сломаную винтовку 3кл.",
    "notfinish": "",
    "obj": 0,
@@ -22365,7 +22365,7 @@
     244
    ],
    "kind": "del_obj",
-   "level": 0,
+   "level": 9,
    "name": "Разобрать сломаную винтовку 4кл.",
    "notfinish": "",
    "obj": 0,
@@ -22423,7 +22423,7 @@
     247
    ],
    "kind": "del_obj",
-   "level": 0,
+   "level": 9,
    "name": "Разобрать сломаный автомат 1кл.",
    "notfinish": "",
    "obj": 0,
@@ -22481,7 +22481,7 @@
     247
    ],
    "kind": "del_obj",
-   "level": 0,
+   "level": 9,
    "name": "Разобрать сломаный автомат 2кл.",
    "notfinish": "",
    "obj": 0,
@@ -22539,7 +22539,7 @@
     247
    ],
    "kind": "del_obj",
-   "level": 0,
+   "level": 9,
    "name": "Разобрать сломаный автомат 3кл.",
    "notfinish": "",
    "obj": 0,
@@ -22597,7 +22597,7 @@
     247
    ],
    "kind": "del_obj",
-   "level": 0,
+   "level": 9,
    "name": "Разобрать сломаный автомат 4кл.",
    "notfinish": "",
    "obj": 0,
@@ -22655,7 +22655,7 @@
     247
    ],
    "kind": "del_obj",
-   "level": 0,
+   "level": 9,
    "name": "Разобрать сломаный автомат 5кл.",
    "notfinish": "",
    "obj": 0,
@@ -22713,7 +22713,7 @@
     249
    ],
    "kind": "del_obj",
-   "level": 0,
+   "level": 9,
    "name": "Разобрать сломаный пистолет—пулемет 2кл.",
    "notfinish": "",
    "obj": 0,
@@ -22771,7 +22771,7 @@
     249
    ],
    "kind": "del_obj",
-   "level": 0,
+   "level": 9,
    "name": "Разобрать сломаный пистолет—пулемет 3кл.",
    "notfinish": "",
    "obj": 0,
@@ -22829,7 +22829,7 @@
     249
    ],
    "kind": "del_obj",
-   "level": 0,
+   "level": 9,
    "name": "Разобрать сломаный пистолет—пулемет 4кл.",
    "notfinish": "",
    "obj": 0,
@@ -22887,7 +22887,7 @@
     249
    ],
    "kind": "del_obj",
-   "level": 0,
+   "level": 9,
    "name": "Разобрать сломаный пистолет—пулемет 5кл.",
    "notfinish": "",
    "obj": 0,
@@ -22945,7 +22945,7 @@
     246
    ],
    "kind": "del_obj",
-   "level": 0,
+   "level": 9,
    "name": "Разобрать сломаный пулемет 1кл.",
    "notfinish": "",
    "obj": 0,
@@ -23003,7 +23003,7 @@
     730
    ],
    "kind": "del_obj",
-   "level": 0,
+   "level": 16,
    "name": "Разобрать сломаную винтовку 5кл.",
    "notfinish": "",
    "obj": 0,
@@ -23061,7 +23061,7 @@
     732
    ],
    "kind": "del_obj",
-   "level": 0,
+   "level": 16,
    "name": "Разобрать сломаный пулемет 2кл.",
    "notfinish": "",
    "obj": 0,
@@ -23119,7 +23119,7 @@
     732
    ],
    "kind": "del_obj",
-   "level": 0,
+   "level": 16,
    "name": "Разобрать сломаный пулемет 3кл.",
    "notfinish": "",
    "obj": 0,
@@ -23177,7 +23177,7 @@
     732
    ],
    "kind": "del_obj",
-   "level": 0,
+   "level": 16,
    "name": "Разобрать сломаный пулемет 4кл.",
    "notfinish": "",
    "obj": 0,
@@ -23235,7 +23235,7 @@
     732
    ],
    "kind": "del_obj",
-   "level": 0,
+   "level": 16,
    "name": "Разобрать сломаный пулемет 5кл.",
    "notfinish": "",
    "obj": 0,
@@ -23289,7 +23289,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 0,
-   "max_level": 8,
+   "max_level": null,
    "name": "Беретта 92(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -23337,7 +23337,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 0,
-   "max_level": 8,
+   "max_level": null,
    "name": "Браунинг(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -23385,7 +23385,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 0,
-   "max_level": 8,
+   "max_level": null,
    "name": "Cz 75(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -23433,7 +23433,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 0,
-   "max_level": 8,
+   "max_level": null,
    "name": "Colt 1911(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -23481,7 +23481,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 0,
-   "max_level": 8,
+   "max_level": null,
    "name": "Glock 17(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -23529,7 +23529,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 0,
-   "max_level": 8,
+   "max_level": null,
    "name": "Walther P99(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -23577,7 +23577,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 0,
-   "max_level": 8,
+   "max_level": null,
    "name": "СПС(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -23625,7 +23625,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 0,
-   "max_level": 8,
+   "max_level": null,
    "name": "Desert Eagle(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -23673,7 +23673,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 0,
-   "max_level": 8,
+   "max_level": null,
    "name": "ИЖ-27(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -23725,7 +23725,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 0,
-   "max_level": 8,
+   "max_level": null,
    "name": "Scattergun patrol(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -23777,7 +23777,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 0,
-   "max_level": 8,
+   "max_level": null,
    "name": "Сайга-12(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -23829,7 +23829,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 0,
-   "max_level": 8,
+   "max_level": null,
    "name": "Mossberg 590(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -23881,7 +23881,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 0,
-   "max_level": 8,
+   "max_level": null,
    "name": "SPAS-12(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -23933,7 +23933,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 0,
-   "max_level": 8,
+   "max_level": null,
    "name": "Benelli M4(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -23985,7 +23985,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 0,
-   "max_level": 8,
+   "max_level": null,
    "name": "Jackhammer(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -24037,7 +24037,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 0,
-   "max_level": 8,
+   "max_level": null,
    "name": "USAS-12(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -24089,7 +24089,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 0,
-   "max_level": 8,
+   "max_level": null,
    "name": "Rasheed/Rashid(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -24141,7 +24141,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 0,
-   "max_level": 8,
+   "max_level": null,
    "name": "Кустарный ПП(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -24193,7 +24193,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 0,
-   "max_level": 8,
+   "max_level": null,
    "name": "Borzh(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -24245,7 +24245,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 9,
-   "max_level": 16,
+   "max_level": null,
    "name": "Mauser K98k(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -24297,7 +24297,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 9,
-   "max_level": 16,
+   "max_level": null,
    "name": "Самодельный автомат(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -24349,7 +24349,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 9,
-   "max_level": 16,
+   "max_level": null,
    "name": "Type56(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -24401,7 +24401,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 9,
-   "max_level": 16,
+   "max_level": null,
    "name": "Galil AR(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -24453,7 +24453,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 9,
-   "max_level": 16,
+   "max_level": null,
    "name": "G3(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -24505,7 +24505,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 9,
-   "max_level": 16,
+   "max_level": null,
    "name": "FN-Fall(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -24557,7 +24557,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 9,
-   "max_level": 16,
+   "max_level": null,
    "name": "M16A2(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -24609,7 +24609,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 9,
-   "max_level": 16,
+   "max_level": null,
    "name": "L85(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -24661,7 +24661,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 9,
-   "max_level": 16,
+   "max_level": null,
    "name": "G36(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -24713,7 +24713,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 9,
-   "max_level": 16,
+   "max_level": null,
    "name": "АС Вал(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -24765,7 +24765,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 9,
-   "max_level": 16,
+   "max_level": null,
    "name": "Беретта M12(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -24817,7 +24817,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 9,
-   "max_level": 16,
+   "max_level": null,
    "name": "Узи(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -24869,7 +24869,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 9,
-   "max_level": 16,
+   "max_level": null,
    "name": "Ingram MAC 10(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -24921,7 +24921,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 9,
-   "max_level": 16,
+   "max_level": null,
    "name": "Thompson(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -24973,7 +24973,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 9,
-   "max_level": 16,
+   "max_level": null,
    "name": "P90(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -25025,7 +25025,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 9,
-   "max_level": 16,
+   "max_level": null,
    "name": "РПД(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -25076,8 +25076,8 @@
     732
    ],
    "kind": "bring_l_obj",
-   "level": 17,
-   "max_level": 20,
+   "level": 16,
+   "max_level": null,
    "name": "FN M249(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -25128,8 +25128,8 @@
     732
    ],
    "kind": "bring_l_obj",
-   "level": 17,
-   "max_level": 20,
+   "level": 16,
+   "max_level": null,
    "name": "Bren L4(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -25180,8 +25180,8 @@
     732
    ],
    "kind": "bring_l_obj",
-   "level": 17,
-   "max_level": 20,
+   "level": 16,
+   "max_level": null,
    "name": "M60(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -25232,8 +25232,8 @@
     732
    ],
    "kind": "bring_l_obj",
-   "level": 17,
-   "max_level": 20,
+   "level": 16,
+   "max_level": null,
    "name": "ПК(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -25284,8 +25284,8 @@
     732
    ],
    "kind": "bring_l_obj",
-   "level": 17,
-   "max_level": 20,
+   "level": 16,
+   "max_level": null,
    "name": "FN MAG(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -25336,8 +25336,8 @@
     732
    ],
    "kind": "bring_l_obj",
-   "level": 17,
-   "max_level": 20,
+   "level": 16,
+   "max_level": null,
    "name": "ПКП Печенег(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -25388,8 +25388,8 @@
     732
    ],
    "kind": "bring_l_obj",
-   "level": 17,
-   "max_level": 20,
+   "level": 16,
+   "max_level": null,
    "name": "MG-3(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -25441,7 +25441,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 9,
-   "max_level": 16,
+   "max_level": null,
    "name": "M14(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -25493,7 +25493,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 9,
-   "max_level": 16,
+   "max_level": null,
    "name": "Steyr Scout Tactical(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -25545,7 +25545,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 9,
-   "max_level": 16,
+   "max_level": null,
    "name": "СВД(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -25597,7 +25597,7 @@
    ],
    "kind": "bring_l_obj",
    "level": 9,
-   "max_level": 16,
+   "max_level": null,
    "name": "US Army M24(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -25648,8 +25648,8 @@
     730
    ],
    "kind": "bring_l_obj",
-   "level": 17,
-   "max_level": 20,
+   "level": 16,
+   "max_level": null,
    "name": "HK PSG-1(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
@@ -25700,8 +25700,8 @@
     730
    ],
    "kind": "bring_l_obj",
-   "level": 17,
-   "max_level": 20,
+   "level": 16,
+   "max_level": null,
    "name": "Brugger & Thomet APR 338(A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [

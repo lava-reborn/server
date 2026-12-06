@@ -355,6 +355,8 @@ BASE_ENV = dict(os.environ, LAVA_PORT=str(PORT), LAVA_HOST="127.0.0.1", LAVA_DB=
                 LAVA_AP_REGEN="25", LAVA_SEED="7", LAVA_POLICY_PORT="0",
                 LAVA_WEAR_DROP="100", LAVA_BAG_DROP="100",
                 LAVA_ENCOUNTER_CHANCE="1", LAVA_ENCOUNTER_COOLDOWN="600")
+# Fixture edits its logged-out character; presence is covered separately.
+BASE_ENV["LAVA_COMBAT_LINGER"] = "0"
 _log = []
 srv = None
 _drain = None
@@ -439,8 +441,9 @@ def named(frames, name):
 
 
 def bags(frames):
-    """(s_status, hexes) of every ss_loot among the frames."""
-    return [(p["s_status"], sorted(p["hex"])) for p in named(frames, "ss_loot")]
+    """Bag changes, excluding the separate killer-contour snapshot."""
+    return [(p["s_status"], sorted(p["hex"])) for p in named(frames, "ss_loot")
+            if p["hex"] or not ("own_hex" in p or "unown_hex" in p)]
 
 
 def acks(frames):
@@ -735,6 +738,10 @@ try:
     check("  ..and kills her there: what fell off her lies in one bag on her cell",
           ([p for n, p in seen_v if n == "lch" and "dead" in p], bags(seen_h)),
           ([{"dead": 0}], [(1, [victim_cell])]))
+    check("  ..the separate contour snapshot marks her bag for the killer only",
+          ([p['own_hex'] for p in named(seen_h, 'ss_loot') if 'own_hex' in p],
+           [p['own_hex'] for p in named(seen_v, 'ss_loot') if 'own_hex' in p]),
+          ([[victim_cell]], []))
     dropped = {u: r for u, r in ground().items() if r["loc"] != DUMP}
     s = store()
     kinds = sorted(s.item(u)["type_id"] for u in dropped)
@@ -771,17 +778,19 @@ try:
     check("  ..walks into the empty dump: both bags drawn for him, in one ss_loot",
           bags(arrival), [(1, sorted([bum_cell, thrown_cell]))])
     arrival = goto(sg, DESERT)
-    check("  ..and into the empty desert: the dead woman's bag, under his feet",
-          (bags(arrival), pos_of(arrival)), ([(1, [victim_cell])], victim_cell))
+    stranger_cell = pos_of(arrival)
+    check("  ..and into the empty desert: the dead woman's bag is drawn and reachable",
+          (bags(arrival), mobs.hex_distance(stranger_cell, victim_cell, desert.width) <= 1 + 1e-10),
+          ([(1, [victim_cell])], True))
     leave(sg)
     stop()
 
     # === run 2: a restart ===========================================================================
     start()
     sg = come_back("stranger")
-    check("run 2, after a restart: the stranger comes back where he left, onto her bag, and"
+    check("run 2, after a restart: the stranger comes back where he left, beside her bag, and"
           " it is drawn for him", (bags(sg.arrival), pos_of(sg.arrival)),
-          ([(1, [victim_cell])], victim_cell))
+          ([(1, [victim_cell])], stranger_cell))
     sg.send("ss_create;s_type=0;target=%d;" % victim_cell)
     opened = acks(sg.frames(0.5))
     sg.send("ss_get;slot=24;")

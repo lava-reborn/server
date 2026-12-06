@@ -703,7 +703,7 @@ def open_local_quest(quest_type, npc_type):
     touch(npc_type)
 
 
-def quest_open(quest_type, carried=False):
+def quest_open(quest_type, carried=False, *, now=None):
     """Whether a row the schedule keeps (quests) is on offer now: always for
     one it does not keep; for a "hand_in" gate, always to take and only in
     the window to hand in (carried); for "both", in the window only."""
@@ -716,7 +716,7 @@ def quest_open(quest_type, carried=False):
     window, gate = got
     if gate == "hand_in" and not carried:
         return True
-    return window.is_open(bosses.clock())
+    return window.is_open(bosses.clock() if now is None else now)
 
 
 def loot(loc_id, mob_type, rng, *, now=None):

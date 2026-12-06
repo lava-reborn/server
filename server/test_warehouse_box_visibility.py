@@ -67,7 +67,7 @@ class WarehouseBoxVisibility(unittest.TestCase):
         sess = server.Session(writer, 'warehouse-box')
         sess.char_id, sess.char = self.cid, progression.Character.load(self.store, self.cid)
         for skill in sess.char.skill:
-            skill[0] = 20
+            skill[0] = self.site.min_level
         sess.char.recalc()
         sess.char.save(self.store)
         sess.active, sess.account = self.store.character(self.cid), {'id': self.aid}
@@ -117,11 +117,10 @@ class WarehouseBoxVisibility(unittest.TestCase):
             with self.subTest(site=site.key):
                 self.own(site)
                 room, rc = self.room(site)
-                short = site.key.startswith(('wh_dn_', 'wh_ah_'))
                 for h, m, sec, expected in (
                         (18, 59, 59, 0), (19, 0, 0, 1), (19, 14, 59, 1),
-                        (19, 15, 0, 0 if short else 1),
-                        (19, 59, 59, 0 if short else 1), (20, 0, 0, 0)):
+                        (19, 15, 0, 0),
+                        (19, 59, 59, 0), (20, 0, 0, 0)):
                     self.clock = datetime(2026, 12, 3, h, m, sec, tzinfo=bosses.ZONE).timestamp()
                     events.keep(rc)
                     self.assertEqual(len(self.boxes(room, site)), expected, (site.key, h, m, sec))
@@ -167,6 +166,17 @@ class WarehouseBoxVisibility(unittest.TestCase):
         self.assertEqual(s.inv.bag_pieces(), {7620: 3})
         self.assertEqual([p['res'] for n, p in frames if n == 'cmdAck'], [0, server.RES_NO_SUCH])
         self.assertEqual(self.boxes(room), [])
+
+    def test_owner_reward_has_no_level_gate_but_still_checks_authority(self):
+        s, frames, room, rc, eid, qid = self.ready()
+        for level in (0, 1, 7, 13, 17):
+            for skill in s.char.skill:
+                skill[0] = level
+            s.char.recalc()
+            self.assertTrue(s.quest_available(quests.get(self.site.gold_quest)))
+        s.cmd_q_co(dict(mob=eid, q_id=qid, obj_idx=0))
+        self.assertEqual(s.inv.bag_pieces(), {7620: 3})
+        self.assertTrue(self.store.holding_gold_claimed(self.site.key, s.day_start()))
 
     def test_reward_rollback_keeps_the_same_box_and_allows_exactly_one_retry(self):
         s, frames, room, rc, eid, qid = self.ready()

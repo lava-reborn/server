@@ -13,14 +13,19 @@ from loot_controls_client import patches
 class LootControls(unittest.TestCase):
     def setUp(self):
         self.calls = []
+        def message(code,obj):
+            result=dict(code=code,obj=obj)
+            result['addProp']=lambda key,value: result.update({key:value})
+            return result
         self.keys = dict(enabled=True, checkFilter=lambda name: name == 'loot',
                          addEventListener=lambda *a: self.calls.append(('add', a)),
                          removeEventListener=lambda *a: self.calls.append(('remove', a)))
         self.env = dict(_global={}, lol=dict(
             core=dict(SceneShifter=dict(hotKeyManager=self.keys), player=dict(Loot=dict(UPD_GET_ALL=3))),
             data=dict(BigUINT=lambda v: v, BigUINTCluster=lambda v: v),
-            server=dict(mess=dict(CSM_SSUpdate=lambda code, obj: (code, obj)),
+            server=dict(mess=dict(CSM_SSUpdate=message),
                         XMLCCallStack=dict(addCall=lambda *a: self.calls.append(('ack', a))))))
+        self.env['flash'] = dict(filters=dict(GlowFilter=lambda *args: args))
         self.functions = {}
         for name, params, body in patches(w.Asm, w.UNDEF)['globals']:
             fn = Function(params, body.assemble(), self.env)
@@ -60,6 +65,7 @@ class LootControls(unittest.TestCase):
         self.call('__lootTransferAll', owner)
         self.call('__lootTransferAll', owner)
         self.assertEqual(len(self.calls), 2)  # one message, one registered ack
+        self.assertEqual(self.calls[0]['partial'],1)
         self.call('__lootTransferAck', owner, dict(param=dict(res=1)))
         self.call('__lootTransferAll', owner)
         self.assertEqual(len(self.calls), 4)
@@ -70,12 +76,161 @@ class LootControls(unittest.TestCase):
         self.assertFalse(owner.get('__lootTakePending'))
         self.assertEqual(self.calls, [])
 
+    def test_partial_ack_moves_only_confirmed_items_and_keeps_window_open(self):
+        owner,bag,rows,healing=self.inventory()
+        med=dict(oID='med',medicine=True)
+        ammo=dict(oID='ammo',heapable=True)
+        trophy=dict(oID='trophy')
+        expired=dict(oID='expired',medicine=True)
+        ground=[med,ammo,trophy,expired]
+        loot=dict(getItem=lambda oid: next((r for r in ground if r['oID']==oid),None))
+        self.env['lol']['core']['objects']=dict(Heapable=dict(prototype=dict(
+            isPrototypeOf=lambda item: item.get('heapable',False))))
+        heap=Arr()
+        owner.update(lootBag=loot,bag=bag,heapStack=heap,__lootTakePending=True,
+                     joinHeapStack=lambda: self.calls.append(('merge',list(heap))),
+                     __lootTransferAckOrig=lambda obj: self.fail('must not move full bag or close window'))
+        def remove(slot,item):
+            self.assertIs(slot,loot)
+            ground.remove(item)
+        owner['removeItem']=remove
+        owner['addItem']=lambda slot,item: self.call('__lootAddItem',owner,slot,item,None)
+        ack=dict(param=dict(res=0,loot_partial=1,loot_taken=Arr(['med','ammo']),
+                            loot_removed=Arr(['expired','missing'])))
+        self.call('__lootTransferAck',owner,ack)
+        self.assertEqual(ground,[trophy]);self.assertEqual(rows,[med,ammo])
+        self.assertEqual(healing,[med]);self.assertEqual(heap,[ammo])
+        self.assertFalse(owner['__lootTakePending'])
+        # Duplicate/empty confirmations must not duplicate inventory entries.
+        self.call('__lootTransferAck',owner,ack)
+        self.call('__lootTransferAck',owner,dict(param=dict(res=0,loot_partial=1,loot_taken=Arr())))
+        self.assertEqual(rows,[med,ammo]);self.assertEqual(ground,[trophy])
+
     def test_close_removes_keyboard_and_transfer_listeners(self):
         panel = dict(loot=dict(removeEventListener=lambda *a: self.calls.append(('loot', a))),
                      transferAllOk=lambda: None, __lootKillOrig=lambda: self.calls.append('kill'))
         self.call('__lootKill', panel)
         self.assertEqual([c[0] if isinstance(c, tuple) else c for c in self.calls],
                          ['remove', 'loot', 'kill'])
+
+    def test_own_marks_are_retained_before_scene_build_and_cleared_on_removal(self):
+        location = dict(dispatchEvent=lambda event: self.calls.append(event),
+                        __ownLootOrig=lambda obj: self.calls.append('native'))
+        self.call('__ownLoot', location, dict(param=dict(s_status=1, hex=Arr([9]), own_hex=Arr([9]))))
+        self.assertTrue(location['__ownBags'][9])
+        contour = {}
+        bag = dict(pos=9, cont_mc=contour)
+        focus = dict(target=bag, __ownBagFlareOrig=lambda show: contour.update(filters=['white'] if show else []))
+        focus['flare'] = lambda show: self.call('__ownBagFlare', focus, show)
+        scene = dict(currentLocation=location, lootBagList=Arr([bag]),
+                     cursorManager=dict(sfManager=dict(getFocus=lambda target: focus)))
+        self.call('__ownBagMark', scene, dict(pos=9))
+        self.assertEqual(contour['filters'], ['white'])
+        self.assertNotIn('filters', bag)  # contour belongs to the inner graphic
+        filters = contour['filters']
+        self.call('__ownBagMark', scene, dict(pos=9))
+        focus['flare'](False)  # mouse leaves; the persistent contour remains
+        self.assertIs(contour['filters'], filters)  # no repeated filter allocation
+        self.call('__ownLoot', location, dict(param=dict(s_status=1, hex=Arr(), unown_hex=Arr([9]))))
+        self.call('__ownBagMark', scene, dict(pos=9))
+        self.assertEqual(contour['filters'], [])
+        self.call('__ownLoot', location, dict(param=dict(s_status=0, hex=Arr([9]))))
+        self.assertFalse(location['__ownBags'][9])
+
+    def test_native_hover_is_preserved_when_ownership_mark_is_removed(self):
+        bag = dict(__ownMark=True)
+        focus = dict(target=bag, __ownBagFlareOrig=lambda show: self.calls.append(show))
+        self.call('__ownBagFlare', focus, False)
+        self.call('__ownBagFlare', focus, True)
+        self.assertEqual(self.calls, [True])
+        bag['__ownMark'] = False
+        self.call('__ownBagFlare', focus, True)  # real pointer still over bag
+        self.call('__ownBagFlare', focus, False)
+        self.assertEqual(self.calls, [True, True, False])
+
+    def test_other_scene_objects_keep_native_rollover_without_ownership(self):
+        focus = dict(target={}, __ownBagFlareOrig=lambda show: self.calls.append(show))
+        self.call('__ownBagFlare', focus, True)
+        self.call('__ownBagFlare', focus, False)
+        self.assertEqual(self.calls, [True, False])
+
+    def test_bag_scene_has_one_listener_and_releases_it(self):
+        location = dict(addEventListener=lambda *a: self.calls.append(('add', a)),
+                        removeEventListener=lambda *a: self.calls.append(('remove', a)))
+        scene = dict(currentLocation=location, __ownBagsInitOrig=lambda: None,
+                     __ownBagsKillOrig=lambda: self.calls.append('kill'))
+        self.call('__ownBagsInit', scene)
+        self.call('__ownBagsKill', scene)
+        self.assertEqual([x[0] if isinstance(x, tuple) else x for x in self.calls], ['add', 'remove', 'kill'])
+        self.assertEqual(self.calls[0][1], self.calls[1][1])
+
+    def inventory(self):
+        rows, healing = [], []
+        bag = dict(getItem=lambda oid: next((r for r in rows if r['oID'] == oid), None))
+
+        def add(slot, item, pos):
+            self.assertIs(slot, bag)
+            rows.append(item)
+            if item.get('medicine'):
+                healing.append(item)
+            self.calls.append(('equipment-add', item['oID']))
+
+        def remove(slot, item):
+            self.assertIs(slot, bag)
+            rows.remove(item)
+            if item in healing:
+                healing.remove(item)
+            self.calls.append(('equipment-remove', item['oID']))
+
+        equipment = dict(bag=bag, addItem=add, removeItem=remove)
+        self.env['lol']['core']['Master'] = dict(getInstance=lambda: dict(gamer=dict(equipment=equipment)))
+        owner = dict(getSlot=lambda slot: bag if slot == 'bag' else slot,
+                     dispatchEvent=lambda event: self.calls.append(('loot-event', event['type'])),
+                     __lootAddItemOrig=lambda *args: self.calls.append(('native-add', args)),
+                     __lootRemoveItemOrig=lambda *args: self.calls.append(('native-remove', args)))
+        return owner, bag, rows, healing
+
+    def test_picked_up_medicine_and_ammo_notify_equipment_once(self):
+        owner, bag, rows, healing = self.inventory()
+        medicine = dict(oID='med', medicine=True)
+        ammo = dict(oID='ammo')
+        # Both parseBag and the successful single/bulk transfer use addItem.
+        for item in (medicine, ammo):
+            self.call('__lootAddItem', owner, 'bag', item, None)
+            self.call('__lootAddItem', owner, bag, item, None)
+        self.assertEqual(rows, [medicine, ammo])
+        self.assertEqual(healing, [medicine])
+        self.assertEqual(self.calls, [('equipment-add', 'med'), ('loot-event', 'addItem'),
+                                     ('equipment-add', 'ammo'), ('loot-event', 'addItem')])
+
+    def test_merge_or_drop_removes_healing_reference_without_duplicate_events(self):
+        owner, bag, rows, healing = self.inventory()
+        item = dict(oID='med', medicine=True)
+        self.call('__lootAddItem', owner, bag, item, None)
+        self.calls.clear()
+        self.call('__lootRemoveItem', owner, 'bag', item)
+        self.call('__lootRemoveItem', owner, bag, item)
+        self.assertEqual((rows, healing), ([], []))
+        self.assertEqual(self.calls, [('equipment-remove', 'med'), ('loot-event', 'removeItem')])
+
+    def test_ground_list_still_uses_native_mutators(self):
+        owner, _, rows, healing = self.inventory()
+        ground = dict(id='ground')
+        item = dict(oID='ground-med', medicine=True)
+        self.call('__lootAddItem', owner, ground, item, 0)
+        self.call('__lootRemoveItem', owner, ground, item)
+        self.assertEqual((rows, healing), ([], []))
+        self.assertEqual([x[0] for x in self.calls], ['native-add', 'native-remove'])
+
+    def test_late_medicine_metadata_is_ignored_after_item_leaves_equipment(self):
+        item = dict(oID='med', removeEventListener=lambda *args: self.calls.append(('unlisten', args)))
+        owner = dict(findItem=lambda oid: None, hItemUpdate='ready',
+                     __lootHealReadyOrig=lambda obj: self.calls.append(('ready', obj)))
+        self.call('__lootHealReady', owner, dict(target=item))
+        self.assertEqual([x[0] for x in self.calls], ['unlisten'])
+        owner['findItem'] = lambda oid: dict(item=item)
+        self.call('__lootHealReady', owner, dict(target=item))
+        self.assertEqual([x[0] for x in self.calls], ['unlisten', 'ready'])
 
 
 if __name__ == '__main__':

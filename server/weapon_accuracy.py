@@ -210,7 +210,30 @@ def _knots(pairs, reach):
     return curve
 
 
-def build(weapon, character, params, type_level, mode, neutral_params=None):
+def _falloff(curve, reach, profile):
+    """Reshape distant accuracy, retaining prepared skill/ammo probabilities.
+
+    Distances are fractions of prepared reach, so range improvements and
+    ammunition move the shoulder together with the weapon's effective reach.
+    Penalties divide hit odds, not hit probabilities; better preparation
+    therefore retains its advantage at both new distance anchors.
+    The resulting immutable curve also drives native projectile placement.
+    """
+    if profile is None or reach <= 2:
+        return curve
+    start, shoulder, shoulder_odds, far_odds = profile
+    start *= reach
+    shoulder *= reach
+    if start <= 2:
+        return curve
+    pairs = [(distance, chance) for distance, chance in curve if distance <= 2]
+    pairs.extend(((start, _interpolate(curve, start)),
+                  (shoulder, _adjust(_interpolate(curve, shoulder), shoulder_odds)),
+                  (reach, _adjust(_interpolate(curve, reach), far_odds))))
+    return _knots(pairs, reach)
+
+
+def build(weapon, character, params, type_level, mode, neutral_params=None, *, falloff=None):
     """Build immutable knots from the already prepared ordinary firearm.
 
     Specialisation selects the approved 0..VI profile. Additional effective
@@ -257,4 +280,4 @@ def build(weapon, character, params, type_level, mode, neutral_params=None):
     if 2 < hi < reach:
         pairs.append((hi, end))
     pairs.append((reach, far if hi < reach else end))
-    return _knots(pairs, reach)
+    return _falloff(_knots(pairs, reach), reach, falloff)

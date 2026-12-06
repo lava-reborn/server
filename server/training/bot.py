@@ -21,7 +21,11 @@ def player_info(viewer, actor):
     from protocol import Str
     viewer.send('userInfo_Player', **rooms.player_info(actor))
     viewer.send('usrUp', **rooms.player_health(actor))
-    if actor.ground.ally:
+    controller = getattr(actor.ground, 'controller', None)
+    if controller is not None:
+        clan_id, clan_name = controller.affiliation(actor.ground.index)
+        viewer.send('fellow', id=actor.pid, reg=clan_id, soc=Str(clan_name))
+    elif actor.ground.ally:
         member = actor.ground.owner.inv.store.clan_member(actor.ground.owner.char_id)
         if member is not None:
             viewer.send('fellow', id=actor.pid, reg=int(member['clan_id']), soc=Str(member['clan_name']))
@@ -38,12 +42,13 @@ def local_equipment(viewer, actor, params):
 
 class LocalOpponent:
     """A disposable native player; only the local cheat command creates one."""
-    def __init__(self, owner, ally=False, index=0):
+    def __init__(self, owner, ally=False, index=0, *, controller=None):
         from training.avatar import clone_class
         from training.runtime import PLAYER_IDS, SERIALS
         import rooms
         self.owner = self.clone = owner
         self.ally = ally
+        self.controller, self.index = controller, index
         self.room = owner.room
         self.closed = False
         self.timer = None
@@ -59,7 +64,8 @@ class LocalOpponent:
             identities = getattr(owner.inv.store, '_local_bot_ids', None)
             if identities is None:
                 identities = owner.inv.store._local_bot_ids = {}
-            key = (owner.char_id, index) if ally else owner.char_id
+            key = (('skirmish', owner.char_id, index) if controller is not None else
+                   (owner.char_id, index) if ally else owner.char_id)
             if key not in identities:
                 if len(identities) >= 1024:
                     raise ValueError('Лимит тестовых персонажей: перезапустите локальный сервер.')
@@ -70,7 +76,8 @@ class LocalOpponent:
             aid = self.store.db.execute("INSERT INTO accounts(login, hash, created) VALUES(?, ?, ?)",
                                         ('local-bot', '', 0)).lastrowid
             self.store.db.commit()
-            name = 'Тестовый союзник %d' % (index + 1) if ally else 'Тестовый противник'
+            name = (controller.name(index) if controller is not None else
+                    'Тестовый союзник %d' % (index + 1) if ally else 'Тестовый противник')
             cid, _ = self.store.create_character(aid, name, owner.active['sex'], owner.active['res'])
             enemy = self.enemy = clone_class(type(owner))(None, 'local-test-bot')
             enemy.ground = self
@@ -105,11 +112,12 @@ class LocalOpponent:
             for viewer in tuple(self.room.players):
                 if viewer is not enemy:
                     player_info(viewer, enemy)
-            if ally:
-                owner.local_test_allies.append(self)
-            else:
-                owner.local_test_bot = self
-            self.timer = asyncio.get_running_loop().call_later(combat.AI_TICK, self.step)
+            if controller is None:
+                if ally:
+                    owner.local_test_allies.append(self)
+                else:
+                    owner.local_test_bot = self
+                self.timer = asyncio.get_running_loop().call_later(combat.AI_TICK, self.step)
         except Exception:
             self.exit()
             raise
@@ -131,6 +139,8 @@ class LocalOpponent:
         self.timer = asyncio.get_running_loop().call_later(combat.AI_TICK, self.step)
 
     def target(self):
+        if self.controller is not None:
+            return self.controller.target(self)
         if not self.ally:
             return self.clone.combat
         rc = self.room.combat
@@ -213,7 +223,11 @@ class LocalFighter(combat.Fighter):
         self.cancel_timers()
         self.end_duels()
         self.sess.room.broadcast(('lch', dict(dead=self.eid)))
-        asyncio.get_running_loop().call_soon(self.sess.ground.exit)
+        controller = getattr(self.sess.ground, 'controller', None)
+        if controller is not None:
+            controller.died(self.sess.ground)
+        else:
+            asyncio.get_running_loop().call_soon(self.sess.ground.exit)
 
 
 def modes(ground, gun, distance):

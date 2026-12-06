@@ -56,6 +56,8 @@ class DeviceGuardCases(unittest.IsolatedAsyncioTestCase):
             ("PARTIES", party.Parties(self.online)),
             ("CLANS", clans.Clans(self.store, self.online, self.gmap)),
             ("DEVICE_GUARD", self.policy),
+            # Authentication/eviction fixture; presence has its own regressions.
+            ("COMBAT_LINGER", 0),
         )]
         for item in self.patches:
             item.start()

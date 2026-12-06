@@ -147,10 +147,10 @@ WIKI_LEVELS = {
 # [12] 8907/8920); the camps' ammunition boxes at the middle of their camp's
 # band, 8-10 and 10-12, as Вади-Хальфа's are; the bum of the smelter 766
 # (m05_craft_bomj_2) inside the town's band; and the Мантикора's technician
-# and Барон Дайсон with his bodyguards at 12, as their rows ([12] 10578,
-# 10579, 10581) and the wiki («Барон Дайсон ... Уровень: 12», «Телохранитель
-# Дайсона 12 ур») give them. A level set here beats every guess, the tier's
-# and the town's included.
+# and the mansion story's original level-12 technician, baron and guards.
+# Owner 2026-12-05: this chain opens at 8 and must be viable at 9. Use guards
+# at 9 and the technician/baron at 10, avoiding the ordinary +3 damage wall.
+# A level set here beats every guess, the tier's and the town's included.
 #
 # And Донгола (the owner's «и потом сделай донголу тоже», 2026-10-13, the
 # town's band 12-16): the two treasurers of the ДСР's and the Peacekeepers'
@@ -193,9 +193,9 @@ DESIGNED_LEVELS = {
     "st_box_ammo": 9,
     "zd_box_ammo": 11,
     "m05_craft_bomj_2": 9,
-    "Abri_Manticore_Tech": 12,
-    "Abri_Dayson": 12,
-    "Abri_Dyson_Guard": 12,
+    "Abri_Manticore_Tech": 11,
+    "Abri_Dayson": 11,
+    "Abri_Dyson_Guard": 10,
     "jm_Kaznachei": 14,
     "pc_Kaznachei": 16,
     "jm_WilliamBlade": 14,

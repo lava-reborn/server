@@ -39,6 +39,8 @@ os.environ["LAVA_DB"] = DB
 # time. The suite's own server gets the one start, as run_suite asks of a
 # suite that needs a switch.
 os.environ["LAVA_START"] = "181"
+# Relog tests re-read saved equipment, rather than resume a retained body.
+os.environ["LAVA_COMBAT_LINGER"] = "0"
 
 sys.path.insert(0, HERE)
 import accounts  # noqa: E402

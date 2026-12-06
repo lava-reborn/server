@@ -154,6 +154,12 @@ CREATE TABLE IF NOT EXISTS char_quests_done (
 CREATE INDEX IF NOT EXISTS quests_by_char_type ON char_quests (char_id, type);
 CREATE INDEX IF NOT EXISTS quests_done_by_char_type_time
     ON char_quests_done (char_id, type, done_at, id);
+CREATE TABLE IF NOT EXISTS account_daily_quest_claims (
+    account_id INTEGER NOT NULL,
+    type       INTEGER NOT NULL,
+    day        INTEGER NOT NULL,
+    PRIMARY KEY (account_id, type)
+);
 CREATE TABLE IF NOT EXISTS mail (
     -- One row per letter, seen from two sides: the addressee's inbox and
     -- the sender's outbox are the same row under two deletion flags, so a
@@ -430,7 +436,19 @@ CREATE TABLE IF NOT EXISTS ground (
     gx         INTEGER,
     gy         INTEGER,
     cell       INTEGER NOT NULL,      -- the hex the bag lies on
-    expires_at REAL    NOT NULL       -- the epoch second it goes
+    expires_at REAL    NOT NULL,      -- the epoch second it goes
+    dropped_by INTEGER               -- death-bag highlight; never grants pickup rights
+);
+CREATE INDEX IF NOT EXISTS ground_by_place_cell ON ground (loc, cell);
+CREATE TABLE IF NOT EXISTS ground_bag_marks (
+    -- Personal PvP kill marks belong to the whole bag, not its remaining rows.
+    -- -1 represents a room without global coordinates (ground uses NULL).
+    loc INTEGER NOT NULL,
+    gx INTEGER NOT NULL,
+    gy INTEGER NOT NULL,
+    cell INTEGER NOT NULL,
+    killer_id INTEGER NOT NULL,
+    PRIMARY KEY (loc, gx, gy, cell, killer_id)
 );
 CREATE TABLE IF NOT EXISTS eden_ground (
     -- A harvested resource belongs to the finishing worker's current visit.
@@ -470,6 +488,15 @@ CREATE TABLE IF NOT EXISTS boss_kills (
     -- next kill.
     spot TEXT PRIMARY KEY,
     slot REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS event_reward_protection (
+    loc_id INTEGER PRIMARY KEY,
+    protected_until REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS holding_battles (
+    site TEXT PRIMARY KEY,
+    slot REAL NOT NULL,
+    state_json TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS clan_holdings (
     -- Who holds a capturable site now (server/holdings.py): one row a held
@@ -852,6 +879,7 @@ def migrate(db):
                           ("trophies", TROPHY_COLUMNS),
                           ("accounts", ACCOUNT_COLUMNS),
                           ("clan_holdings", [("paid_until", "REAL NOT NULL DEFAULT 0")]),
+                          ("ground", [("dropped_by", "INTEGER")]),
                           ("char_effects", [("checkpoint_at", "REAL")])):
         have = db.columns(table)
         for col, decl in wanted:
@@ -869,6 +897,8 @@ def migrate(db):
     db.commit()
     run_once(db, "trophy-drop-cooldown-2026-12-02", preserve_trophy_drop_times)
     run_once(db, "trophy-drop-pairs-2026-12-03", preserve_trophy_drop_pairs)
+    run_once(db, "death-loot-finisher-marks-2026-12-06", preserve_finisher_marks)
+    run_once(db, "death-loot-bag-marks-2026-12-06", preserve_bag_marks)
     run_once(db, "maghrib-festival-single-mauser-2026-12-05", preserve_maghrib_festival)
     run_once(db, "laborant-warehouse-cycle-2026-12-02", preserve_laborant_cycle)
     run_once(db, "heal-relink-2026-09-23", relink_heals)
@@ -1010,6 +1040,25 @@ def preserve_trophy_drop_times(db):
     db.executemany("UPDATE characters SET trophy_drop_at = ? WHERE id = ?"
                    " AND trophy_drop_at < ?",
                    [(r["last_drop"], r["victim_id"], r["last_drop"]) for r in recent])
+
+
+def preserve_finisher_marks(db):
+    """Retire former-owner highlights; old earned trophies keep their killer mark.
+
+    Ordinary legacy death rows have no reliable killer record. Do not guess
+    from another death sharing the same cell, or change any pickup reservation.
+    """
+    db.execute('UPDATE ground SET dropped_by=NULL WHERE dropped_by IS NOT NULL'
+               ' AND NOT EXISTS (SELECT 1 FROM trophies WHERE trophies.uniq=ground.uniq'
+               ' AND trophies.killer_id=ground.dropped_by AND trophies.pickup_until>0)')
+
+
+def preserve_bag_marks(db):
+    """Keep reliable existing killer marks for the bag's entire lifetime."""
+    db.execute('INSERT INTO ground_bag_marks (loc,gx,gy,cell,killer_id)'
+               ' SELECT DISTINCT loc,COALESCE(gx,-1),COALESCE(gy,-1),cell,dropped_by'
+               ' FROM ground WHERE dropped_by IS NOT NULL'
+               ' ON CONFLICT (loc,gx,gy,cell,killer_id) DO NOTHING')
 
 
 def ran(db, name):
@@ -1925,6 +1974,9 @@ class Store:
             new_id = self.db.insert(
                 "INSERT INTO accounts (login, hash, created) VALUES (?, ?, ?)",
                 (login, cred, int(time.time())), returning="id")
+            # SQLite may reuse a deleted account's id; its quota is not
+            # inherited by a newly registered account under that number.
+            self.db.execute('DELETE FROM account_daily_quest_claims WHERE account_id = ?', (new_id,))
             self.db.commit()
             return new_id, None
         except storage.IntegrityError:
@@ -2452,29 +2504,66 @@ class Store:
                                 % due, (owner, now)).rowcount
             self.db.execute("DELETE FROM ground WHERE expires_at <= ? OR uniq NOT IN"
                             " (SELECT uniq FROM items WHERE char_id = ?)", (now, owner))
+            self.db.execute("DELETE FROM ground_bag_marks WHERE NOT EXISTS"
+                            " (SELECT 1 FROM ground g WHERE g.loc=ground_bag_marks.loc"
+                            " AND COALESCE(g.gx,-1)=ground_bag_marks.gx"
+                            " AND COALESCE(g.gy,-1)=ground_bag_marks.gy"
+                            " AND g.cell=ground_bag_marks.cell)")
         return max(0, n or 0)
 
     # --- the ground (the ground table, combat.RoomCombat.loot) -------------------
-    GROUND_COLUMNS = ("uniq", "loc", "gx", "gy", "cell", "expires_at")
+    GROUND_COLUMNS = ("uniq", "loc", "gx", "gy", "cell", "expires_at", "dropped_by")
 
-    def lay_down(self, things, place, cell):
+    @staticmethod
+    def bag_key(place, cell):
+        loc, gx, gy = place
+        return (int(loc), -1 if gx is None else int(gx),
+                -1 if gy is None else int(gy), int(cell))
+
+    def bag_killers(self, place, cell):
+        return {r['killer_id'] for r in self.db.execute(
+            'SELECT killer_id FROM ground_bag_marks WHERE loc=? AND gx=? AND gy=? AND cell=?',
+            self.bag_key(place, cell)).fetchall()}
+
+    def clear_bag_marks(self, place, cell):
+        self.db.execute('DELETE FROM ground_bag_marks WHERE loc=? AND gx=? AND gy=? AND cell=?',
+                        self.bag_key(place, cell))
+        self.db.commit()
+
+    def lay_down(self, things, place, cell, *, dropped_by=None):
         """Write down where things put on the ground lie and until when:
         things is {uniq: the epoch second it goes}, place the room's (loc,
         gx, gy) -- gx and gy None for a place that is one room -- and cell
-        the hex of the bag. A thing written down already is written over."""
+        the hex of the bag. A thing written down already is written over.
+        dropped_by is the visual marker's character: the player who killed
+        the former owner, including a freshly earned PvP trophy. It
+        grants no pickup rights; trophy reservations are stored separately."""
         loc, gx, gy = place
-        self.db.replace("ground", self.GROUND_COLUMNS,
-                        [(int(u), int(loc), None if gx is None else int(gx),
-                          None if gy is None else int(gy), int(cell), float(t))
-                         for u, t in things.items()], conflict=("uniq",))
-        self.db.commit()
+        if not things:
+            return
+        key = self.bag_key(place, cell)
+        with storage.atomic(self.db):
+            # A fully collected bag may have vanished just before a crash.
+            # A new pile at that hex must not inherit its former kill marks.
+            exists = self.db.execute('SELECT 1 FROM ground WHERE loc=? AND COALESCE(gx,-1)=?'
+                                     ' AND COALESCE(gy,-1)=? AND cell=? LIMIT 1', key).fetchone()
+            if not exists:
+                self.clear_bag_marks(place, cell)
+            self.db.replace("ground", self.GROUND_COLUMNS,
+                            [(int(u), int(loc), None if gx is None else int(gx),
+                              None if gy is None else int(gy), int(cell), float(t), dropped_by)
+                             for u, t in things.items()], conflict=("uniq",))
+            if dropped_by:
+                self.db.execute('INSERT INTO ground_bag_marks (loc,gx,gy,cell,killer_id)'
+                                ' VALUES (?,?,?,?,?) ON CONFLICT (loc,gx,gy,cell,killer_id)'
+                                ' DO NOTHING', (*key, int(dropped_by)))
 
     def on_ground(self, loot_owner):
         """The ground rows of every thing lying out, by serial: what the game
         server puts back into the rooms as it starts (combat.restore_ground),
         after clear_ground has taken away what has nowhere to lie."""
         return [dict(r) for r in self.db.execute(
-            "SELECT g.uniq, g.loc, g.gx, g.gy, g.cell, g.expires_at FROM ground g"
+            "SELECT g.uniq, g.loc, g.gx, g.gy, g.cell, g.expires_at, g.dropped_by FROM ground g"
             " JOIN items i ON i.uniq = g.uniq WHERE i.char_id = ? ORDER BY g.uniq",
             (int(loot_owner),)).fetchall()]
 
@@ -2525,6 +2614,46 @@ class Store:
         a boss: a boss written down already is written over."""
         self.db.replace("boss_kills", ("spot", "slot"), [(str(spot), float(slot))],
                         conflict=("spot",))
+        self.db.commit()
+
+    def event_reward_deadline(self, loc_id):
+        cache = getattr(self, '_event_reward_deadlines', None)
+        if cache is None:
+            cache = self._event_reward_deadlines = {}
+        loc_id = int(loc_id)
+        transactional = bool(getattr(self.db, '_atomic_depth', 0))
+        if transactional or loc_id not in cache:
+            row = self.db.execute('SELECT protected_until FROM event_reward_protection WHERE loc_id = ?',
+                                  (loc_id,)).fetchone()
+            deadline = float(row['protected_until']) if row is not None else 0
+            if transactional:
+                return deadline
+            cache[loc_id] = deadline
+        return cache[loc_id]
+
+    def protect_event_rewards(self, loc_id, until):
+        loc_id, until = int(loc_id), float(until)
+        self.db.execute(
+            'INSERT INTO event_reward_protection (loc_id, protected_until) VALUES (?, ?)'
+            ' ON CONFLICT (loc_id) DO UPDATE SET protected_until = CASE'
+            ' WHEN excluded.protected_until > event_reward_protection.protected_until'
+            ' THEN excluded.protected_until ELSE event_reward_protection.protected_until END',
+            (loc_id, until))
+        self.db.commit()
+        self._event_reward_deadlines = getattr(self, '_event_reward_deadlines', {})
+        # A caller's atomic loot transaction may still roll back. Never
+        # publish its uncommitted deadline into the process read cache.
+        self._event_reward_deadlines.pop(loc_id, None)
+
+    def holding_battle(self, site):
+        row = self.db.execute('SELECT slot, state_json FROM holding_battles WHERE site = ?',
+                              (str(site),)).fetchone()
+        return (float(row['slot']), json.loads(row['state_json'])) if row is not None else None
+
+    def save_holding_battle(self, site, slot, state):
+        self.db.replace('holding_battles', ('site', 'slot', 'state_json'),
+                        [(str(site), float(slot), json.dumps(state, separators=(',', ':')))],
+                        conflict=('site',))
         self.db.commit()
 
     def boss_kills(self, spots):
@@ -2970,6 +3099,34 @@ class Store:
             " WHERE c.account_id = ? AND d.done_at >= ? AND d.type IN (%s)"
             % ", ".join("?" * len(types)),
             (int(account_id), int(since), *types)).fetchone()["c"]
+
+    def account_daily_quest_claimed(self, char_id, quest_type, day):
+        """Live account quota, including hand-ins made before this policy."""
+        return self.db.execute(
+            "SELECT c.account_id FROM characters c WHERE c.id = ? AND ("
+            " EXISTS (SELECT 1 FROM account_daily_quest_claims a"
+            " WHERE a.account_id = c.account_id AND a.type = ? AND a.day >= ?)"
+            " OR EXISTS (SELECT 1 FROM char_quests_done d JOIN characters peer ON peer.id = d.char_id"
+            " WHERE peer.account_id = c.account_id AND d.type = ? AND d.done_at >= ?))",
+            (int(char_id), int(quest_type), int(day), int(quest_type), int(day))).fetchone() is not None
+
+    def claim_account_daily_quest(self, char_id, quest_type, day):
+        """Reserve inside the reward transaction; one winner across characters.
+
+        The unique key arbitrates concurrent hand-ins without a read/write gap.
+        Keeping the last day bounds storage and preserves the quota when a
+        character is deleted. Rolling back a failed reward releases it too.
+        """
+        hit = self.db.execute(
+            "INSERT INTO account_daily_quest_claims (account_id, type, day)"
+            " SELECT c.account_id, ?, ? FROM characters c WHERE c.id = ?"
+            " AND NOT EXISTS (SELECT 1 FROM char_quests_done d"
+            " JOIN characters peer ON peer.id = d.char_id"
+            " WHERE peer.account_id = c.account_id AND d.type = ? AND d.done_at >= ?)"
+            " ON CONFLICT (account_id, type) DO UPDATE SET day = EXCLUDED.day"
+            " WHERE account_daily_quest_claims.day < EXCLUDED.day",
+            (int(quest_type), int(day), int(char_id), int(quest_type), int(day))).rowcount
+        return hit == 1
 
     # --- mail ------------------------------------------------------------
     # Rows are returned as dicts, like items: mail.py reads and rewrites

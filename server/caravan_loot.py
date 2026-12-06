@@ -1,12 +1,12 @@
 """Narrow native caravan loot helpers; the caller owns rolls and release gates.
 
 Source: native mobs.xml kv_* family, texts.xml caravan captions and the saved
-wiki article Верблюжья шкура. The owner chose one hide per camel and a 20%
+wiki article Верблюжья шкура. The owner chose one hide per camel and a 5%
 base broken-firearm slot. These helpers create no encounters or quests.
 """
 from functools import lru_cache
 
-BROKEN_WEAPON_CHANCE = .20
+BROKEN_WEAPON_CHANCE = .05
 
 CAMEL_HIDE = 4964
 CAMEL_CARGO = {1949: 4881, 1950: 4882, 1951: 4883, 1952: 4884}

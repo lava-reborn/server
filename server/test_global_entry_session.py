@@ -405,6 +405,25 @@ class GlobalEntrySessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.s.closed)
         self.assertEqual(self.s.pos, original)
 
+    async def test_patrol_load_cannot_publish_an_unsafe_stale_position(self):
+        import patrol_geometry
+        self.s.loc = world.location(123)
+        self.s.on_map = False
+        self.s.gx, self.s.gy = world.cell_of(123)
+        destination = self.manager.get(123)
+        destination.patrol_interceptions = {self.s.char_id}
+        geometry = patrol_geometry.area(self.s.loc)
+        self.s.pos = min(geometry.connected - geometry.open_cells)
+        original = self.s.pos
+        self.s.enter_location()
+        self.s.writer.frames.clear()
+        self.s.handle('lenter', {'accept': 1})
+        self.assertFalse(self.s.closed)
+        self.assertNotEqual(self.s.pos, original)
+        self.assertIn(self.s.pos, geometry.open_cells)
+        self.assertEqual([p['pos'] for cmd,p in self.s.writer.frames if cmd=='lenter'], [self.s.pos])
+        self.assertTrue(all(npc.cell != self.s.pos for npc in destination.npcs.values()))
+
     async def test_reconnect_from_map_uses_floor_and_preserves_fraction_through_loading(self):
         self.on_map(.95, .95)
         self.s.save_place()

@@ -64,19 +64,21 @@ class WarehouseDailyReset(unittest.TestCase):
                          here=True, alive=True, level=self.site.min_level),
                     dict(char=-42, clan=self.clan, clan_name='Holder', harm=1,
                          here=True, alive=True, level=self.site.min_level)]
-        snap = dict(site=self.site.key, at=at, slot=at if slot is None else slot,
+        snap = dict(site=self.site.key, at=at, slot=holdings.warehouse_reset_at(at) if slot is None else slot,
                     pool=100, fighters=fighters, killer=self.cid,
-                    killer_clan=self.clan, killer_actor=self.cid)
-        return NS(store=self.store, room=NS(players=[], npcs={})), NS(capture=snap)
+                    killer_clan=self.clan, killer_actor=self.cid,
+                    contributions=[dict(row, order=i+1) for i, row in enumerate(fighters)])
+        return (NS(store=self.store, room=NS(players=[], npcs={}),
+                   boss_spot=lambda mob: 'daily-reset-'+self.site.key),
+                NS(capture=snap, hp=0, sp=0))
 
     def test_city_box_windows_gate_both_offer_and_late_hand_in(self):
         # A quest taken at 19:14 cannot be handed in after the city's cutoff.
         for site in self.sites:
-            short = site.key.startswith(('wh_dn_', 'wh_ah_'))
             for hour, minute, second, opened in (
                     (18, 59, 59, False), (19, 0, 0, True),
-                    (19, 14, 59, True), (19, 15, 0, not short),
-                    (19, 59, 59, not short), (20, 0, 0, False)):
+                    (19, 14, 59, True), (19, 15, 0, False),
+                    (19, 59, 59, False), (20, 0, 0, False)):
                 self.now = datetime(2026, 11, 26, hour, minute, second,
                                     tzinfo=bosses.ZONE).timestamp()
                 for quest in (site.quest, site.gold_quest):
@@ -155,7 +157,7 @@ class WarehouseDailyReset(unittest.TestCase):
         # Same-cycle own reset/defence preserves the owner's cycle and reward quota.
         rc, mob = self.scene(START + 20)
         self.now += 10
-        self.assertEqual(holdings.settle(rc, mob), 'defend')
+        self.assertIsNone(holdings.settle(rc, mob))
         self.assertEqual(self.store.holding(self.site.key)['since'], held['since'])
         self.assertFalse(self.claim(self.now))
         # The next day's legitimate reward is available before the next reset.

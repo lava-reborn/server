@@ -187,6 +187,100 @@ class BankStacks(unittest.TestCase):
                          [(inventory.BAG,40),(inventory.BANK,10)])
         self.assertEqual([p['res'] for c,p in self.frames if c=='cmdAck'], [0,0,inventory.RES_REFUSED])
 
+    def test_reconnect_restarts_bank_tokens_without_replaying_an_old_success(self):
+        # A fresh Flash instance restarts its global counter at one, while
+        # the disconnected body's Inventory survives the reconnect window.
+        for type_id in items.GOLD_INGOTS:
+            with self.subTest(type_id=type_id):
+                row = self.make(3, type_id=type_id)
+                request = dict(obj=inventory.oid_of(row), bank_count=1,
+                               bank_expected=3, bank_request=1)
+                self.inv.bank_put(request)
+                self.assertEqual(self.store.item(row['uniq'])['count'], 2)
+                before = self.store.items_of(self.cid)
+                self.inv.close()
+                self.assertEqual(self.store.items_of(self.cid), before)
+                self.inv.bank = 1
+                request['bank_expected'] = 2
+                self.inv.bank_upd(dict(request, s_status=inventory.BANK_PUT))
+                self.assertEqual(self.store.item(row['uniq'])['count'], 1)
+                after = self.store.items_of(self.cid)
+                # Retries still apply at most once on the new connection.
+                self.inv.bank_upd(dict(request, s_status=inventory.BANK_PUT))
+                self.assertEqual(self.store.items_of(self.cid), after)
+                self.assertEqual(self.frames[-1], ('cmdAck', dict(res=inventory.RES_OK)))
+                self.inv.close()
+                self.inv.bank = 1
+
+    def test_reconnect_allows_withdrawal_with_reused_token_and_different_signature(self):
+        row = self.make(3, type_id=4796)
+        request = dict(obj=inventory.oid_of(row), bank_count=3,
+                       bank_expected=3, bank_request=1)
+        self.inv.bank_put(request)
+        self.inv.close()
+        self.inv.bank = 1
+        self.inv.bank_upd(dict(request, s_status=inventory.BANK_GET))
+        self.assertEqual([(r['slot'], r['count']) for r in self.store.items_of(self.cid)],
+                         [(inventory.BAG, 3)])
+        self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'], [0, 0])
+
+    def test_reconnect_does_not_mistake_a_new_put_for_an_old_identical_success(self):
+        row = self.make(3, type_id=4797)
+        request = dict(obj=inventory.oid_of(row), bank_count=3,
+                       bank_expected=3, bank_request=1)
+        self.inv.bank_put(request)
+        self.inv.bank_get(dict(request, bank_request=2))
+        self.inv.close()
+        self.inv.bank = 1
+        self.inv.bank_upd(dict(request, s_status=inventory.BANK_PUT))
+        self.assertEqual([(r['slot'], r['count']) for r in self.store.items_of(self.cid)],
+                         [(inventory.BANK, 3)])
+        before = self.store.items_of(self.cid)
+        self.inv.bank_upd(dict(request, s_status=inventory.BANK_PUT))
+        self.assertEqual(self.store.items_of(self.cid), before)
+
+    def test_closing_bank_window_keeps_current_connection_replay_protection(self):
+        row = self.make(3, type_id=7620)
+        request = dict(obj=inventory.oid_of(row), bank_count=1,
+                       bank_expected=3, bank_request=1)
+        self.inv.bank_put(request)
+        self.inv.bank_upd(dict(s_status=inventory.BANK_CLOSE))
+        before = self.store.items_of(self.cid)
+        self.inv.open_bank(dict(target=1))
+        # A window reopen on the same connection must not accept a reused
+        # token with a changed quantity snapshot.
+        self.inv.bank_upd(dict(request, bank_expected=2, s_status=inventory.BANK_PUT))
+        self.assertEqual(self.store.items_of(self.cid), before)
+        self.assertEqual(self.frames[-1], ('cmdAck', dict(res=inventory.RES_REFUSED)))
+
+    def test_boss_gold_bars_put_get_merge_reopen_and_stale_counts_preserve_total(self):
+        for type_id in items.GOLD_INGOTS:
+            with self.subTest(type_id=type_id):
+                first = self.make(2, type_id=type_id)
+                second = self.make(3, type_id=type_id)
+                for token, row in enumerate((first, second), 1):
+                    self.inv.bank_upd(dict(s_status=inventory.BANK_PUT,
+                        obj=inventory.oid_of(row), bank_count=row['count'],
+                        bank_expected=row['count'], bank_request=token))
+                bank_storage.consolidate(self.store, self.cid, inventory.BANK)
+                bank = [r for r in self.store.items_of(self.cid) if r['type_id'] == type_id]
+                self.assertEqual([(r['slot'], r['count']) for r in bank], [(inventory.BANK, 5)])
+                request = dict(s_status=inventory.BANK_GET, obj=inventory.oid_of(bank[0]),
+                               bank_count=3, bank_expected=5, bank_request=3)
+                self.inv.bank_upd(request)
+                before = self.store.items_of(self.cid)
+                self.inv.bank_upd(dict(request, bank_request=4))
+                self.assertEqual(self.store.items_of(self.cid), before)
+                self.assertEqual(sum(r['count'] for r in before if r['type_id'] == type_id), 5)
+                self.assertEqual(sorted((r['slot'], r['count']) for r in before
+                                        if r['type_id'] == type_id),
+                                 [(inventory.BAG, 3), (inventory.BANK, 2)])
+                # Only this scenario's rows and request ids belong to it.
+                for row in before:
+                    self.store.delete_item(row['uniq'])
+                self.inv.close()
+                self.inv.bank = 1
+
     def assert_committed_result(self, before, result):
         after={r['uniq']:r for r in self.store.items_of(self.cid)}
         expected=[(before.get(u),after.get(u)) for u in sorted(before.keys() | after.keys())

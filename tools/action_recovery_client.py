@@ -188,6 +188,34 @@ def __bfPanelSwap():
     this.changeFlag = True
     return this.__bfPanelSwapOrig()
 
+def __bfCancelUnsentTransfer(transfer):
+    # No ACK will arrive for a locally filtered command. Remove its exact
+    # queue entry, preserving earlier requests and their FIFO callbacks.
+    i = 0
+    while i < len(this.transferStack):
+        if this.transferStack[i] == transfer:
+            this.transferStack.splice(i, 1)
+            this.__applyTransfer(False, transfer)
+            this.dispatchEvent({"type":lol.gpui.DDEvents.TRANSFER_ERROR})
+            return
+        i = i + 1
+
+def __bfTransferRequest(transfer):
+    if not this.checkTransfer(transfer):
+        _global.__bfCancelUnsentTransfer.apply(this, [transfer])
+        return
+    source = transfer["from"]
+    dest = transfer.to
+    # Native slot indices occupy the low byte, maskIndex the next byte.
+    sourceID = source.maskIndex * 256 + source.index
+    destID = dest.maskIndex * 256 + dest.index
+    oid = new(lol.data.BigUINT, new(lol.data.BigUINTCluster, transfer.item.id))
+    message = new(lol.server.mess.CSM_SSMove, sourceID, destID, oid)
+    if this.XMC.Send(message):
+        lol.server.XMLCCallStack.addCall("cmdAck", this, this.transferAck)
+        return
+    _global.__bfCancelUnsentTransfer.apply(this, [transfer])
+
 def __bfLocationKill():
     _global.__bfClearInput()
     this.__bfLocationKillOrig()
@@ -271,6 +299,7 @@ def __bfRequest{i}({args}):
         (('core','location','DisplayLocScene'),'finishMove','__bfFinishMoveOrig','__bfFinishMove'),
         (('core','location','DisplayLocScene'),'position','__bfPositionOrig','__bfPosition'),
         (('gpui','WeaponPan'),'changeWeapon','__bfPanelSwapOrig','__bfPanelSwap'),
+        (('core','player','PersEquip'),'requestTranfer','__bfTransferRequestOrig','__bfTransferRequest'),
         (('core','location','Location'),'kill','__bfLocationKillOrig','__bfLocationKill'),
     ):
         params,body=bodies[helper]

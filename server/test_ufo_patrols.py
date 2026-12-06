@@ -43,6 +43,9 @@ class Walker:
 
 class GuaranteedPatrols(unittest.TestCase):
     def setUp(self):
+        geometry = patch.object(e.patrol_geometry, 'arrival',
+            side_effect=lambda loc, side, guards, preferred=None, **kw: preferred)
+        geometry.start(); self.addCleanup(geometry.stop)
         self.loop=Loop(); self.manager=e.Encounters(NS())
         self.s=Walker(); self.cell=(5990,1750)
         self.record={'id':world.pack(*self.cell),'spawns':[(1300,98)]}

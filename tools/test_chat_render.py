@@ -1,0 +1,63 @@
+"""Execute emitted chat rendering bytecode; no Flash process."""
+from pathlib import Path
+import sys
+import unittest
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'server'))
+from avm_test import Arr, Function
+from testkit import run_cases
+from chat_render import patches
+import widescreen as w
+
+
+class Message(str):
+    def substr(self, start, count=None):
+        return self[start:] if count is None else self[start:start+count]
+
+
+class Output(dict):
+    def __init__(self):
+        super().__init__(scroll=0)
+        self.writes = 0
+
+    def __setitem__(self, key, value):
+        if key == 'htmlText':
+            self.writes += 1
+        return super().__setitem__(key, value)
+
+
+class ChatRender(unittest.TestCase):
+    def render(self, rows, limit=100):
+        settings = dict(NUMBER_OF_MESSAGE=1, SHOW_TIME_IN_CHAT=2,
+                        getSetting=lambda key: limit if key == 1 else True)
+        env = dict(lol=dict(gpui=dict(UserSettings=settings), core=dict(Chat=dict(
+            CHAT_TRADE_CHANNEL=3, CHAT_HELP_CHANNEL=4, CHAT_WORLD_CHANNEL=5, CHAT_PRIVATE_CHANNEL=-1))))
+        _path, _method, _keep, args, body = patches(w.Asm, w.UNDEF)['wraps'][0]
+        output = Output()
+        ui = dict(chatOutput=output, master=dict(playerRegister=dict(gamer=dict(playerInfo=dict(name='Me'))),
+                                                gamer=dict(playerInfo=dict(name='Me'))), getName=lambda peer: 'Peer')
+        Function(args, body.assemble(), env).invoke(ui, [rows, 0])
+        return output
+
+    def test_one_layout_for_many_messages_and_native_history_limit(self):
+        rows = Arr(dict(mess=Message('hello'), name='Other', fromID=1, group=0, time='12:00') for _ in range(100))
+        output = self.render(rows, 30)
+        self.assertEqual(len(rows), 30)
+        self.assertEqual(output.writes, 1)
+        self.assertEqual(output['htmlText'].count('hello'), 30)
+        self.assertEqual(output['htmlText'].count('\r'), 30)
+        self.assertEqual(output['scroll'], 1000)
+
+    def test_private_events_and_offline_links_keep_native_routing(self):
+        rows = Arr([dict(mess=Message('secret'), name='Other', fromID=1, group=-1, withID=2, time='12:00'),
+                    dict(mess=Message('movement blocked'), fromID='events', time='12:01'),
+                    dict(mess=Message('offline'), fromID='server', time='12:02')])
+        output = self.render(rows)
+        self.assertEqual(output.writes, 1)
+        self.assertIn('asfunction:selectPrivateUserNick,Peer', output['htmlText'])
+        self.assertIn('asfunction:goToMailInterface', output['htmlText'])
+        self.assertIn('12:01 movement blocked', output['htmlText'])
+        self.assertNotIn('[events]', output['htmlText'])
+
+
+if __name__ == '__main__':
+    run_cases(ChatRender)

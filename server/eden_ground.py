@@ -116,7 +116,7 @@ def refresh_rooms(manager):
                 refresh_bag(rc, bag)
 
 
-def take(fighter, bag, requested):
+def take(fighter, bag, requested, partial=False):
     """Commit ownership before the transfer ack; revalidate every local row."""
     sess, store, inv = fighter.sess, fighter.store, fighter.sess.inv
     rows = []
@@ -157,13 +157,19 @@ def take(fighter, bag, requested):
         if row['uniq'] in bag.uniqs:
             bag.uniqs.remove(row['uniq'])
         bag.until.pop(row['uniq'], None)
+        bag.dropped_by.pop(row['uniq'], None)
         getattr(bag, '_eden_rows', {}).pop(row['uniq'], None)
-    fighter.ack(inventory.RES_OK)
-    for row in fighter.ran_out:
-        inv.push_status(row, 0)
-    fighter.ran_out = []
-    if not bag.uniqs:
-        fighter.rc.close_bag(bag.cell)
+    try:
+        inventory.pickup_ack(fighter, rows, partial)
+        for row in fighter.ran_out:
+            inv.push_status(row, 0)
+        fighter.ran_out = []
+    finally:
+        # Ownership is committed: a failed reply must not retain an empty pile.
+        if not bag.uniqs:
+            fighter.rc.close_bag(bag.cell)
+        else:
+            fighter.rc.mark_bag(bag)
 
 
 def withdraw_owned_ground(store, char_id):

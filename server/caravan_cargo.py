@@ -1,4 +1,4 @@
-"""Original cargo identities/pools, with owner-approved opening fees.
+"""Cargo identities, owner-approved vitals and opening fees.
 
 Source: objects.xml camel_case_8/12/16/18, mobs.xml kv_Camel_lvl8/12/16/18,
 and the four saved wiki articles «Открыть тюк …». Health pools are the
@@ -12,8 +12,8 @@ CHIEF_LEVELS = {1929: 10, 1934: 14, 1939: 18, 1944: 20}
 PACKS = frozenset((4881, 4882, 4883, 4884))
 CAMEL_CARGO = {1949: 4881, 1950: 4882, 1951: 4883, 1952: 4884}
 # Exact native cargo camels only; quest mounts and other animals are untouched.
-CAMEL_VITALS = {1949: (3000, 1500), 1950: (6000, 3000),
-                1951: (12000, 6000), 1952: (18000, 9000)}
+CAMEL_VITALS = {1949: (3000, 350), 1950: (6000, 700),
+                1951: (12000, 1000), 1952: (18000, 1500)}
 # Three ordinary kills at the same mob level, not three animal-role rewards.
 KILL_XP_MULTIPLIER = 3
 BONUS_XP_TYPES = frozenset(CAMEL_VITALS) | frozenset(CHIEF_LEVELS)

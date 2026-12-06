@@ -18,8 +18,8 @@ and a new key takes the next type of its family's blocks, FAMILIES).
 
 The families, each a repeatable service (quests.py: service -- neither
 counted nor refused by the daily limit, no place in the server's journal),
-open to the city's band (level = its low end, max_level = its high end: the
-plan's «видны только в своём поясе»). Weapon blueprint application and decoding
+Salvage and assembly use a city minimum with no upper player-level cap:
+Halfa 0, Abri 8, Dongola 9, Abu-Hamed 16. Weapon blueprint application and decoding
 (upgrade, knife and decode) remains open through player level 20 in halfa,
 abri, dongola and abu_hamed. Player thresholds are 0, 6, 9 and 17
 respectively; recipe bands remain unchanged. The band
@@ -495,7 +495,10 @@ def service(city, row):
     """The keys every craft row has."""
     lo, hi = city["band"]
     recipe = row['craft']
-    if recipe['family'] in ('upgrade', 'knife', 'decode'):
+    if recipe['family'] in ('salvage', 'assembly'):
+        lo = 16 if city['name'] == 'abu_hamed' else lo
+        hi = None
+    elif recipe['family'] in ('upgrade', 'knife', 'decode'):
         import inventory
         required = (recipe['level'] if recipe['family'] == 'decode'
                     else inventory.item_level(recipe['mod']))
@@ -794,7 +797,6 @@ def salvage_rows(city, texts, parts, placed):
         # A veteran may carry low-level caravan salvage. Keep the weapon's
         # native class/level bands, not the former city's character cap.
         # The original start explicitly requires learned Recycling for XP.
-        out[-1]["level"] = 0
         out[-1].pop("max_level", None)
         out[-1]["requires_spec"] = ["recycling"]
     return out

@@ -523,7 +523,7 @@ env = dict(os.environ, LAVA_PORT=str(PORT), LAVA_HOST="127.0.0.1", LAVA_DB=DB,
            # aims of 0.7 s; with aims twenty times quicker the bar runs dry
            # between beats, so one beat has to fill it whole, and shoot()
            # waits out a refusal for want of AP (res=11) as a player would.
-           LAVA_AP_REGEN="1000")
+           LAVA_AP_REGEN="1000", LAVA_COMBAT_LINGER="0")
 LOG = os.path.join(os.path.dirname(DB), "server.log")
 srv = subprocess.Popen([sys.executable, "server.py"], cwd=HERE, env=env,
                        stdout=open(LOG, "w"), stderr=subprocess.STDOUT, text=True)
@@ -1248,7 +1248,7 @@ try:
     # --- a scholar: the base's exams ----------------------------------------------------------
     c = login("scholar", "Scholar")
     logout(c)
-    reshape("Scholar", spec=quests.SPEC_KEYS["pistols"])
+    reshape("Scholar", skill=1, spec=quests.SPEC_KEYS["pistols"])
     c = login("scholar", "Scholar", first_time=False)
     SCHOLAR = cid_of("Scholar")
     here = inhabitants(goto(c, BASE))

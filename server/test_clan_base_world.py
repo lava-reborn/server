@@ -366,6 +366,22 @@ class ClanBaseWorldTests(unittest.TestCase):
                     self.assertTrue(any(c in accessible for c in
                                         progression.hex_neighbours(cell, loc.width, loc.height)))
 
+    def test_three_lifts_arrive_at_the_corresponding_lift_in_both_directions(self):
+        for source, qid, target, cell in ROUTES:
+            loc, dest = world.location(source), world.location(target)
+            pairs = travel.quest_way(loc, qid)['arrival_pairs']
+            arrivals = set()
+            for pair in pairs:
+                x, y = pair['from'][0]
+                result = travel.plan_quest_way(loc, qid, *cell, source_cell=y * loc.width + x)
+                arrivals.add(result.pos)
+                self.assertNotIn(result.pos, dest.obstacles)
+                nearest = min(pairs, key=lambda p: min(
+                    (result.pos % dest.width - cx) ** 2 + (result.pos // dest.width - cy) ** 2
+                    for cx, cy in p['to']))
+                self.assertIs(nearest, pair)
+            self.assertEqual(len(arrivals), 3)
+
     def test_native_resource_ids_and_client_manifest_are_valid(self):
         pinned = {}
         for line in (ROOT / 'client' / 'base.txt').read_text(encoding='utf-8').splitlines():
@@ -403,7 +419,7 @@ class ClanBaseWorldTests(unittest.TestCase):
         expected = {(x, y, new) for x, y, _was, new in edits if new is not None}
         for x, y, text in expected:
             self.assertIn('3 живых соклановца ' +
-                          ({BASES[1442]: '12+', BASES[1444]: '8–12'}.get((x, y), '16+')), text)
+                          ({BASES[1442]: '12–20', BASES[1444]: '8–12'}.get((x, y), '16–20')), text)
             self.assertNotIn('Каждый ранит хозяина', text)
             self.assertNotIn('клан добившего', text)
             self.assertEqual(len(text.split('<br>')), 4)

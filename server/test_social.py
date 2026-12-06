@@ -55,6 +55,8 @@ env = dict(os.environ, LAVA_PORT=str(PORT), LAVA_HOST="127.0.0.1", LAVA_DB=DB, L
 # server; this suite reads them as the server's reasons, so it asks for
 # them by name.
 env["LAVA_SERVER_CHAT"] = "1"
+# Roster departure/arrival is immediate in this fixture, not a lingering body.
+env["LAVA_COMBAT_LINGER"] = "0"
 srv = subprocess.Popen([sys.executable, "server.py"], cwd=HERE, env=env,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 

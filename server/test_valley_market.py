@@ -786,6 +786,10 @@ def history_back(cid, types, seconds=86400):
     st.db.execute("UPDATE char_quests_done SET done_at = done_at - ? WHERE char_id = ?"
                   " AND type IN (%s)" % ", ".join("?" * len(types)),
                   (seconds, cid, *types))
+    st.db.execute("UPDATE account_daily_quest_claims SET day = day - ?"
+                  " WHERE account_id = (SELECT account_id FROM characters WHERE id = ?)"
+                  " AND type IN (%s)" % ", ".join("?" * len(types)),
+                  (seconds, cid, *types))
     st.db.commit()
     st.close()
 

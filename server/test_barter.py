@@ -194,6 +194,7 @@ env = dict(os.environ, LAVA_PORT=str(PORT), LAVA_HOST="127.0.0.1", LAVA_DB=DB,
 # server; this suite reads them as the server's reasons, so it asks for
 # them by name.
 env["LAVA_SERVER_CHAT"] = "1"
+env["LAVA_COMBAT_LINGER"] = "0"  # Offline fixture rows are reloaded before the death case.
 srv = subprocess.Popen([sys.executable, "server.py"], cwd=HERE, env=env,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 # Drain the log as it comes: a full pipe stops the server mid-reply.

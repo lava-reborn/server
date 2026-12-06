@@ -804,6 +804,11 @@ class Quest:
         return bool(self.cost_afro or self.cost_gold)
 
     @property
+    def account_daily_gold(self):
+        """Daily G rewards share one hand-in across an account's characters."""
+        return bool(self.repeatable and self.per_day and self.rew_gold > 0)
+
+    @property
     def fee_at_take(self):
         """Whether the fee is paid when the quest is taken, not at the
         hand-in: a kill quest's (the docstring's cost_afro)."""
@@ -877,6 +882,15 @@ class Quest:
             return True
         return all(done(t) for t in self.need_all) and \
             (not self.need_any or any(done(t) for t in self.need_any))
+
+    def training_skill_ready(self, character):
+        """An old learned spec or a saved exam cannot bypass its skill gate.
+
+        Afro exams award parent-skill XP, but still name requires_spec.
+        Gold exams award spec XP; both use the same parent-skill threshold.
+        """
+        return all(character.spec_skill_ready(i) for i in
+                   set(self.requires_spec) | {i for i, _xp in self.rew_spec_xp})
 
     def excluded_by(self, touched):
         """Whether the other branch keeps this quest back (excludes);
@@ -1361,6 +1375,13 @@ def served(q, k, line):
         if note not in line:
             line += note
     line = per_day_start(line, q.per_day)
+    if q.account_daily_gold:
+        note = 'Задание можно выполнить один раз в сутки на аккаунт.'
+        line, replaced = re.subn(
+            r'(?:данное\s+)?задание можно выполнять не чаще \d+ раза? в сутки\.?',
+            note, line, flags=re.IGNORECASE)
+        if not replaced and note not in line:
+            line += '<Br><Br><b>Примечание:</b> ' + note
     if q.complete_skills:
         labels = ("Ближний бой", "Стрельба", "Медицина", "Промышленность")
         goals = "; ".join("%s: %d-й уровень" % (labels[i], level)

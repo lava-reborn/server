@@ -1,7 +1,7 @@
 """Codec tests derived from lol.server.SCDataParser semantics."""
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from protocol import (decode, encode, frame, FrameReader, Str, Hex,
+from protocol import (decode, encode, frame, FrameReader, FrameTooLarge, Str, Hex,
                       BigUInt, Repeated, every, escape, unescape)
 
 from testkit import check, fails  # noqa: E402
@@ -59,6 +59,35 @@ check("hello after non-NUL policy", fr.feed(b"hello;\0"), [b"hello;"])
 fr = FrameReader()
 check("default framing keeps policy until NUL", fr.feed(probe), [])
 check("default framing unchanged", fr.feed(b"\0"), [probe])
+
+# --- receive limits apply to one frame, including an unfinished frame ---
+def oversized(reader, chunks):
+    try:
+        for chunk in chunks:
+            reader.feed(chunk)
+    except FrameTooLarge:
+        return True
+    return False
+
+
+fr = FrameReader(max_frame_bytes=8)
+check("frame at exact byte limit", fr.feed(b"12345678\0"), [b"12345678"])
+check("many valid frames may exceed limit together",
+      fr.feed(b"hello;\0" * 20), [b"hello;"] * 20)
+check("oversized complete frame refused",
+      oversized(fr, [b"123456789\0"]), True)
+check("oversized buffer released before reuse", fr.feed(b"ok;\0"), [b"ok;"])
+fr = FrameReader(max_frame_bytes=8)
+check("fragmented unfinished frame at limit", fr.feed(b"1234") + fr.feed(b"5678"), [])
+check("unfinished frame refused before NUL", oversized(fr, [b"9"]), True)
+check("unfinished oversized buffer released", fr.feed(b"ok;\0"), [b"ok;"])
+fr = FrameReader(policy=True, max_frame_bytes=32)
+check("policy and command limit coexist", fr.feed(probe[:10]), [])
+check("fragmented policy still followed by command",
+      fr.feed(probe[10:] + b"\0hello;\0"), [probe, b"hello;"])
+check("unbounded client reader still accepts bulk snapshots",
+      [len(part) for part in FrameReader().feed(b"x" * (256 * 1024 + 1) + b"\0")],
+      [256 * 1024 + 1])
 
 # --- cyrillic / cp1251 ---
 f = frame("userMsg", entry=Str("Привет"))

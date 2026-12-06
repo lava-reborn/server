@@ -247,6 +247,8 @@ env = dict(os.environ, LAVA_PORT=str(PORT_NO), LAVA_HOST="127.0.0.1", LAVA_DB=DB
            LAVA_START_AFRO="0", LAVA_AP_REGEN="50", LAVA_RESPAWN="600", LAVA_SEED="12",
            LAVA_LEAVE_COMBAT="2", LAVA_POLICY_PORT="0", LAVA_ENCOUNTER_CHANCE="0",
            LAVA_BOSS_CLOCK="2026-10-12T18:00:05")
+# Fixture edits its logged-out character; presence is covered separately.
+env["LAVA_COMBAT_LINGER"] = "0"
 LOG = os.path.join(os.path.dirname(DB), "server.log")
 srv = subprocess.Popen([sys.executable, "server.py"], cwd=HERE, env=env,
                        stdout=open(LOG, "w"), stderr=subprocess.STDOUT, text=True)

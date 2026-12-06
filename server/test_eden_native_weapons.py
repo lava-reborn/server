@@ -260,9 +260,11 @@ class EdenNativeWeaponTests(unittest.IsolatedAsyncioTestCase):
         original = storage.atomic
         @contextlib.contextmanager
         def lost_reply(db):
+            outermost = not getattr(db, '_atomic_depth', 0)
             with original(db):
                 yield db
-            raise storage.CommitError('committed but confirmation lost')
+            if outermost:
+                raise storage.CommitError('committed but confirmation lost')
         def close(force=False):
             self.assertTrue(force)
             self.s.closed = True

@@ -1648,7 +1648,7 @@
   "1412": {
    "body": "man",
    "hex_ms": 200,
-   "level": 12,
+   "level": 11,
    "level_source": "designed",
    "name": "Abri_Manticore_Tech",
    "resource": "a5-Machinegunner",
@@ -1660,7 +1660,7 @@
   "1413": {
    "body": "man",
    "hex_ms": 200,
-   "level": 12,
+   "level": 11,
    "level_source": "designed",
    "name": "Abri_Dayson",
    "resource": "a2-Sergant",
@@ -1672,7 +1672,7 @@
   "1414": {
    "body": "man",
    "hex_ms": 200,
-   "level": 12,
+   "level": 10,
    "level_source": "designed",
    "name": "Abri_Dyson_Guard",
    "resource": "m2",

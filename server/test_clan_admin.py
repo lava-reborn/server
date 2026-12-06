@@ -35,6 +35,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 DB = os.path.join(tempfile.mkdtemp(), "clan_admin.db")
 os.environ["LAVA_DB"] = DB
+# This fixture reloads edited offline rows; presence has its own suite.
+os.environ["LAVA_COMBAT_LINGER"] = "0"
 os.environ.setdefault("LAVA_GX", "6268")
 os.environ.setdefault("LAVA_GY", "1819")
 os.environ["LAVA_CLAN_DEAF_CHECK"] = "0"

@@ -300,8 +300,8 @@ def pull(si, mode, ammo):
 # hit_cap bounds the ordinary player's accuracy through that same scatter;
 # the range's original rules and NPC attacks retain the default of 1.
 Weapon = namedtuple("Weapon", "num_shots dmin dmax opt_lo opt_hi max_range "
-                              "piercing cone crit skill spec through at_players sdmin sdmax hit_cap hp_multiplier sp_multiplier base_crit accuracy_curve accuracy_floor",
-                    defaults=(False, True, 0, 0, 1.0, 1.0, 1.0, None, None, None))
+                              "piercing cone crit skill spec through at_players sdmin sdmax hit_cap hp_multiplier sp_multiplier base_crit accuracy_curve accuracy_floor player_hit_multiplier",
+                    defaults=(False, True, 0, 0, 1.0, 1.0, 1.0, None, None, None, 1.0))
 
 
 def prepare_ammunition(weapon, ammo):
@@ -313,35 +313,35 @@ def prepare_ammunition(weapon, ammo):
     return prepared, dict(ammo, dam_mod=1, st_mod=1)
 
 
-def ammunition_damage(weapon, hp, sp, stamina_left, *, stamina_first=False):
-    """Apply bonuses once, then route ordinary projectiles through stamina.
+def ammunition_damage(weapon, hp, sp, stamina_left, *, overflow_to_health=False):
+    """Apply bonuses once without discarding the armour's HP/SP split.
 
     Keep the raw split available to policies and legacy callers. Native
-    ranged resolution requests stamina-first routing before its HP guard;
-    unspent damage, including ammunition bonuses, overflows into health.
-    Critical stamina is bounded by final_damage after that guard instead.
+    Ordinary projectiles retain penetrating HP damage; only unspent SP
+    damage, including ammunition bonuses, overflows into health.
+    Critical stamina is handled by final_damage after the HP guard instead.
     """
     hp = math.floor(hp * weapon.hp_multiplier + 1e-9)
     sp = math.floor(sp * weapon.sp_multiplier + 1e-9)
     left = max(0, stamina_left)
-    if stamina_first:
-        total = hp + sp
-        spent = min(total, left)
-        return total - spent, spent
+    if overflow_to_health:
+        return hp + max(0, sp - left), min(sp, left)
     return hp, min(left, sp)
 
 
-def final_damage(hp, sp, *, critical=False, hp_limit=None):
-    """Apply impact limits before bounding a critical hit's stamina loss.
+def final_damage(hp, sp, *, critical=False, hp_limit=None, pvp_ranged=False):
+    """Apply impact limits and the per-projectile critical stamina policy.
 
-    Ammo multipliers and an HP guard must not leave a critical hit draining
-    more stamina than its final health damage. Ordinary projectiles have
-    already spent available SP in ammunition_damage; this cap affects only
-    their overflow into HP, never their ordinary SP loss.
+    Ranged PvP critical projectiles drain health only. Other critical hits
+    retain their stamina cap after ammunition and the HP guard. Ordinary
+    projectiles have already spent available SP in ammunition_damage; this
+    cap affects only their HP component, never their ordinary SP loss.
     """
     if hp_limit is not None:
         hp = min(hp, max(0, hp_limit))
-    return hp, min(sp, hp) if critical else sp
+    if critical:
+        sp = 0 if pvp_ranged else min(sp, hp)
+    return hp, sp
 
 
 def machinegun_burst_limit(shooter, target, weapon):
@@ -349,7 +349,7 @@ def machinegun_burst_limit(shooter, target, weapon):
 
     Players three or more levels below the shooter are excluded. Once hurt
     to 90% or less the player may be finished normally. Check once per body;
-    final_damage separately bounds critical stamina after this HP limit.
+    final_damage applies the critical stamina policy after this HP limit.
     Accuracy, critical chance, ammunition and AP keep their own rules.
     """
     if not target.is_player or weapon.num_shots <= 1:
@@ -376,6 +376,12 @@ def checked_weapon(original, prepared):
         raise ValueError("Weapon preparation must return a Weapon")
     weapon_accuracy.validate(prepared.accuracy_curve)
     weapon_accuracy.validate_floor(prepared.accuracy_floor)
+    if (isinstance(prepared.player_hit_multiplier, bool)
+            or not isinstance(prepared.player_hit_multiplier, (int, float))
+            or not math.isfinite(prepared.player_hit_multiplier)
+            or not 0 < prepared.player_hit_multiplier <= 1
+            or prepared.player_hit_multiplier < 1 and prepared.accuracy_curve is None):
+        raise ValueError('Invalid prepared player accuracy multiplier')
     if (isinstance(prepared.hit_cap, bool) or not isinstance(prepared.hit_cap, (int, float))
             or not math.isfinite(prepared.hit_cap) or not 0 < prepared.hit_cap <= 1):
         raise ValueError("Invalid prepared weapon field: hit_cap")
@@ -421,6 +427,11 @@ def now():
 def roll(chance, rng=None):
     """The wiki's test: a number from 1 to 100, at or under the chance."""
     return (RNG if rng is None else rng).randint(1, 100) <= chance
+
+
+def roll_fractional(chance, rng=None):
+    """Continuous percent roll for opposed ordinary PvP ratings only."""
+    return (RNG if rng is None else rng).random() * 100 < chance
 
 
 # --- what a dead player loses -----------------------------------------------
@@ -960,6 +971,12 @@ class LootBag:
         self.until = {}
         self.expiry = None
         self.published = False
+        self.dropped_by = {}
+        self.killers = set()
+        self.marked_for = set()
+
+    def owns(self, char_id):
+        return bool(char_id and char_id in self.killers)
 
 
 INTERCEPT_PREPARE = 15.0
@@ -1217,7 +1234,13 @@ class Fighter:
         return progression.armor_class(self.character(), worn, active.bonus['armor'] if active else 0)
 
     def present(self, rc):
-        return not self.dead and not self.preparing() and self.sess in rc.room.players
+        if self.dead or self.preparing() or self.sess not in rc.room.players:
+            return False
+        import event_access
+        if event_access.configured(getattr(rc.room.loc, 'id', None)) is None:
+            return True
+        return event_access.denied(rc.store, rc.room.loc.id, self.level,
+                                   char_id=self.sess.char_id, room=rc.room) is None
 
     def preparing(self):
         grace = getattr(self, "interception", None)
@@ -1307,7 +1330,11 @@ class Fighter:
         # or not.
         cells = rc.ground_cells()
         if cells:
-            self.sess.send("ss_loot", s_status=1, hex=cells)
+            own = [c for c in cells if rc.loot[c].owns(self.sess.char_id)]
+            self.sess.send("ss_loot", s_status=1, hex=cells, own_hex=own)
+            # The snapshot already publishes marks; avoid duplicate updates.
+            for cell in own:
+                rc.loot[cell].marked_for.add(self.sess.char_id)
 
     def left(self):
         """Before Room.leave: whatever was in flight aims at nothing now,
@@ -1824,6 +1851,20 @@ class Fighter:
         """
         return battle_balance.weapon(weapon, self.character(), row, ammo)
 
+    def reject_event_action(self, rc):
+        """Deferred work cannot run between an event boundary and its next tick."""
+        import event_access
+        loc = getattr(rc.room, 'loc', None) if rc is not None else None
+        if loc is None or event_access.configured(getattr(loc, 'id', None)) is None:
+            return False
+        policy = event_access.denied(rc.store, rc.room.loc.id, self.level,
+                                     char_id=self.sess.char_id, room=rc.room)
+        if policy is None:
+            return False
+        Fighter.action_cancelled(self, stop_aim=True)
+        self.sess.leave_restricted_event(policy)
+        return True
+
     def prepare_melee(self, bounds, row):
         """Pure integer damage bounds, before accepting a swing; row=None for fists.
 
@@ -2023,6 +2064,8 @@ class Fighter:
         rc = self.rc
         if rc is None or self.dead:
             return
+        if Fighter.reject_event_action(self, rc):
+            return
         aimed_for = max(0, now() - began) if began is not None else 0
         if palm_cycle is not None and not eden_harvest.same_cycle(rc, target, palm_cycle):
             Fighter.action_cancelled(self, stop_aim=True)
@@ -2079,6 +2122,16 @@ class Fighter:
                     and not Fighter.allied(self, target))
         pool = target.hp if target is not None and not target.is_player else 0
         others = []
+        try:
+            member = holdings.contribution_member(self)
+        except Exception:
+            # Refuse before damage, ammunition or recovery is committed: a
+            # missing clan lookup must not silently erase a paid capture hit.
+            log.exception('Could not prepare warehouse contribution for %s', self.eid)
+            Fighter.action_cancelled(self, stop_aim=True)
+            self.c_ap()
+            return
+        capture = {} if member is holdings.CONTRIBUTION_UNSET else {'capture_member': member}
         params = items.params_of(row['type_id'])
         recovery_ms = Fighter.commit_animation(self, params, weapon.num_shots,
                                                aimed_for=aimed_for, mode=mode)
@@ -2111,33 +2164,48 @@ class Fighter:
             dead for _body, _h, _s, dead, _pool in others) else None)
         self.hold_stats()
         try:
-            if target is not None and not target.is_player:
-                # Health up to what the mob had, and the stamina lost to
-                # the weapon and armour (burst takes no more SP than there is):
-                # both are harm done, see award_xp.
-                self.award_xp(weapon.skill, weapon.spec, min(h, pool) + s, target)
-            for body, oh, os_, _dead, opool in others:
+            # Every damaged body must reach its ledger, even if an earlier
+            # victim's XP handler failed (including a warehouse behind it).
+            failure = None
+            outcomes = ([(target, h, s, killed, pool)] if target is not None else []) + others
+            for body, oh, os_, _dead, opool in outcomes:
                 if not body.is_player:
-                    self.award_xp(weapon.skill, weapon.spec, min(oh, opool) + os_, body)
-            # A paid shot in range engages its intended opponent even when
-            # hard cover stopped it. Objects and friendly guards do not aggro.
-            # Only actual hits refresh the native countdown in burst.
-            if pvp_shot or (shot_in_range and not target.is_player):
-                rc.after_hostile(self, target)
-            for body, _h, _s, _dead, _pool in others:
-                rc.after_hostile(self, body)
-            if killed:
-                rc.kill(target, self, blueprint_killer_level=blueprint_killer_level,
-                        killing_weapon_type=row['type_id'])
-            for body, _h, _s, dead, _pool in others:
-                if dead:
-                    # kill() lets the held rp_info go; each kill's price in
-                    # one frame of its own.
-                    self.hold_stats()
-                    rc.kill(body, self, blueprint_killer_level=blueprint_killer_level,
-                            killing_weapon_type=row['type_id'])
+                    try:
+                        self.award_xp(weapon.skill, weapon.spec, min(oh, opool) + os_, body, **capture)
+                    except Exception as exc:
+                        log.exception('Damage XP accounting failed for mob %s', body.eid)
+                        if failure is None:
+                            failure = exc
+            if failure is not None:
+                raise failure
         finally:
-            self.release_stats()
+            # Damage has already landed. An XP failure must not leave a
+            # zero-HP actor alive, holding aggro and the room at war.
+            try:
+                if pvp_shot or (shot_in_range and not target.is_player):
+                    rc.after_hostile(self, target)
+                for body, _h, _s, _dead, _pool in others:
+                    rc.after_hostile(self, body)
+                victims = ([target] if killed else []) + [
+                    body for body, _h, _s, dead, _pool in others if dead]
+                failure = None
+                for body in victims:
+                    try:
+                        if body is not target:
+                            # kill() releases held stats; group each later kill.
+                            self.hold_stats()
+                        rc.kill(body, self, blueprint_killer_level=blueprint_killer_level,
+                                killing_weapon_type=row['type_id'])
+                    except Exception as exc:
+                        # One failed reward must not leave the burst's other
+                        # lethal victims alive. Surface the failure afterwards.
+                        log.exception("Death finalization failed for burst victim %s", body.eid)
+                        if failure is None:
+                            failure = exc
+                if failure is not None:
+                    raise failure
+            finally:
+                self.release_stats()
 
     def strike_with(self, row, target, hexcell):
         """A swing: fist (5 AP, damage from strength) or the blade in hand."""
@@ -2203,6 +2271,8 @@ class Fighter:
         rc = self.rc
         if rc is None or self.dead:
             return
+        if Fighter.reject_event_action(self, rc):
+            return
         if palm_cycle is not None and not eden_harvest.same_cycle(rc, target, palm_cycle):
             Fighter.action_cancelled(self, stop_aim=True)
             self.c_ap()
@@ -2239,13 +2309,24 @@ class Fighter:
                 # Commit the finite dose before damage/notifications. A failed
                 # reply or damage handler must not leave a reusable last dose.
                 sess.inv.wear(row, 1)
-        recovery_ms = Fighter.commit_animation(self, items.params_of(row['type_id']) if uniq is not None else None)
         aim_cell = target.cell if target is not None else hexcell
         killed = False
         reach = (target is not None and target.present(rc)
                  and mobs.adjacent(self.cell, target.cell, loc))
         hit = (reach and not holdings.defender_friendly(rc, target, self)
                and roll(melee_hit_chance(ch, spec) - target.dodge_melee()))
+        capture = {}
+        if hit:
+            try:
+                member = holdings.contribution_member(self, target)
+            except Exception:
+                log.exception('Could not prepare warehouse contribution for %s', self.eid)
+                Fighter.action_cancelled(self, stop_aim=True)
+                self.c_ap()
+                return
+            if member is not holdings.CONTRIBUTION_UNSET:
+                capture['capture_member'] = member
+        recovery_ms = Fighter.commit_animation(self, items.params_of(row['type_id']) if uniq is not None else None)
         if hit:
             crit = rc.melee_critical(self, target, melee_crit(ch, spec) - target.crit_evade_melee())
             dmg = RNG.randint(dmg_range[0], dmg_range[1])
@@ -2284,7 +2365,8 @@ class Fighter:
                 # left the first half of every knife fight training nothing.
                 # melee_split never takes more stamina than there is; health
                 # is capped here.
-                self.award_xp(progression.MELEE, spec, min(h, pool) + s, target)
+                self.award_xp(progression.MELEE, spec, min(h, pool) + s, target, **capture)
+        finally:
             # A swing at anything that was never within reach provokes
             # nothing: no duel with a player, no creature turned on him. The
             # client strikes only a neighbour (Gamer.strike: isSiblings), so
@@ -2293,12 +2375,13 @@ class Fighter:
             # otherwise hold its mark there (res=39) for as long as it kept
             # throwing a fist every half minute, or pull a creature to him
             # from where it stood.
-            if reach:
-                rc.after_hostile(self, target)
-            if killed:
-                rc.kill(target, self, blueprint_killer_level=blueprint_killer_level)
-        finally:
-            self.release_stats()
+            try:
+                if reach:
+                    rc.after_hostile(self, target)
+                if killed:
+                    rc.kill(target, self, blueprint_killer_level=blueprint_killer_level)
+            finally:
+                self.release_stats()
 
     def send_medicine_cooldown(self, remaining=None):
         if remaining is None:
@@ -2395,6 +2478,8 @@ class Fighter:
 
     def heal_now(self, uniq, target, peace_damage=None, ap_cost=0):
         self.healing = None
+        if Fighter.reject_event_action(self, self.rc):
+            return
         row = self.store.item(uniq)
         if (row is None or row['char_id'] != self.sess.char_id or self.dead
                 or row['root'] != items.HEAL or row['use_count'] <= 0
@@ -2516,7 +2601,7 @@ class Fighter:
                 self.sess.push_vitals()
 
     # --- experience ---------------------------------------------------------
-    def award_xp(self, skill, spec, dealt, target):
+    def award_xp(self, skill, spec, dealt, target, *, capture_member=holdings.CONTRIBUTION_UNSET):
         """Record actual HP/SP harm; experience is paid only at the death.
 
         Each skill/spec keeps its own harm and damage-time reward, including
@@ -2530,28 +2615,38 @@ class Fighter:
         st = getattr(target, "stats", None)
         if st is None or dealt <= 0 or not getattr(target, "alive", True):
             return
-        ledger = getattr(target, "xp_ledger", None)
-        if ledger is not None:
-            owner = getattr(self.sess, "char_id", None)
-            key = owner if owner is not None else self
-            row = ledger.setdefault(key, [0.0, 0.0, skill, spec, {}, owner])
-            row[0] += dealt
-            row[2], row[3] = skill, spec
-            ch = self.character()
-            trained_spec = (spec if spec is not None and 0 <= spec < progression.SPECS
-                            and ch.spec[spec][0] >= 0 else None)
-            bucket = row[4].setdefault((skill, trained_spec), [0.0, 0.0])
-            bucket[0] += dealt
-            bucket[1] += Fighter.xp_reward(self, skill, dealt, target)
-            # Later levelling or departure must not lower the level used
-            # for loot. Keep the contributor's level at the time of the hit.
-            target.loot_level = max(getattr(target, 'loot_level', 0), self.level)
-        # The same harm on the capture ledger, by character: what a
-        # warehouse's boss is taken by (holdings.py; mobs.Mob.capture_harm).
-        harm = getattr(target, "capture_harm", None)
-        char_id = getattr(self.sess, "char_id", None)
-        if harm is not None and char_id:
-            harm[int(char_id)] = harm.get(int(char_id), 0) + dealt
+        try:
+            ledger = getattr(target, "xp_ledger", None)
+            if ledger is not None:
+                owner = getattr(self.sess, "char_id", None)
+                key = owner if owner is not None else self
+                row = ledger.setdefault(key, [0.0, 0.0, skill, spec, {}, owner])
+                row[0] += dealt
+                row[2], row[3] = skill, spec
+                ch = self.character()
+                trained_spec = (spec if spec is not None and 0 <= spec < progression.SPECS
+                                and ch.spec[spec][0] >= 0 else None)
+                bucket = row[4].setdefault((skill, trained_spec), [0.0, 0.0])
+                bucket[0] += dealt
+                bucket[1] += Fighter.xp_reward(self, skill, dealt, target)
+                # Later levelling or departure must not lower the level used
+                # for loot. Keep the contributor's level at the time of the hit.
+                target.loot_level = max(getattr(target, 'loot_level', 0), self.level)
+            # The same harm on the capture ledger, by character: what a
+            # warehouse's boss is taken by (holdings.py; mobs.Mob.capture_harm).
+            harm = getattr(target, "capture_harm", None)
+            char_id = getattr(self.sess, "char_id", None)
+            if harm is not None and char_id:
+                harm[int(char_id)] = harm.get(int(char_id), 0) + dealt
+        finally:
+            if getattr(target, 'type_id', None) in bosses.WAREHOUSE_MASTERS:
+                try:
+                    holdings.record_contribution(self, target, dealt, member=capture_member)
+                except Exception:
+                    # The complete in-memory ledger survives a failed write;
+                    # lethal settlement persists it atomically with the winner.
+                    log.exception('Warehouse contribution checkpoint failed for mob %s',
+                                  getattr(target, 'eid', target.type_id))
 
     def xp_reward(self, skill, share, target):
         """Value at the damaging action, before any fractional rounding."""
@@ -2700,7 +2795,7 @@ class Fighter:
             # PvE deaths retain their ordinary losses. A player cannot farm
             # possessions from a victim four or more levels below them.
             if killer is None or not killer.is_player or killer.level - self.level < 4:
-                self.drop_on_death()
+                self.drop_on_death(killer)
         # Nothing here to shoot at any more. think() would notice on its
         # next tick (present() is false for a corpse), but until then the
         # room stays at war over a target that cannot be hit.
@@ -2712,7 +2807,7 @@ class Fighter:
         log.info("  ..    %s died%s", self.sess.nick,
                  "" if killer is None else " to %s" % killer.eid)
 
-    def drop_on_death(self):
+    def drop_on_death(self, killer=None):
         """What the corpse leaves lying on its cell: death_losses decides,
         the owner's rules for every death.
 
@@ -2773,7 +2868,13 @@ class Fighter:
                 inv.push_di(dict(row, count=row["count"] - part))
         # die() froze the walk before announcing the corpse. Loot and the
         # PvP trophy use that authoritative death hex.
-        rc.add_to_bag(self.sess.pos, ground)
+        # The visual marker belongs only to the player who caused this death.
+        # It is independent of trophy eligibility and never grants pickup rights.
+        finisher = (getattr(getattr(killer, 'sess', None), 'char_id', None)
+                    if killer is not None and killer.is_player else None)
+        if finisher == self.sess.char_id:
+            finisher = None
+        rc.add_to_bag(self.sess.pos, ground, dropped_by=finisher)
         if off_body:
             inv.refresh_gear()
         self.sess.say(lost_line(plan))
@@ -3017,8 +3118,24 @@ class Fighter:
                 rc.add_to_bag(self.loot, [row], until)
         elif code == 3:
             rows = self.session_items()
+            now = time.time()
+            reserved = {row['uniq'] for row in rows
+                        if row['root'] == items.TROPHY
+                        and (rec := self.store.trophy(row['uniq']))
+                        and rec['killer_id'] != self.sess.char_id
+                        and rec['pickup_until'] > now}
+            if reserved:
+                # Legacy clients move the whole visible bag on a success ACK.
+                # Only a client advertising selective pickup can accept a subset.
+                if p.get('partial') != 1:
+                    self.ack(inventory.RES_REFUSED)
+                    return True
+                rows = [row for row in rows if row['uniq'] not in reserved]
             if any(eden.restricted_item(r['type_id']) for r in rows):
-                eden_ground.take(self, bag, rows)
+                if reserved:
+                    eden_ground.take(self, bag, rows, partial=True)
+                else:
+                    eden_ground.take(self, bag, rows)
                 return True
             if any(items.acquisition_blocked(r["type_id"])
                    or r["type_id"] == quests.LABORANT_PART
@@ -3031,16 +3148,22 @@ class Fighter:
                 self.ack(inventory.RES_OVERLOAD)
                 return True
             if any(row['type_id'] == prison_armbands.TYPE for row in rows):
-                prison_armbands.pickup(self, bag, rows)
+                if reserved:
+                    prison_armbands.pickup(self, bag, rows, partial=True)
+                else:
+                    prison_armbands.pickup(self, bag, rows)
                 return True
             # Expired cards may only be removed after the take-all commits;
             # on failure the unchanged window remains available for retry.
-            self.take(bag, rows, all_items=True)
+            if reserved:
+                self.take(bag, rows, all_items=True, partial=True)
+            else:
+                self.take(bag, rows, all_items=True)
         else:
             self.ack(inventory.RES_REFUSED)
         return True
 
-    def take(self, bag, rows, all_items=False):
+    def take(self, bag, rows, all_items=False, partial=False):
         """Commit current ground rows before the native transfer acknowledgement."""
         inv = self.sess.inv
         try:
@@ -3076,8 +3199,9 @@ class Fighter:
             if row["uniq"] in bag.uniqs:
                 bag.uniqs.remove(row["uniq"])
             bag.until.pop(row["uniq"], None)
+            bag.dropped_by.pop(row['uniq'], None)
         try:
-            self.ack(inventory.RES_OK)
+            inventory.pickup_ack(self, rows, partial)
             if all_items:
                 for row in self.ran_out:
                     inv.push_status(row, 0)
@@ -3085,6 +3209,8 @@ class Fighter:
         finally:
             if not bag.uniqs:
                 self.rc.close_bag(bag.cell)
+            else:
+                self.rc.mark_bag(bag)
 
     # --- effects (6.12, the minimum) -------------------------------------------
     def e_get_si(self, p):
@@ -3344,6 +3470,8 @@ class RoomCombat:
         """Camp bosses recover by elapsed quiet minutes, even while a room sleeps."""
         if eden_harvest.is_palm(self.room.loc, mob):
             return
+        if holdings.keep_battle_damage(self, mob):
+            return
         import camel_spit
         if not mob.alive or mob.target is not None or camel_spit.engaged(self, mob):
             return
@@ -3562,12 +3690,14 @@ class RoomCombat:
             mob.regen_at = now() + REGEN_PERIOD
 
     def mob_recover(self, mob):
-        """Home after a chase: camp bosses keep damage; other mobs recover.
-        Whole, it forgets the harm of the fight it left (Mob.capture_harm):
-        a warehouse's boss is taken by the harm done since it was last whole
-        (holdings.py), never by harm banked over heal after heal."""
+        """Scheduled bosses retain damage; ordinary mobs recover at home.
+
+        Warehouse pools and capture credit belong to one daily encounter.
+        They reset on its next spawn, never on a participant's departure.
+        """
         mob.homing = False
-        if bosses.uses_camp_recovery(self.room.loc.id, mob.type_id):
+        if (bosses.uses_camp_recovery(self.room.loc.id, mob.type_id)
+                or holdings.keep_battle_damage(self, mob)):
             return
         if mob.hp < mob.hp_max or mob.sp < mob.sp_max:
             mob.hp, mob.sp = mob.hp_max, mob.sp_max
@@ -3868,7 +3998,13 @@ class RoomCombat:
                 if holdings.defender_friendly(self, body, shooter, cache=friendly_defenders):
                     break
                 d = mobs.hex_distance(shooter.cell, body.cell, width)
-                if curved and quantile > weapon_hit_probability(weapon, d):
+                # Reuse the one native scatter quantile; only player attacks
+                # receive this coefficient. Geometry, NPC attacks and crit rolls
+                # retain their original prepared weapon and independent state.
+                hit_probability = weapon_hit_probability(weapon, d) if curved else 1
+                if curved and shooter.is_player:
+                    hit_probability *= weapon.player_hit_multiplier
+                if curved and quantile > hit_probability:
                     continue
                 rec = struck.setdefault(body, [0, 0, 0, body.sp_now()])
                 optimal = weapon_accuracy.in_optimal(d, weapon.opt_lo, weapon.opt_hi)
@@ -3894,12 +4030,13 @@ class RoomCombat:
                     dmg = max(1, dmg * BUSH_DAMAGE_NUMERATOR // BUSH_DAMAGE_DENOMINATOR) if dmg > 0 else 0
                     st_dmg = max(1, st_dmg * BUSH_DAMAGE_NUMERATOR // BUSH_DAMAGE_DENOMINATOR) if st_dmg > 0 else 0
                 h, s = self.bullet_damage(shooter, body, weapon, dmg, st_dmg, crit, rec[3])
-                h, s = ammunition_damage(weapon, h, s, rec[3], stamina_first=not crit)
+                h, s = ammunition_damage(weapon, h, s, rec[3], overflow_to_health=not crit)
                 if body not in machinegun_limits:
                     machinegun_limits[body] = machinegun_burst_limit(shooter, body, weapon)
                 limit = machinegun_limits[body]
                 h, s = final_damage(h, s, critical=crit,
-                                    hp_limit=None if limit is None else limit - rec[0])
+                                    hp_limit=None if limit is None else limit - rec[0],
+                                    pvp_ranged=shooter.is_player and body.is_player)
                 rec[0] += h
                 rec[1] += s
                 rec[2] += 1
@@ -3978,6 +4115,11 @@ class RoomCombat:
         mob._corpse_retry_delay = 1.0
         mob._corpse_timer = asyncio.get_running_loop().call_later(
             pace.paced(CORPSE_DELAY), self.corpse_gone, mob, witnesses, ticket)
+        try:
+            import event_access
+            event_access.protect_rewards(self, mob, LOOT_LIFETIME + CORPSE_DELAY)
+        except Exception:
+            log.exception('Event reward protection could not be stored for mob %s', mob.eid)
         if killer is not None and killer.is_player:
             try:
                 production.mined_by(killer, mob)
@@ -3997,9 +4139,8 @@ class RoomCombat:
             log.exception("Loot for dead mob %s in %s awaits corpse retry",
                           mob.eid, self.room.loc.title)
         # A warehouse's boss (holdings.py): who brought it down and for which
-        # clan, as they stand now; the holding is settled when the corpse
-        # fades (corpse_gone). A failed base settlement keeps its snapshot
-        # for one retry there; an unreadable snapshot never blocks the kill.
+        # clan, as they stand now. A failed settlement keeps its snapshot
+        # for corpse cleanup to retry; an unreadable snapshot never blocks death.
         mob.capture = None
         try:
             if mob.slot is not None and holdings.guard_site(self.room.loc.id, mob.type_id) is not None:
@@ -4013,29 +4154,30 @@ class RoomCombat:
                         mob.base_respawn_at = deadline
             mob.capture = holdings.snapshot(self, mob, killer)
             base = holdings.base_for(self.room.loc.id, mob.type_id)
-            if base is not None:
-                if mob.capture is None:
-                    holdings.base_capture_unavailable(self, base)
-                else:
-                    holdings.settle(self, mob)
+            if mob.capture is not None:
+                holdings.settle(self, mob)
+            elif base is not None:
+                holdings.base_capture_unavailable(self, base)
         except Exception:
             log.exception("  !!    mob %d (%s) killed in %s: capture not recorded",
                           mob.eid, mob.stats.name, self.room.loc.title)
-        if loot_ready:
-            self.settle_xp(mob)
-        # The killer's held rp_info goes out here, before calm() below can
-        # end the war: the client keeps the awards of a fight and prints
-        # them as one line on lch;ws=0, and an award that lands after that
-        # frame is printed on its own (a player read «+5» then «+4»).
-        if killer is not None and killer.is_player:
-            killer.release_stats()
-        # Out of the room's inhabitants until it respawns, so an arrival in
-        # the meantime is not handed a corpse as a newUser.
-        self.room.npcs.pop(mob.eid, None)
-        log.info("  ..    mob %d (%s) killed by %s", mob.eid, mob.stats.name,
-                 "nobody" if killer is None else killer.eid)
-        # If it was the last one after anybody here, the fight is over now.
-        self.calm()
+        try:
+            if loot_ready:
+                self.settle_xp(mob)
+            # Flush held rewards before the client closes its battle report.
+            if killer is not None and killer.is_player:
+                killer.release_stats()
+        finally:
+            # A reward failure must not skip removal or the peace notification.
+            if loot_ready:
+                try:
+                    holdings.checkpoint_pending_death(self, mob)
+                except Exception:
+                    log.exception('Pending warehouse death checkpoint failed for mob %s', mob.eid)
+            self.room.npcs.pop(mob.eid, None)
+            log.info("  ..    mob %d (%s) killed by %s", mob.eid, mob.stats.name,
+                     "nobody" if killer is None else killer.eid)
+            self.calm()
 
     def loot_multiplier(self, mob, killer, *, include_scanner=True):
         """Random drops: scanner and the gap to the strongest contributor.
@@ -4149,6 +4291,13 @@ class RoomCombat:
 
     def materialize_loot(self, mob):
         """Commit once; retry publication separately without re-rolling loot."""
+        frozen = getattr(mob, '_warehouse_loot', None)
+        if frozen is not None:
+            mob.quest_wants = frozenset(frozen['quest_wants'])
+            for key in holdings.WAREHOUSE_LOOT_FIELDS:
+                setattr(mob, key, frozen[key])
+            if hasattr(mob, '_loot_quest_killer'):
+                del mob._loot_quest_killer
         if hasattr(mob, '_loot_quest_killer'):
             killer = mob._loot_quest_killer
             if not mob._loot_factors_ready:
@@ -4161,6 +4310,7 @@ class RoomCombat:
             # never replace a failed query with an empty quest reward list.
             mob.quest_wants = self.quest_wants(mob, killer)
             del mob._loot_quest_killer
+        warehouse = holdings.prepare_warehouse_loot(self, mob)
         manager = getattr(self.room, 'caravans', None)
         if getattr(mob, '_loot_guard_commit_uncertain', False):
             if transmutation.checkpoint_committed(self, mob):
@@ -4186,18 +4336,27 @@ class RoomCombat:
                 with storage.atomic(self.store.db):
                     eligible = (manager is None or manager.checkpoint(self, mob))
                     eligible = eligible and transmutation.checkpoint(self, mob)
+                    if warehouse is not None:
+                        eligible = eligible and not holdings.warehouse_loot_paid(self, mob)
+                    if eligible:
+                        import event_access
+                        event_access.protect_rewards(self, mob, LOOT_LIFETIME + CORPSE_DELAY)
                     loot = self.drop_loot(mob) if eligible else []
                     until = {r['uniq']: time.time() + LOOT_LIFETIME for r in loot}
                     if loot:
                         self.store.lay_down(until, self.place, mob.cell)
+                    if warehouse is not None and eligible:
+                        holdings.checkpoint_warehouse_loot(self, mob)
             except storage.CommitError:
                 durable = (manager is not None and manager.is_actor(mob)
-                           or transmutation.is_guard(self.room, mob))
+                           or transmutation.is_guard(self.room, mob) or warehouse is not None)
                 if eligible and transmutation.is_guard(self.room, mob):
                     mob._loot_guard_commit_uncertain = True
                 if not durable:
                     mob._loot_commit_uncertain = True
                 raise
+            if warehouse is not None:
+                warehouse['paid'] = True
             mob._loot_materialized = True
             mob._loot_publish_pending = True
             if not eligible and transmutation.is_guard(self.room, mob):
@@ -4224,9 +4383,9 @@ class RoomCombat:
             else:
                 where.append('g.%s=?' % column)
                 args.append(value)
-        rows = list(self.store.db.execute(
-            'SELECT i.*,g.expires_at FROM ground g JOIN items i ON i.uniq=g.uniq '
-            'WHERE ' + ' AND '.join(where), args))
+        rows = [dict(r) for r in self.store.db.execute(
+            'SELECT i.*,g.expires_at,g.dropped_by FROM ground g JOIN items i ON i.uniq=g.uniq '
+            'WHERE ' + ' AND '.join(where), args)]
         if rows:
             self.add_to_bag(cell, rows, {r['uniq']: r['expires_at'] for r in rows})
 
@@ -4246,12 +4405,15 @@ class RoomCombat:
         mob._corpse_timer = None
         try:
             RoomCombat.materialize_loot(self, mob)
+            if getattr(mob, 'capture', None) is not None:
+                holdings.checkpoint_pending_death(self, mob)
+                holdings.settle(self, mob)
         except Exception:
             delay = getattr(mob, '_corpse_retry_delay', 1.0)
             mob._corpse_retry_delay = min(30.0, delay * 2)
             mob._corpse_timer = asyncio.get_running_loop().call_later(
                 delay, self.corpse_gone, mob, witnesses, ticket)
-            log.exception("Loot retry for mob %s in %s in %.1f seconds",
+            log.exception("Death settlement retry for mob %s in %s in %.1f seconds",
                           mob.eid, self.room.loc.title, delay)
             return
         try:
@@ -4266,17 +4428,6 @@ class RoomCombat:
         for sess in witnesses:
             if sess in self.room.players:
                 rooms.send_to(sess, "lch", dict(lostUser=mob.eid))
-        # A warehouse's boss settles its holding (holdings.settle) before the
-        # hours below take it away -- and with LAVA_BOSS_HOURS=off, when it is
-        # an ordinary mob, too. A database that will not take it costs the
-        # record and a line in the log, never the kill (boss_killed's rule).
-        if getattr(mob, "capture", None) is not None:
-            try:
-                holdings.settle(self, mob)
-            except Exception:
-                mob.capture = None
-                log.exception("  !!    mob %d (%s) killed in %s: its holding not settled",
-                              mob.eid, mob.stats.name, self.room.loc.title)
         if transmutation.is_guard(self.room, mob):
             # This character's native pack has no timer-based respawn.
             mob.away = True
@@ -4303,7 +4454,7 @@ class RoomCombat:
             delay = OBJECT_RESPAWN_DELAY if mob.stats.role == "object" else RESPAWN_DELAY
             asyncio.get_running_loop().call_later(delay, self.respawn, mob)
 
-    def add_to_bag(self, cell, rows, until=None):
+    def add_to_bag(self, cell, rows, until=None, *, dropped_by=None):
         """Put item rows into the bag on a cell, opening one where there is
         none. ss_loot;s_status=1 is what draws it (Location.ss_loot). Shared
         by a mob's loot, what a player drops where they died, a thing thrown
@@ -4320,26 +4471,50 @@ class RoomCombat:
         if not rows:
             return
         if self.heir is not None:
-            self.heir.add_to_bag(cell, rows, until)
+            self.heir.add_to_bag(cell, rows, until, dropped_by=dropped_by)
             return
         if until is None:
             t = time.time() + LOOT_LIFETIME
             until = {r["uniq"]: t for r in rows}
-            self.store.lay_down(until, self.place, cell)
+            if dropped_by is None:
+                self.store.lay_down(until, self.place, cell)
+            else:
+                self.store.lay_down(until, self.place, cell, dropped_by=dropped_by)
         bag = self.loot.get(cell)
         created = bag is None
         if created:
             bag = self.loot[cell] = LootBag(cell, [])
+            bag.killers.update(self.store.bag_killers(self.place, cell))
         for r in rows:
             if r["uniq"] not in bag.uniqs:
                 bag.uniqs.append(r["uniq"])
             bag.until[r["uniq"]] = until[r["uniq"]]
+            owner = dropped_by if dropped_by is not None else r.get('dropped_by')
+            if owner:
+                bag.dropped_by[r['uniq']] = owner
+                bag.killers.add(owner)
         eden_ground.remember(self, bag, rows)
         prison_armbands.register_ground(self)
         self.arm_bag(bag)
         if created or not getattr(bag, 'published', True):
             self.room.broadcast(("ss_loot", dict(s_status=1, hex=[cell])))
             bag.published = True
+        self.mark_bag(bag)
+
+    def mark_bag(self, bag):
+        """A PvP killer's personal mark lasts until the whole bag disappears."""
+        if not bag.killers:
+            return
+        players = list(self.room.players)
+        bag.marked_for.intersection_update(sess.char_id for sess in players)
+        for sess in players:
+            char_id = sess.char_id
+            if bag.owns(char_id) and char_id not in bag.marked_for:
+                bag.marked_for.add(char_id)
+                # Empty native hex list: older clients safely ignore the
+                # optional marks instead of creating duplicate bag sprites.
+                rooms.send_to(sess, 'ss_loot', dict(s_status=1, hex=[],
+                              own_hex=[bag.cell]))
 
     def arm_bag(self, bag):
         """The bag's timer, set for the first of its things to run out.
@@ -4393,7 +4568,8 @@ class RoomCombat:
         for cell, bag in list(self.loot.items()):
             if bag.expiry is not None:
                 bag.expiry.cancel()
-            heir.add_to_bag(cell, [dict(uniq=u) for u in bag.uniqs], dict(bag.until))
+            heir.add_to_bag(cell, [dict(uniq=u, dropped_by=bag.dropped_by.get(u))
+                                   for u in bag.uniqs], dict(bag.until))
         self.loot = {}
 
     def drop_loot(self, mob):
@@ -4481,9 +4657,11 @@ class RoomCombat:
         return rows
 
     def close_bag(self, cell):
-        bag = self.loot.pop(cell, None)
+        bag = self.loot.get(cell)
         if bag is None:
             return
+        self.store.clear_bag_marks(self.place, cell)
+        self.loot.pop(cell)
         if bag.expiry is not None:
             bag.expiry.cancel()
         for f in self.fighters():
@@ -4526,9 +4704,11 @@ class RoomCombat:
             for uniq in gone:
                 bag.uniqs.remove(uniq)
                 bag.until.pop(uniq, None)
+                bag.dropped_by.pop(uniq, None)
             log.info("  ..    %s on cell %d of %s lay out its time: gone",
                      ", ".join(str(u) for u in gone), cell, self.room.loc.title)
         if bag.uniqs:
+            self.mark_bag(bag)
             self.arm_bag(bag)
         else:
             self.close_bag(cell)
@@ -4554,6 +4734,7 @@ class RoomCombat:
         if hasattr(mob, '_loot_quest_killer'):
             del mob._loot_quest_killer
         mob._loot_factors_ready = False
+        mob._warehouse_loot = None
         mob.reset()
         battle_balance.prepare_world_boss_defence(self, mob)
         mob._loot_materialized = False
@@ -4619,6 +4800,11 @@ class RoomCombat:
         for mob in self.bosses:
             due = due_slots[mob.eid]
             base = holdings.base_for(self.room.loc.id, mob.type_id)
+            if mob.away and not mob.alive and due is not None and due == mob.slot:
+                try:
+                    holdings.restore_battle(self, mob, due)
+                except Exception:
+                    log.exception('Pending capture recovery failed for mob %s', mob.eid)
             if mob.away:
                 deadline = getattr(mob, 'base_respawn_at', None)
                 if due is not None and (due != mob.slot or deadline is not None and now >= deadline):
@@ -4628,7 +4814,8 @@ class RoomCombat:
             elif due is not None:
                 if due != mob.slot:
                     guard = holdings.guard_site(self.room.loc.id, mob.type_id)
-                    if mob.slot is not None and (base is not None or guard is not None and guard.kind == 'base'):
+                    site = holdings.site_for(self.room.loc.id, mob.type_id)
+                    if mob.slot is not None and (site is not None or guard is not None and guard.kind == 'base'):
                         # A new battle must not inherit a previous-slot
                         # defender kept wounded/in combat across the reset.
                         if mob.aim is not None:
@@ -4647,6 +4834,7 @@ class RoomCombat:
                 # Standing here in a window counts as having come for it,
                 # whether it arrived just now or the room was made in it.
                 mob.slot, mob.leaving = due, False
+                holdings.restore_battle(self, mob, due)
             elif mob.target is None and mob.aim is None:
                 self.boss_leaves(mob)
             else:
@@ -4658,6 +4846,7 @@ class RoomCombat:
         mob.slot, mob.away = due, False
         mob.base_respawn_at = None
         self.respawn(mob)
+        holdings.restore_battle(self, mob, due)
         log.info("  ..    boss %d (%s) arrives in %s",
                  mob.eid, mob.stats.name, self.room.loc.title)
         self.escort_back()

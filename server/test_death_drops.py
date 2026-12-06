@@ -666,7 +666,12 @@ try:
           (removed(seen_q), sizes(seen_q)),
           (sorted(oid(r) for r in (q_boots, q_gun)), [(oid(q_rounds), 13)]))
     check("the hunter sees one bag where the quarry fell",
-          [(p["s_status"], p["hex"]) for p in named(seen_h, "ss_loot")], [(1, [where])])
+          [(p["s_status"], p["hex"]) for p in named(seen_h, "ss_loot")
+           if p['hex'] or not ('own_hex' in p or 'unown_hex' in p)], [(1, [where])])
+    check("only the hunter receives the separate contour snapshot",
+          ([p['own_hex'] for p in named(seen_h, 'ss_loot') if 'own_hex' in p],
+           [p['own_hex'] for p in named(seen_q, 'ss_loot') if 'own_hex' in p]),
+          ([[where]], []))
 
     h.send("ss_create;s_type=0;target=%d;" % where)
     check("the hunter opens it", [p["res"] for p in named(h.frames(), "cmdAck")], [0])
