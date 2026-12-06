@@ -87,8 +87,7 @@ class ReleaseConsistency(unittest.TestCase):
             site = holdings.site(expected[x, y])
             band = ('%d–%d' % (site.min_level, site.max_level) if site.max_level is not None
                     else '%d+' % site.min_level)
-            phrase = ('два участника клана от 17-го уровня' if site.key == 'wh_ah_center'
-                      else 'два участника клана уровня ' + band)
+            phrase = 'два участника клана уровня ' + band
             self.assertIn(phrase, text)
             self.assertIn('больше урона', text)
             self.assertEqual(times(text), (1200, 1260, 1140, 1155))

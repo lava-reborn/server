@@ -419,7 +419,7 @@ class ClanBaseWorldTests(unittest.TestCase):
         expected = {(x, y, new) for x, y, _was, new in edits if new is not None}
         for x, y, text in expected:
             self.assertIn('3 живых соклановца ' +
-                          ({BASES[1442]: '12+', BASES[1444]: '8–12'}.get((x, y), '16+')), text)
+                          ({BASES[1442]: '12–20', BASES[1444]: '8–12'}.get((x, y), '16–20')), text)
             self.assertNotIn('Каждый ранит хозяина', text)
             self.assertNotIn('клан добившего', text)
             self.assertEqual(len(text.split('<br>')), 4)

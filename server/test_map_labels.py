@@ -68,7 +68,7 @@ def prison_wording(text, cell):
 def warehouse_wording(text, cell):
     text = text.replace("Дележ добычи с 19:00 до 20:00", "Дележ добычи с 19:00 до 19:15")
     low = WAREHOUSE_LEVELS[cell]
-    high = 16 if cell in DONGOLA_WAREHOUSES else None if cell == (6183, 1976) else 12
+    high = 16 if cell in DONGOLA_WAREHOUSES else 20 if cell == (6183, 1976) else 12
     band = '%d+' % low if high is None else '%d–%d' % (low, high)
     participants = 'от %d-го уровня' % low if high is None else 'уровня ' + band
     text = re.sub(r'Захват возможен.*?(?=<[bB][rR])',

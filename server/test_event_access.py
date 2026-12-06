@@ -30,12 +30,12 @@ class EventAccess(unittest.TestCase):
     def test_native_config_and_upper_limits(self):
         event_access.check()
         for loc, limit in ((34, 4), (80, 5), (81, 7), (84, 9), (85, 9),
-                           (88, 12), (90, 12), (91, 16), (98, 16), (132, None)):
+                           (88, 12), (90, 12), (91, 16), (98, 16), (132, 20), (168, 20)):
             self.assertEqual(event_access.configured(loc).max_level, limit)
         self.assertIsNone(event_access.configured(52))  # peaceful Maghrib training
 
     def test_camp_boundary_has_no_lower_entry_limit(self):
-        for loc, cap in ((80, 5), (81, 7), (88, 12), (98, 16)):
+        for loc, cap in ((80, 5), (81, 7), (88, 12), (98, 16), (132, 20), (168, 20)):
             for level in (0, cap - 1, cap, cap + 1, 20):
                 blocked = event_access.denied(self.store, loc, level, now=at(20, 1))
                 self.assertEqual(blocked is not None, level > cap)
@@ -58,6 +58,16 @@ class EventAccess(unittest.TestCase):
         self.assertIsNone(event_access.denied(self.store, 128, 20, now=at(20, 5)))
         self.assertEqual(holdings.site_at(128).min_level, 17)
         self.assertIsNone(event_access.denied(self.store, 128, 0, now=at(20, 5)))
+        self.assertEqual(holdings.site_at(128).max_level, 20)
+        self.assertIsNotNone(event_access.denied(self.store, 128, 21, now=at(20, 5)))
+
+    def test_event_configs_have_explicit_finite_caps(self):
+        for policy in event_access.camps().values():
+            self.assertIs(type(policy.max_level), int)
+            self.assertLessEqual(policy.max_level, 20)
+        for site in holdings.sites().values():
+            self.assertIs(type(site.max_level), int)
+            self.assertLessEqual(site.max_level, 20)
 
     def test_loot_deadline_survives_room_recreation_and_does_not_spread_to_other_rooms(self):
         self.store.protect_event_rewards(80, at(21, 15))

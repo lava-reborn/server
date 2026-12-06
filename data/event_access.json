@@ -9,7 +9,7 @@
     {"key": "flayers", "title": "Лагерь живодёров", "locations": [90, 92], "bosses": [360, 361], "max_level": 12},
     {"key": "dsr", "title": "Лагерь ДСР", "locations": [91, 93], "bosses": [374, 375], "max_level": 16},
     {"key": "peacekeepers", "title": "Лагерь миротворцев", "locations": [98, 99], "bosses": [407, 408], "max_level": 16},
-    {"key": "pirates", "title": "Лагерь пиратов", "locations": [132, 133], "bosses": [777, 778], "max_level": null},
-    {"key": "alliance", "title": "Северный Альянс", "locations": [168, 263, 274], "bosses": [8620, 1037, 1038], "max_level": null}
+    {"key": "pirates", "title": "Лагерь пиратов", "locations": [132, 133], "bosses": [777, 778], "max_level": 20},
+    {"key": "alliance", "title": "Северный Альянс", "locations": [168, 263, 274], "bosses": [8620, 1037, 1038], "max_level": 20}
   ]
 }
