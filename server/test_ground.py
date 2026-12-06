@@ -441,8 +441,9 @@ def named(frames, name):
 
 
 def bags(frames):
-    """(s_status, hexes) of every ss_loot among the frames."""
-    return [(p["s_status"], sorted(p["hex"])) for p in named(frames, "ss_loot")]
+    """Bag changes, excluding the separate killer-contour snapshot."""
+    return [(p["s_status"], sorted(p["hex"])) for p in named(frames, "ss_loot")
+            if p["hex"] or not ("own_hex" in p or "unown_hex" in p)]
 
 
 def acks(frames):
@@ -737,6 +738,10 @@ try:
     check("  ..and kills her there: what fell off her lies in one bag on her cell",
           ([p for n, p in seen_v if n == "lch" and "dead" in p], bags(seen_h)),
           ([{"dead": 0}], [(1, [victim_cell])]))
+    check("  ..the separate contour snapshot marks her bag for the killer only",
+          ([p['own_hex'] for p in named(seen_h, 'ss_loot') if 'own_hex' in p],
+           [p['own_hex'] for p in named(seen_v, 'ss_loot') if 'own_hex' in p]),
+          ([[victim_cell]], []))
     dropped = {u: r for u, r in ground().items() if r["loc"] != DUMP}
     s = store()
     kinds = sorted(s.item(u)["type_id"] for u in dropped)

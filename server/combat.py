@@ -319,7 +319,7 @@ def ammunition_damage(weapon, hp, sp, stamina_left, *, overflow_to_health=False)
     Keep the raw split available to policies and legacy callers. Native
     Ordinary projectiles retain penetrating HP damage; only unspent SP
     damage, including ammunition bonuses, overflows into health.
-    Critical stamina is bounded by final_damage after that guard instead.
+    Critical stamina is handled by final_damage after the HP guard instead.
     """
     hp = math.floor(hp * weapon.hp_multiplier + 1e-9)
     sp = math.floor(sp * weapon.sp_multiplier + 1e-9)
@@ -329,17 +329,19 @@ def ammunition_damage(weapon, hp, sp, stamina_left, *, overflow_to_health=False)
     return hp, min(left, sp)
 
 
-def final_damage(hp, sp, *, critical=False, hp_limit=None):
-    """Apply impact limits before bounding a critical hit's stamina loss.
+def final_damage(hp, sp, *, critical=False, hp_limit=None, pvp_ranged=False):
+    """Apply impact limits and the per-projectile critical stamina policy.
 
-    Ammo multipliers and an HP guard must not leave a critical hit draining
-    more stamina than its final health damage. Ordinary projectiles have
-    already spent available SP in ammunition_damage; this cap affects only
-    their HP component, never their ordinary SP loss.
+    Ranged PvP critical projectiles drain health only. Other critical hits
+    retain their stamina cap after ammunition and the HP guard. Ordinary
+    projectiles have already spent available SP in ammunition_damage; this
+    cap affects only their HP component, never their ordinary SP loss.
     """
     if hp_limit is not None:
         hp = min(hp, max(0, hp_limit))
-    return hp, min(sp, hp) if critical else sp
+    if critical:
+        sp = 0 if pvp_ranged else min(sp, hp)
+    return hp, sp
 
 
 def machinegun_burst_limit(shooter, target, weapon):
@@ -347,7 +349,7 @@ def machinegun_burst_limit(shooter, target, weapon):
 
     Players three or more levels below the shooter are excluded. Once hurt
     to 90% or less the player may be finished normally. Check once per body;
-    final_damage separately bounds critical stamina after this HP limit.
+    final_damage applies the critical stamina policy after this HP limit.
     Accuracy, critical chance, ammunition and AP keep their own rules.
     """
     if not target.is_player or weapon.num_shots <= 1:
@@ -3988,7 +3990,8 @@ class RoomCombat:
                     machinegun_limits[body] = machinegun_burst_limit(shooter, body, weapon)
                 limit = machinegun_limits[body]
                 h, s = final_damage(h, s, critical=crit,
-                                    hp_limit=None if limit is None else limit - rec[0])
+                                    hp_limit=None if limit is None else limit - rec[0],
+                                    pvp_ranged=shooter.is_player and body.is_player)
                 rec[0] += h
                 rec[1] += s
                 rec[2] += 1

@@ -519,14 +519,14 @@ class OriginalWeaponBalance(unittest.TestCase):
                                 weapon.piercing, critical, stamina, rifle=True, ordinary=True)
                             h, s = combat.ammunition_damage(weapon, h, s, stamina,
                                                              overflow_to_health=not critical)
-                            h, s = combat.final_damage(h, s, critical=critical)
+                            h, s = combat.final_damage(h, s, critical=critical, pvp_ranged=True)
                             with self.subTest(source=source, mode=mode, ammo=ammo_id,
                                               critical=critical, stamina=stamina):
                                 self.assertLessEqual(h, math.ceil(weapon.dmax * max(
                                     weapon.hp_multiplier, weapon.sp_multiplier)))
                                 self.assertLessEqual(s, stamina)
                                 if critical:
-                                    self.assertLessEqual(s, h)
+                                    self.assertEqual(s, 0)
         # A regular round, blueprint and INT=20: no armour/SP routing can
         # turn this one projectile into the reported 2367 health damage.
         weapon = prepared_weapon(25815, 0, ch, items.params_of(6107))
