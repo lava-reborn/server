@@ -237,6 +237,23 @@ class WarehouseSettlementRecovery(unittest.TestCase):
         self.assertIsNone(mob.capture)
         self.assertIsNone(self.store.holding(site.key))
 
+    def test_boss_disappearing_alive_does_not_complete_capture(self):
+        site, rc, mob = self.scene()
+        mob.hp = mob.hp_max // 2
+        self.store.save_holding_battle(site.key, mob.slot, holdings._battle_state(mob))
+        with patch.object(holdings, 'settle') as settle:
+            rc.boss_leaves(mob)
+            restored = combat.RoomCombat(
+                rooms.Room(world.location(site.loc), rooms.IdAllocator(), world.mob_types()), self.store)
+            restored.keep_hours()
+            settle.assert_not_called()
+        self.assertIsNone(self.store.holding(site.key))
+        self.assertEqual(self.store.holding_log(site.key), [])
+        self.assertEqual(self.store.boss_kills([rc.boss_spot(mob)]), {})
+        returned = next(m for m in restored.mobs.values() if m.type_id == site.boss)
+        self.assertTrue(returned.alive)
+        self.assertEqual(returned.hp, mob.hp)
+
     def test_committed_capture_with_lost_confirmation_is_not_settled_twice(self):
         site, rc, mob = self.scene()
         mob.capture = holdings.snapshot(rc, mob, None)
