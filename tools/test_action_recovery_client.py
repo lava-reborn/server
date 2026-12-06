@@ -636,6 +636,71 @@ class ActionRecoveryClient(unittest.TestCase):
         panel['changeWeapon']=lambda:self.call('__bfPanelSwap',panel)
         return panel,equip
 
+    def transfer_fixture(self, allowed):
+        sent, callbacks, restored = [], [], []
+        self.fx.env['lol']['data'] = dict(BigUINT=lambda oid: oid, BigUINTCluster=lambda oid: oid)
+        self.fx.env['lol']['server'] = dict(
+            mess=dict(CSM_SSMove=lambda source, dest, oid: (source, dest, oid)),
+            XMLCCallStack=dict(addCall=lambda *args: callbacks.append(args)))
+        self.fx.env['lol']['gpui'] = dict(DDEvents=dict(TRANSFER_ERROR='transferError'))
+        for fn in self.fx.functions.values():
+            fn.closure.update(self.fx.env)
+        equip=dict(transferStack=Arr(), checkTransfer=lambda transfer: True,
+                   XMC=dict(Send=lambda message: sent.append(message) or allowed[0]),
+                   transferAck='nativeAck',
+                   __applyTransfer=lambda success, transfer: restored.append((success, transfer)),
+                   dispatchEvent=lambda event: self.executed.append(event['type']))
+        transfer=dict(item=dict(id='weapon'), **{'from':dict(maskIndex=2,index=1)},
+                      to=dict(maskIndex=2,index=0))
+        return equip,transfer,sent,callbacks,restored
+
+    def test_locally_filtered_weapon_swap_does_not_leave_a_permanent_queue_lock(self):
+        allowed=[False]
+        equip,transfer,sent,callbacks,restored=self.transfer_fixture(allowed)
+        equip['transferStack'].push(transfer)
+        self.call('__bfTransferRequest',equip,transfer)
+        self.assertEqual(equip['transferStack'],[])
+        self.assertEqual(callbacks,[])
+        self.assertEqual(restored,[(False,transfer)])
+        self.assertEqual(sent,[(513,512,'weapon')])
+        self.assertIn('transferError',self.executed)
+        # Loading ends: the next click sends one ordinary request and ACK.
+        allowed[0]=True
+        equip['transferStack'].push(transfer)
+        self.call('__bfTransferRequest',equip,transfer)
+        self.assertEqual(len(equip['transferStack']),1)
+        self.assertEqual(callbacks,[('cmdAck',equip,'nativeAck')])
+        self.assertEqual(len(restored),1)
+
+    def test_unsent_second_transfer_preserves_first_inflight_request_and_fifo(self):
+        equip,transfer,_,callbacks,restored=self.transfer_fixture([False])
+        first=dict(item=dict(id='already-sent'))
+        equip['transferStack'].push(first)
+        equip['transferStack'].push(transfer)
+        self.call('__bfTransferRequest',equip,transfer)
+        self.assertEqual(equip['transferStack'],[first])
+        self.assertIs(equip['transferStack'][0],first)
+        self.assertEqual(callbacks,[])
+        self.assertEqual(restored,[(False,transfer)])
+
+    def test_invalid_transfer_is_cancelled_without_sending_or_removing_other_entries(self):
+        equip,transfer,sent,callbacks,restored=self.transfer_fixture([True])
+        equip['checkTransfer']=lambda obj: False
+        equip['transferStack'].push(transfer)
+        self.call('__bfTransferRequest',equip,transfer)
+        self.call('__bfCancelUnsentTransfer',equip,transfer)
+        self.assertEqual((equip['transferStack'],sent,callbacks),([],[],[]))
+        self.assertEqual(restored,[(False,transfer)])
+
+    def test_accepted_transfer_remains_locked_until_native_ack(self):
+        equip,transfer,_,callbacks,restored=self.transfer_fixture([True])
+        equip['transferStack'].push(transfer)
+        self.call('__bfTransferRequest',equip,transfer)
+        self.assertEqual(equip['transferStack'],[transfer])
+        self.assertEqual(len(callbacks),1)
+        self.assertEqual(restored,[])
+        self.assertNotIn('transferError',self.executed)
+
     def test_panel_swap_queues_before_lock_then_allows_later_swaps_and_refusal_retry(self):
         panel,equip=self.panel()
         self.global_['__bfRecoveryUntil']=200
