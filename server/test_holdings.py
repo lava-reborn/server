@@ -304,6 +304,12 @@ async def main():
     check("all seven warehouses keep their agreed minimum levels",
           {key: site.min_level for key, site in holdings.sites().items()
            if site.kind == "warehouse"}, expected_levels)
+    expected_maximums = {'wh_sever': 12, 'wh_vostok': 12, 'wh_ug': 12,
+                         'wh_dn_sever': 16, 'wh_dn_vostok': 16, 'wh_dn_ug': 16,
+                         'wh_ah_center': 20}
+    check("all seven warehouses keep their agreed capture ceilings",
+          {key: site.max_level for key, site in holdings.sites().items()
+           if site.kind == "warehouse"}, expected_maximums)
     for key, minimum in expected_levels.items():
         site = holdings.sites()[key]
         levels = (minimum - 1, minimum, minimum + 1, 20) if minimum else (0, 1, 20)
@@ -317,8 +323,13 @@ async def main():
                   % (key, minimum, second_level),
                   result is not None, second_level >= minimum)
         row = quests.get(site.quest)
-        check("%s: retired personal box retains its capture band" % key,
-              (row.level, row.max_level), (minimum, site.max_level))
+        # Retired personal rewards cannot be taken or paid. Their historical
+        # metadata is separate from the live site's capture limits: Abu's old
+        # personal quest had no ceiling before capture was capped at level 20.
+        legacy_maximum = None if key == 'wh_ah_center' else expected_maximums[key]
+        check("%s: retired personal box keeps its historical levels and stays disabled" % key,
+              (row.level, row.max_level, row.type in quests.REPLACED_WAREHOUSE_REWARDS),
+              (minimum, legacy_maximum, True))
         gold = quests.get(site.gold_quest)
         check("%s: current clan gold has no level restriction" % key,
               (gold.level, gold.max_level), (0, None))
