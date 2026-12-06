@@ -132,19 +132,19 @@ def stood(loc_id):
 # --- in process: the table ----------------------------------------------------------------
 try:
     check("upgrades, decoding and sharpening accept the output level minus three through 20;"
-          " assembly retains city bands; all non-salvage rows are loaded",
+          " assembly has city minimums without an upper cap; all non-salvage rows are loaded",
           sorted({(r["repeatable"], r["service"], r["level"], r["max_level"],
                    10000 <= r["type"] <= 10999, quests.get(r["type"]) is not None)
-                  for r in ROWS if r["craft"]["family"] != "salvage"}),
+                  for r in ROWS if r["craft"]["family"] != "salvage"}, key=repr),
           sorted([(1, True, level, 20, True, True) for level in range(18)]
-                 + [(1, True, 0, 8, True, True), (1, True, 9, 16, True, True)]))
+                 + [(1, True, lo, None, True, True) for lo in (0, 9, 16)], key=repr))
     salvage = [r for r in ROWS if r["craft"]["family"] == "salvage"]
     check("all 28 native salvage benches accept veterans, require learned Recycling,"
           " and retain repeatable service and their real NPC",
           (len(salvage), {(r["level"], r.get("max_level"), tuple(r.get("requires_spec", [])),
                           r["repeatable"], r["service"], r["give"] == r["take"],
                           quests.get(r["type"]) is not None) for r in salvage}),
-          (28, {(0, None, ("recycling",), 1, True, True, True)}))
+          (28, {(lo, None, ("recycling",), 1, True, True, True) for lo in (0,9,16)}))
     check("  ..Abri keeps its existing whetstone recipes",
           sorted({(r["craft"]["family"], tuple(r["give"])) for r in ROWS
                   if city_of(r) == "abri"}),

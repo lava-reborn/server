@@ -284,7 +284,7 @@ class BaseCaptureFeedback(unittest.IsolatedAsyncioTestCase):
         self.shoot(self.allies[0].enemy.combat)
         self.finish()
         self.assertIsNone(holdings.holder(self.store, self.base))
-        self.assertTrue(any('2 из 3' in text and '12+' in text for text in self.answers()))
+        self.assertTrue(any('2 из 3' in text and '12–20' in text for text in self.answers()))
 
     async def test_dead_contributor_does_not_relax_three_living_rule(self):
         self.scene('base_ah', 2)
@@ -293,7 +293,7 @@ class BaseCaptureFeedback(unittest.IsolatedAsyncioTestCase):
         self.allies[1].enemy.combat.dead = True
         self.finish()
         self.assertIsNone(holdings.holder(self.store, self.base))
-        self.assertTrue(any('2 из 3' in text and '16+' in text for text in self.answers()))
+        self.assertTrue(any('2 из 3' in text and '16–20' in text for text in self.answers()))
 
     async def test_other_base_reservation_keeps_one_base_rule_and_explains_refusal(self):
         self.scene('base_dn', 2)

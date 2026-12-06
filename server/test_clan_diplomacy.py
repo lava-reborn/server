@@ -33,6 +33,8 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(tempfile.mkdtemp(), "clan_diplomacy.db")
 os.environ["LAVA_DB"] = DB
+# This fixture reloads edited offline rows; presence has its own suite.
+os.environ["LAVA_COMBAT_LINGER"] = "0"
 # Everyone wakes in the same place, so that they see each other.
 os.environ.setdefault("LAVA_GX", "6268")
 os.environ.setdefault("LAVA_GY", "1819")

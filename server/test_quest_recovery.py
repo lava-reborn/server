@@ -175,15 +175,15 @@ class QuestRecovery(unittest.IsolatedAsyncioTestCase):
         self.at(62, 103)
         self.assertEqual(self.finish(qid), [0])
         self.assertNotEqual(self.finish(qid), [0])
-        self.assertFalse(self.s.quest_available(quests.get(224)))
-        # The generic exclusion's feeds() exception must not reopen a one-off.
+        self.assertTrue(self.s.quest_available(quests.get(224)))
+        # A paid repeatable exchange stays available with a dependent quest.
         dependent = quests.Quest(dict(type=900098, kind='bring_l_obj', name='reward consumer',
                                       objs=[dict(obj=25666, num=1)], give=[106], take=[106]))
         self.store.take_quest(self.cid, dependent.type, dependent.fresh_progress(), False)
         with patch.dict(quests.QUESTS, {dependent.type: dependent}):
             self.assertTrue(quests.get(224).feeds(dependent))
-            self.assertFalse(self.s.quest_available(quests.get(224)))
-            self.assertFalse(self.s.quest_available(quests.get(224), self.s.quest_status_state(224)))
+            self.assertTrue(self.s.quest_available(quests.get(224)))
+            self.assertTrue(self.s.quest_available(quests.get(224), self.s.quest_status_state(224)))
         self.assertEqual(self.s.inv.bag_pieces().get(25666), 1)
 
 
@@ -200,19 +200,22 @@ class QuestRecovery(unittest.IsolatedAsyncioTestCase):
         self.store.quests_changed(self.cid)
         self.assertTrue(self.store.quest_done(self.cid, 224))
         self.assertIsNone(self.store.quest(qid))
-        self.assertFalse(self.s.quest_available(quests.get(224)))
+        self.assertTrue(self.s.quest_available(quests.get(224)))
         self.assertNotEqual(self.finish(qid), [0])
-        # A stale complete journal must also be refused by the locked hand-in.
-        stale = self.store.take_quest(self.cid, 224, {'obj_num': [30]}, True)
-        self.assertNotEqual(self.finish(stale), [0])
         self.assertEqual(self.store.items_of(self.cid), before)
         self.assertEqual(self.store.money(self.cid), money)
         self.assertNotIn(25666, self.s.inv.bag_pieces())
+        # History survives; a fresh paid exchange is now deliberately allowed.
+        fresh = self.take(224)
+        self.assertEqual(self.finish(fresh), [0])
+        self.assertNotEqual(self.finish(fresh), [0])
+        self.assertNotIn(tokens.ORDINARY, self.s.inv.bag_pieces())
+        self.assertEqual(self.s.inv.bag_pieces().get(25666), 1)
 
-    async def test_saved_mauser_cannot_pay_again_after_current_completion(self):
+    async def test_saved_mauser_stays_closed_but_fresh_exchange_opens_after_current_completion(self):
         self.assert_mauser_history_preserved(224)
 
-    async def test_saved_mauser_cannot_pay_again_after_legacy_completion(self):
+    async def test_saved_mauser_stays_closed_but_fresh_exchange_opens_after_legacy_completion(self):
         self.assert_mauser_history_preserved(18400)
 
     async def test_two_old_mauser_journals_share_one_reward_and_preserve_unused_tokens(self):
@@ -243,7 +246,8 @@ class TokenSources(unittest.TestCase):
         self.assertEqual((q.give, q.take), ([103], [103]))
         self.assertEqual(q.wants(), [(tokens.ORDINARY, 30)])
         self.assertEqual((q.rew_obj, q.num_rew_obj), ([25666], [1]))
-        self.assertFalse(q.repeatable)
+        self.assertTrue(q.repeatable)
+        self.assertTrue(q.service)
         self.assertEqual(mobs.stats(tokens.SHARED_PATROL).level, 19)
         for qt in tokens.RETIRED_MAUSER_QUESTS:
             self.assertIsNone(quests.get(qt))

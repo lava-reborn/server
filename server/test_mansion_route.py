@@ -2,9 +2,11 @@
 import json
 import random
 import unittest
+from types import SimpleNamespace as NS
 from unittest.mock import patch
 
 import combat
+import battle_balance
 import inventory
 import items
 import mobs
@@ -80,6 +82,24 @@ class MansionRoute(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(target.loc_id, expected)
         self.s.cmd_chWorld(dict(to=1))
         self.assertEqual(self.s.loc.id, expected)
+
+    async def test_level_nine_can_damage_every_required_mansion_story_opponent(self):
+        character = progression.Character()
+        character.set_skill(progression.SHOOTING, 9)
+        shooter = NS(is_player=True, character=lambda: character)
+        for kind, expected_level in ((1414, 10), (1413, 11), (1412, 11)):
+            with self.subTest(kind=kind):
+                stats = mobs.stats(kind)
+                self.assertEqual(stats.level, expected_level)
+                target = NS(is_player=False, stats=stats, armor=lambda: stats.armor)
+                # The real ordinary PvE formula previously reduced 100 to 7
+                # at level 9 against these level-12 quest actors.
+                for stamina in (stats.sp_max, 0):
+                    hp, sp = battle_balance.split(shooter, target, 100, 1, False,
+                                                   stamina, ordinary=True)
+                    self.assertEqual(hp + sp, 100 if expected_level == 10 else 36)
+                    if stamina == 0:
+                        self.assertEqual(hp, 100 if expected_level == 10 else 36)
 
     async def test_native_full_story_without_lockpick_gate_and_one_safe_reward(self):
         # A real normal shop purchase; no quest ingredient is admin-given.

@@ -225,6 +225,42 @@ class GoldCommerceClient(unittest.TestCase):
         self.methods['userInfo'].invoke(trader, [dict(param=dict(smod=.7, pmod=1))])
         self.assertEqual(calls[-2:], [('own', .7, True, 'center'), ('stock', 1, False, 'center')])
 
+    def test_reused_loot_cards_draw_current_buyback_even_with_stale_side_and_rate(self):
+        # The same inventory cards at a city trader, then a paid base, then
+        # back in town. Native copies of rate/side must not decide the quote.
+        for nominal, count in ((360, 1), (2400, 2), (340, 1), (380, 1)):
+            item = self.item(g_sale_unit=0, g_base_sale_unit=0,
+                             a_sale_unit=round(nominal * .7, 6),
+                             a_base_sale_unit=round(nominal * .85, 6), size=count,
+                             max_break_cur=0, max_break_abs=0)
+            item['rootID'] = 4
+            values, native = [], []
+            card = dict(showItemSellMod=False, cost_mod=1, showHeapCount=True,
+                        attachIconEnabled=True,
+                        price_mc=dict(gotoAndStop=lambda frame: None,
+                                      fontContainer=dict(showValue=values.append)))
+            card['__gcShowCostOrig'] = lambda *args: native.append(
+                (card['showItemSellMod'], card['cost_mod']))
+            for rate in (.7, .85, .7):
+                self.pan['trader'] = dict(smod=rate, pmod=.9 if rate == .85 else 1)
+                self.methods['showCost'].invoke(card, [item, 'center'])
+                self.assertEqual(values[-1], math.floor(round(nominal * rate, 6) * count))
+                self.assertEqual(native[-1], (True, rate))
+
+    def test_reused_shop_card_uses_purchase_rate_and_never_buyback(self):
+        self.pan['trader'] = dict(smod=.85, pmod=.9)
+        item = self.item(g_cost=4)
+        item.update(rootID=2, tradeID=0)
+        values = []
+        card = dict(showItemSellMod=True, cost_mod=.7, showHeapCount=True,
+                    showPriseInGold=True, attachIconEnabled=True,
+                    __gcShowCostOrig=lambda *args: None,
+                    price_mc=dict(gotoAndStop=lambda frame: None,
+                                  fontContainer=dict(showValue=values.append)))
+        self.methods['showCost'].invoke(card, [item, 'center'])
+        self.assertEqual((card['showItemSellMod'], card['cost_mod'], values),
+                         (False, .9, [.03]))
+
     def test_base_buyback_annotation_distinguishes_loot_gear_and_valuables(self):
         self.pan['trader'] = dict(smod=.85)
         for root, expected, unit in ((4, '85% вместо 70%', 85), (0, 'Обычная: 70%', 70),

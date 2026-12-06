@@ -83,10 +83,13 @@ import world
 import weapon_durability_migration
 import location_entry
 from training import api as training_ground
-from protocol import BigUInt, FrameReader, RawList, decode, frame, Str
+from protocol import BigUInt, FrameReader, FrameTooLarge, RawList, decode, frame, Str
 
 HOST = os.environ.get("LAVA_HOST", "0.0.0.0")
 PORT = int(os.environ.get("LAVA_PORT", "9775"))
+# Only incoming commands are bounded. Bulk server snapshots and test/client
+# readers keep their existing limits and FIFO acknowledgement contracts.
+MAX_COMMAND_FRAME_BYTES = 256 * 1024
 # Flash's own port for the socket policy. Configurable because a container
 # that drops NET_BIND_SERVICE cannot have it at all, and 0 turns the second
 # listener off outright: the policy is also answered inline on the game port.
@@ -630,11 +633,13 @@ class Session:
             params = self.fee_gate(params)
             params = self.skill_gate(params)
         data = frame(_cmd[0], **params)
-        log.info("  S->C  %s", data[:-1].decode("utf-8", "replace"))
+        import packetlog
+        packetlog.outgoing(_cmd[0], params, data)
         self.writer.write(data)
 
     def handle(self, cmd, params):
-        log.info("  C->S  %s %s", cmd, params)
+        import packetlog
+        packetlog.incoming(cmd, params)
         # A closed session acts on nothing. Its socket can still hold frames
         # that arrived before the close -- the same character logging in on
         # a new socket closes this one from inside another handler -- and
@@ -861,13 +866,17 @@ class Session:
                 other.evict_replaced("other_device")
 
     def should_linger(self):
-        """Dangerous ground, excluding the mines and training ranges."""
+        """A disconnected ordinary character leaves a finite local presence."""
         return (COMBAT_LINGER > 0 and self.char_id and not self.combat.dead
-                and (self.on_map or self.loc.war
-                and self.loc.id not in production.ORE_ROCKS
-                and self.loc.id not in {626, 628, 629, 630}  # quarry pits
-                and self.loc.id not in world.SHOOT_OVER
-                and self.training_ground is None))
+                and self.training_ground is None)
+
+    def presence_duration(self):
+        """Map/dangerous ground retain the combat window; safe logout is 30s."""
+        dangerous = (self.on_map or self.loc.war
+                     and self.loc.id not in production.ORE_ROCKS
+                     and self.loc.id not in {626, 628, 629, 630}
+                     and self.loc.id not in world.SHOOT_OVER)
+        return COMBAT_LINGER if dangerous else min(COMBAT_LINGER, disconnected.GLOBAL_DELAY)
 
     def presence_in_combat(self):
         """Only this actor's fight, including pursuers and its own PvP duels."""
@@ -918,7 +927,8 @@ class Session:
             active.pause()
         if retain:
             self.closed = True
-            self.linger = disconnected.Presence(self, COMBAT_LINGER, started=started)
+            duration = self.presence_duration()
+            self.linger = disconnected.Presence(self, duration, started=started)
             try:
                 self.barter.close()
                 self.cancel_travel()
@@ -946,7 +956,7 @@ class Session:
             finally:
                 self.writer.close()
             log.info("  ..    %s disconnected: ordinary %s seconds, maximum %s",
-                     self.nick, COMBAT_LINGER, disconnected.MAX_DURATION)
+                     self.nick, duration, disconnected.MAX_DURATION)
             return
         if self.linger is not None:
             self.linger.cancel()
@@ -1032,6 +1042,9 @@ class Session:
         self.close(force=True)
 
     def leave_room(self):
+        match = getattr(self, 'local_test_skirmish', None)
+        if match is not None:
+            match.exit()
         # A barter is between two people standing side by side, so it ends
         # with the room, whichever way out this is.
         self.barter.left()
@@ -1440,7 +1453,7 @@ class Session:
                         PARTIES.online(old)
                         CLANS.online(old)
                         broadcast_online_count()
-                        if not old.on_map and old.enforce_base_capture_entry():
+                        if not old.on_map and old.enforce_event_entry():
                             return
                         if old.on_map:
                             old.resume_loading = False
@@ -1591,29 +1604,42 @@ class Session:
         self.enter_location()
 
     # --- world -----------------------------------------------------------
-    def enforce_base_capture_entry(self):
+    def enforce_event_entry(self):
         if not self.char_id or self.loc is None:
             return False
-        limit = holdings.capture_entry_limit(STORE, self.loc.id)
-        if limit is None or self.skill_level() <= limit:
+        base = holdings.base_for(self.loc.id)
+        if (base is not None and self.loc.id != base.loc
+                and holdings.paid_base_for(STORE, self.loc.id, self.char_id) is None):
+            self.leave_restricted_location(base.loc, holdings.BUNKER_ACCESS_ENDED)
+            return True
+        import event_access
+        policy = event_access.denied(STORE, self.loc.id, self.skill_level(),
+                                     char_id=self.char_id, rooms=ROOMS)
+        if policy is None:
             return False
-        self.leave_base_capture()
+        self.leave_restricted_event(policy)
         return True
 
-    def leave_base_capture(self):
-        """Forced native map return; capture eviction cannot wait for combat."""
-        base = holdings.base_for(self.loc.id)
+    def leave_restricted_event(self, policy):
+        import event_access
+        self.leave_restricted_location(policy.anchor, event_access.message(policy))
+
+    def leave_restricted_location(self, anchor, message):
+        """Forced map return cancels room-owned work before exposing the map."""
         self._global_entry = None
         self.resume_loading = False
         self.on_map = True
         self.cancel_travel()
         self.leave_room()
-        self.gx, self.gy = world.cell_of(base.loc)
+        cell = world.cell_of(anchor)
+        if cell is not None:
+            self.gx, self.gy = cell
         self.send("gmap", x=self.gx, y=self.gy, v_rad=VIEW_RADIUS)
         self.send_marks()
         GMAP.enter(self)
         self.save_place()
-        self.answer("Во время захвата базы вход для персонажей выше 12-го уровня закрыт, пока хозяин не побеждён.")
+        if message:
+            self.answer(message)
 
     def enter_location(self, *, global_entry=None, reason='travel'):
         # Only an explicit map arrival carries its fractional entry point.
@@ -1646,7 +1672,7 @@ class Session:
         # "online" to the roster holders. Also once a session.
         if not self.closed:
             CLANS.online(self)
-        if self.enforce_base_capture_entry():
+        if self.enforce_event_entry():
             return
         # Check the linked range once per selected character, not per move/map.
         if not self.closed and self.training_resume_char != self.char_id:
@@ -1671,7 +1697,7 @@ class Session:
                   ws=int(ROOMS.get(self.room_key()).ws),
                   ie=0, g_id=travel.geo_id(self.loc, self.gx, self.gy))
         if self.closed and self.linger is not None:
-            self.linger.entered()
+            self.linger.entered(reason=reason)
             if self.linger is not None:
                 self.cmd_lenter({})
 
@@ -1735,7 +1761,7 @@ class Session:
         the failure path only.
         """
         self._quest_status_snapshot = None
-        if not self.on_map and self.enforce_base_capture_entry():
+        if not self.on_map and self.enforce_event_entry():
             return
         if self.on_map and getattr(self, 'eden_sentence', None):
             self.send('cmdAck', res=RES_NO_WAY)
@@ -1778,7 +1804,11 @@ class Session:
                     self.send('cmdAck', res=RES_NO_WAY)
                     raise
             else:
-                self.pos = movement.get(destination).free_cell(self.pos, exclude=self)
+                allowed = None
+                if self.char_id in getattr(destination, 'patrol_interceptions', ()):
+                    import patrol_geometry
+                    allowed = patrol_geometry.area(self.loc).open_cells
+                self.pos = movement.get(destination).free_cell(self.pos, exclude=self, allowed=allowed)
             self._global_entry = None
         amax = (self.combat.ap_max if self.resume_loading
                 else self.character().ap_ceiling)
@@ -1833,7 +1863,7 @@ class Session:
         # or went while nobody stood here arrives or leaves now, before the
         # snapshot shows the newcomer who is in (combat.RoomCombat.keep_hours).
         self.combat.rc.keep_hours()
-        if self.enforce_base_capture_entry():
+        if self.enforce_event_entry():
             return
         self.room.enter(self)
         self.combat.entered()
@@ -2178,10 +2208,16 @@ class Session:
         if CHEATS and text.split(" ")[0] in ("/goto", "/give", "/money",
                                              "/skill", "/spec", "/base-respawn", "/boss-now",
                                              "/base-now", "/boss-spawn", "/test-bot", "/test-bot-stop", "/test-time-reset",
-                                             "/test-allies", "/test-allies-stop", "/lab-respawn", "/box-now", "/test-contact"):
+                                             "/test-allies", "/test-allies-stop", "/lab-respawn", "/box-now", "/test-contact",
+                                             "/test-skirmish", "/test-skirmish-stop"):
             args = text.split()[1:]
             try:
-                if text.split()[0] in ('/test-allies', '/test-allies-stop'):
+                if text.split()[0] in ('/test-skirmish', '/test-skirmish-stop'):
+                    stop = text.split()[0] == '/test-skirmish-stop'
+                    out = ('Используйте /test-skirmish [пары 1–8] [минуты 1–30] или /test-skirmish-stop.'
+                           if len(args) > 2 or stop and args else self.admin_test_skirmish(
+                               int(args[0]) if args else 5, int(args[1]) if len(args) == 2 else 10, stop=stop))
+                elif text.split()[0] in ('/test-allies', '/test-allies-stop'):
                     count = int(args[0]) if len(args) == 1 else 4
                     out = ('Используйте /test-allies [1–9] или /test-allies-stop.' if len(args) > 1
                            or (text.split()[0] == '/test-allies-stop' and args) else
@@ -2628,6 +2664,39 @@ class Session:
         return ('Босс появился рядом со штатной охраной этой локации. '
                 'Часы тестового сервера переведены к его окну появления.')
 
+    def admin_test_skirmish(self, pairs=5, minutes=10, stop=False):
+        if not CHEATS:
+            return 'Команда доступна только в локальном тестовом комплекте.'
+        previous = getattr(self, 'local_test_skirmish', None)
+        if stop:
+            if previous is not None:
+                previous.exit()
+            return 'Тестовый бой остановлен.'
+        if not 1 <= pairs <= 8 or not 1 <= minutes <= 30:
+            return 'Допустимы 1–8 пар и 1–30 минут.'
+        if self.on_map or self.room is None or self.combat.dead or not self.combat.pvp_allowed():
+            return 'Войдите живым персонажем на локацию с разрешённым PvP.'
+        import event_access
+        if event_access.configured(self.loc.id) is not None:
+            return 'Для проверки выберите локацию без захватов и лагерных событий.'
+        # Reserve respawn slots too: a dead actor may already have left the
+        # room while its match is still active and about to recreate it.
+        matches = {id(match): match for actor in self.room.players
+                   if (match := getattr(actor, 'local_test_skirmish', None)) is not None}
+        reserved = sum(len(match.actors) for match in matches.values()
+                       if match is not previous and not match.closed)
+        reserved += sum(getattr(actor, 'peer', None) == 'local-test-bot'
+                        and getattr(getattr(actor, 'ground', None), 'controller', None) is None
+                        for actor in self.room.players)
+        if reserved + pairs * 2 > 16:
+            return 'На локации допускается не больше 16 тестовых ботов.'
+        if previous is not None:
+            previous.exit()
+        training_ground.local_skirmish(self, pairs, minutes)
+        return ('Начат тестовый бой: %d против %d на %d минут. Боты копируют ваше снаряжение, '
+                'сражаются между собой и возвращаются через 5 секунд после смерти. '
+                'Для остановки: /test-skirmish-stop.') % (pairs, pairs, minutes)
+
     def admin_test_bot(self, stop=False):
         if not CHEATS:
             return 'Команда доступна только в локальном тестовом комплекте.'
@@ -2788,6 +2857,12 @@ class Session:
             if was_chasing:
                 self.lose_chase()
             return
+        import event_access
+        if event_access.interception_blocked(STORE, *other.current_pos(), ROOMS):
+            if was_chasing:
+                self.lose_chase()
+            self.say('Во время события перехват здесь невозможен.')
+            return
         self.chase = pid
         self.chase_until = asyncio.get_running_loop().time() + self.CHASE_LIMIT
         self.pursue()
@@ -2902,6 +2977,11 @@ class Session:
             return
         gx, gy = math.floor(ox), math.floor(oy)
         loc = world.location(world.location_at(gx, gy))
+        import event_access
+        if event_access.interception_blocked(STORE, ox, oy, ROOMS):
+            self.stop_chase()
+            self.say('Во время события перехват здесь невозможен.')
+            return
         positions = None
         if loc.war and loc.pvp and not travel.newbie_ground(loc, gx, gy):
             room = ROOMS.get(travel.room_key(loc, gx, gy))
@@ -2917,11 +2997,14 @@ class Session:
         self.stop_chase()
         self.cancel_travel()
         self.arrive(ox, oy)
-        self.say("Вы настигли %s." % other.nick)
-        other.say("%s настиг вас." % self.nick)
         # The pursuer goes in first, so the cell is resolved from the
         # position that was just confirmed to both clients.
         if not self.enter_cell(oriented=False):
+            return
+        if self.on_map or self.loc.id != loc.id:
+            return
+        if event_access.interception_blocked(STORE, ox, oy, ROOMS):
+            self.leave_restricted_event(event_access.configured(loc.id))
             return
         if other.on_map and (not other.closed or other.linger is not None):
             other.cancel_travel()
@@ -2931,14 +3014,18 @@ class Session:
             if positions is not None:
                 self.pos = positions[0]
             try:
-                other.go_to(self.loc.id, pos=positions[1] if positions is not None else None)
+                other.go_to(self.loc.id, reason='interception',
+                            pos=positions[1] if positions is not None else None)
             except Exception:
                 if other.closed and other.linger is not None:
                     other._failed_location_entry = True
                     other.expire_linger()
                 raise
-            if not other.closed or other.linger is not None:
+            if ((not other.closed or other.linger is not None) and not self.on_map
+                    and not other.on_map and self.loc.id == other.loc.id):
                 combat.prepare_interception(self.combat, other.combat)
+                self.say("Вы настигли %s." % other.nick)
+                other.say("%s настиг вас." % self.nick)
 
     def stop_chase(self):
         if self.chase_timer is not None:
@@ -3945,6 +4032,9 @@ class Session:
             return False
         if not quest.prerequisites_met(done, carried=carried):
             return False
+        if (quest.requires_spec or quest.rew_spec_xp) and (
+                not self.char_id or not quest.training_skill_ready(self.character())):
+            return False
         if carried:
             return True
         # A craftsman's step (setcraft.py) only for the piece in the bag.
@@ -4701,6 +4791,10 @@ class Session:
         # (quests: until_max) takes no fee for nothing: refused, the reason
         # in chat, the quest left in the journal to be dropped.
         ch = self.character()
+        if not quest.training_skill_ready(ch):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Недостаточный уровень навыка для обучения. Задание и предметы сохранены.")
+            return
         if any(ch.spec[i][0] < 0 for i in quest.requires_spec):
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             self.answer("Для сдачи задания требуется изученная специализация. Задание и предметы сохранены.")
@@ -5015,7 +5109,7 @@ class Session:
             return
         log.info("  ..    quest #%d (%s) handed in: the way", q_id, quest.name)
         self.cancel_way()
-        self.follow_way(quest, self.room)
+        self.follow_way(quest, self.room, source_cell=self.live_cell())
 
     def cancel_way(self):
         """End the wait of a held way: the room left, the socket gone, a
@@ -5057,18 +5151,18 @@ class Session:
         if not self.closed:
             self.push_money()
 
-    def take_way(self, quest, room, said):
+    def take_way(self, quest, room, said, source_cell=None):
         """The timer of a held way: asked again (follow_way)."""
         self.way = None
         # A timer, not a command: nothing in handle() is around this to
         # keep a bug from taking the player's session with it.
         try:
-            self.follow_way(quest, room, said)
+            self.follow_way(quest, room, said, source_cell=source_cell)
         except Exception:
             log.exception("  !!    quest way %d from %s failed", quest.type,
                           self.loc.file)
 
-    def follow_way(self, quest, room, said=frozenset()):
+    def follow_way(self, quest, room, said=frozenset(), *, source_cell=None):
         """Move the player along a way handed in (hand_in_way), or wait for
         the fight that holds him and ask again.
 
@@ -5082,6 +5176,8 @@ class Session:
         """
         self.way = None
         self.way_quest = None
+        if source_cell is None:
+            source_cell = self.live_cell()
         if (self.closed or self.on_map or self.room is not room
                 or self.combat.dead):
             self.refund_way(quest)
@@ -5100,12 +5196,12 @@ class Session:
                     self.say(line)
                 said = said | {reason}
             self.way = asyncio.get_running_loop().call_later(
-                PASSAGE_RETRY, self.take_way, quest, room, said)
+                PASSAGE_RETRY, self.take_way, quest, room, said, source_cell)
             self.way_quest = quest
             return
         try:
             dest = travel.plan_quest_way(self.loc, quest.type,
-                                         round(self.gx), round(self.gy))
+                                         round(self.gx), round(self.gy), source_cell=source_cell)
             if prison_armbands.prison_of(dest.loc_id):
                 why = prison_armbands.entry_error(dest.loc_id, self.skill_level(), self.loc.id)
                 if why:
@@ -5695,7 +5791,7 @@ async def handle_client(reader, writer):
     log.info("connect %s", peer)
     sess = Session(writer, peer)
     SESSIONS.add(sess)
-    fr = FrameReader(policy=True)
+    fr = FrameReader(policy=True, max_frame_bytes=MAX_COMMAND_FRAME_BYTES)
     try:
         while True:
             data = await reader.read(4096)
@@ -5712,8 +5808,9 @@ async def handle_client(reader, writer):
                     continue
                 try:
                     name, params = decode(raw)
-                except Exception:
-                    log.exception("  bad frame %r", raw[:200])
+                except Exception as exc:
+                    import packetlog
+                    packetlog.malformed(raw, exc)
                     # One answer to every command the client waits on, even
                     # one that cannot be read (a modified client's
                     # «c_ga;gold=nan;»): its name says whether it waits,
@@ -5735,6 +5832,8 @@ async def handle_client(reader, writer):
     # ConnectionError: a reset, and a broken pipe too -- a write to a socket
     # the client has already shut (the online list going out while it
     # quits) raises BrokenPipeError out of the next read.
+    except FrameTooLarge:
+        log.warning("incoming command frame too large from %s; closing connection", peer)
     except (ConnectionError, asyncio.IncompleteReadError):
         pass
     finally:
@@ -5779,6 +5878,8 @@ async def main():
     # shows (errlog, README «Журнал ошибок»). What goes to stderr stays as
     # it is: the deploy gate reads it.
     errlog.install()
+    import packetlog
+    packetlog.configure()
     # Content is read before the first socket is open, never inside a
     # handler: a lazy load of the wiki tables once stalled the loop for two
     # seconds on whichever request touched an item first.
@@ -5804,6 +5905,8 @@ async def main():
     # box not in its room, its box's row missing or out of its window
     # (holdings.check).
     holdings.check()
+    import event_access
+    event_access.check()
     holdings.reset_warehouses(STORE)
     names.document()
     # Preserve old instances before ground rows are cached or clients connect.

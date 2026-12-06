@@ -14,6 +14,12 @@ class Arr(list):
         self.append(value)
         return len(self)
 
+    def slice(self):
+        return Arr(self)
+
+    def sortOn(self, field):
+        self.sort(key=lambda row: str(row.get(field)))
+
     def join(self, separator=","):
         return separator.join("" if value is None else str(value) for value in self)
 

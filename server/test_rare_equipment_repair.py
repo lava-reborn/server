@@ -51,22 +51,34 @@ class RareEquipmentRepair(unittest.TestCase):
             with self.subTest(type=t):
                 si = items.params_of(t)
                 factory = si['max_break_abs']
+                full = 150000 if t == 1547 else 750000
                 self.assertEqual((si['cost'], si['g_cost'], si['repair_cost'], si['repair_factory_scale']),
-                                 (cost, 0, 2500000, 1))
+                                 (cost, 0, full * 10 // 3, 1))
                 row = self.worn(t)
                 before = self.store.money(self.cid)
                 self.assertEqual(self.service(row, inventory.UPD_REPAIR), [0])
                 after = self.store.item(row['uniq'])
                 self.assertEqual((after['brk'], after['max_break_cur']), (factory * 9 // 10,) * 2)
-                self.assertEqual(self.store.money(self.cid), (before[0] - 750000, before[1]))
+                self.assertEqual(self.store.money(self.cid), (before[0] - full, before[1]))
                 self.assertEqual(self.service(after, inventory.UPD_REPAIR), [0])
-                self.assertEqual(self.store.money(self.cid), (before[0] - 750000, before[1]))
+                self.assertEqual(self.store.money(self.cid), (before[0] - full, before[1]))
                 self.store.update_item(row['uniq'], brk=0)
                 before = self.store.money(self.cid)
                 quote = inventory.repair_prices(si, 0, after['max_break_cur'])[0]
-                self.assertLess(quote, 750000)
+                self.assertLess(quote, full)
                 self.assertEqual(self.service(row, inventory.UPD_REPAIR), [0])
                 self.assertEqual(self.store.money(self.cid), (before[0] - quote, before[1]))
+
+    def test_undeciphered_emitter_repair_tariff_tracks_actual_lost_durability(self):
+        si = items.params_of(1547)
+        self.assertEqual(si['max_break_abs'], 10000)
+        for top, brk, expected in ((10000, 0, 150000), (10000, 5000, 75000),
+                                   (10000, 9000, 14999), (5000, 0, 75000),
+                                   (5000, 2500, 37500)):
+            with self.subTest(top=top, brk=brk):
+                self.assertEqual(inventory.repair_prices(si, brk, top)[0], expected)
+        # A lower repair tariff must not cheapen maximum-durability restoration.
+        self.assertEqual(restore_policy.quote(1547, si, 5000), ('afro', 750000))
 
     def test_native_wire_repair_quote_matches_all_weapons_ceiling_and_partial_damage(self):
         for t in repair_policy.SCARCE_EQUIPMENT:

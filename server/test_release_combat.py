@@ -214,6 +214,7 @@ class TimedItems(unittest.IsolatedAsyncioTestCase):
                 master.cell = self.s.pos
                 ally = bot.LocalOpponent.__new__(bot.LocalOpponent)
                 ally.ally, ally.room, ally.enemy = True, rc.room, self.s
+                ally.controller = None
                 self.assertIs(ally.target(), guard)
                 guard.alive = False
                 self.assertIs(ally.target(), master)

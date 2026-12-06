@@ -47,6 +47,7 @@ position; the Session applies the answer and sends the frames.
 """
 import json
 import math
+import mobs
 import eden_map
 import os
 from collections import namedtuple
@@ -687,7 +688,7 @@ def arrival_cell(loc, side):
     return loc.entry_cell()
 
 
-def door_arrival(loc, from_loc_id, *, return_quest=None):
+def door_arrival(loc, from_loc_id, *, return_quest=None, return_cells=None):
     """A cell inside an interior entered through a door: beside the door
     that leads back where the player came from when the table knows it,
     otherwise any free entry cell. Doors sit anywhere, so "beside" is by
@@ -707,11 +708,14 @@ def door_arrival(loc, from_loc_id, *, return_quest=None):
     free = [c for c in loc.entries if c not in loc.obstacles
             and c not in sides and c not in passing]
     if not free:
-        if return_quest is not None:
+        if return_quest is not None or return_cells is not None:
             raise Refused("У обратного прохода нет свободного входа")
         return loc.entry_cell()
-    back = None
-    if return_quest is not None:
+    back = return_cells
+    if back is not None:
+        if not back or any(c < 0 or c >= loc.width * loc.height for c in back):
+            raise Refused("Обратный проход этого маршрута не найден")
+    elif return_quest is not None:
         # One map can contain disconnected entrances from the same source.
         # Use its explicitly paired way, never the first unrelated doorway.
         for cells, rec in quest_ways(loc):
@@ -834,7 +838,7 @@ def plan_exit(loc, pos, gx, gy):
     return Exit(dest.id, door_arrival(dest, loc.id), int(gx), int(gy))
 
 
-def _beyond(loc, rec, gx, gy):
+def _beyond(loc, rec, gx, gy, *, source_cell=None):
     """The Exit at the far end of a walk-in or a quest way.
 
     A place that stands on the map is arrived at on its own cell, whatever
@@ -850,7 +854,15 @@ def _beyond(loc, rec, gx, gy):
     cell = world.cell_of(dest.id)
     if cell is not None:
         gx, gy = cell
-    return Exit(dest.id, door_arrival(dest, loc.id, return_quest=rec.get('return_quest')), int(gx), int(gy))
+    back = None
+    pairs = rec.get('arrival_pairs')
+    if pairs and source_cell is not None:
+        pair = min(pairs, key=lambda p: min(
+            mobs.hex_distance(source_cell, cy * loc.width + cx, loc.width)
+            for cx, cy in p['from']))
+        back = [cy * dest.width + cx for cx, cy in pair['to']]
+    return Exit(dest.id, door_arrival(dest, loc.id, return_quest=rec.get('return_quest'),
+                                     return_cells=back), int(gx), int(gy))
 
 
 def plan_walk_in(loc, pos, gx, gy):
@@ -862,13 +874,13 @@ def plan_walk_in(loc, pos, gx, gy):
     return _beyond(loc, rec, gx, gy)
 
 
-def plan_quest_way(loc, quest_type, gx, gy):
+def plan_quest_way(loc, quest_type, gx, gy, *, source_cell=None):
     """Where handing quest_type in here leads. Raises Refused when it is not a
     quest way of this location, or its far side is no file."""
     rec = quest_way(loc, quest_type)
     if rec is None:
         raise Refused("Это задание никуда не ведёт")
-    return _beyond(loc, rec, gx, gy)
+    return _beyond(loc, rec, gx, gy, source_cell=source_cell)
 
 
 def home(row, start):

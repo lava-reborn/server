@@ -94,9 +94,16 @@ def game_line(msg, *args):
 
 
 def said(pattern):
-    """The format string server.py hands to log.<level>, found in the source."""
-    m = re.search(r'log\.\w+\("(%s)"' % pattern, src)
-    return m.group(1) if m else None
+    """Find the shipped logging call, including the dedicated traffic writer."""
+    import ast
+    packet_src=io.open(os.path.join(HERE,'packetlog.py'),encoding='utf-8').read()
+    for node in ast.walk(ast.parse(src+'\n'+packet_src)):
+        if (isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute)
+                and node.func.attr in ('info','warning','error','exception') and node.args
+                and isinstance(node.args[0],ast.Constant) and isinstance(node.args[0].value,str)
+                and re.fullmatch(pattern,node.args[0].value)):
+            return node.args[0].value
+    return None
 
 
 ready_fmt = said(r"game server on [^\"]*")
@@ -122,10 +129,11 @@ for label, cmd, params in (
     line = game_line(frame_fmt, cmd, params)
     check("a frame with %s: not an error line" % label, bool(ERROR.search(line)), False)
     check("a frame with %s: not the ready line" % label, bool(GAME_READY.search(line)), False)
-bad_fmt = said(r"  bad frame %r")
-check("server.py logs a frame it cannot read", bad_fmt, "  bad frame %r")
+bad_fmt = said(r"  bad frame command=%s bytes=%s parser=%s")
+check("server.py logs malformed frame metadata without raw credentials", bad_fmt,
+      "  bad frame command=%s bytes=%s parser=%s")
 check("that line itself is no error line",
-      bool(ERROR.search(game_line(bad_fmt, b"x;a=@  !!    @"))), False)
+      bool(ERROR.search(game_line(bad_fmt, "x", 100, "ValueError"))), False)
 
 for line, want in (("Traceback (most recent call last):", True),
                    ("ValueError: could not convert string to float: 'nan'", True),

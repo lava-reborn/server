@@ -24,6 +24,9 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(tempfile.mkdtemp(), "relogin.db")
 os.environ["LAVA_DB"] = DB
+# Exercise the fresh-load replacement path, not retained-body takeover.
+# Normal presence, takeover and transport identity have separate regressions.
+os.environ["LAVA_COMBAT_LINGER"] = "0"
 
 sys.path.insert(0, HERE)
 import accounts  # noqa: E402

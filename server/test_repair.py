@@ -484,6 +484,8 @@ _store.close()
 env = dict(os.environ, LAVA_PORT=str(PORT), LAVA_HOST="127.0.0.1", LAVA_DB=DB,
            LAVA_POLICY_PORT="0", LAVA_GX=str(MARKET_CELL[0]), LAVA_GY=str(MARKET_CELL[1]),
            LAVA_CHEATS="1")
+# Fixture edits its logged-out character; presence is covered separately.
+env["LAVA_COMBAT_LINGER"] = "0"
 for _knob in ("LAVA_LOC", "LAVA_START", "LAVA_DB_URL"):
     env.pop(_knob, None)
 srv = subprocess.Popen([sys.executable, "server.py"], cwd=HERE, env=env,

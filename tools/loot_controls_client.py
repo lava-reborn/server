@@ -29,13 +29,122 @@ def __lootTransferAll():
     if this.__lootTakePending or not this.status:
         return
     message = new(lol.server.mess.CSM_SSUpdate, lol.core.player.Loot.UPD_GET_ALL, new(lol.data.BigUINT, new(lol.data.BigUINTCluster, 0)))
+    message.addProp("partial", 1)
     if this.XMC.Send(message):
         this.__lootTakePending = True
         lol.server.XMLCCallStack.addCall("cmdAck", this, this.allTranferAck)
 
 def __lootTransferAck(obj):
     this.__lootTakePending = False
+    if obj.param.res == 0 and obj.param.loot_partial == 1:
+        ids = obj.param.loot_taken
+        i = 0
+        while ids and i < ids.length:
+            item = this.lootBag.getItem(ids[i])
+            if item:
+                if lol.core.objects.Heapable.prototype.isPrototypeOf(item):
+                    this.heapStack.push(item)
+                this.removeItem(this.lootBag, item)
+                this.addItem(this.bag, item)
+            i = i + 1
+        # Keep the protected trophy visible; do not emit transferAll, which
+        # closes the native loot window. Successful stacks still auto-merge.
+        this.joinHeapStack()
+        return
     this.__lootTransferAckOrig(obj)
+
+def __lootAddItem(slot, item, pos):
+    dest = this.getSlot(slot)
+    equipment = lol.core.Master.getInstance().gamer.equipment
+    if equipment and dest == equipment.bag and item:
+        # Loot shares the bag, but its inherited mutator bypasses PersEquip's
+        # healing index and the weapon panel's inventory notifications.
+        if not dest.getItem(item.oID):
+            equipment.addItem(dest, item, pos)
+            this.dispatchEvent({"type":"addItem", "item":item, "slot":dest, "i":pos})
+        return
+    return this.__lootAddItemOrig(slot, item, pos)
+
+def __lootRemoveItem(slot, item):
+    dest = this.getSlot(slot)
+    equipment = lol.core.Master.getInstance().gamer.equipment
+    if equipment and dest == equipment.bag and item:
+        if dest.getItem(item.oID):
+            equipment.removeItem(dest, item)
+            this.dispatchEvent({"type":"removeItem", "item":item, "slot":dest})
+        return
+    return this.__lootRemoveItemOrig(slot, item)
+
+def __lootHealReady(obj):
+    item = obj.target
+    # A picked-up stack can be merged, dropped or consumed before its SI
+    # arrives. Its deferred callback must not reinsert a departed medicine.
+    owned = this.findItem(item.oID)
+    if owned and owned.item == item:
+        return this.__lootHealReadyOrig(obj)
+    item.removeEventListener("itemUpdate", this, this.hItemUpdate)
+
+def __ownLoot(obj):
+    p = obj.param
+    if not this.__ownBags:
+        this.__ownBags = {}
+    i = 0
+    while p.own_hex and i < p.own_hex.length:
+        pos = p.own_hex[i]
+        this.__ownBags[pos] = True
+        this.dispatchEvent({"type":"markBag", "pos":pos})
+        i = i + 1
+    i = 0
+    while p.unown_hex and i < p.unown_hex.length:
+        pos = p.unown_hex[i]
+        this.__ownBags[pos] = False
+        this.dispatchEvent({"type":"markBag", "pos":pos})
+        i = i + 1
+    if p.s_status == 0:
+        i = 0
+        while p.hex and i < p.hex.length:
+            this.__ownBags[p.hex[i]] = False
+            i = i + 1
+    this.__ownLootOrig(obj)
+
+def __ownBagsInit():
+    if not this.currentLocation.__ownBags:
+        this.currentLocation.__ownBags = {}
+    this.currentLocation.addEventListener("markBag", this, _global.__ownBagMark)
+    this.__ownBagsInitOrig()
+
+def __ownBagAdded(obj):
+    this.__ownBagAddedOrig(obj)
+    _global.__ownBagMark.apply(this, [obj])
+
+def __ownBagMark(obj):
+    i = 0
+    while this.lootBagList and i < this.lootBagList.length:
+        bag = this.lootBagList[i]
+        if bag.pos == obj.pos:
+            own = this.currentLocation.__ownBags[obj.pos] == True
+            if bag.__ownMark != own:
+                bag.__ownMark = own
+                # The native rollover highlights cont_mc, not the outer bag.
+                # Reuse its white contour without changing mouse focus/cursor.
+                manager = this.cursorManager.sfManager
+                focus = manager.getFocus(bag)
+                if focus:
+                    focus.flare(own or manager.flared == focus)
+            return
+        i = i + 1
+
+def __ownBagFlare(show):
+    own = this.target.__ownMark == True
+    if own and this.__ownBagFlared == True:
+        return
+    visible = show or own
+    this.__ownBagFlared = visible
+    return this.__ownBagFlareOrig(visible)
+
+def __ownBagsKill():
+    this.currentLocation.removeEventListener("markBag", this, _global.__ownBagMark)
+    this.__ownBagsKillOrig()
 '''
 
 
@@ -50,6 +159,14 @@ def patches(Asm, undef):
         (('gpui', 'LootInterface'), 'kill', '__lootKillOrig', '__lootKill'),
         (('core', 'player', 'Loot'), 'transferAll', '__lootTransferAllOrig', '__lootTransferAll'),
         (('core', 'player', 'Loot'), 'allTranferAck', '__lootTransferAckOrig', '__lootTransferAck'),
+        (('core', 'player', 'Loot'), 'addItem', '__lootAddItemOrig', '__lootAddItem'),
+        (('core', 'player', 'Loot'), 'removeItem', '__lootRemoveItemOrig', '__lootRemoveItem'),
+        (('core', 'player', 'PersEquip'), 'hItemUpdate', '__lootHealReadyOrig', '__lootHealReady'),
+        (('core', 'location', 'Location'), 'ss_loot', '__ownLootOrig', '__ownLoot'),
+        (('core', 'location', 'DisplayLocScene'), 'initBags', '__ownBagsInitOrig', '__ownBagsInit'),
+        (('core', 'location', 'DisplayLocScene'), 'addBag', '__ownBagAddedOrig', '__ownBagAdded'),
+        (('core', 'location', 'DisplayLocScene'), 'kill', '__ownBagsKillOrig', '__ownBagsKill'),
+        (('display', 'SpriteFocus'), 'flare', '__ownBagFlareOrig', '__ownBagFlare'),
     ):
         params, body = bodies[helper]
         wraps.append((path, method, keep, params, body))

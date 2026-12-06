@@ -209,6 +209,8 @@ class Server:
         st.close()
         env = dict(os.environ, LAVA_PORT=str(self.port), LAVA_HOST="127.0.0.1",
                    LAVA_DB=self.db, LAVA_CHEATS="1", LAVA_POLICY_PORT="0", **knobs)
+        # This fixture edits logged-out rows; do not resume an older live copy.
+        env["LAVA_COMBAT_LINGER"] = "0"
         self.log = os.path.join(os.path.dirname(self.db), "server.log")
         self.proc = subprocess.Popen([sys.executable, "server.py"], cwd=HERE, env=env,
                                      stdout=open(self.log, "w"),

@@ -1,5 +1,8 @@
 {
   "source_commit": "6b7b28dc7b40fb57078453d536837b0edcc0059f",
+  "weapon_accuracy_falloff": {
+    "25145": [0.46875, 0.625, 9.85, 1.47]
+  },
   "equipment": {
     "7066": {
       "h_damage_min": [

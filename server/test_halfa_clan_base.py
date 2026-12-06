@@ -96,7 +96,7 @@ class HalfaClanBase(unittest.TestCase):
         self.assertEqual((self.base.loc, self.base.rooms, self.base.rent_quest), (1444, (1444, 1445), 18212))
         self.assertEqual((self.base.min_level, self.base.max_level), (8, 12))
         self.assertEqual((self.base.level_offset, self.base.health_multiplier, self.base.damage_multiplier), (-2, .7, .7))
-        self.assertIsNone(dongola.max_level)
+        self.assertEqual(dongola.max_level, 20)
         self.assertEqual((dongola.level_offset, dongola.health_multiplier, dongola.damage_multiplier), (0, 1, 1))
 
     def test_all_four_supply_counters_have_exactly_the_dongola_stock(self):
@@ -186,13 +186,14 @@ class HalfaClanBase(unittest.TestCase):
         self.clock = SLOT + 7 * 86400 - 300
         self.assertIsNone(holdings.paid_base_for(self.store, 1445, self.cid, self.clock))
 
-    def test_capture_window_edges_are_moscow_time_and_old_bases_are_unchanged(self):
+    def test_capture_window_edges_are_moscow_time_with_finite_base_caps(self):
         for seconds, expected in ((-1, None), (0, 12), (3599, 12), (3600, None), (86400, None)):
             self.clock = SLOT + seconds
             for loc_id in (1444, 1445):
                 self.assertEqual(holdings.capture_entry_limit(self.store, loc_id), expected)
             for loc_id in (118, 609, 1442, 1443):
-                self.assertIsNone(holdings.capture_entry_limit(self.store, loc_id))
+                self.assertEqual(holdings.capture_entry_limit(self.store, loc_id),
+                                 20 if expected is not None else None)
 
     def test_durable_death_survives_room_restart_but_next_week_closes_again(self):
         _, rc = self.scene()

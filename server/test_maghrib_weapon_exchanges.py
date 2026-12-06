@@ -77,7 +77,7 @@ class MaghribWeaponExchanges(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([p['res']for c,p in self.s.writer.frames if c=='cmdAck'],[0])
         self.assertEqual(self.s.inv.bag_pieces().get(286,0),before+count)
 
-    async def test_native_600_patrol_tokens_pay_all_five_weapons_once_without_quest_xp_or_fee(self):
+    async def test_native_patrol_tokens_pay_repeatable_exchanges_without_daily_limit_or_replay(self):
         self.begin()
         pending={t:self.take(t,103)for t,*_ in OFFERS}
         money=self.store.money(self.s.char_id)
@@ -89,15 +89,29 @@ class MaghribWeaponExchanges(unittest.IsolatedAsyncioTestCase):
             self.finish(pending[qt],103)
             self.assertEqual(self.s.inv.bag_pieces().get(286,0),0)
             self.assertEqual(self.s.inv.bag_pieces().get(gun,0),1)
-            self.assertFalse(self.s.quest_available(quests.get(qt)))
+            self.assertTrue(self.s.quest_available(quests.get(qt)))
+            self.assertFalse(self.s.counts_daily(quests.get(qt)))
             self.s.writer.frames.clear()
             self.s.cmd_q_co(dict(mob=self.npc(103),q_id=pending[qt],obj_idx=0))
             self.assertNotEqual([p['res']for c,p in self.s.writer.frames if c=='cmdAck'],[0])
             self.assertEqual(self.s.inv.bag_pieces().get(gun,0),1)
             self.assertEqual(([tuple(s)for s in self.s.char.skill],[tuple(s)for s in self.s.char.spec]),xp)
+            again=self.take(qt,103)
+            self.s.writer.frames.clear()
+            self.s.cmd_q_co(dict(mob=self.npc(103),q_id=again,obj_idx=0))
+            self.assertNotEqual([p['res']for c,p in self.s.writer.frames if c=='cmdAck'],[0])
+            self.s.inv.give_pieces(286,num)
+            self.finish(again,103)
+            self.assertEqual(self.s.inv.bag_pieces().get(286,0),0)
+            self.assertEqual(self.s.inv.bag_pieces().get(gun,0),2)
+            # Banking the paid rewards is fixture setup, keeping the real
+            # carry limit meaningful while the next token batch is farmed.
+            self.store.db.execute('UPDATE items SET slot=? WHERE char_id=? AND type_id=?',
+                                  (inventory.BANK,self.s.char_id,gun))
+            self.store.db.commit()
         self.assertEqual(self.store.money(self.s.char_id),money)
         self.s.char.save(self.store);self.s.load_character(self.s.char_id)
-        self.assertTrue(all(not self.s.quest_available(quests.get(t))for t,*_ in OFFERS))
+        self.assertTrue(all(self.s.quest_available(quests.get(t))for t,*_ in OFFERS))
         self.assertEqual(quests.given_by(103).count(224),1)
         self.assertNotIn(230,quests.given_by(103))
 

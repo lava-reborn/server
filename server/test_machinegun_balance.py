@@ -55,8 +55,8 @@ class MachinegunBalance(unittest.TestCase):
             weapon = self.weapon(type_id, mode, ammo)
             hit = combat.weapon_hit_probability(weapon, distance) if distance <= weapon.max_range else 0
             optimal = weapon.opt_lo <= distance <= weapon.opt_hi
-            crit = math.floor(balance.ranged_critical_chance(
-                self.shooter, self.target, weapon, optimal, ordinary=True)) / 100
+            crit = balance.ranged_critical_chance(
+                self.shooter, self.target, weapon, optimal, ordinary=True) / 100
             low = (weapon.dmax - weapon.dmin) // 2 + weapon.dmin if optimal else weapon.dmin
             slow = (weapon.sdmax - weapon.sdmin) // 2 + weapon.sdmin if optimal else weapon.sdmin
             scale = (weapon_accuracy.damage_scale(weapon.opt_hi, weapon.max_range, distance)
@@ -100,8 +100,8 @@ class MachinegunBalance(unittest.TestCase):
             sample = max(weapon.opt_lo, min(7, weapon.opt_hi)) if distance is None else distance
             optimal = weapon.opt_lo <= sample <= weapon.opt_hi
             hit = combat.weapon_hit_probability(weapon, sample) if sample <= weapon.max_range else 0
-            crit = math.floor(balance.ranged_critical_chance(
-                self.shooter, self.target, weapon, optimal, ordinary=True)) / 100
+            crit = balance.ranged_critical_chance(
+                self.shooter, self.target, weapon, optimal, ordinary=True) / 100
             low = (weapon.dmax - weapon.dmin) // 2 + weapon.dmin if optimal else weapon.dmin
             slow = (weapon.sdmax - weapon.sdmin) // 2 + weapon.sdmin if optimal else weapon.sdmin
             scale = (weapon_accuracy.damage_scale(weapon.opt_hi, weapon.max_range, sample)
@@ -188,7 +188,7 @@ class MachinegunBalance(unittest.TestCase):
                     self.assertGreater(self.scores(m249, distance)[0], self.scores(rpd, distance)[0])
 
     def test_pkm17_sits_between_gold_m249_and_its_damage_blueprint(self):
-        # Same preparation, ammo, distance, armour and real integer critical
+        # Same preparation, ammo, distance, armour and fractional PvP critical
         # roll. Cover both SP phases, effective VI and every relevant boundary.
         distances = (1, 2, 4, 5-1e-8, 5, 7, 10, 15, 16, 17-1e-8, 17,
                      17+1e-8, 19, 19+1e-8, 22, 24, 25, 26, 30, 33)
@@ -242,8 +242,8 @@ class MachinegunBalance(unittest.TestCase):
             self.assertAlmostEqual(self.scores(25026, 4)[0], empty)
         self.assertGreater(unopposed, defended)
         self.assertGreater(empty, unopposed)
-        self.assertAlmostEqual(self.scores(25026, 4, stamina=10000)[0], 393.9, delta=.2)
-        self.assertAlmostEqual(self.scores(7052, 4, stamina=10000)[0], 379.7, delta=.2)
+        self.assertAlmostEqual(self.scores(25026, 4, stamina=10000)[0], 397.5789, delta=.2)
+        self.assertAlmostEqual(self.scores(7052, 4, stamina=10000)[0], 383.3256, delta=.2)
 
     def test_accuracy_ceilings_cover_all_rpd_blueprints(self):
         expected = {type_id for type_id, (_root, name) in items.catalogue().items()

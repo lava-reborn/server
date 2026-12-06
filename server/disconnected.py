@@ -72,13 +72,27 @@ class Presence:
                 or t >= self.normal_until and not self.sess.presence_in_combat()):
             self.finish()
 
-    def entered(self):
-        """Transitions keep the original deadlines and cancel the map callback."""
+    def entered(self, *, reason='travel'):
+        """Cancel map entry; transitions may shorten, never extend the lifetime."""
         if self.map_entry is not None:
             self.map_entry.cancel()
             self.map_entry = None
-        if self.current() and not self.sess.should_linger():
-            self.finish()
+        if self.current():
+            # A caught map presence keeps its original lifetime even over
+            # peaceful ground. Location PvP permissions still apply normally.
+            if not self.sess.should_linger():
+                self.finish()
+            else:
+                if reason != 'interception':
+                    # Becoming safe may shorten a presence, never extend it.
+                    until = min(self.normal_until, self.started + self.sess.presence_duration())
+                    if until < self.normal_until:
+                        self.normal_until = until
+                        if self.expiry is not None:
+                            self.expiry.cancel()
+                        self.expiry = self.loop.call_later(
+                            max(0, until - self.loop.time()), self.normal_expiry)
+                self.check()
 
     def enter_local(self):
         if not self.current() or not self.sess.on_map:

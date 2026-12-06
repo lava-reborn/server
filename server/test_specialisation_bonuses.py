@@ -86,6 +86,7 @@ class SpecialisationBonuses(unittest.IsolatedAsyncioTestCase):
 
     def test_xp_gain_and_removal_are_reversible_when_other_specs_fill_the_cap(self):
         ch = p.Character()
+        ch.set_skill(p.SHOOTING, 8)
         xp = sum(p.spec_xp_max(level) for level in range(5))
         for index in (1, 4, 7, 9):
             ch.set_spec(index, 0)
@@ -190,6 +191,7 @@ class SpecialisationBonuses(unittest.IsolatedAsyncioTestCase):
         for premium, expected in ((0, 100), (1, 115), (2, 130)):
             ch = p.Character()
             ch.premium = premium
+            ch.set_skill(p.SHOOTING, 1)
             ch.set_spec(2, 0)
             ch.gain_spec_xp(2, 100)
             self.assertEqual(ch.spec[2][1], expected)
@@ -198,13 +200,14 @@ class SpecialisationBonuses(unittest.IsolatedAsyncioTestCase):
             ch.add_spec_xp(2, 100)
             self.assertEqual(ch.spec[2][1], expected + 200)
             ch.add_skill_xp(p.SHOOTING, 100)
-            self.assertEqual(ch.skill[p.SHOOTING], [1, 0, p.skill_xp_max(1)])
+            self.assertEqual(ch.skill[p.SHOOTING], [1, 100, p.skill_xp_max(1)])
 
     def test_each_learnable_specialisation_gains_levels_xp_and_reports_effective_values(self):
         for index in range(12):
             with self.subTest(index=index):
                 ch = p.Character()
-                ch.learn_spec(index)
+                ch.set_skill(p.SPEC_SKILL[index], p.SPEC_MIN_SKILL[index])
+                ch.set_spec(index, 0)
                 changed = ch.gain_spec_xp(index, p.SPEC_XP_START)
                 self.assertEqual(ch.spec[index], [1, 0, p.spec_xp_max(1)])
                 self.assertEqual(changed['specs'], {index})

@@ -96,7 +96,7 @@ class PrisonStorage(unittest.TestCase):
             sess.inv.carry_limit=lambda:100000
             acks=[]
             fighter=NS(store=store,sess=sess,ack=acks.append,ran_out=[],rc=NS(close_bag=lambda cell:None))
-            bag=NS(uniqs=[row['uniq']],until={},cell=0)
+            bag=NS(uniqs=[row['uniq']],until={},dropped_by={},cell=0)
             bands.pickup(fighter,bag,[row])
             results[cid]=acks
         if storage.using_postgres(self.store.db):

@@ -126,10 +126,16 @@ class SalvageConditions(unittest.IsolatedAsyncioTestCase):
         for carrier in caravan_loot.BROKEN_WEAPON_CARRIERS:
             for gun in caravan_loot.weapon_types(mobs.stats(carrier)):
                 w,l=craft.salvageable(gun)
-                for level in (8,12,16,18):
-                    self.assertTrue(any(q.level<=level and not q.over_cap(level)
+                matching=[(q,spec) for q,spec in benches if spec['weapon']==w
+                          and spec['levels'][0]<=l<=spec['levels'][1]]
+                self.assertTrue(matching,(carrier,gun))
+                city_min={'halfa':0,'abri':8,'dongola':9,'abu_hamed':16}
+                minimum=min(city_min[spec['key'].split(':')[1]]for q,spec in matching)
+                for level in (0,8,9,12,16,17,20):
+                    self.assertEqual(any(q.level<=level and not q.over_cap(level)
                         and not quests.acquisition_blocked(q)and spec['weapon']==w
-                        and spec['levels'][0]<=l<=spec['levels'][1]for q,spec in benches),(carrier,gun,level))
+                        and spec['levels'][0]<=l<=spec['levels'][1]for q,spec in benches),
+                        level>=minimum,(carrier,gun,level))
         assemblies=set()
         for kind,spec in craft.rows().items():
             q=quests.get(kind)

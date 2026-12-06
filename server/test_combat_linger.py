@@ -1,7 +1,7 @@
 """Disconnected bodies remain vulnerable and reconnect without resetting combat.
 
 Ordinary dangerous-ground lifetime is three minutes; active fights extend it
-up to ten minutes. Peaceful locations remove the body immediately. The wire
+up to ten minutes. Peaceful locations keep the body for thirty seconds. The wire
 exchange follows PersGenerator.selPers and Master.lenter; no extra cmdAck.
 Real Sessions exercise death, timers and AI in process, then handle_client
 runs behind a real TCP listener to check transport replacement and EOF.
@@ -60,13 +60,17 @@ async def in_process():
     check("default ordinary body lifetime is three minutes", server.COMBAT_LINGER, 180)
     peace = create("Peace", 181)
     peace.close()
-    check("peaceful logout immediately removes the player",
-          (peace.room, peace.linger, peace.writer.closed), (None, None, True))
+    check("peaceful logout closes transport but retains the body for thirty seconds",
+          (peace in peace.room.players, peace.linger.normal_until - peace.linger.started,
+           peace.writer.closed), (True, 30, True))
+    peace.expire_linger()
     for loc in (626, 1025, 1048):
         sess = create("Exempt%d" % loc, loc)
         sess.close()
-        check("production or training location %d leaves no body" % loc,
-              (sess.room, sess.linger), (None, None))
+        check("production or public range %d retains a short presence" % loc,
+              (sess in sess.room.players, sess.linger.normal_until - sess.linger.started),
+              (True, 30))
+        sess.expire_linger()
 
     body = create("Body")
     room, fighter = body.room, body.combat

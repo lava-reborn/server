@@ -38,6 +38,7 @@ class SpecialisationCap(unittest.TestCase):
             for award in (1, 2, 100000000):
                 with self.subTest(index=index, award=award):
                     ch = p.Character()
+                    ch.set_skill(p.SHOOTING, 17)
                     ch.set_spec(index, 4)
                     ch.spec[index][1] = p.spec_xp_max(4) - 1
                     changed = ch.gain_spec_xp(index, award, premium=False)
@@ -61,18 +62,18 @@ class SpecialisationCap(unittest.TestCase):
     def test_skill_keeps_its_existing_share_when_specialisation_is_full(self):
         for spec_on_top, expected in ((False, 50), (True, 100)):
             ch = p.Character()
+            ch.set_skill(p.SHOOTING, 1)
             ch.set_spec(2, 5)
             ch.spec[2][1] = 12345678
             changed = ch.gain_xp(p.SHOOTING, 100, spec_idx=2,
                                  spec_on_top=spec_on_top, premium=False)
             self.assertEqual(ch.spec[2][1], 12345678)
             self.assertEqual(changed['specs'], set())
-            self.assertEqual(ch.skill[p.SHOOTING], [int(expected == 100),
-                                                    expected % 100,
-                                                    p.skill_xp_max(int(expected == 100))])
+            self.assertEqual(ch.skill[p.SHOOTING], [1, expected, p.skill_xp_max(1)])
 
     def test_gear_bonus_above_v_does_not_stop_learning_base_iv(self):
         ch = p.Character()
+        ch.set_skill(p.SHOOTING, 1)
         ch.set_spec(2, 4)
         ch.bonus_specs[2] = 2
         self.assertEqual(ch.spec_level(2), 6)
@@ -86,6 +87,7 @@ class SpecialisationCap(unittest.TestCase):
 
     def test_lower_levels_keep_fractional_xp_and_unlearned_specs_do_not_learn(self):
         ch = p.Character()
+        ch.set_skill(p.SHOOTING, 1)
         self.assertEqual(ch.gain_spec_xp(2, 100000000), self.EMPTY)
         self.assertEqual(ch.spec[2][0], -1)
         ch.set_spec(2, 4)

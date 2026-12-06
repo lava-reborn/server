@@ -44,6 +44,38 @@ class PaidExamCaps(unittest.TestCase):
     def snap(self):
         return copy.deepcopy((self.store.money(self.cid),[dict(r)for r in self.s.inv.rows()],[dict(r)for r in self.store.load_stats(self.cid)],self.s.char.rows(),[dict(r)for r in self.store.quests(self.cid)]))
     def history(self):return self.store.quests_done_since(self.cid,0,[self.q.type])
+    def test_firearm_exams_recheck_shooting_on_offer_and_saved_handin_at_both_schools(self):
+        for t in scope['changed_types']:
+            self.select(t)
+            spec=self.q.requires_spec[0]
+            minimum=progression.SPEC_MIN_SKILL[spec]
+            if not minimum:
+                continue
+            self.s.char.set_spec(spec,0)  # Legacy purchase before skill gates.
+            self.s.char.set_skill(progression.SHOOTING,minimum-1)
+            self.s.char.save(self.store)
+            for npc in self.q.give:
+                with self.subTest(quest=t,npc=npc,minimum=minimum):
+                    contact(self.s,npc)
+                    before=self.snap()
+                    self.assertFalse(self.s.quest_available(self.q))
+                    self.frames.clear()
+                    self.s.cmd_q_st(dict(mob=1,q_idx=quests.given_by(npc).index(t)))
+                    self.assertEqual([p['res'] for c,p in self.frames if c=='cmdAck'],[server.RES_NOT_AVAILABLE])
+                    self.assertEqual(self.snap(),before)
+            contact(self.s,self.q.take[0])
+            qid=self.ready();before=self.snap();hist=self.history()
+            self.s._quest_status_snapshot=None
+            self.assertFalse(self.s.quest_available(self.q))
+            self.assertEqual(self.finish(qid),[server.RES_NOT_AVAILABLE])
+            self.assertEqual(self.snap(),before);self.assertEqual(self.history(),hist)
+            self.s.char.set_skill(progression.SHOOTING,minimum)
+            self.s.char.save(self.store)
+            self.assertTrue(self.s.quest_available(self.q))
+            self.assertEqual(self.finish(qid),[0]);self.assertEqual(self.history(),hist+1)
+            paid=self.snap();self.assertEqual(self.finish(qid),[server.RES_NO_SUCH])
+            self.assertEqual(self.snap(),paid)
+
     def test_all_paid_pure_xp_services_guard_against_a_fully_capped_character(self):
         self.assertTrue(set(range(379,401)) <= set(scope['all_paid_pure_xp_services']))
         self.assertTrue(all(quests.get(t).until_max for t in scope['all_paid_pure_xp_services']))

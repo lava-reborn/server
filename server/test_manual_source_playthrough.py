@@ -196,8 +196,8 @@ class ManualsFromCaravans(unittest.IsolatedAsyncioTestCase):
                 self.bank_duplicate_pages()
         self.assertTrue(all(self.s.inv.bag_pieces().get(p,0)>=2 for p in pages))
         self.visit_base()
-        # Later student: machine-gun exams require level 16.
-        self.s.char.set_skill(0,16);self.s.char.save(self.store)
+        # A later student meets both the exam's character and Shooting gates.
+        self.s.char.set_skill(progression.SHOOTING,16);self.s.char.save(self.store)
         for qtype in range(368,379):
             q=quests.get(qtype)
             for _ in range(2):

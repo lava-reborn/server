@@ -67,6 +67,7 @@ from collections import namedtuple
 
 import mobs
 import names
+import patrol_geometry
 import progression
 import rooms
 import transport
@@ -506,6 +507,8 @@ class Encounters:
             # The mandatory danger zone does not grant immunity because a
             # long-range patrol covers the entry. Keep the actual open face.
             pos = travel.arrival_cell(loc, side)
+        pos = patrol_geometry.arrival(loc, side, guards, preferred=pos,
+            occupied=(getattr(player, 'pos', -1) for player in room.players))
         if pos is None or pos in loc.obstacles:
             return None
         # A short diagonal crossing or a delayed callback may already have

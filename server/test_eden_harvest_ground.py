@@ -78,6 +78,24 @@ class EdenHarvestGroundTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.palm._eden_due - self.case.clock,
                              420 + combat.CORPSE_DELAY * .5)
 
+    async def test_take_all_keeps_foreign_trophy_but_takes_owned_harvest(self):
+        import items
+        import trophies
+        bag,rows=self.harvest()
+        self.f.open_loot(dict(target=bag.cell))
+        rec=trophies.record(self.s.char_id+100,'Killer',12,self.s.char_id,'Victim',12)
+        trophy=self.store.create_trophy(0,inventory.BAG,trophies.EAR,items.TROPHY,rec)
+        self.store.db.execute('UPDATE trophies SET pickup_until=? WHERE uniq=?',
+                              (combat.time.time()+900,trophy['uniq']))
+        self.store.db.commit()
+        self.rc.add_to_bag(bag.cell,[trophy])
+        self.case.frames.clear()
+        self.f.ss_upd(dict(s_status=3,partial=1))
+        self.assertEqual(self.store.item(rows[0]['uniq'])['char_id'],self.s.char_id)
+        self.assertEqual(bag.uniqs,[trophy['uniq']])
+        ack=next(p for c,p in self.case.frames if c=='cmdAck')
+        self.assertEqual(ack,dict(res=0,loot_partial=1,loot_taken=[inventory.oid_of(rows[0])]))
+
     async def test_only_finisher_sees_and_picks_its_resource_and_cannot_drop_it_again(self):
         other = self.case.other_worker(2)
         bag, rows = self.harvest()

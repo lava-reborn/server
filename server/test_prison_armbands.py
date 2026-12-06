@@ -384,6 +384,22 @@ class PrisonGround(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.store.db,'execute',side_effect=AssertionError('Unexpected query')):
             bands.expire_ground(self.rc)
 
+    async def test_take_all_keeps_foreign_trophy_but_takes_valid_armband(self):
+        import trophies
+        row=self.ground()
+        rec=trophies.record(self.s.char_id+100,'Killer',12,self.s.char_id,'Victim',12)
+        trophy=self.store.create_trophy(0,inventory.BAG,trophies.EAR,items.TROPHY,rec)
+        self.store.db.execute('UPDATE trophies SET pickup_until=? WHERE uniq=?',
+                              (combat.time.time()+900,trophy['uniq']))
+        self.store.db.commit()
+        self.rc.add_to_bag(self.s.pos,[trophy])
+        self.s.writer.frames.clear()
+        self.s.combat.ss_upd(dict(s_status=3,partial=1))
+        self.assertEqual(self.store.item(row['uniq'])['char_id'],self.s.char_id)
+        self.assertEqual(self.rc.loot[self.s.pos].uniqs,[trophy['uniq']])
+        ack=next(p for c,p in self.s.writer.frames if c=='cmdAck')
+        self.assertEqual(ack,dict(res=0,loot_partial=1,loot_taken=[inventory.oid_of(row)]))
+
     async def test_native_pickup_commits_once_and_rejects_forged_identity_and_discard(self):
         row=self.ground();oid=inventory.oid_of(row)
         forged=inventory.oid_of(dict(row,type_id=3156))

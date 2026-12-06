@@ -300,6 +300,7 @@ check("  ..and to bosses.DEFAULT_WAREHOUSE_HOURS for the warehouse masters",
 class _Seat(object):
     """A session standing in the room: whatever reaches it is kept."""
     pid = rooms.player_id(1)
+    char_id = None  # A recording observer, without a selected character.
 
     def __init__(self):
         self.sent = []

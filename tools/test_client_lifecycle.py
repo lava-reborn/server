@@ -33,6 +33,23 @@ class Publisher(dict):
 
 
 class Lifecycle(unittest.TestCase):
+    def test_asset_unload_keeps_current_scenery_and_prunes_old_null_names(self):
+        released = []
+        sources = {'lib': object(), 'background': object(), 'palm': object(),
+                   'decoration': object(), 'old': object(), 'retired-null': None}
+        loader = dict(loadedSourceList=sources, unloadSource=lambda name: released.append(name))
+        loc = dict(libraryID='lib', back=dict(resType='ext', id='background'),
+                   sprites=Arr([dict(resType='ext', resID='palm'), dict(resType='lib', resID='ignored')]),
+                   bgDecorations=Arr([dict(resType='ext', resID='decoration')]))
+        self.call('__lcUnloadSources', loader, loc)
+        self.assertEqual(released, ['old'])
+        self.assertEqual(set(sources), {'lib', 'background', 'palm', 'decoration'})
+        for i in range(25):
+            sources['unused-%d' % i] = object()
+            self.call('__lcUnloadSources', loader, loc)
+        self.assertEqual(len(released), 26)
+        self.assertEqual(len(sources), 4)
+
     def setUp(self):
         self.timers, self.cleared = {}, []
         self.next_timer = 0
@@ -92,6 +109,28 @@ class Lifecycle(unittest.TestCase):
 
     def buses(self):
         return (self.state, self.master, self.gamer, self.attrs, self.equipment, self.chat)
+
+    def test_cursor_kill_clears_its_exit_timer_including_handle_zero(self):
+        native_calls = []
+        cursor = dict(__lcCursorKillOrig=lambda: native_calls.append('kill'))
+        cursor['exitTimer'] = self.timer(cursor)
+        live_timer = self.timer(dict(active=True))
+        self.call('__lcCursorKill', cursor)
+        self.assertIsNone(cursor['exitTimer'])
+        self.assertEqual(self.cleared, [0])
+        self.assertEqual(set(self.timers), {live_timer})
+        self.assertEqual(native_calls, ['kill'])
+
+    def test_scene_kill_disposes_its_background_bitmap_only_once(self):
+        disposed = []
+        scene = self.scene()
+        scene['bg_mc'] = dict(backgroundBM=dict(dispose=lambda: disposed.append('old')))
+        self.call('__lcSceneInit', scene)
+        self.call('__lcSceneKill', scene)
+        self.call('__lcSceneKill', scene)
+        self.assertEqual(disposed, ['old'])
+        self.assertIsNone(scene['bg_mc']['backgroundBM'])
+        self.assertEqual(scene['native_kills'], 1)
 
     def test_original_cleanup_leaves_retired_timer_and_long_lived_subscriptions(self):
         scene = self.scene()

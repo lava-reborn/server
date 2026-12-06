@@ -878,6 +878,15 @@ class Quest:
         return all(done(t) for t in self.need_all) and \
             (not self.need_any or any(done(t) for t in self.need_any))
 
+    def training_skill_ready(self, character):
+        """An old learned spec or a saved exam cannot bypass its skill gate.
+
+        Afro exams award parent-skill XP, but still name requires_spec.
+        Gold exams award spec XP; both use the same parent-skill threshold.
+        """
+        return all(character.spec_skill_ready(i) for i in
+                   set(self.requires_spec) | {i for i, _xp in self.rew_spec_xp})
+
     def excluded_by(self, touched):
         """Whether the other branch keeps this quest back (excludes);
         touched(type) answers whether this character has that type in his

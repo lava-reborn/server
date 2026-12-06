@@ -496,6 +496,8 @@ class Location:
                            for cell, type_id in self.spawns]
         import ufo_patrols
         ufo_patrols.populate(self)
+        import patrol_geometry
+        patrol_geometry.place(self, ufo_patrols.PATROL)
 
     def _cell(self, chunk):
         gx, gy = int(chunk[0:2], 16), int(chunk[2:4], 16)

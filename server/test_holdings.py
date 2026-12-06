@@ -5,7 +5,7 @@ The owner's «сделай так чтобы склады можно было з
 standing in the Северный склад (111), its boss on a clock turned by hand,
 and a real database:
 
-  * the capture: the finishing clan qualifies with two living members at the
+  * warehouse capture: the damage-leading clan qualifies with two contributors at the
     site's level who hurt the boss; other clans' damage cannot win; one member alone, one below the level,
     one dead, one gone from the room take nothing; the old holder can
     capture again after the daily reset; harm banked over a heal, or past the boss's health and
@@ -35,7 +35,7 @@ and a real database:
     (wh_box_ah, 19:00-19:15): taken at 20:00 by two members of level 17 who
     kill its master (7454), the flag naming them; its box (6830, row 771)
     refusing the old personal payout and granting shared ingots only once;
-    shut at19:20 while the Северный склад's window remains open.
+    shut at19:20, as are the other warehouse distribution windows.
 
     LAVA_RES=.../lava/res python3 server/test_holdings.py
 
@@ -192,7 +192,7 @@ def into(sess, loc_id):
     """To a location and in, as /goto and the client's lenter make it."""
     sess.admin_goto(loc_id)
     run(sess, "lenter;accept=1;")
-    take(sess)
+    return take(sess)
 
 
 def level(sess, n):
@@ -296,17 +296,24 @@ async def main():
             "в сутки" in q.texts[quests.START], "жительств" in q.texts[quests.START])
            for q in map(quests.get, (765, 766, 767))],
           [(True, True, "Патроны и афро владельцам склада", key, lvl, True, False)
-           for key, lvl in (("wh_sever", 8), ("wh_vostok", 8), ("wh_ug", 12))])
+           for key, lvl in (("wh_sever", 8), ("wh_vostok", 8), ("wh_ug", 8))])
 
-    expected_levels = {'wh_sever': 8, 'wh_vostok': 8, 'wh_ug': 12,
-                       'wh_dn_sever': 12, 'wh_dn_vostok': 16, 'wh_dn_ug': 16,
+    expected_levels = {'wh_sever': 8, 'wh_vostok': 8, 'wh_ug': 8,
+                       'wh_dn_sever': 13, 'wh_dn_vostok': 13, 'wh_dn_ug': 13,
                        'wh_ah_center': 17}
     check("all seven warehouses keep their agreed minimum levels",
           {key: site.min_level for key, site in holdings.sites().items()
            if site.kind == "warehouse"}, expected_levels)
+    expected_maximums = {'wh_sever': 12, 'wh_vostok': 12, 'wh_ug': 12,
+                         'wh_dn_sever': 16, 'wh_dn_vostok': 16, 'wh_dn_ug': 16,
+                         'wh_ah_center': 20}
+    check("all seven warehouses keep their agreed capture ceilings",
+          {key: site.max_level for key, site in holdings.sites().items()
+           if site.kind == "warehouse"}, expected_maximums)
     for key, minimum in expected_levels.items():
         site = holdings.sites()[key]
-        for second_level in (minimum - 1, minimum, minimum + 1, 20):
+        levels = (minimum - 1, minimum, minimum + 1, 20) if minimum else (0, 1, 20)
+        for second_level in levels:
             snap = dict(pool=100, killer=1, killer_clan=wolves, fighters=[
                 dict(char=cid, clan=wolves, clan_name="Волки", here=True,
                      alive=True, level=lvl, harm=20)
@@ -316,8 +323,16 @@ async def main():
                   % (key, minimum, second_level),
                   result is not None, second_level >= minimum)
         row = quests.get(site.quest)
-        check("%s: reward quest has the same minimum and no upper level cap" % key,
-              (row.level, row.max_level), (minimum, None))
+        # Retired personal rewards cannot be taken or paid. Their historical
+        # metadata is separate from the live site's capture limits: Abu's old
+        # personal quest had no ceiling before capture was capped at level 20.
+        legacy_maximum = None if key == 'wh_ah_center' else expected_maximums[key]
+        check("%s: retired personal box keeps its historical levels and stays disabled" % key,
+              (row.level, row.max_level, row.type in quests.REPLACED_WAREHOUSE_REWARDS),
+              (minimum, legacy_maximum, True))
+        gold = quests.get(site.gold_quest)
+        check("%s: current clan gold has no level restriction" % key,
+              (gold.level, gold.max_level), (0, None))
 
     # The master's hours: one window a day, at 20:00, and none at the bosses'
     # 14, 18 and 22 -- the day before the fights below, he is not there.
@@ -368,9 +383,8 @@ async def main():
     LINES.take()
     check("one member of a clan alone: nobody takes it, a 'none' row",
           await fight([(alice, 300)], alice), ("none", None))
-    check("  ..and the log says why: the finishing clan needs two living contributors of level 8",
-          [line.startswith("..    warehouse wh_sever (111): its boss killed, and the finishing clan lacked 2"
-                           " living members of level 8") for line in LINES.take()], [True])
+    check("  ..and the log says why: no clan has two eligible contributors",
+          ["warehouse wh_sever: none by damage" in line for line in LINES.take()], [True])
     check("two members, one of them a level short (7): nobody takes it",
           await fight([(alice, 300), (anna, 300)], alice), ("none", None))
     amir.combat.dead = True
@@ -383,8 +397,7 @@ async def main():
     into(andy, ELSEWHERE)
     rc.kill(boss, alice.combat)
     await asyncio.sleep(0.3)
-    check("two members hurt it and one leaves the room before the kill: he does not"
-          " count, and nobody takes it", (log_rows(1)[0]["how"], holder()), ("none", None))
+    check("damage survives departure before the kill", (log_rows(1)[0]["how"], holder()), ("capture", wolves))
     into(andy, SEVER)
     for s in everybody:
         take(s)
@@ -404,15 +417,14 @@ async def main():
     check("  ..one 'capture' row: the Волки after, nobody before, the killer credited,"
           " the window it was taken in",
           (row["how"], row["clan_id"], row["prev"], row["by_char"], row["slot"]),
-          ("capture", wolves, None, amir.char_id, bosses.slot_of(BOSS, NOW[0])))
+          ("capture", wolves, None, alice.char_id, bosses.slot_of(BOSS, NOW[0])))
     held = STORE.holding("wh_sever")
     check("  ..the holding: the clan, its name, since now, the window",
           (held["clan_id"], held["name"], abs(held["since"] - NOW[0]) < 1,
            held["slot"]), (wolves, "Волки", True, bosses.slot_of(BOSS, NOW[0])))
-    check("  ..and the log line: who takes it, the harm, who is credited",
-          LINES.take(), ["..    warehouse wh_sever (111): clan %d «Волки» takes it, 400 harm,"
-                         " credited char %d, window %d"
-                         % (wolves, amir.char_id, bosses.slot_of(BOSS, NOW[0]))])
+    check("  ..the damage-ranked audit identifies the winner and credited contributor",
+          LINES.take(), ["..    warehouse wh_sever: capture by damage, clan=%s, harm=400, credited=%s, window=%s"
+                         % (wolves, alice.char_id, float(bosses.slot_of(BOSS, NOW[0])))])
     frames = {s: take(s) for s in everybody}
     check("  ..no frame of it to any chat channel, world, room or clan",
           sorted({n for fr in frames.values() for n, _p in fr if n == "userMsg"}), [])
@@ -428,42 +440,42 @@ async def main():
           [(r["how"], r["clan_id"], r["prev"], r["by_char"]) for r in log_rows(1)],
           [("capture", wolves, None, alice.char_id)])
 
-    # --- the finishing clan, never the damage leaders --------------------------------------
+    # --- damage ranking independent of the last hit --------------------------------------
     order("hold", clan=jackals, site="wh_sever")
-    check("both clans qualify: the finishing Волки win despite dealing less damage",
+    check("both clans qualify: the Шакалы win with more damage despite the Волки finishing",
           await fight([(alice, 100), (amir, 100), (andy, 100),
-                       (bob, 150), (bill, 150), (ben, 150)], alice), ("capture", wolves))
+                       (bob, 150), (bill, 150), (ben, 150)], alice), ("capture", jackals))
     check("  ..the row credits the finisher and previous owner",
-          (log_rows(1)[0]["prev"], log_rows(1)[0]["by_char"]), (None, alice.char_id))
-    check("a clanless last hit has no fallback winner even when both clans qualify",
+          (log_rows(1)[0]["prev"], log_rows(1)[0]["by_char"]), (None, bob.char_id))
+    check("a clanless last hit does not erase the damage winner",
           await fight([(alice, 150), (amir, 150), (andy, 150),
-                       (bob, 150), (bill, 150), (ben, 150)], carl), ("none", None))
-    check("equal damage: the finishing Шакалы capture the warehouse",
+                       (bob, 150), (bill, 150), (ben, 150)], carl), ("capture", wolves))
+    check("equal damage: earlier total wins independently of the finisher",
           await fight([(alice, 150), (amir, 150), (andy, 150),
-                       (bob, 150), (bill, 150), (ben, 150)], bill), ("capture", jackals))
+                       (bob, 150), (bill, 150), (ben, 150)], bill), ("capture", wolves))
     order("hold", clan=wolves, site="wh_sever")
-    check("much less damage still wins for the finishing clan with one assistant",
+    check("a smaller clan cannot steal the warehouse with the last hit",
           await fight([(alice, 300), (amir, 300), (andy, 300), (carl, 400),
-                       (bob, 1), (bill, 1)], bob), ("capture", jackals))
+                       (bob, 1), (bill, 1)], bob), ("capture", wolves))
     andy.combat.dead = True
-    check("a dead assistant cannot qualify the finishing clan; no fallback to the other clan",
+    check("a character already dead cannot contribute; the other qualified clan wins",
           await fight([(alice, 100), (andy, 100),
-                       (bob, 160), (bill, 130), (ben, 100)], alice), ("none", None))
+                       (bob, 160), (bill, 130), (ben, 100)], alice), ("capture", jackals))
     andy.combat.dead = False
     pool = boss.hp_max + boss.sp_max
     order("hold", clan=wolves, site="wh_sever")
-    check("damage beyond the boss pool cannot displace the finishing clan",
+    check("overkill cannot mint a second contributor or additional credited damage",
           await fight([(alice, 5 * pool), (amir, 5 * pool), (andy, 5 * pool),
-                       (bob, 1), (bill, 1), (ben, 1)], bill), ("capture", jackals))
+                       (bob, 1), (bill, 1), (ben, 1)], bill), ("none", None))
 
-    # --- banked harm --------------------------------------------------------------------------
+    # --- no regeneration farming --------------------------------------------------------------------------
     window()
     alice.combat.award_xp(progression.SHOOTING, None, 400, boss)
     amir.combat.award_xp(progression.SHOOTING, None, 400, boss)
     boss.hp, boss.homing = 10, True
     rc.mob_recover(boss)
-    check("harm, then the boss goes home and heals: its capture ledger is empty",
-          (boss.hp == boss.hp_max, boss.capture_harm), (True, {}))
+    check("returning home preserves damage and the encounter ledger",
+          (boss.hp, boss.capture_harm), (10, {alice.char_id: 400, amir.char_id: 400}))
     alice.combat.award_xp(progression.SHOOTING, None, 20, boss)
     amir.combat.award_xp(progression.SHOOTING, None, 20, boss)
     andy.combat.award_xp(progression.SHOOTING, None, 20, boss)
@@ -473,15 +485,14 @@ async def main():
     order("hold", clan=wolves, site="wh_sever")
     rc.kill(boss, bob.combat)
     await asyncio.sleep(0.3)
-    check("  ..the Волки's 800 before the heal count for nothing: the Шакалы's 300 since"
-          " take it from their 60", (log_rows(1)[0]["how"], holder()), ("capture", jackals))
+    check("the existing damage remains counted without regeneration farming", (log_rows(1)[0]["how"], holder()), ("defend", wolves))
     window()
     boss.hp = boss.hp_max - 3
     bob.combat.award_xp(progression.SHOOTING, None, 3, boss)
     boss.regen_at, boss.target, boss.homing = 0.0, None, False
     rc._step()
-    check("whole again by its own regeneration: the ledger is empty too",
-          (boss.hp == boss.hp_max, boss.capture_harm), (True, {}))
+    check("passive regeneration cannot refill a scheduled warehouse master",
+          (boss.hp, boss.capture_harm), (boss.hp_max - 3, {bob.char_id: 3}))
     rc.kill(boss, None)
     await asyncio.sleep(0.3)
 
@@ -663,7 +674,7 @@ async def main():
     check("19:00: the money box appears once through the native NPC lifecycle", seen,
           [{"newUser": open_id, "pos": room.npcs[open_id].cell,
             "rtype": room.npcs[open_id].root}])
-    NOW[0] = at(19, 30, day=40)
+    NOW[0] = at(19, 10, day=40)
     check("retired personal payout is hidden even from the current holder",
           [s.quest_available(BOX_ROW) for s in (alice, bob, carl)], [False] * 3)
     before = (STORE.money(alice.char_id), alice.inv.rows())
@@ -690,24 +701,29 @@ async def main():
     for s in everybody[1:] + [alice2]:
         take(s)
     order("hold", clan=jackals, site="wh_sever")
+    entered = into(bob, SEVER)  # Only the new owner may enter during distribution.
     rc.keep_hours()
     check("a holder change still refreshes the money box for live quest offers",
-          (box() != before_id, any(n == "lch" and "newUser" in p for n, p in take(bob))),
+          (box() != before_id, any(n == "lch" and "newUser" in p for n, p in entered + take(bob))),
           (True, True))
     check("recapture does not reopen retired personal rewards",
           bob.quest_available(BOX_ROW), False)
     order("hold", clan=wolves, site="wh_sever")
-    NOW[0] = at(20, 0, day=40)
+    NOW[0] = at(19, 15, day=40)
     before_id = box()
     rc.keep_hours()
-    check("20:00 removes the money box at the end of its reward window",
+    check("19:15 removes the money box at the end of its reward window",
           before_id not in room.npcs and not any(n.type_id == BOX for n in room.npcs.values()), True)
     check("the day turns at 00:00 UTC, three in the morning in Moscow",
           (server.Session.day_start(at(2, 59, day=41)), server.Session.day_start(at(3, day=41)),
            datetime.fromtimestamp(at(3, day=41), timezone.utc).hour),
           (at(3, day=40), at(3, day=41), 0))
 
-    # The 20:00 reset above left it neutral; an admin assigns this new cycle.
+    NOW[0] = at(20, 0, day=40)
+    rc.keep_hours()  # Ownership still resets at 20:00, independently of distribution.
+    # The 20:00 reset left it neutral; an admin assigns this new cycle.
+    NOW[0] = at(21, 5, day=41)  # Flag updates outside capture/distribution gates.
+    into(carl, SEVER)
     order("hold", clan=wolves, site="wh_sever")
 
     # --- the admin's orders -------------------------------------------------------------------
@@ -792,10 +808,9 @@ async def main():
           [("admin", None, jackals), ("admin", jackals, wolves)])
 
     # --- Абу-Хамед's Центр (128): a box of a quarter of an hour ----------------------------------
-    # Abu-Hamed keeps wh_box_ah; Dongola now has its own 15-minute wh_box_dn. The label's
-    # «Дележ добычи с 19:00 до 19:15» (L327), a quarter of wh_box's hour: taken
-    # by the kill of its master at 20:00 by two members of level 17, its box
-    # paid 19:00-19:15 and not at 19:20, when the Северный склад's still pays.
+    # Each region keeps its schedule key, with the same 15-minute window.
+    # Abu is captured at 20:00 by two members of level 17; its box pays
+    # at 19:00-19:15 and not at 19:20, as do the other warehouses.
     falcons = found(dora, "Соколы")
     admit(falcons, dick)
     admit(falcons, dina)
@@ -808,7 +823,7 @@ async def main():
     ah_boss = next(m for m in ah_rc.mobs.values() if m.type_id == AH_BOSS)
     ah_flag = next(e for e, n in ah_room.npcs.items() if n.type_id == FLAG)
     site = holdings.site_at(CENTER)
-    check("the Центр Абу-Хамеда (128) is a site of level 17, its master the boss whose kill"
+    check("the Центр Абу-Хамеда (128) requires level 17 to capture, its master the boss whose kill"
           " takes it, there at 20:00 alone; its box's row 771, the holders'",
           (site.key, site.min_level, holdings.site_for(CENTER, AH_BOSS).key,
            bosses.hours_of(AH_BOSS), site.box, AH_ROW.holders, AH_ROW.level),
@@ -825,7 +840,7 @@ async def main():
     check("  ..two Соколы of level 17 hurt him and kill him: they take it, a 'capture' row",
           (held and held["clan_id"], [(r["how"], r["clan_id"], r["by_char"])
                                       for r in STORE.holding_log("wh_ah_center", 1)]),
-          (falcons, [("capture", falcons, dick.char_id)]))
+          (falcons, [("capture", falcons, dora.char_id)]))
     check("  ..the flag sent again in the room, naming the Соколы",
           sorted({(p.get("clan"), p["can_trade"]) for p in named(take(dora), "userInfo_Trader")
                   if p["id"] == ah_flag}), [(falcons, 0)])
@@ -849,11 +864,11 @@ async def main():
           (acks(take(dora)), STORE.money(dora.char_id), dora.inv.rows()),
           ([server.RES_NOT_AVAILABLE], *before_personal))
     NOW[0] = at(19, 20, day=51)
-    check("19:20: shut for dick, who has not collected -- while the Северный склад's box of"
-          " 19:00-20:00 still pays", (dick.quest_available(AH_ROW),
+    check("19:20: both Abu and Halfa distribution windows are closed",
+          (dick.quest_available(AH_ROW),
                                       events.quest_open(AH_ROW.type, False),
                                       events.quest_open(BOX_ROW.type, False)),
-          (False, False, True))
+          (False, False, False))
     take(dick)
     dick.pos = ah_room.npcs[ah_box()].cell
     run(dick, "q_st;mob=%d;q_idx=0;" % ah_box())

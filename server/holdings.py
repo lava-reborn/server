@@ -33,27 +33,18 @@ The owner's «сделай так чтобы склады можно было з
 склады, 111, 110 and 109, each a room with its boss «Хозяин склада», the
 clan flag 1011 and the money box -- and a city added later is a row there.
 
-Who takes it. The killing blow's clan alone may take a warehouse, using
-the base's last-hit rule but with at least two distinct living members
-in the boss's room at the kill, each at the site's minimum level or above
-and each having hurt the boss since its last full heal. Other clans' total
-damage never determines ownership, and an ineligible or clanless finisher
-has no fallback winner. No party or diplomacy is required.
+Who takes a warehouse: the clan with the most actual HP/SP damage from
+eligible contributors. Two distinct characters must contribute, but need not
+survive or stay in the room. Clan membership and level are recorded per hit.
+Ties prefer the clan that reached its total earlier. A scheduled master does
+not heal during its daily encounter; pools and contribution records survive
+restart. Fresh daily spawns reset both. Ownership and the death checkpoint
+commit atomically at the kill, with the corpse callback available for retry.
+Base captures keep their separate last-hit and three-living-members rules.
 
 Warehouse defenders do not initiate attacks against their current holders.
 They remain attackable and retaliate when attacked; base defenders retain
 their existing friendly immunity. Ownership and membership are read live.
-
-The harm is the boss's own capture ledger (mobs.Mob.capture_harm), keyed by
-character so that a reconnect keeps it, and emptied whenever the boss is
-whole again (combat.RoomCombat.mob_recover, its regeneration, Mob.reset):
-the xp ledger keeps every blow a boss ever took until it dies, and a clan
-could bank harm on it through heal after heal and win a kill somebody else
-made. Who fought for which clan is read at the kill (snapshot, from
-combat.RoomCombat.kill, before the xp ledger is settled), and the holding is
-settled when the corpse fades (settle, from corpse_gone, before the hours
-take the boss away -- so with LAVA_BOSS_HOURS=off too): a member who leaves
-his clan in those seconds still counts for the one he fought for.
 
 A boss killed is away until its next window (bosses.py, combat.
 RoomCombat.keep_hours; the boss_kills table keeps that over a restart), so
@@ -404,24 +395,45 @@ def capture_entry_limit(store, loc_id, now=None):
     s = base_for(loc_id)
     if s is None or s.max_level is None:
         return None
+    return s.max_level if capture_active(store, s, now) else None
+
+
+def capture_active(store, s, now=None):
+    """The weekly battle remains closed until its durable master death."""
     slot = battle_slot(s, now)
     if slot is None:
-        return None
+        return False
     loc = world.location(s.loc)
     row = next(r for r in world.placed_in(s.loc) if r['type'] == s.boss)
     home = row['cell'][1] * loc.width + row['cell'][0]
     spot = "%d:-:-:%d:%d" % (s.loc, home, s.boss)
-    return None if store.boss_kills([spot]).get(spot) == slot else s.max_level
+    return store.boss_kills([spot]).get(spot) != slot
 
 
 def evict_capture_visitors(rc):
-    """Remove high-level visitors before the master is published or attacks."""
-    limit = capture_entry_limit(rc.store, rc.room.loc.id)
-    if limit is None:
+    """Apply the shared event gate before any scheduled actor is published."""
+    evict_bunker_visitors(rc)
+    import event_access
+    event_access.evict(rc)
+
+
+BUNKER_ACCESS_ENDED = 'Вы покинули бункер: аренда закончилась или доступ клана утрачен.'
+
+
+def evict_bunker_visitors(rc):
+    """Reuse the room tick; the public capture courtyard stays accessible."""
+    base = base_for(rc.room.loc.id)
+    if base is None or rc.room.loc.id == base.loc or not rc.room.players:
         return
+    now = time.monotonic()
+    if now < getattr(rc, '_bunker_access_due', 0):
+        return
+    rc._bunker_access_due = now + 1
+    held = paid_holder(rc.store, base)
     for sess in list(rc.room.players):
-        if sess.skill_level() > limit:
-            sess.leave_base_capture()
+        if (sess.char_id and not sess.closed
+                and not member_of(rc.store, held, sess.char_id)):
+            sess.leave_restricted_location(base.loc, BUNKER_ACCESS_ENDED)
 
 
 def _paid_at(held, now):
@@ -569,7 +581,7 @@ def problems():
     box, and the boss is one of the warehouse masters, who keep the
     warehouses' hour (bosses.WAREHOUSE_MASTERS); the box's row (data/
     quests.json) names the site in holders, asks
-    the site's level and is given and taken at the box; data/schedule.json
+    no level requirement for clan gold and is given and taken at the box; data/schedule.json
     keeps it in a window, gate "both"; and no row of the quests names a site
     that is not here."""
     import quests                       # late: quests is the server's to load first
@@ -642,7 +654,7 @@ def problems():
             q = quests.get(s.gold_quest)
             gold_gate = events.table().gates.get(s.gold_quest)
             if (q is None or not q.service or not q.repeatable or q.holders != key
-                    or q.level != s.min_level or q.give != [s.box] or q.take != [s.box]
+                    or q.level != 0 or q.max_level is not None or q.give != [s.box] or q.take != [s.box]
                     or not q.rew_also or q.rew_obj or q.rew_random or q.has_fee
                     or q.rew_afro or q.rew_gold or q.rew_xp or q.rew_spec_xp):
                 out.append("%s: invalid clan gold service quest" % key)
@@ -778,6 +790,8 @@ def snapshot(rc, mob, killer):
     and his clan -- read now, so that a member who leaves his clan before
     the corpse fades still counts for the one he fought for; and the
     killer's character and clan."""
+    if getattr(rc.room, 'key', rc.room.loc.id) != rc.room.loc.id:
+        return None
     s = site_for(rc.room.loc.id, mob.type_id)
     if s is None:
         return None
@@ -786,6 +800,10 @@ def snapshot(rc, mob, killer):
         return None
     if s.kind == "warehouse" and mob.slot is not None and mob.slot < warehouse_reset_at(now):
         return None
+    if s.kind == 'warehouse':
+        return {'site': s.key, 'slot': mob.slot, 'at': now,
+                'pool': mob.hp_max + mob.sp_max,
+                'contributions': [dict(row) for row in getattr(mob, 'capture_contributions', {}).values()]}
     here, local_owners = {}, {}
     for sess in list(rc.room.players):
         if getattr(sess, "char_id", None) and getattr(sess.combat, 'store', rc.store) is rc.store:
@@ -845,6 +863,140 @@ def winner(snap, squad, min_level, excluded=(), max_level=None):
         return None
     harm = min(sum(f['harm'] for f in members.values()), snap['pool'])
     return clan, finisher['clan_name'], harm, snap['killer']
+
+
+def warehouse_winner(snap, squad):
+    """Damage-time clan ownership survives death, departure and clan changes."""
+    groups = {}
+    for row in snap.get('contributions', ()):
+        if row['harm'] <= 0:
+            continue
+        group = groups.setdefault(row['clan'], {'harm': 0, 'members': {}, 'order': 0,
+                                               'name': row['clan_name']})
+        group['harm'] += row['harm']
+        group['members'][row['char']] = row
+        group['order'] = max(group['order'], row['order'])
+    candidates = [(clan, g) for clan, g in groups.items() if len(g['members']) >= squad]
+    if not candidates:
+        return None
+    clan, group = min(candidates, key=lambda pair: (-pair[1]['harm'], pair[1]['order'], pair[0]))
+    credited = min(group['members'].values(), key=lambda row: (-row['harm'], row['order'], row['char']))
+    return clan, group['name'], min(group['harm'], snap['pool']), credited['char']
+
+
+def _battle_state(mob, settled=False):
+    return {'hp': max(0, mob.hp), 'sp': max(0, mob.sp),
+            'total': getattr(mob, 'capture_total', 0),
+            'sequence': getattr(mob, 'capture_sequence', 0),
+            'contributions': getattr(mob, 'capture_contributions', {}),
+            'loot_level': getattr(mob, 'loot_level', 0),
+            'xp': [[owner, row[:4], [[skill, spec, *values]
+                                     for (skill, spec), values in row[4].items()], row[5]]
+                   for owner, row in getattr(mob, 'xp_ledger', {}).items()
+                   if type(owner) is int and len(row) >= 6],
+            'settled': settled}
+
+
+def restore_battle(rc, mob, slot):
+    """Restore only this spawn's bounded pools and plain contributor records."""
+    s = site_for(rc.room.loc.id, mob.type_id)
+    if s is None or s.kind != 'warehouse' or getattr(mob, '_capture_cycle', None) == slot:
+        return
+    mob._capture_cycle = slot
+    mob.capture_contributions, mob.capture_total, mob.capture_sequence = {}, 0, 0
+    saved = rc.store.holding_battle(s.key)
+    if saved is not None and saved[0] == slot:
+        state = saved[1]
+        mob.hp = min(mob.hp_max, max(0, state['hp']))
+        mob.sp = min(mob.sp_max, max(0, state['sp']))
+        mob.capture_total = state['total']
+        mob.capture_sequence = state['sequence']
+        mob.capture_contributions = state['contributions']
+        mob.loot_level = state.get('loot_level', 0)
+        mob.xp_ledger = {owner: prefix + [{(skill, spec): [harm, reward]
+                                         for skill, spec, harm, reward in buckets}, credited]
+                         for owner, prefix, buckets, credited in state.get('xp', ())}
+        mob.capture_harm = {}
+        for row in mob.capture_contributions.values():
+            mob.capture_harm[row['char']] = mob.capture_harm.get(row['char'], 0) + row['harm']
+        if mob.hp <= 0 and not state.get('settled'):
+            # A crash can land after the lethal pool checkpoint, before kill().
+            rc.kill(mob, None)
+        elif mob.hp > 0:
+            rc.push_vitals(mob)
+
+
+def keep_battle_damage(rc, mob):
+    s = site_for(rc.room.loc.id, mob.type_id)
+    return s is not None and s.kind == 'warehouse' and mob.slot is not None
+
+
+def record_contribution(fighter, mob, dealt):
+    """One paid action, not one bullet: persist pool and clan ledger together."""
+    rc = fighter.rc
+    s = site_at(rc.room.loc.id) if rc is not None else None
+    if (s is None or s.kind != 'warehouse' or getattr(mob, 'type_id', None) != s.boss
+            or getattr(rc.room, 'key', rc.room.loc.id) != rc.room.loc.id):
+        return
+    if not hasattr(mob, 'capture_contributions'):
+        mob.capture_contributions, mob.capture_total, mob.capture_sequence = {}, 0, 0
+    harm = min(max(0, dealt), max(0, mob.hp_max + mob.sp_max - mob.capture_total))
+    mob.capture_total += harm
+    char_id = fighter.sess.char_id
+    member = rc.store.clan_member(char_id) if char_id else None
+    if (member is not None and harm > 0 and not fighter.dead and fighter.level >= s.min_level
+            and (s.max_level is None or fighter.level <= s.max_level)):
+        mob.capture_sequence += 1
+        key = '%s:%s' % (char_id, member['clan_id'])
+        row = mob.capture_contributions.setdefault(key, {
+            'char': int(char_id), 'clan': int(member['clan_id']),
+            'clan_name': member['clan_name'], 'harm': 0, 'order': 0})
+        row['harm'] += harm
+        row['order'] = mob.capture_sequence
+    if mob.slot is not None:
+        rc.store.save_holding_battle(s.key, mob.slot, _battle_state(mob))
+
+
+def settle_warehouse(rc, mob, snap, s):
+    store = rc.store
+    now = bosses.clock()
+    boundary = warehouse_reset_at(now)
+    if snap['at'] < boundary or snap['slot'] is not None and snap['slot'] < boundary:
+        mob.capture = None
+        return 'none'
+    won = warehouse_winner(snap, table().squad)
+    spot = rc.boss_spot(mob)
+    with storage.atomic(store.db):
+        if snap['slot'] is not None and store.boss_kills([spot]).get(spot) == snap['slot']:
+            mob.capture = None
+            return None
+        store.holding_clear(s.key, 'expire', when=now, before_since=boundary)
+        held = holder(store, s, now)
+        previous = int(held['clan_id']) if held else None
+        status = 'none'
+        if won is not None:
+            clan, _name, _harm, credited = won
+            if clan != previous:
+                _before, result = store.holding_set(s.key, clan, 'capture', by_char=credited,
+                                                   slot=snap['slot'], when=snap['at'])
+                if result == 'ok':
+                    status = 'capture'
+            else:
+                store.holding_logged(s.key, 'defend', clan, by_char=credited,
+                                     slot=snap['slot'], when=snap['at'])
+                status = 'defend'
+        if status == 'none':
+            store.holding_logged(s.key, 'none', previous, slot=snap['slot'], when=snap['at'])
+        if snap['slot'] is not None:
+            store.boss_killed(spot, snap['slot'])
+            store.save_holding_battle(s.key, snap['slot'], _battle_state(mob, settled=True))
+    mob.capture = None
+    log.info('  ..    warehouse %s: %s by damage, clan=%s, harm=%s, credited=%s, window=%s',
+             s.key, status, won[0] if won else None, won[2] if won else 0,
+             won[3] if won else None, snap['slot'])
+    if status == 'capture':
+        refresh(rc.room, s)
+    return status
 
 
 def _where(s):
@@ -908,12 +1060,14 @@ def settle(rc, mob):
         return None
     s = site(snap["site"])
     store = rc.store
+    if s.kind == 'warehouse':
+        return settle_warehouse(rc, mob, snap, s)
     if s.kind == "base":
         excluded = {f["clan"] for f in snap["fighters"] if f["clan"] is not None
                     and store.base_reserved(f["clan"], base_keys(), snap["at"], s.key)}
         won = winner(snap, BASE_SQUAD, s.min_level, excluded, s.max_level)
         # A base's capture and the boss's weekly death survive together,
-        # before the corpse timer. Warehouses keep their established path.
+        # before the corpse timer. Warehouses use their damage ranking above.
         with storage.atomic(store.db):
             status = "none"
             if won is not None:
@@ -939,49 +1093,6 @@ def settle(rc, mob):
             refresh(rc.room, s)
             return "capture"
         return status
-    now = bosses.clock()
-    boundary = warehouse_reset_at(now)
-    if snap["at"] < boundary or snap["slot"] is not None and snap["slot"] < boundary:
-        # A delayed corpse from yesterday cannot reassign today's warehouse.
-        mob.capture = None
-        return "none"
-    store.holding_clear(s.key, "expire", when=now, before_since=boundary)
-    held = holder(store, s, now)
-    prev = int(held["clan_id"]) if held else None
-    won = winner(snap, table().squad, s.min_level)
-    if won is not None and won[0] != prev:
-        clan, name, harm, credited = won
-        before, status = store.holding_set(s.key, clan, "capture", by_char=credited,
-                                           slot=snap["slot"], when=snap["at"])
-        if status == "ok":
-            mob.capture = None
-            log.info("  ..    %s: clan %d «%s» takes it%s, %d harm, credited char %s,"
-                     " window %s", _where(s), clan, name,
-                     " from %s" % _whose(held) if held else "", harm, credited,
-                     _window(snap["slot"]))
-            refresh(rc.room, s)
-            return "capture"
-        # The clan went between the kill and now (a disband), or the admin
-        # gave it the site meanwhile: nothing taken by this kill.
-        log.info("  ..    %s: clan %d «%s» won the kill and takes nothing (%s)",
-                 _where(s), clan, name, "the clan is gone" if status == "gone"
-                 else "it holds the site already")
-        held = holder(store, s)
-        prev = int(held["clan_id"]) if held else None
-        won = None if status == "gone" else won
-    if won is not None:
-        clan, name, harm, credited = won
-        store.holding_logged(s.key, "defend", clan, by_char=credited, slot=snap["slot"], when=snap["at"])
-        mob.capture = None
-        log.info("  ..    %s: clan %d «%s» keeps it, %d harm, credited char %s, window %s",
-                 _where(s), clan, name, harm, credited, _window(snap["slot"]))
-        return "defend"
-    store.holding_logged(s.key, "none", prev, slot=snap["slot"], when=snap["at"])
-    mob.capture = None
-    log.info("  ..    %s: its boss killed, and the finishing clan lacked %d living members of level %d"
-             " who hurt it in the room; it stays %s's, window %s", _where(s), table().squad,
-             s.min_level, _whose(held), _window(snap["slot"]))
-    return "none"
 
 
 def _window(slot):
