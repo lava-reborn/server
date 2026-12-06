@@ -83,18 +83,41 @@ class LootControls(unittest.TestCase):
                         __ownLootOrig=lambda obj: self.calls.append('native'))
         self.call('__ownLoot', location, dict(param=dict(s_status=1, hex=Arr([9]), own_hex=Arr([9]))))
         self.assertTrue(location['__ownBags'][9])
-        bag = dict(pos=9)
-        scene = dict(currentLocation=location, lootBagList=Arr([bag]))
+        contour = {}
+        bag = dict(pos=9, cont_mc=contour)
+        focus = dict(target=bag, __ownBagFlareOrig=lambda show: contour.update(filters=['white'] if show else []))
+        focus['flare'] = lambda show: self.call('__ownBagFlare', focus, show)
+        scene = dict(currentLocation=location, lootBagList=Arr([bag]),
+                     cursorManager=dict(sfManager=dict(getFocus=lambda target: focus)))
         self.call('__ownBagMark', scene, dict(pos=9))
-        self.assertEqual(len(bag['filters']), 1)
-        filters = bag['filters']
+        self.assertEqual(contour['filters'], ['white'])
+        self.assertNotIn('filters', bag)  # contour belongs to the inner graphic
+        filters = contour['filters']
         self.call('__ownBagMark', scene, dict(pos=9))
-        self.assertIs(bag['filters'], filters)  # no repeated filter allocation
+        focus['flare'](False)  # mouse leaves; the persistent contour remains
+        self.assertIs(contour['filters'], filters)  # no repeated filter allocation
         self.call('__ownLoot', location, dict(param=dict(s_status=1, hex=Arr(), unown_hex=Arr([9]))))
         self.call('__ownBagMark', scene, dict(pos=9))
-        self.assertEqual(bag['filters'], [])
+        self.assertEqual(contour['filters'], [])
         self.call('__ownLoot', location, dict(param=dict(s_status=0, hex=Arr([9]))))
         self.assertFalse(location['__ownBags'][9])
+
+    def test_native_hover_is_preserved_when_ownership_mark_is_removed(self):
+        bag = dict(__ownMark=True)
+        focus = dict(target=bag, __ownBagFlareOrig=lambda show: self.calls.append(show))
+        self.call('__ownBagFlare', focus, False)
+        self.call('__ownBagFlare', focus, True)
+        self.assertEqual(self.calls, [True])
+        bag['__ownMark'] = False
+        self.call('__ownBagFlare', focus, True)  # real pointer still over bag
+        self.call('__ownBagFlare', focus, False)
+        self.assertEqual(self.calls, [True, True, False])
+
+    def test_other_scene_objects_keep_native_rollover_without_ownership(self):
+        focus = dict(target={}, __ownBagFlareOrig=lambda show: self.calls.append(show))
+        self.call('__ownBagFlare', focus, True)
+        self.call('__ownBagFlare', focus, False)
+        self.assertEqual(self.calls, [True, False])
 
     def test_bag_scene_has_one_listener_and_releases_it(self):
         location = dict(addEventListener=lambda *a: self.calls.append(('add', a)),

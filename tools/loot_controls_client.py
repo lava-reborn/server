@@ -109,12 +109,22 @@ def __ownBagMark(obj):
             own = this.currentLocation.__ownBags[obj.pos] == True
             if bag.__ownMark != own:
                 bag.__ownMark = own
-                if own:
-                    bag.filters = [new(flash.filters.GlowFilter, 0x80D060, 9 / 10, 7, 7, 2, 1, False, False)]
-                else:
-                    bag.filters = []
+                # The native rollover highlights cont_mc, not the outer bag.
+                # Reuse its white contour without changing mouse focus/cursor.
+                manager = this.cursorManager.sfManager
+                focus = manager.getFocus(bag)
+                if focus:
+                    focus.flare(own or manager.flared == focus)
             return
         i = i + 1
+
+def __ownBagFlare(show):
+    own = this.target.__ownMark == True
+    if own and this.__ownBagFlared == True:
+        return
+    visible = show or own
+    this.__ownBagFlared = visible
+    return this.__ownBagFlareOrig(visible)
 
 def __ownBagsKill():
     this.currentLocation.removeEventListener("markBag", this, _global.__ownBagMark)
@@ -140,6 +150,7 @@ def patches(Asm, undef):
         (('core', 'location', 'DisplayLocScene'), 'initBags', '__ownBagsInitOrig', '__ownBagsInit'),
         (('core', 'location', 'DisplayLocScene'), 'addBag', '__ownBagAddedOrig', '__ownBagAdded'),
         (('core', 'location', 'DisplayLocScene'), 'kill', '__ownBagsKillOrig', '__ownBagsKill'),
+        (('display', 'SpriteFocus'), 'flare', '__ownBagFlareOrig', '__ownBagFlare'),
     ):
         params, body = bodies[helper]
         wraps.append((path, method, keep, params, body))
