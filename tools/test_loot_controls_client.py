@@ -13,13 +13,17 @@ from loot_controls_client import patches
 class LootControls(unittest.TestCase):
     def setUp(self):
         self.calls = []
+        def message(code,obj):
+            result=dict(code=code,obj=obj)
+            result['addProp']=lambda key,value: result.update({key:value})
+            return result
         self.keys = dict(enabled=True, checkFilter=lambda name: name == 'loot',
                          addEventListener=lambda *a: self.calls.append(('add', a)),
                          removeEventListener=lambda *a: self.calls.append(('remove', a)))
         self.env = dict(_global={}, lol=dict(
             core=dict(SceneShifter=dict(hotKeyManager=self.keys), player=dict(Loot=dict(UPD_GET_ALL=3))),
             data=dict(BigUINT=lambda v: v, BigUINTCluster=lambda v: v),
-            server=dict(mess=dict(CSM_SSUpdate=lambda code, obj: (code, obj)),
+            server=dict(mess=dict(CSM_SSUpdate=message),
                         XMLCCallStack=dict(addCall=lambda *a: self.calls.append(('ack', a))))))
         self.env['flash'] = dict(filters=dict(GlowFilter=lambda *args: args))
         self.functions = {}
@@ -61,6 +65,7 @@ class LootControls(unittest.TestCase):
         self.call('__lootTransferAll', owner)
         self.call('__lootTransferAll', owner)
         self.assertEqual(len(self.calls), 2)  # one message, one registered ack
+        self.assertEqual(self.calls[0]['partial'],1)
         self.call('__lootTransferAck', owner, dict(param=dict(res=1)))
         self.call('__lootTransferAll', owner)
         self.assertEqual(len(self.calls), 4)
@@ -70,6 +75,34 @@ class LootControls(unittest.TestCase):
         self.call('__lootTransferAll', owner)
         self.assertFalse(owner.get('__lootTakePending'))
         self.assertEqual(self.calls, [])
+
+    def test_partial_ack_moves_only_confirmed_items_and_keeps_window_open(self):
+        owner,bag,rows,healing=self.inventory()
+        med=dict(oID='med',medicine=True)
+        ammo=dict(oID='ammo',heapable=True)
+        trophy=dict(oID='trophy')
+        ground=[med,ammo,trophy]
+        loot=dict(getItem=lambda oid: next((r for r in ground if r['oID']==oid),None))
+        self.env['lol']['core']['objects']=dict(Heapable=dict(prototype=dict(
+            isPrototypeOf=lambda item: item.get('heapable',False))))
+        heap=Arr()
+        owner.update(lootBag=loot,bag=bag,heapStack=heap,__lootTakePending=True,
+                     joinHeapStack=lambda: self.calls.append(('merge',list(heap))),
+                     __lootTransferAckOrig=lambda obj: self.fail('must not move full bag or close window'))
+        def remove(slot,item):
+            self.assertIs(slot,loot)
+            ground.remove(item)
+        owner['removeItem']=remove
+        owner['addItem']=lambda slot,item: self.call('__lootAddItem',owner,slot,item,None)
+        ack=dict(param=dict(res=0,loot_partial=1,loot_taken=Arr(['med','ammo'])))
+        self.call('__lootTransferAck',owner,ack)
+        self.assertEqual(ground,[trophy]);self.assertEqual(rows,[med,ammo])
+        self.assertEqual(healing,[med]);self.assertEqual(heap,[ammo])
+        self.assertFalse(owner['__lootTakePending'])
+        # Duplicate/empty confirmations must not duplicate inventory entries.
+        self.call('__lootTransferAck',owner,ack)
+        self.call('__lootTransferAck',owner,dict(param=dict(res=0,loot_partial=1,loot_taken=Arr())))
+        self.assertEqual(rows,[med,ammo]);self.assertEqual(ground,[trophy])
 
     def test_close_removes_keyboard_and_transfer_listeners(self):
         panel = dict(loot=dict(removeEventListener=lambda *a: self.calls.append(('loot', a))),

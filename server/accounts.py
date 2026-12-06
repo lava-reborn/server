@@ -880,6 +880,7 @@ def migrate(db):
     db.commit()
     run_once(db, "trophy-drop-cooldown-2026-12-02", preserve_trophy_drop_times)
     run_once(db, "trophy-drop-pairs-2026-12-03", preserve_trophy_drop_pairs)
+    run_once(db, "death-loot-finisher-marks-2026-12-06", preserve_finisher_marks)
     run_once(db, "maghrib-festival-single-mauser-2026-12-05", preserve_maghrib_festival)
     run_once(db, "laborant-warehouse-cycle-2026-12-02", preserve_laborant_cycle)
     run_once(db, "heal-relink-2026-09-23", relink_heals)
@@ -1021,6 +1022,17 @@ def preserve_trophy_drop_times(db):
     db.executemany("UPDATE characters SET trophy_drop_at = ? WHERE id = ?"
                    " AND trophy_drop_at < ?",
                    [(r["last_drop"], r["victim_id"], r["last_drop"]) for r in recent])
+
+
+def preserve_finisher_marks(db):
+    """Retire former-owner highlights; old earned trophies keep their killer mark.
+
+    Ordinary legacy death rows have no reliable killer record. Do not guess
+    from another death sharing the same cell, or change any pickup reservation.
+    """
+    db.execute('UPDATE ground SET dropped_by=NULL WHERE dropped_by IS NOT NULL'
+               ' AND NOT EXISTS (SELECT 1 FROM trophies WHERE trophies.uniq=ground.uniq'
+               ' AND trophies.killer_id=ground.dropped_by AND trophies.pickup_until>0)')
 
 
 def ran(db, name):
@@ -2473,8 +2485,8 @@ class Store:
         things is {uniq: the epoch second it goes}, place the room's (loc,
         gx, gy) -- gx and gy None for a place that is one room -- and cell
         the hex of the bag. A thing written down already is written over.
-        dropped_by is the visual marker's character: the former owner of
-        death loot, or the finisher for a freshly earned PvP trophy. It
+        dropped_by is the visual marker's character: the player who killed
+        the former owner, including a freshly earned PvP trophy. It
         grants no pickup rights; trophy reservations are stored separately."""
         loc, gx, gy = place
         self.db.replace("ground", self.GROUND_COLUMNS,

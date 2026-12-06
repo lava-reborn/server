@@ -1065,6 +1065,15 @@ class TradeSession:
         self.rates = None
 
 
+def pickup_ack(fighter, rows, partial=False):
+    """Selective take-all must never make the client move a reserved trophy."""
+    if partial:
+        fighter.sess.send('cmdAck', res=RES_OK, loot_partial=1,
+                          loot_taken=[BigUInt(oid_of(row)) for row in rows])
+    else:
+        fighter.ack(RES_OK)
+
+
 class Inventory:
     """Everything one connection does with items. Owned by server.Session.
 

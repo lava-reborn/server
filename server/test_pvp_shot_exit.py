@@ -202,7 +202,7 @@ class PvpShotExit(unittest.IsolatedAsyncioTestCase):
 
     async def test_actual_hit_uses_native_hit_countdown_and_death_cannot_reopen_duel(self):
         self.b.char.hp = 1
-        self.b.combat.drop_on_death = lambda: None
+        self.b.combat.drop_on_death = lambda killer=None: None
         self.a.combat.pvp_kill = lambda _victim: None
         self.fire(weapon=self.weapon._replace(dmin=10000, dmax=10000), offset=0)
         self.assertTrue(self.b.combat.dead)

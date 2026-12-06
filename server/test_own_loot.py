@@ -1,4 +1,4 @@
-"""Death-bag marks follow remaining items, without changing pickup rights."""
+"""Death-bag marks follow the killer's remaining loot, not the victim."""
 from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import Mock
@@ -29,7 +29,7 @@ class OwnLoot(unittest.IsolatedAsyncioTestCase):
         fields = inventory.new_fields(286, 1)
         return self.store.create_item(0, 286, fields.pop('root'), **fields)
 
-    async def test_mixed_bag_marks_only_live_items_of_their_original_owner(self):
+    async def test_two_killers_sharing_a_hex_keep_independent_remaining_loot_marks(self):
         a, b = self.row(), self.row()
         self.rc.add_to_bag(10, [a], dropped_by=1)
         self.rc.add_to_bag(10, [b], dropped_by=2)
@@ -65,7 +65,7 @@ class OwnLoot(unittest.IsolatedAsyncioTestCase):
 
     async def test_earned_trophy_marks_finisher_and_restores_without_marking_other_players(self):
         victim_item=self.row()
-        self.rc.add_to_bag(12,[victim_item],dropped_by=2)
+        self.rc.add_to_bag(12,[victim_item],dropped_by=1)
         killer=NS(level=0,store=self.store,sess=NS(char_id=1,nick='Killer',say=Mock()))
         victim=NS(level=0,rc=self.rc,sess=NS(char_id=2,nick='Victim',pos=12))
         row=trophies.drop(killer,victim,0,inventory.BAG)
@@ -74,12 +74,31 @@ class OwnLoot(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.frames[1][-1][1]['own_hex'],[12])
         self.rc.loot={};self.rc.recover_ground(12)
         bag=self.rc.loot[12]
-        self.assertTrue(bag.owns(1));self.assertTrue(bag.owns(2))
-        # Taking the earned trophy removes only the killer's visual mark.
+        self.assertTrue(bag.owns(1));self.assertFalse(bag.owns(2))
+        # The victim's other death loot keeps the killer's mark after the trophy.
         self.store.pick_up([row['uniq']],1,inventory.BAG)
         bag.uniqs.remove(row['uniq']);self.rc.mark_bag(bag)
+        self.assertTrue(bag.owns(1));self.assertFalse(bag.owns(2))
+        self.assertEqual(self.frames[2], [])
+        bag.uniqs.remove(victim_item['uniq']);self.rc.mark_bag(bag)
         self.assertEqual(self.frames[1][-1][1]['unown_hex'],[12])
-        self.assertTrue(bag.owns(2))
+
+    async def test_legacy_migration_removes_victim_mark_without_changing_pickup_rights(self):
+        ordinary=self.row()
+        self.rc.add_to_bag(12,[ordinary],dropped_by=2)
+        killer=NS(level=0,store=self.store,sess=NS(char_id=1,nick='Killer',say=Mock()))
+        victim=NS(level=0,rc=self.rc,sess=NS(char_id=2,nick='Victim',pos=12))
+        row=trophies.drop(killer,victim,0,inventory.BAG)
+        before=self.store.trophy(row['uniq'])
+        accounts.preserve_finisher_marks(self.store.db)
+        self.assertEqual(self.store.trophy(row['uniq']),before)
+        self.rc.loot={};self.rc.recover_ground(12)
+        self.assertTrue(self.rc.loot[12].owns(1))
+        self.assertFalse(self.rc.loot[12].owns(2))
+        # Repeated migration calls must not erase new ordinary killer marks.
+        self.rc.add_to_bag(13,[self.row()],dropped_by=1)
+        accounts.migrate(self.store.db)
+        self.assertEqual(next(r for r in self.store.on_ground(0) if r['cell']==13)['dropped_by'],1)
 
 
 if __name__ == '__main__':

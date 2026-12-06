@@ -29,12 +29,28 @@ def __lootTransferAll():
     if this.__lootTakePending or not this.status:
         return
     message = new(lol.server.mess.CSM_SSUpdate, lol.core.player.Loot.UPD_GET_ALL, new(lol.data.BigUINT, new(lol.data.BigUINTCluster, 0)))
+    message.addProp("partial", 1)
     if this.XMC.Send(message):
         this.__lootTakePending = True
         lol.server.XMLCCallStack.addCall("cmdAck", this, this.allTranferAck)
 
 def __lootTransferAck(obj):
     this.__lootTakePending = False
+    if obj.param.res == 0 and obj.param.loot_partial == 1:
+        ids = obj.param.loot_taken
+        i = 0
+        while ids and i < ids.length:
+            item = this.lootBag.getItem(ids[i])
+            if item:
+                if lol.core.objects.Heapable.prototype.isPrototypeOf(item):
+                    this.heapStack.push(item)
+                this.removeItem(this.lootBag, item)
+                this.addItem(this.bag, item)
+            i = i + 1
+        # Keep the protected trophy visible; do not emit transferAll, which
+        # closes the native loot window. Successful stacks still auto-merge.
+        this.joinHeapStack()
+        return
     this.__lootTransferAckOrig(obj)
 
 def __lootAddItem(slot, item, pos):

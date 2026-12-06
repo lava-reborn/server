@@ -67,7 +67,7 @@ class DeathLootLevelGate(unittest.TestCase):
                          level=level, sess=seat, rc=rc, store=store,
                          eid='p1', cell=123, character=lambda: character,
                          end_duels=Mock(), cancel_timers=Mock())
-            fighter.drop_on_death = lambda: combat.Fighter.drop_on_death(fighter)
+            fighter.drop_on_death = lambda killer=None: combat.Fighter.drop_on_death(fighter, killer)
             fighter.die = lambda killer: combat.Fighter.die(fighter, killer)
             yield fighter, rows
         finally:
@@ -98,6 +98,7 @@ class DeathLootLevelGate(unittest.TestCase):
             with self.subTest(mob_level=mob_level), self.victim() as (victim, rows):
                 self.kill(victim, NS(is_player=False, level=mob_level, eid='m1'))
                 self.assert_ordinary_losses(victim, rows)
+                self.assertIsNone(victim.rc.add_to_bag.call_args.kwargs['dropped_by'])
 
     def test_mob_death_does_not_even_need_a_killer_level(self):
         with self.victim() as (victim, rows):
@@ -113,10 +114,12 @@ class DeathLootLevelGate(unittest.TestCase):
         for killer_level in (1, 12, 13, 16, 19, 20, 21):
             with self.subTest(killer_level=killer_level), self.victim() as (victim, rows):
                 before = {r['uniq']: dict(r) for r in victim.store.items_of(victim.sess.char_id)}
-                killer = NS(is_player=True, level=killer_level, eid='p2', pvp_kill=Mock())
+                killer = NS(is_player=True, level=killer_level, eid='p2', pvp_kill=Mock(),
+                            sess=NS(char_id=1234))
                 self.kill(victim, killer)
                 if killer_level < victim.level + 4:
                     self.assert_ordinary_losses(victim, rows)
+                    self.assertEqual(victim.rc.add_to_bag.call_args.kwargs['dropped_by'],1234)
                 else:
                     self.assertEqual(list(victim.store.items_of(combat.LOOT_OWNER)), [])
                     self.assertEqual({r['uniq']: dict(r) for r in victim.store.items_of(victim.sess.char_id)},

@@ -31,7 +31,9 @@ class GroundTransfers(unittest.TestCase):
         self.rc = self.room.combat = self.make_room_combat(self.room)
         self.fighter = NS(rc=self.rc, cell=0, loot=0, sess=self.sess, store=self.store,
                           ran_out=[], ack=lambda result: self.sess.send('cmdAck', res=result))
-        def take(bag, rows, all_items=False):
+        def take(bag, rows, all_items=False, partial=False):
+            if partial:
+                return combat.Fighter.take(self.fighter, bag, rows, all_items=all_items, partial=True)
             if all_items:
                 return combat.Fighter.take(self.fighter, bag, rows, all_items=True)
             return combat.Fighter.take(self.fighter, bag, rows)

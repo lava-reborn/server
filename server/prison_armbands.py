@@ -319,7 +319,7 @@ def expire_ground(rc, now=None):
             rc.expire_bag(bag.cell)
 
 
-def pickup(fighter, bag, rows):
+def pickup(fighter, bag, rows, partial=False):
     """Validate and COMMIT before the successful native transfer acknowledgement."""
     import inventory
     store, sess = fighter.store, fighter.sess
@@ -366,12 +366,15 @@ def pickup(fighter, bag, rows):
         if row['uniq'] in bag.uniqs:
             bag.uniqs.remove(row['uniq'])
         bag.until.pop(row['uniq'], None)
-    fighter.ack(inventory.RES_OK)
+        bag.dropped_by.pop(row['uniq'], None)
+    inventory.pickup_ack(fighter, rows, partial)
     for row in fighter.ran_out:
         sess.inv.push_status(row, 0)
     fighter.ran_out = []
     if not bag.uniqs:
         fighter.rc.close_bag(bag.cell)
+    else:
+        fighter.rc.mark_bag(bag)
 
 
 def sweep(store, online=None, now=None):

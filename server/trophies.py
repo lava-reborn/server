@@ -377,8 +377,7 @@ def drop(killer, victim, owner, slot):
         if row is None:
             return None
         until = {row["uniq"]: now + LOOT_LIFETIME}
-        # Reuse the per-item visual marker: ordinary death items mark their
-        # former owner, while this newly earned trophy marks its finisher.
+        # Both ordinary death items and this trophy mark their finisher.
         # Pickup reservations remain independent (FIRST_PICKUP above).
         killer.store.lay_down(until, ground.place, cell, dropped_by=kc)
     rc.add_to_bag(cell, [row], until, dropped_by=kc)

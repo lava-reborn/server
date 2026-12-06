@@ -265,8 +265,10 @@ class TrophyPickup(unittest.TestCase):
         self.game.sess.char_id = cid
         self.game.sess.char = progression.Character.load(self.store, cid)
 
-    def pickup(self, row=None, now=NOW+1):
+    def pickup(self, row=None, now=NOW+1, partial=True):
         with patch.object(accounts.time, 'time', return_value=now):
+            if row is None:
+                return combat.Fighter.ss_upd(self.game.fighter,dict(s_status=3,partial=int(partial)))
             return self.game.pickup(row)
 
     def test_thief_single_pickup_refused_without_changing_bag_or_owner(self):
@@ -278,15 +280,52 @@ class TrophyPickup(unittest.TestCase):
         self.assertEqual(self.game.rc.loot[0].uniqs, [row['uniq']])
         self.assertEqual(self.store.trophy(row['uniq'])['pickup_until'], NOW+900)
 
-    def test_take_all_rolls_back_ordinary_item_before_protected_trophy(self):
+    def test_take_all_collects_ordinary_item_and_leaves_reserved_trophy(self):
         ordinary = self.game.ground()
         trophy = self.drop()
         self.actor(self.thief)
         self.pickup()
-        self.assertEqual(self.game.frames, [('cmdAck', dict(res=inventory.RES_REFUSED))])
-        self.assertEqual([self.store.item(r['uniq'])['char_id'] for r in (ordinary, trophy)], [0, 0])
-        self.assertEqual(len(self.store.on_ground(0)), 2)
-        self.assertEqual(self.game.rc.loot[0].uniqs, [ordinary['uniq'], trophy['uniq']])
+        self.assertEqual(self.game.frames, [('cmdAck', dict(res=inventory.RES_OK,
+            loot_partial=1,loot_taken=[inventory.oid_of(ordinary)]))])
+        self.assertEqual([self.store.item(r['uniq'])['char_id'] for r in (ordinary, trophy)], [self.thief, 0])
+        self.assertEqual([r['uniq'] for r in self.store.on_ground(0)],[trophy['uniq']])
+        self.assertEqual(self.game.rc.loot[0].uniqs, [trophy['uniq']])
+        self.assertEqual(self.store.trophy(trophy['uniq'])['pickup_until'], NOW+900)
+        self.game.frames.clear()
+        self.pickup()
+        self.assertEqual(self.game.frames,[('cmdAck',dict(res=inventory.RES_OK,loot_partial=1,loot_taken=[]))])
+
+    def test_legacy_client_cannot_receive_success_for_partial_pickup(self):
+        ordinary=self.game.ground();trophy=self.drop();self.actor(self.thief)
+        self.pickup(partial=False)
+        self.assertEqual(self.game.frames,[('cmdAck',dict(res=inventory.RES_REFUSED))])
+        self.assertEqual([self.store.item(r['uniq'])['char_id'] for r in (ordinary,trophy)],[0,0])
+
+    def test_partial_pickup_failure_rolls_back_all_available_items(self):
+        ordinary=self.game.ground();trophy=self.drop();self.actor(self.thief)
+        original=self.store.pick_up
+        def fail(*args):
+            original(*args)
+            raise RuntimeError('failed after ownership update')
+        with patch.object(self.store,'pick_up',side_effect=fail):
+            self.pickup()
+        self.assertEqual(self.game.frames,[('cmdAck',dict(res=inventory.RES_REFUSED))])
+        self.assertEqual([self.store.item(r['uniq'])['char_id'] for r in (ordinary,trophy)],[0,0])
+
+    def test_victim_takes_own_ammo_but_cannot_take_reserved_trophy(self):
+        ordinary=self.game.ground();trophy=self.drop();self.actor(self.v)
+        self.pickup()
+        self.assertEqual(self.store.item(ordinary['uniq'])['char_id'],self.v)
+        self.assertEqual(self.game.rc.loot[0].uniqs,[trophy['uniq']])
+        self.assertEqual(self.store.trophy(trophy['uniq'])['pickup_until'],NOW+900)
+
+    def test_reserved_trophy_weight_does_not_block_available_items(self):
+        ordinary=self.game.ground();trophy=self.drop();self.actor(self.thief)
+        limit=self.game.inv.total_weight()+inventory.weight_of(ordinary)
+        with patch.object(self.game.inv,'carry_limit',return_value=limit):
+            self.pickup()
+        self.assertEqual(self.store.item(ordinary['uniq'])['char_id'],self.thief)
+        self.assertEqual(self.store.item(trophy['uniq'])['char_id'],0)
 
     def test_killer_take_all_clears_protection_atomically(self):
         ordinary = self.game.ground()

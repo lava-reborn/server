@@ -2754,7 +2754,7 @@ class Fighter:
             # PvE deaths retain their ordinary losses. A player cannot farm
             # possessions from a victim four or more levels below them.
             if killer is None or not killer.is_player or killer.level - self.level < 4:
-                self.drop_on_death()
+                self.drop_on_death(killer)
         # Nothing here to shoot at any more. think() would notice on its
         # next tick (present() is false for a corpse), but until then the
         # room stays at war over a target that cannot be hit.
@@ -2766,7 +2766,7 @@ class Fighter:
         log.info("  ..    %s died%s", self.sess.nick,
                  "" if killer is None else " to %s" % killer.eid)
 
-    def drop_on_death(self):
+    def drop_on_death(self, killer=None):
         """What the corpse leaves lying on its cell: death_losses decides,
         the owner's rules for every death.
 
@@ -2827,7 +2827,13 @@ class Fighter:
                 inv.push_di(dict(row, count=row["count"] - part))
         # die() froze the walk before announcing the corpse. Loot and the
         # PvP trophy use that authoritative death hex.
-        rc.add_to_bag(self.sess.pos, ground, dropped_by=self.sess.char_id)
+        # The visual marker belongs only to the player who caused this death.
+        # It is independent of trophy eligibility and never grants pickup rights.
+        finisher = (getattr(getattr(killer, 'sess', None), 'char_id', None)
+                    if killer is not None and killer.is_player else None)
+        if finisher == self.sess.char_id:
+            finisher = None
+        rc.add_to_bag(self.sess.pos, ground, dropped_by=finisher)
         if off_body:
             inv.refresh_gear()
         self.sess.say(lost_line(plan))
@@ -3071,8 +3077,24 @@ class Fighter:
                 rc.add_to_bag(self.loot, [row], until)
         elif code == 3:
             rows = self.session_items()
+            now = time.time()
+            reserved = {row['uniq'] for row in rows
+                        if row['root'] == items.TROPHY
+                        and (rec := self.store.trophy(row['uniq']))
+                        and rec['killer_id'] != self.sess.char_id
+                        and rec['pickup_until'] > now}
+            if reserved:
+                # Legacy clients move the whole visible bag on a success ACK.
+                # Only a client advertising selective pickup can accept a subset.
+                if p.get('partial') != 1:
+                    self.ack(inventory.RES_REFUSED)
+                    return True
+                rows = [row for row in rows if row['uniq'] not in reserved]
             if any(eden.restricted_item(r['type_id']) for r in rows):
-                eden_ground.take(self, bag, rows)
+                if reserved:
+                    eden_ground.take(self, bag, rows, partial=True)
+                else:
+                    eden_ground.take(self, bag, rows)
                 return True
             if any(items.acquisition_blocked(r["type_id"])
                    or r["type_id"] == quests.LABORANT_PART
@@ -3085,16 +3107,22 @@ class Fighter:
                 self.ack(inventory.RES_OVERLOAD)
                 return True
             if any(row['type_id'] == prison_armbands.TYPE for row in rows):
-                prison_armbands.pickup(self, bag, rows)
+                if reserved:
+                    prison_armbands.pickup(self, bag, rows, partial=True)
+                else:
+                    prison_armbands.pickup(self, bag, rows)
                 return True
             # Expired cards may only be removed after the take-all commits;
             # on failure the unchanged window remains available for retry.
-            self.take(bag, rows, all_items=True)
+            if reserved:
+                self.take(bag, rows, all_items=True, partial=True)
+            else:
+                self.take(bag, rows, all_items=True)
         else:
             self.ack(inventory.RES_REFUSED)
         return True
 
-    def take(self, bag, rows, all_items=False):
+    def take(self, bag, rows, all_items=False, partial=False):
         """Commit current ground rows before the native transfer acknowledgement."""
         inv = self.sess.inv
         try:
@@ -3132,7 +3160,7 @@ class Fighter:
             bag.until.pop(row["uniq"], None)
             bag.dropped_by.pop(row['uniq'], None)
         try:
-            self.ack(inventory.RES_OK)
+            inventory.pickup_ack(self, rows, partial)
             if all_items:
                 for row in self.ran_out:
                     inv.push_status(row, 0)
