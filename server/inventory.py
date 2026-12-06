@@ -1778,6 +1778,11 @@ class Inventory:
         self.trade = None
         self.bank = None
         self.locked.clear()
+        # A lingering body reuses this Inventory on reconnect, but a fresh
+        # client starts its request counter at one. Tokens belong to the
+        # departed connection, never to the character or bank window.
+        self._bank_requests = {}
+        self._bank_last_request = 0
 
     # --- ss_get / ss_ack ---------------------------------------------------
     def equipment_list(self, char_id, mask, rows=None):
@@ -3273,7 +3278,7 @@ class Inventory:
         self.bank_transfer(p, False)
 
     def bank_transfer(self, p, putting):
-        """The modern bank sends an expected size and one session request token.
+        """The modern bank sends an expected size and one connection request token.
 
         No optimistic mutation: one committed operation, then changed rows only.
         A legacy bank cannot interpret merged stacks, so asks for an update.
