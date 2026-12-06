@@ -905,7 +905,6 @@ def restore_battle(rc, mob, slot):
     # A failed read must leave this cycle pending: the next tick/entry retries
     # its persisted damage instead of accepting a fresh, empty encounter.
     saved = rc.store.holding_battle(s.key)
-    mob._capture_cycle = slot
     mob.capture_contributions, mob.capture_total, mob.capture_sequence = {}, 0, 0
     if saved is not None and saved[0] == slot:
         state = saved[1]
@@ -922,15 +921,35 @@ def restore_battle(rc, mob, slot):
         for row in mob.capture_contributions.values():
             mob.capture_harm[row['char']] = mob.capture_harm.get(row['char'], 0) + row['harm']
         if mob.hp <= 0 and not state.get('settled'):
-            # A crash can land after the lethal pool checkpoint, before kill().
-            rc.kill(mob, None)
-        elif mob.hp > 0:
+            if mob.alive:
+                # A crash can land after the lethal checkpoint, before kill().
+                rc.kill(mob, None)
+            else:
+                # Older corpse cleanup could persist death after settlement
+                # failed. Recover ownership without replaying loot or XP.
+                mob.capture = snapshot(rc, mob, None)
+                settle(rc, mob)
+        elif mob.hp > 0 and getattr(mob, 'alive', True):
             rc.push_vitals(mob)
+    mob._capture_cycle = slot
 
 
 def keep_battle_damage(rc, mob):
     s = site_for(rc.room.loc.id, mob.type_id)
     return s is not None and s.kind == 'warehouse' and mob.slot is not None
+
+
+def checkpoint_pending_death(rc, mob):
+    """Keep a paid warehouse death recoverable without replaying its rewards."""
+    snap = getattr(mob, 'capture', None)
+    if snap is None or snap['slot'] is None or site(snap['site']).kind != 'warehouse':
+        return
+    with storage.atomic(rc.store.db):
+        saved = rc.store.holding_battle(snap['site'])
+        if saved is not None and saved[0] == snap['slot'] and saved[1].get('settled'):
+            return  # The capture committed, but its confirmation was lost.
+        rc.store.save_holding_battle(snap['site'], snap['slot'], _battle_state(mob))
+        rc.store.boss_killed(rc.boss_spot(mob), snap['slot'])
 
 
 CONTRIBUTION_UNSET = object()
@@ -993,9 +1012,15 @@ def settle_warehouse(rc, mob, snap, s):
     won = warehouse_winner(snap, table().squad)
     spot = rc.boss_spot(mob)
     with storage.atomic(store.db):
-        if snap['slot'] is not None and store.boss_kills([spot]).get(spot) == snap['slot']:
-            mob.capture = None
-            return None
+        if snap['slot'] is not None:
+            saved = store.holding_battle(s.key)
+            same_cycle = saved is not None and saved[0] == snap['slot']
+            # A death marker alone does not finalize a pending capture. Keep
+            # legacy deaths without a battle checkpoint idempotent as well.
+            if (same_cycle and saved[1].get('settled') or not same_cycle
+                    and store.boss_kills([spot]).get(spot) == snap['slot']):
+                mob.capture = None
+                return None
         store.holding_clear(s.key, 'expire', when=now, before_since=boundary)
         held = holder(store, s, now)
         previous = int(held['clan_id']) if held else None

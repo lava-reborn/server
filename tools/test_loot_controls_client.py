@@ -81,7 +81,8 @@ class LootControls(unittest.TestCase):
         med=dict(oID='med',medicine=True)
         ammo=dict(oID='ammo',heapable=True)
         trophy=dict(oID='trophy')
-        ground=[med,ammo,trophy]
+        expired=dict(oID='expired',medicine=True)
+        ground=[med,ammo,trophy,expired]
         loot=dict(getItem=lambda oid: next((r for r in ground if r['oID']==oid),None))
         self.env['lol']['core']['objects']=dict(Heapable=dict(prototype=dict(
             isPrototypeOf=lambda item: item.get('heapable',False))))
@@ -94,7 +95,8 @@ class LootControls(unittest.TestCase):
             ground.remove(item)
         owner['removeItem']=remove
         owner['addItem']=lambda slot,item: self.call('__lootAddItem',owner,slot,item,None)
-        ack=dict(param=dict(res=0,loot_partial=1,loot_taken=Arr(['med','ammo'])))
+        ack=dict(param=dict(res=0,loot_partial=1,loot_taken=Arr(['med','ammo']),
+                            loot_removed=Arr(['expired','missing'])))
         self.call('__lootTransferAck',owner,ack)
         self.assertEqual(ground,[trophy]);self.assertEqual(rows,[med,ammo])
         self.assertEqual(healing,[med]);self.assertEqual(heap,[ammo])

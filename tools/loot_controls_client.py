@@ -37,6 +37,13 @@ def __lootTransferAll():
 def __lootTransferAck(obj):
     this.__lootTakePending = False
     if obj.param.res == 0 and obj.param.loot_partial == 1:
+        ids = obj.param.loot_removed
+        i = 0
+        while ids and i < ids.length:
+            item = this.lootBag.getItem(ids[i])
+            if item:
+                this.removeItem(this.lootBag, item)
+            i = i + 1
         ids = obj.param.loot_taken
         i = 0
         while ids and i < ids.length:

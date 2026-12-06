@@ -1068,8 +1068,12 @@ class TradeSession:
 def pickup_ack(fighter, rows, partial=False):
     """Selective take-all must never make the client move a reserved trophy."""
     if partial:
+        removed = {}
+        if fighter.ran_out:
+            removed['loot_removed'] = [BigUInt(oid_of(row)) for row in fighter.ran_out]
         fighter.sess.send('cmdAck', res=RES_OK, loot_partial=1,
-                          loot_taken=[BigUInt(oid_of(row)) for row in rows])
+                          loot_taken=[BigUInt(oid_of(row)) for row in rows],
+                          **removed)
     else:
         fighter.ack(RES_OK)
 

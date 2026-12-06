@@ -1,4 +1,5 @@
 """Warehouse damage-ranked capture and passive ownership use live memberships."""
+import asyncio
 import os
 import unittest
 from types import MethodType
@@ -11,6 +12,8 @@ os.environ['LAVA_DB'] = ':memory:'
 import combat
 import holdings
 import mobs
+import rooms
+import storage
 import world
 from test_clan_bases import ClanBases, SLOT
 from testkit import attack_fixture, run_cases
@@ -149,6 +152,125 @@ class WarehouseAttackContribution(unittest.TestCase):
                 combat.Fighter.fire_now(f, row['uniq'], guard, None, weapon, 5)
         f.rc.kill.assert_called_once()
         self.assertEqual(target.capture_contributions['1:10']['harm'], 50)
+
+
+class WarehouseSettlementRecovery(unittest.TestCase):
+    setUp = ClanBases.setUp
+    supporters = ClanBases.supporters
+
+    def scene(self):
+        site = holdings.site('wh_sever')
+        room = rooms.Room(world.location(site.loc), rooms.IdAllocator(), world.mob_types())
+        rc = combat.RoomCombat(room, self.store)
+        rc.keep_hours()
+        mob = next(m for m in rc.mobs.values() if m.type_id == site.boss)
+        own = [self.cid, self.supporters()[0]['char']]
+        seats = WarehouseCaptureRules.fighters(self, own, site.min_level)
+        mob.hp = mob.sp = 0
+        for seat in seats:
+            seat.combat.rc = rc
+            holdings.record_contribution(seat.combat, mob, (mob.hp_max + mob.sp_max) / 2)
+        return site, rc, mob
+
+    def test_repeated_settlement_failures_keep_snapshot_and_retry_without_replaying_death(self):
+        async def check():
+            site, rc, mob = self.scene()
+            original = self.store.holding_set
+            attempts = 0
+            def unavailable(*args, **kw):
+                nonlocal attempts
+                attempts += 1
+                if attempts <= 2:
+                    raise RuntimeError('capture unavailable')
+                return original(*args, **kw)
+            with patch.object(self.store, 'holding_set', side_effect=unavailable), \
+                    patch.object(combat.RoomCombat, 'materialize_loot') as loot, \
+                    patch.object(rc, 'settle_xp') as xp, patch.object(holdings, 'refresh'):
+                rc.kill(mob, None)
+                snap = mob.capture
+                self.assertIsNotNone(snap)
+                rc.corpse_gone(mob, [])
+                self.assertIs(mob.capture, snap)
+                self.assertFalse(mob._corpse_done)
+                self.assertIsNotNone(mob._corpse_timer)
+                self.assertEqual(self.store.boss_kills([rc.boss_spot(mob)]),
+                                 {rc.boss_spot(mob): mob.slot})
+                self.assertFalse(self.store.holding_battle(site.key)[1]['settled'])
+                rc.corpse_gone(mob, [])
+                self.assertTrue(mob._corpse_done)
+                self.assertIsNone(mob.capture)
+                self.assertTrue(self.store.holding_battle(site.key)[1]['settled'])
+                self.assertEqual(self.store.holding(site.key)['clan_id'], self.clan)
+                counts = loot.call_count, xp.call_count, attempts
+                rc.corpse_gone(mob, [])
+                self.assertEqual((loot.call_count, xp.call_count, attempts), counts)
+        asyncio.run(check())
+
+    def test_restart_recovers_pending_capture_despite_legacy_death_marker(self):
+        site, old, mob = self.scene()
+        self.store.boss_killed(old.boss_spot(mob), mob.slot)
+        room = rooms.Room(world.location(site.loc), rooms.IdAllocator(), world.mob_types())
+        rc = combat.RoomCombat(room, self.store)
+        dead = next(m for m in rc.mobs.values() if m.type_id == site.boss)
+        self.assertTrue(dead.away and not dead.alive)
+        with patch.object(rc, 'kill') as kill, patch.object(rc, 'settle_xp') as xp, \
+                patch.object(combat.RoomCombat, 'materialize_loot') as loot, \
+                patch.object(holdings, 'refresh'):
+            with patch.object(self.store, 'holding_set', side_effect=RuntimeError('still unavailable')):
+                rc.keep_hours()
+            self.assertIsNone(getattr(dead, '_capture_cycle', None))
+            self.assertIsNone(self.store.holding(site.key))
+            rc.keep_hours()
+            self.assertEqual(self.store.holding(site.key)['clan_id'], self.clan)
+            self.assertTrue(self.store.holding_battle(site.key)[1]['settled'])
+            rc.keep_hours()
+            kill.assert_not_called()
+            xp.assert_not_called()
+            loot.assert_not_called()
+            self.assertTrue(dead.away and not dead.alive)
+
+    def test_previous_day_pending_capture_does_not_claim_new_day(self):
+        site, rc, mob = self.scene()
+        mob.capture = holdings.snapshot(rc, mob, None)
+        self.now += 86400
+        self.assertEqual(holdings.settle(rc, mob), 'none')
+        self.assertIsNone(mob.capture)
+        self.assertIsNone(self.store.holding(site.key))
+
+    def test_committed_capture_with_lost_confirmation_is_not_settled_twice(self):
+        site, rc, mob = self.scene()
+        mob.capture = holdings.snapshot(rc, mob, None)
+        snap = mob.capture
+        raw = self.store.db.raw
+        def lost_reply():
+            raw.commit()
+            raise ConnectionError('commit reply lost')
+        proxy = NS(commit=lost_reply, rollback=raw.rollback)
+        with patch.object(type(self.store.db), 'raw', property(lambda _db: proxy)), \
+                self.assertRaises(storage.CommitError):
+            holdings.settle(rc, mob)
+        self.assertIs(mob.capture, snap)
+        self.assertEqual(self.store.holding(site.key)['clan_id'], self.clan)
+        holdings.checkpoint_pending_death(rc, mob)
+        self.assertTrue(self.store.holding_battle(site.key)[1]['settled'])
+        self.assertIsNone(holdings.settle(rc, mob))
+        self.assertIsNone(mob.capture)
+        self.assertEqual(len(self.store.holding_log(site.key)), 1)
+
+    def test_pending_death_and_battle_checkpoint_roll_back_together(self):
+        site, rc, mob = self.scene()
+        mob.capture = holdings.snapshot(rc, mob, None)
+        before = self.store.holding_battle(site.key)
+        mob.capture_sequence += 1
+        with patch.object(self.store, 'boss_killed', side_effect=RuntimeError('death write failed')), \
+                self.assertRaises(RuntimeError):
+            holdings.checkpoint_pending_death(rc, mob)
+        self.assertEqual(self.store.holding_battle(site.key), before)
+        self.assertEqual(self.store.boss_kills([rc.boss_spot(mob)]), {})
+        self.assertIsNotNone(mob.capture)
+        holdings.checkpoint_pending_death(rc, mob)
+        self.assertEqual(self.store.holding_battle(site.key)[1]['sequence'], mob.capture_sequence)
+        self.assertEqual(self.store.boss_kills([rc.boss_spot(mob)]), {rc.boss_spot(mob): mob.slot})
 
 
 class WarehouseCaptureRules(unittest.TestCase):
@@ -310,4 +432,4 @@ class WarehouseCaptureRules(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    run_cases(WarehouseCaptureRules, WarehouseAttackContribution)
+    run_cases(WarehouseCaptureRules, WarehouseAttackContribution, WarehouseSettlementRecovery)

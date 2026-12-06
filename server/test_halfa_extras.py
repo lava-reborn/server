@@ -543,6 +543,9 @@ try:
         def lay_down(self, things, place, cell):
             pass
 
+        def bag_killers(self, place, cell):
+            return set()
+
     class Newcomer(combat.Fighter):
         """What RoomCombat.player_entered and aggro read of a combat.Fighter."""
         dead, eid = False, 7

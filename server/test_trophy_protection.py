@@ -301,6 +301,26 @@ class TrophyPickup(unittest.TestCase):
         self.assertEqual(self.game.frames,[('cmdAck',dict(res=inventory.RES_REFUSED))])
         self.assertEqual([self.store.item(r['uniq'])['char_id'] for r in (ordinary,trophy)],[0,0])
 
+    def test_partial_ack_removes_expired_cards_without_transferring_them(self):
+        ordinary = self.game.ground()
+        trophy = self.drop()
+        self.actor(self.thief)
+        self.game.fighter.loot = 0
+        self.game.rc.room.loc.title = 'Test ground'
+        self.game.rc.fighters = lambda: [self.game.fighter]
+        bag = self.game.rc.loot[0]
+        bag.until[ordinary['uniq']] = NOW + 1
+        with patch.object(combat.time, 'time', return_value=NOW + 2):
+            self.game.rc.expire_bag(0)
+        self.game.frames.clear()
+        self.pickup(now=NOW + 3)
+        self.assertEqual(self.game.frames[0], ('cmdAck', dict(res=inventory.RES_OK,
+            loot_partial=1, loot_taken=[], loot_removed=[inventory.oid_of(ordinary)])))
+        self.assertIsNone(self.store.item(ordinary['uniq']))
+        self.assertEqual(self.store.item(trophy['uniq'])['char_id'], 0)
+        self.assertEqual(bag.uniqs, [trophy['uniq']])
+        self.assertEqual(self.game.fighter.ran_out, [])
+
     def test_partial_pickup_failure_rolls_back_all_available_items(self):
         ordinary=self.game.ground();trophy=self.drop();self.actor(self.thief)
         original=self.store.pick_up

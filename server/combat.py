@@ -4139,9 +4139,8 @@ class RoomCombat:
             log.exception("Loot for dead mob %s in %s awaits corpse retry",
                           mob.eid, self.room.loc.title)
         # A warehouse's boss (holdings.py): who brought it down and for which
-        # clan, as they stand now; the holding is settled when the corpse
-        # fades (corpse_gone). A failed capture settlement keeps its snapshot
-        # for one retry there; an unreadable snapshot never blocks the kill.
+        # clan, as they stand now. A failed settlement keeps its snapshot
+        # for corpse cleanup to retry; an unreadable snapshot never blocks death.
         mob.capture = None
         try:
             if mob.slot is not None and holdings.guard_site(self.room.loc.id, mob.type_id) is not None:
@@ -4170,6 +4169,11 @@ class RoomCombat:
                 killer.release_stats()
         finally:
             # A reward failure must not skip removal or the peace notification.
+            if loot_ready:
+                try:
+                    holdings.checkpoint_pending_death(self, mob)
+                except Exception:
+                    log.exception('Pending warehouse death checkpoint failed for mob %s', mob.eid)
             self.room.npcs.pop(mob.eid, None)
             log.info("  ..    mob %d (%s) killed by %s", mob.eid, mob.stats.name,
                      "nobody" if killer is None else killer.eid)
@@ -4387,12 +4391,15 @@ class RoomCombat:
         mob._corpse_timer = None
         try:
             RoomCombat.materialize_loot(self, mob)
+            if getattr(mob, 'capture', None) is not None:
+                holdings.checkpoint_pending_death(self, mob)
+                holdings.settle(self, mob)
         except Exception:
             delay = getattr(mob, '_corpse_retry_delay', 1.0)
             mob._corpse_retry_delay = min(30.0, delay * 2)
             mob._corpse_timer = asyncio.get_running_loop().call_later(
                 delay, self.corpse_gone, mob, witnesses, ticket)
-            log.exception("Loot retry for mob %s in %s in %.1f seconds",
+            log.exception("Death settlement retry for mob %s in %s in %.1f seconds",
                           mob.eid, self.room.loc.title, delay)
             return
         try:
@@ -4407,17 +4414,6 @@ class RoomCombat:
         for sess in witnesses:
             if sess in self.room.players:
                 rooms.send_to(sess, "lch", dict(lostUser=mob.eid))
-        # A warehouse's boss settles its holding (holdings.settle) before the
-        # hours below take it away -- and with LAVA_BOSS_HOURS=off, when it is
-        # an ordinary mob, too. A database that will not take it costs the
-        # record and a line in the log, never the kill (boss_killed's rule).
-        if getattr(mob, "capture", None) is not None:
-            try:
-                holdings.settle(self, mob)
-            except Exception:
-                mob.capture = None
-                log.exception("  !!    mob %d (%s) killed in %s: its holding not settled",
-                              mob.eid, mob.stats.name, self.room.loc.title)
         if transmutation.is_guard(self.room, mob):
             # This character's native pack has no timer-based respawn.
             mob.away = True
@@ -4789,6 +4785,11 @@ class RoomCombat:
         for mob in self.bosses:
             due = due_slots[mob.eid]
             base = holdings.base_for(self.room.loc.id, mob.type_id)
+            if mob.away and not mob.alive and due is not None and due == mob.slot:
+                try:
+                    holdings.restore_battle(self, mob, due)
+                except Exception:
+                    log.exception('Pending capture recovery failed for mob %s', mob.eid)
             if mob.away:
                 deadline = getattr(mob, 'base_respawn_at', None)
                 if due is not None and (due != mob.slot or deadline is not None and now >= deadline):
