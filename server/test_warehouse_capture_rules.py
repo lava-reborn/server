@@ -93,6 +93,43 @@ class WarehouseCaptureRules(unittest.TestCase):
                     self.assertEqual(self.store.holding(site.key) is not None, valid)
                     if case == 'left_clan_after': self.store.clan_member_add(own[-1], self.clan, 0, '')
 
+    def test_return_home_and_regeneration_do_not_erase_the_first_warehouse_contributor(self):
+        own = [self.cid, self.supporters()[0]['char']]
+        for site in self.sites():
+            with self.subTest(site=site.key):
+                seats = self.fighters(own, site.min_level)
+                rc, mob = self.capture_scene(site, seats, {own[1]: 700})
+                rc.push_vitals = Mock()
+                mob.hp = mob.sp = 500
+                combat.RoomCombat.mob_recover(rc, mob)
+                combat.RoomCombat.regen_mob(rc, mob, 10**9)
+                self.assertEqual((mob.hp, mob.sp), (500, 500))
+                self.assertEqual(mob.capture_harm, {own[1]: 700})
+                rc.push_vitals.assert_not_called()
+                mob.capture_harm[own[0]] = 100
+                holdings.record_contribution(seats[0].combat, mob, 100)
+                mob.hp = 0
+                mob.capture = holdings.snapshot(rc, mob, seats[0].combat)
+                with patch.object(holdings, 'refresh'):
+                    self.assertEqual(holdings.settle(rc, mob), 'capture')
+                self.assertEqual(self.store.holding(site.key)['clan_id'], self.clan)
+
+    def test_halfa_south_and_north_have_identical_mixed_level_capture_rules(self):
+        own = [self.cid, self.supporters()[0]['char']]
+        for site in (holdings.site('wh_sever'), holdings.site('wh_ug')):
+            for index, helper_level in enumerate((12, 16, 17)):
+                with self.subTest(site=site.key, levels=(12, helper_level)), \
+                        patch('bosses.clock', return_value=SLOT+index*86400+1):
+                    seats = self.fighters(own, 12)
+                    seats[1].combat.level = helper_level
+                    rc, mob = self.capture_scene(site, seats, dict.fromkeys(own, 100))
+                    mob.slot = SLOT+index*86400
+                    mob.capture = holdings.snapshot(rc, mob, seats[0].combat)
+                    with patch.object(holdings, 'refresh'):
+                        self.assertEqual(holdings.settle(rc, mob),
+                                         'capture' if helper_level == 12 else 'none')
+                    self.assertEqual(self.store.holding(site.key) is not None, helper_level == 12)
+
     def test_warehouse_defenders_are_passive_but_retaliate_against_the_owner(self):
         member = self.supporters()[0]['char']
         owner, outsider = [s.combat for s in self.fighters((member, 999999), 20)]
