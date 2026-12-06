@@ -261,17 +261,17 @@ class GoldCommerceClient(unittest.TestCase):
         self.assertEqual((card['showItemSellMod'], card['cost_mod'], values),
                          (False, .9, [.03]))
 
-    def test_base_buyback_annotation_distinguishes_loot_gear_and_valuables(self):
+    def test_base_buyback_annotation_covers_loot_and_gear_but_not_valuables(self):
         self.pan['trader'] = dict(smod=.85)
-        for root, expected, unit in ((4, '85% вместо 70%', 85), (0, 'Обычная: 70%', 70),
-                                     (1, 'Обычная: 70%', 70), (5, 'Обычная: 70%', 70)):
+        for root in (4, 0, 1, 5):
+            unit = 85
             item = self.item(g_sale_unit=0, a_sale_unit=70, a_base_sale_unit=unit,
                              max_break_abs=100, max_break_cur=100, __break=100)
             item['rootID'] = root
             rows = Arr([])
             self.methods['addCost'].invoke(dict(item=item, __gcAddCostOrig=lambda arr: None), [rows])
             self.assertEqual(rows[0][1], str(unit) + ' Афро')
-            self.assertIn(expected, rows[1][1])
+            self.assertIn('85% вместо 70%', rows[1][1])
         rows = Arr([])
         item = self.item(mortimer_only=1)
         item['rootID'] = 4

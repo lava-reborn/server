@@ -47,7 +47,7 @@ class BaseTrade(unittest.TestCase):
             ('invalid-lease', slot, slot + week + 1, slot + 1800, False, False),
             ('weekly-reset', slot, slot + week, slot + week - 300, False, False),
         )
-        for loc in (609, 1443):
+        for loc in (609, 1443, 1445):
             self.base_room(loc)
             for state, held_slot, until, now, services, benefits in states:
                 self.store.holding_clear(self.site.key, 'admin')
@@ -88,7 +88,7 @@ class BaseTrade(unittest.TestCase):
     def test_all_mutations_refuse_lost_rights_with_no_money_or_item_changes(self):
         other = self.foreign_clan()
         self.inv.carry_limit = lambda: 1_000_000
-        for loc in (609, 1443):
+        for loc in (609, 1443, 1445):
             for change in ('leave', 'other-clan', 'new-owner', 'neutral', 'expiry'):
                 self.store.db.execute('DELETE FROM clan_members WHERE char_id=?', (self.cid,))
                 self.store.db.commit()
@@ -246,6 +246,34 @@ class BaseTrade(unittest.TestCase):
                 self.assertEqual(before[int(gold)] - after[int(gold)], cost)
                 for row in self.inv.rows():
                     self.store.delete_item(row['uniq'])
+
+    def test_all_three_paid_bases_pay_eighty_five_percent_for_equipment(self):
+        for loc in (609, 1443, 1445):
+            self.base_room(loc)
+            for trader in self.site.traders:
+                with self.subTest(location=loc, trader=trader):
+                    native = {t for _, t in world.location(loc).spawns}
+                    placed = {r['type'] for r in world.placed_in(loc)}
+                    self.assertIn(trader, native | placed)
+                    self.open(trader)
+                    info = next(p for cmd, p in self.frames if cmd == 'userInfo_Trader')
+                    self.assertEqual((info['smod'], info['rmod']), (.85, inventory.RMOD * .5))
+                    row = self.give(25636)
+                    self.assertEqual(items.params_of(25636)['cost'], 2800)
+                    before = self.store.money(self.cid)
+                    self.assertEqual(self.sell(row, 1), inventory.RES_OK)
+                    self.assertEqual(self.store.money(self.cid), (before[0] + 2380, before[1]))
+                    self.assertIsNone(self.store.item(row['uniq']))
+                    # The confirmed G-equipment route uses the same base share.
+                    row = self.give(26075)
+                    params = items.params_of(row['type_id'])
+                    expected = math.floor(params['g_cost'] * progression.GOLD_TO_AFRO_RATE
+                                          / progression.GOLD_OUNCE * 85 / 100)
+                    before = self.store.money(self.cid)
+                    request, quote = self.quote(row)
+                    self.assertEqual(quote['price'], expected)
+                    self.assertEqual(self.confirmed(request, quote), inventory.RES_OK)
+                    self.assertEqual(self.store.money(self.cid), (before[0] + expected, before[1]))
 
     def test_emitter_battery_wire_stock_and_real_price_are_nine_thousand_on_all_bases(self):
         battery=6190
@@ -458,7 +486,7 @@ class BaseTrade(unittest.TestCase):
         self.assertGreater(checked, 500)
 
     def test_only_dedicated_base_repairer_advertises_and_accepts_repairs(self):
-        for loc, supplier in ((609, 714), (1443, 5240)):
+        for loc, supplier in ((609, 714), (1443, 5240), (1445, 5240)):
             self.base_room(loc)
             row = self.give(25636)
             self.store.update_item(row['uniq'], brk=0)
@@ -483,6 +511,10 @@ class BaseTrade(unittest.TestCase):
                 before = self.store.money(self.cid)
                 expected = inventory.repair_prices(items.params_of(row['type_id']), 0,
                                                    row['max_break_cur'], inventory.RMOD * .5)[currency]
+                if currency == 0:
+                    ordinary = inventory.repair_prices(items.params_of(row['type_id']), 0,
+                                                       row['max_break_cur'], inventory.RMOD)[0]
+                    self.assertEqual(expected * 2, ordinary)
                 self.frames.clear()
                 self.inv.repair(dict(obj=inventory.oid_of(row)), code)
                 self.assertEqual([p['res'] for cmd, p in self.frames if cmd == 'cmdAck'], [0])
@@ -708,24 +740,29 @@ class BaseTrade(unittest.TestCase):
                     self.assertEqual(self.store.money(self.cid), (before[0] + quoted, before[1]))
                     self.assertEqual(self.store.item(row['uniq'])['count'], 5 - count)
 
-    def test_weapons_armour_and_belts_keep_ordinary_buyback_at_paid_bases(self):
+    def test_weapons_armour_and_belts_receive_base_buyback_with_wear(self):
         for source in (25287, 25288, 10061, 3577):
             params = items.params_of(source)
             self.assertIn(items.root_of(source), items.BREAKABLE_ROOTS)
             fields = gold_trade.client_fields(source)
-            self.assertEqual(fields['a_base_sale_unit'], fields['a_sale_unit'])
-            self.assertEqual(fields['g_base_sale_unit'], fields['g_sale_unit'])
-        for loc_id in (609, 1443):
+            key = 'g' if gold_trade.gold_priced(source, params) else 'a'
+            self.assertGreater(fields[key + '_base_sale_unit'], fields[key + '_sale_unit'])
+        for loc_id in (609, 1443, 1445):
             self.base_room(loc_id)
             self.open(1013)
             for source in (25287, 10061, 3577):
-                row = self.give(source)
-                params = items.params_of(source)
-                expected = max(1, math.floor(gold_trade.afro_sale_unit(source, params)
-                                             * gold_trade.sale_quality(row, params)))
-                before = self.store.money(self.cid)
-                self.assertEqual(self.sell(row, 1), inventory.RES_OK)
-                self.assertEqual(self.store.money(self.cid), (before[0] + expected, before[1]))
+                for wear in (1, .5):
+                    with self.subTest(location=loc_id, type_id=source, wear=wear):
+                        row = self.give(source)
+                        self.store.update_item(row['uniq'], brk=int(row['max_break_cur'] * wear))
+                        row = self.store.item(row['uniq'])
+                        params = items.params_of(source)
+                        expected = max(1, math.floor(gold_trade.afro_sale_unit(
+                            source, params, gold_trade.BASE_SALE_SHARE)
+                            * gold_trade.sale_quality(row, params)))
+                        before = self.store.money(self.cid)
+                        self.assertEqual(self.sell(row, 1), inventory.RES_OK)
+                        self.assertEqual(self.store.money(self.cid), (before[0] + expected, before[1]))
 
     def test_gold_valuables_are_refused_by_every_trader_on_both_paid_bases(self):
         for loc_id in (609, 1443):
