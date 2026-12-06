@@ -150,6 +150,28 @@ class EventAccess(unittest.TestCase):
         self.assertIsNone(self.store.holding_battle('wh_sever'))
         self.assertIsNone(holdings.snapshot(rc, mob, player))
 
+    def test_failed_battle_read_can_retry_without_losing_saved_damage(self):
+        contribution = dict(char=1, clan=10, clan_name='A', harm=300, order=1)
+        state = dict(hp=900, sp=300, total=300, sequence=1,
+                     contributions={'1:10': contribution})
+        self.store.save_holding_battle('wh_sever', at(20), state)
+        saved = self.store.holding_battle('wh_sever')
+        rc = NS(store=self.store, room=NS(loc=world.location(111)),
+                push_vitals=Mock(), kill=Mock())
+        mob = NS(type_id=7448, hp_max=1000, sp_max=500, hp=1000, sp=500)
+        with patch.object(self.store, 'holding_battle',
+                          side_effect=[RuntimeError('checkpoint read failed'), saved]):
+            with self.assertRaisesRegex(RuntimeError, 'checkpoint read failed'):
+                holdings.restore_battle(rc, mob, at(20))
+            self.assertIsNone(getattr(mob, '_capture_cycle', None))
+            holdings.restore_battle(rc, mob, at(20))
+        holdings.restore_battle(rc, mob, at(20))
+        self.assertEqual((mob.hp, mob.sp, mob.capture_total), (900, 300, 300))
+        self.assertEqual(mob.capture_contributions, state['contributions'])
+        self.assertEqual(mob.capture_harm, {1: 300})
+        rc.push_vitals.assert_called_once_with(mob)
+        rc.kill.assert_not_called()
+
     def test_equal_totals_use_earlier_total_and_require_two_distinct_characters(self):
         rows = [dict(char=c, clan=k, clan_name=str(k), harm=h, order=n)
                 for c, k, h, n in ((1, 10, 100, 1), (2, 10, 100, 2),

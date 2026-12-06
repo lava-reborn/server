@@ -902,9 +902,11 @@ def restore_battle(rc, mob, slot):
     s = site_for(rc.room.loc.id, mob.type_id)
     if s is None or s.kind != 'warehouse' or getattr(mob, '_capture_cycle', None) == slot:
         return
+    # A failed read must leave this cycle pending: the next tick/entry retries
+    # its persisted damage instead of accepting a fresh, empty encounter.
+    saved = rc.store.holding_battle(s.key)
     mob._capture_cycle = slot
     mob.capture_contributions, mob.capture_total, mob.capture_sequence = {}, 0, 0
-    saved = rc.store.holding_battle(s.key)
     if saved is not None and saved[0] == slot:
         state = saved[1]
         mob.hp = min(mob.hp_max, max(0, state['hp']))
