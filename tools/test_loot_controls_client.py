@@ -106,6 +106,74 @@ class LootControls(unittest.TestCase):
         self.assertEqual([x[0] if isinstance(x, tuple) else x for x in self.calls], ['add', 'remove', 'kill'])
         self.assertEqual(self.calls[0][1], self.calls[1][1])
 
+    def inventory(self):
+        rows, healing = [], []
+        bag = dict(getItem=lambda oid: next((r for r in rows if r['oID'] == oid), None))
+
+        def add(slot, item, pos):
+            self.assertIs(slot, bag)
+            rows.append(item)
+            if item.get('medicine'):
+                healing.append(item)
+            self.calls.append(('equipment-add', item['oID']))
+
+        def remove(slot, item):
+            self.assertIs(slot, bag)
+            rows.remove(item)
+            if item in healing:
+                healing.remove(item)
+            self.calls.append(('equipment-remove', item['oID']))
+
+        equipment = dict(bag=bag, addItem=add, removeItem=remove)
+        self.env['lol']['core']['Master'] = dict(getInstance=lambda: dict(gamer=dict(equipment=equipment)))
+        owner = dict(getSlot=lambda slot: bag if slot == 'bag' else slot,
+                     dispatchEvent=lambda event: self.calls.append(('loot-event', event['type'])),
+                     __lootAddItemOrig=lambda *args: self.calls.append(('native-add', args)),
+                     __lootRemoveItemOrig=lambda *args: self.calls.append(('native-remove', args)))
+        return owner, bag, rows, healing
+
+    def test_picked_up_medicine_and_ammo_notify_equipment_once(self):
+        owner, bag, rows, healing = self.inventory()
+        medicine = dict(oID='med', medicine=True)
+        ammo = dict(oID='ammo')
+        # Both parseBag and the successful single/bulk transfer use addItem.
+        for item in (medicine, ammo):
+            self.call('__lootAddItem', owner, 'bag', item, None)
+            self.call('__lootAddItem', owner, bag, item, None)
+        self.assertEqual(rows, [medicine, ammo])
+        self.assertEqual(healing, [medicine])
+        self.assertEqual(self.calls, [('equipment-add', 'med'), ('loot-event', 'addItem'),
+                                     ('equipment-add', 'ammo'), ('loot-event', 'addItem')])
+
+    def test_merge_or_drop_removes_healing_reference_without_duplicate_events(self):
+        owner, bag, rows, healing = self.inventory()
+        item = dict(oID='med', medicine=True)
+        self.call('__lootAddItem', owner, bag, item, None)
+        self.calls.clear()
+        self.call('__lootRemoveItem', owner, 'bag', item)
+        self.call('__lootRemoveItem', owner, bag, item)
+        self.assertEqual((rows, healing), ([], []))
+        self.assertEqual(self.calls, [('equipment-remove', 'med'), ('loot-event', 'removeItem')])
+
+    def test_ground_list_still_uses_native_mutators(self):
+        owner, _, rows, healing = self.inventory()
+        ground = dict(id='ground')
+        item = dict(oID='ground-med', medicine=True)
+        self.call('__lootAddItem', owner, ground, item, 0)
+        self.call('__lootRemoveItem', owner, ground, item)
+        self.assertEqual((rows, healing), ([], []))
+        self.assertEqual([x[0] for x in self.calls], ['native-add', 'native-remove'])
+
+    def test_late_medicine_metadata_is_ignored_after_item_leaves_equipment(self):
+        item = dict(oID='med', removeEventListener=lambda *args: self.calls.append(('unlisten', args)))
+        owner = dict(findItem=lambda oid: None, hItemUpdate='ready',
+                     __lootHealReadyOrig=lambda obj: self.calls.append(('ready', obj)))
+        self.call('__lootHealReady', owner, dict(target=item))
+        self.assertEqual([x[0] for x in self.calls], ['unlisten'])
+        owner['findItem'] = lambda oid: dict(item=item)
+        self.call('__lootHealReady', owner, dict(target=item))
+        self.assertEqual([x[0] for x in self.calls], ['unlisten', 'ready'])
+
 
 if __name__ == '__main__':
     run_cases(LootControls)

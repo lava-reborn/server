@@ -37,6 +37,37 @@ def __lootTransferAck(obj):
     this.__lootTakePending = False
     this.__lootTransferAckOrig(obj)
 
+def __lootAddItem(slot, item, pos):
+    dest = this.getSlot(slot)
+    equipment = lol.core.Master.getInstance().gamer.equipment
+    if equipment and dest == equipment.bag and item:
+        # Loot shares the bag, but its inherited mutator bypasses PersEquip's
+        # healing index and the weapon panel's inventory notifications.
+        if not dest.getItem(item.oID):
+            equipment.addItem(dest, item, pos)
+            this.dispatchEvent({"type":"addItem", "item":item, "slot":dest, "i":pos})
+        return
+    return this.__lootAddItemOrig(slot, item, pos)
+
+def __lootRemoveItem(slot, item):
+    dest = this.getSlot(slot)
+    equipment = lol.core.Master.getInstance().gamer.equipment
+    if equipment and dest == equipment.bag and item:
+        if dest.getItem(item.oID):
+            equipment.removeItem(dest, item)
+            this.dispatchEvent({"type":"removeItem", "item":item, "slot":dest})
+        return
+    return this.__lootRemoveItemOrig(slot, item)
+
+def __lootHealReady(obj):
+    item = obj.target
+    # A picked-up stack can be merged, dropped or consumed before its SI
+    # arrives. Its deferred callback must not reinsert a departed medicine.
+    owned = this.findItem(item.oID)
+    if owned and owned.item == item:
+        return this.__lootHealReadyOrig(obj)
+    item.removeEventListener("itemUpdate", this, this.hItemUpdate)
+
 def __ownLoot(obj):
     p = obj.param
     if not this.__ownBags:
@@ -102,6 +133,9 @@ def patches(Asm, undef):
         (('gpui', 'LootInterface'), 'kill', '__lootKillOrig', '__lootKill'),
         (('core', 'player', 'Loot'), 'transferAll', '__lootTransferAllOrig', '__lootTransferAll'),
         (('core', 'player', 'Loot'), 'allTranferAck', '__lootTransferAckOrig', '__lootTransferAck'),
+        (('core', 'player', 'Loot'), 'addItem', '__lootAddItemOrig', '__lootAddItem'),
+        (('core', 'player', 'Loot'), 'removeItem', '__lootRemoveItemOrig', '__lootRemoveItem'),
+        (('core', 'player', 'PersEquip'), 'hItemUpdate', '__lootHealReadyOrig', '__lootHealReady'),
         (('core', 'location', 'Location'), 'ss_loot', '__ownLootOrig', '__ownLoot'),
         (('core', 'location', 'DisplayLocScene'), 'initBags', '__ownBagsInitOrig', '__ownBagsInit'),
         (('core', 'location', 'DisplayLocScene'), 'addBag', '__ownBagAddedOrig', '__ownBagAdded'),
