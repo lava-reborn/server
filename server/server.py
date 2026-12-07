@@ -4919,6 +4919,11 @@ class Session:
         # Re-read route history and every store under quest_write's lock.
         # A stale reward window must not consume another set of fragments.
         if quest.type in (887, 888):
+            if quest.type == 888 and quest.done_for_today(
+                    STORE.quests_done_since(self.char_id, self.day_start(), [888])):
+                self.send("cmdAck", res=RES_NOT_AVAILABLE)
+                self.answer("Повторное письмо Крюгера уже собрано сегодня. Эта сборка доступна раз в сутки; части сохранены.")
+                return
             why = quests.boer_letter_refusal(STORE, self.char_id, chosen[0])
             if why:
                 self.send("cmdAck", res=RES_NOT_AVAILABLE)

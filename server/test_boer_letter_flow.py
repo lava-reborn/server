@@ -239,6 +239,15 @@ class BoerLetters(unittest.TestCase):
             self.assertEqual(self.finish(next_day, 1), [0])
         self.assertEqual(self.total_letters(), 2)
 
+    def test_stale_repeat_instance_cannot_bypass_its_own_daily_receipt(self):
+        qid = self.prepare(888)
+        self.store.finish_quest(0, self.cid, 888)
+        self.assertGreater(self.s.daily_available(), 0)
+        before = self.s.inv.bag_pieces()
+        self.assertEqual(self.finish(qid), [server.RES_NOT_AVAILABLE])
+        self.assertEqual(self.s.inv.bag_pieces(), before)
+        self.assertIsNotNone(self.store.quest(qid))
+
 
 if __name__ == '__main__':
     run_cases(BoerLetters)
