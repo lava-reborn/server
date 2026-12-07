@@ -183,8 +183,8 @@ class EmitterProfiles(unittest.IsolatedAsyncioTestCase):
             before_money = 2000000
             self.store.set_money(self.s.char_id,before_money,0)
             self.s.character().afro = before_money
-            zuberi_full_repairs = {35836: 35625, 35837: 21375, 35838: 42750,
-                                   35839: 28500, 35840: 14250}
+            zuberi_full_repairs = {35836: 44531, 35837: 26718, 35838: 53437,
+                                   35839: 35625, 35840: 17812}
             expected = (zuberi_full_repairs[kind] if kind in zuberi_full_repairs else
                         150000 if kind == 1547 else
                         750000 if kind in repair_policy.SCARCE_EQUIPMENT else int(si['cost']*.3))

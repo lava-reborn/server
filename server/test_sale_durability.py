@@ -55,6 +55,10 @@ class SaleDurability(unittest.TestCase):
             self.assertEqual(self.store.money(self.cid), (before[0] + expected, before[1]))
 
     def test_ordinary_repair_cannot_restore_full_npc_value(self):
+        # Cover the G repair tariff; this case checks resale durability,
+        # not refusal when the common fixture's purse is too small.
+        self.store.set_money(self.cid, self.s.char.afro, 1000)
+        self.s.char.gold = 1000
         row = self.give(26075)
         self.store.update_item(row['uniq'], brk=1, max_break_cur=750)
         self.frames.clear()
