@@ -830,7 +830,7 @@ def flight(loc, a, aim, offset, max_range, bodies=None, past=0.0, *, bush_hits=N
     bx, by = bx / b, by / b
     bushes = getattr(loc, 'bushes', ())
     first_bush = foliage.ray_crossing(
-        bushes, w, h, (ax, ay), (bx, by), max_range, mobs.ROW_H, a
+        bushes, w, h, (ax, ay), (bx, by), max_range, mobs.ROW_H
     ) if bush_hits is not None else None
     if ground is None:
         ground = _Sights(loc) if getattr(loc, "shoot_over", None) or bushes else loc

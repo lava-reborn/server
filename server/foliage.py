@@ -150,14 +150,14 @@ def cells(txt, attrs, width, height):
                      for x, y in footprint)
 
 
-def ray_crossing(bushes, width, height, origin, direction, length, row_height, start_cell):
+def ray_crossing(bushes, width, height, origin, direction, length, row_height):
     """First foliage cell entered by a continuous ray, or None.
 
     Cell interiors match mobs.cell_at: a row-height strip, odd rows shifted
     by half a cell. Only crossed rows and columns are inspected; the full
     foliage catalogue/set is never scanned per bullet. Zero-length corner
-    touches do not count; travelling along a shared edge does. Starting cell is excluded
-    as in flight's native movement/body sampling.
+    touches do not count; travelling along a shared edge does. A ray leaving
+    a plant also crosses its interior: the origin cell is cover in both directions.
     """
     if not bushes or length <= 0:
         return None
@@ -189,7 +189,7 @@ def ray_crossing(bushes, width, height, origin, direction, length, row_height, s
         right = min(width - 1, int(math.ceil(x2 + .5)))
         for col in range(left, right + 1):
             cell = row * width + col
-            if cell == start_cell or cell not in bushes:
+            if cell not in bushes:
                 continue
             overlap = clipped(ax, ux, col + shift - .5, col + shift + .5, begin, end)
             if overlap is not None and (nearest is None or overlap[0] < nearest):
