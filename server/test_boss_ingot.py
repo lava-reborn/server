@@ -54,9 +54,8 @@ Written against the code before the change it fails from the first table on
     LAVA_RES=.../lava/res python3 server/test_boss_ingot.py
 
 Current owner hotfix (2026-10-26): the boss drops one 1 G ingot.
-The two-ingot exchange still pays 2 G. Since 2026-12-07 both its hand-in
-and the first pickup of Douglas gold have lifetime account quotas; the
-second exchange ingot must come from another player/source.
+Since 2026-12-07 one ingot is exchanged for 1 G, once per account;
+the first pickup of Douglas gold has its own lifetime account quota.
 """
 import asyncio
 import json
@@ -104,7 +103,7 @@ NOT_AVAILABLE = 4                     # server.RES_NOT_AVAILABLE
 QUEST = 10
 ADMIN_GUN, ROUNDS = 1534, 6092
 OUNCE = 100                         # gold travels in hundredths (progression.GOLD_OUNCE)
-QUEST_INGOTS = 2                        # Exchange still requires two ingots.
+QUEST_INGOTS = 1                        # One Douglas ingot, once per account.
 DROP_PER_KILL = 1                   # Temporary hotfix: one ingot per boss kill.
 REWARD = QUEST_INGOTS * OUNCE
 # afro: the article's 1 G at the one rate, and what a trader pays for it
@@ -325,7 +324,7 @@ if q:
     # stays the first he gives, q_idx 0.
     check("Джеррах gives it and takes it back, and nobody else; it is the first he gives",
           (q.give, q.take, quests.given_by(JERRAKH)[0]), ([JERRAKH], [JERRAKH], QUEST))
-    check("two ingots of one ounce, the boss's whole drop; exactly 2 ounces of gold, "
+    check("one ingot of one ounce, the boss's whole drop; exactly 1 ounce of gold, "
           "once per account, from level three",
           (q.kind, q.objs, q.rew_gold, q.rew_afro, q.rew_obj, q.repeatable, q.level, q.rew_loc),
           (quests.BRING_L_OBJ, [(INGOT, QUEST_INGOTS, [BOSS])], REWARD, 0, [], 0, 3, 0))
@@ -577,18 +576,18 @@ try:
           [(QUEST, 1, quests.STRING_BASE + quests.STRINGS_PER_QUEST * QUEST + quests.NAME)])
     c.send("q_si;q_type=%d;" % QUEST)
     si_frames = named(c.frames(), "q_si_bring_l_obj")
-    check("it asks for two ingots of one ounce off the boss and pays 2 ounces of gold, "
+    check("it asks for one ingot off the boss and pays 1 ounce of gold, "
           "once per account",
           [(p["obj_1"], p["obj_num_1"], p["mobs_1"], p["obj_2"], p["rew_gold"], p["rew_afro"],
             p["rew_obj"], p["repeatable"], p["rew_loc"]) for p in si_frames],
           [(INGOT, QUEST_INGOTS, [BOSS], 0, REWARD, 0, [], 0, 0)])
-    check("  ..which the client shows as 2 унции (rew_gold / 100)",
-          [p["rew_gold"] / 100.0 for p in si_frames], [2.0])
+    check("  ..which the client shows as 1 унция (rew_gold / 100)",
+          [p["rew_gold"] / 100.0 for p in si_frames], [1.0])
 
     testkit.contact_npc(c, jid)
     c.send("q_st;mob=%d;q_idx=0;" % jid)
     got = c.frames(0.8)
-    check("taking it: the ack, then the quest in the journal at nought of two",
+    check("taking it: the ack, then the quest in the journal at nought of one",
           ([(n, p.get("res")) for n, p in got if n in ("cmdAck", "lcall")], counts(got)),
           ([("cmdAck", 0)], [([0], 0)]))
     Q = named(got, "q_di_bring_l_obj")[0]["q_id"] if named(got, "q_di_bring_l_obj") else 0
@@ -685,16 +684,12 @@ try:
         check("in it: one ingot of an ounce", stacks, [(INGOT, DROP_PER_KILL)])
         c.send("ss_upd;s_status=3;obj=x0;param=1;")
         got = c.frames(0.8)
-        check("taken whole: the ack first, and the journal counts one of two, incomplete",
+        check("taken whole: the ack first, and the journal counts one of one, complete",
               ([p["res"] for p in named(got, "cmdAck")][:1], counts(got)),
-              ([0], [([DROP_PER_KILL], 0)]))
+              ([0], [([DROP_PER_KILL], 1)]))
         c.send("ss_upd;s_status=0;obj=x0;param=1;")
         c.frames(0.3)
     check("the boss ingot is in the bag", bag_of(CHAR, INGOT), DROP_PER_KILL)
-    # The exchange still needs two kills worth of gold; supply a prior kill.
-    supplied, _oid = give(c, INGOT, QUEST_INGOTS - DROP_PER_KILL)
-    check("a prior kill completes the unchanged two-ingot exchange",
-          counts(supplied), [([QUEST_INGOTS], 1)])
     probe = accounts.Store(DB)
     input_rows = sum(1 for r in probe.items_of(CHAR)
                      if r["type_id"] == INGOT and r["slot"] == inventory.BAG)
@@ -723,7 +718,7 @@ try:
     check("handed in: the stack leaves the bag, then the purse and ack",
           (answer(got), len(gone), [p["res"] for p in named(got, "cmdAck")]),
           (["ss_obj_status"] * input_rows + ["userInfo_Player", "cmdAck"], input_rows, [0]))
-    check("  ..paid in full: 2 ounces of gold, as the client shows it (floor(gold / 100))",
+    check("  ..paid in full: 1 ounce of gold, as the client shows it (floor(gold / 100))",
           [(p["gold"] - GOLD0, p["gold"] // OUNCE - GOLD0 // OUNCE, p["afro"])
            for p in named(got, "userInfo_Player")], [(REWARD, QUEST_INGOTS, AFRO0)])
     check("  ..and so in the database, the ingots gone",

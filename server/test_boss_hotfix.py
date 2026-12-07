@@ -291,8 +291,8 @@ for type_id in sorted(CARRIERS):
               % (type_id, delta, multiplier),
               ([(r['type_id'], r['count']) for r in on], off), (gold[type_id], []))
 q = quests.get(10)
-check('the valley exchange retains its two-ingot requirement and two-G reward',
-      (q.wants(), q.rew_gold), ([(7620, 2)], 200))
+check('the valley exchange pays one G for one ingot, once per account',
+      (q.wants(), q.rew_gold), ([(7620, 1)], 100))
 
 if fails:
     print('\n'.join(fails))

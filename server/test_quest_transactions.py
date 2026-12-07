@@ -597,8 +597,7 @@ class DouglasRewards(unittest.TestCase):
         self.q = quests.get(10)
         self.s.loc = NS(id=183, spawns=[])
         contact(self.s, 5206)
-        for _ in range(2):
-            self.give(7620)
+        self.give(7620)
         return self.store.take_quest(self.cid, 10,
                                      self.q.bag_progress(self.s.inv.bag_pieces()), True)
 
@@ -617,11 +616,11 @@ class DouglasRewards(unittest.TestCase):
         self.assertIsNone(error)
         return cid
 
-    def test_exchange_pays_two_gold_once_and_keeps_stale_inputs(self):
+    def test_exchange_pays_one_gold_once_and_keeps_stale_inputs(self):
         qid = self.prepare()
         before = self.s.char.gold
         self.hand_in(qid)
-        self.assertEqual(self.s.char.gold - before, 200)
+        self.assertEqual(self.s.char.gold - before, 100)
         self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'], [0])
         self.assertFalse(self.q.repeatable)
         peer = self.peer()
@@ -631,7 +630,7 @@ class DouglasRewards(unittest.TestCase):
         inputs = self.s.inv.bag_pieces()
         self.hand_in(stale)
         self.assertEqual(self.s.inv.bag_pieces(), inputs)
-        self.assertEqual(self.s.char.gold - before, 200)
+        self.assertEqual(self.s.char.gold - before, 100)
         with storage.atomic(self.store.db):
             self.assertFalse(self.store.claim_account_quest(peer, (10,)))
 
