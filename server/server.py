@@ -4342,7 +4342,7 @@ class Session:
         else:
             progress, complete = json.loads(row["progress_json"]), row["complete"]
             if quest.counts_bag:
-                progress, moved = quests.recount(quest, progress, self.inv.bag_pieces())
+                progress, moved = quests.recount(quest, progress, self.inv.bag_pieces(), complete)
                 if moved:
                     complete = quest.is_complete(progress)
                     STORE.update_quest(q_id, progress, complete)
@@ -4858,7 +4858,7 @@ class Session:
         progress = json.loads(row["progress_json"])
         complete = row["complete"]
         if quest.counts_bag:
-            progress, moved = quests.recount(quest, progress, self.inv.bag_pieces())
+            progress, moved = quests.recount(quest, progress, self.inv.bag_pieces(), complete)
             if moved:
                 complete = quest.is_complete(progress)
                 STORE.update_quest(q_id, progress, complete)

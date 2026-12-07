@@ -634,6 +634,54 @@ class DouglasRewards(unittest.TestCase):
         with storage.atomic(self.store.db):
             self.assertFalse(self.store.claim_account_quest(peer, (10,)))
 
+    def test_old_one_of_two_instance_becomes_ready_without_changing_the_bag(self):
+        # Saved under the old two-ingot requirement: count 1, complete false.
+        for path in ('journal', 'bag', 'hand_in'):
+            with self.subTest(path=path):
+                qid = self.prepare()
+                self.store.update_quest(qid, {'obj_num': [1]}, False)
+                self.frames.clear()
+                if path == 'journal':
+                    self.s.cmd_q_di(dict(q_id=qid))
+                    row = self.store.quest(qid)
+                    self.assertTrue(row['complete'])
+                    self.assertEqual([p['complete'] for c, p in self.frames
+                                      if c == 'q_di_bring_l_obj'], [1])
+                elif path == 'bag':
+                    changed = quests.bring_progress(self.store, self.cid, self.s.inv.bag_pieces())
+                    self.assertTrue(self.store.quest(qid)['complete'])
+                    self.assertTrue(any(p['q_id'] == qid and p['complete'] == 1 for c, p in changed))
+                else:
+                    before = self.s.char.gold
+                    self.hand_in(qid)
+                    self.assertEqual(self.s.char.gold - before, 100)
+                    self.assertIsNone(self.store.quest(qid))
+                if path != 'hand_in':
+                    self.store.drop_quest(qid, self.cid)
+                    self.s.inv.take_pieces(7620, 1)
+
+    def test_unavailable_old_instances_can_be_cancelled_without_losing_inputs(self):
+        for kind in (10, 1895):
+            with self.subTest(kind=kind):
+                if kind == 10:
+                    qid = self.prepare()
+                    group = (10,)
+                else:
+                    self.q = quests.get(kind)
+                    self.store.finish_quest(0, self.cid, 357)
+                    self.give(quests.BERT_CERTIFICATE)
+                    qid = self.store.take_quest(self.cid, kind, {'obj_num': [1]}, True)
+                    group = quests.BERT_EXCHANGES
+                with storage.atomic(self.store.db):
+                    self.assertTrue(self.store.claim_account_quest(self.cid, group))
+                before = self.s.inv.bag_pieces(), self.store.money(self.cid)
+                self.frames.clear()
+                self.s.cmd_q_ca(dict(q_id=qid))
+                self.assertIsNone(self.store.quest(qid))
+                self.assertEqual((self.s.inv.bag_pieces(), self.store.money(self.cid)), before)
+                self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'], [0])
+                self.assertTrue(self.store.account_quest_claimed(self.cid, group))
+
     def test_failed_exchange_rolls_back_quota_and_ingots(self):
         qid = self.prepare()
         before = self.s.inv.bag_pieces(), self.store.money(self.cid)

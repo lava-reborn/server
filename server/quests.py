@@ -1676,13 +1676,15 @@ def wanted_things(store, char_id, have, *, natty_recovery_pages=None):
     return out
 
 
-def recount(quest, progress, have):
-    """(progress, moved): the progress of an instance the bag decides
-    (Quest.counts_bag) against the bag as it is (have: type -> pieces), and
-    whether that changed it."""
+def recount(quest, progress, have, complete=None):
+    """Recount bag objectives, including readiness after a requirement change.
+
+    Counts can stay the same while an old instance's stored completion flag
+    becomes stale. Callers with a persisted flag must reconcile it as well.
+    """
     counted = quest.bag_progress(have)
     if all(progress.get(k) == v for k, v in counted.items()):
-        return progress, False
+        return progress, complete is not None and bool(complete) != quest.is_complete(progress)
     return dict(progress, **counted), True
 
 
@@ -1706,7 +1708,7 @@ def bring_progress(store, char_id, have):
         quest = get(row["type"])
         if not quest or not quest.counts_bag:
             continue
-        progress, moved = recount(quest, json.loads(row["progress_json"]), have)
+        progress, moved = recount(quest, json.loads(row["progress_json"]), have, row["complete"])
         if not moved:
             continue
         complete = quest.is_complete(progress)
