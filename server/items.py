@@ -1285,6 +1285,39 @@ ADMIN_OVERRIDES = {
 }
 
 
+_GOLD_NAME = re.compile(r"(?:^|_)(?:G|g|gold|Gold|GOLD)(?:_|$)")
+_CURRENCY_NAMES = None
+
+
+def _positive_price(rec, key):
+    value = rec.get(key)
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
+
+
+def gold_item_fields(type_id, params):
+    """Classify a completed frame without recursively requesting static_info.
+
+    Shared by death rules and ordinary repair. Written prices override a
+    guessed frame's internal name; the original explicit G label is retained.
+    """
+    global _CURRENCY_NAMES
+    type_id = int(type_id)
+    if type_id in GOLD_INGOTS:
+        return False
+    if _positive_price(params, 'g_cost') and not _positive_price(params, 'cost'):
+        return True
+    if _CURRENCY_NAMES is None:
+        _CURRENCY_NAMES = orig_texts.item_names()
+    if '(G)' in (_CURRENCY_NAMES.get(type_id) or ''):
+        return True
+    for rec in (wiki().get(type_id), sets.item(type_id), heal_manual().get(type_id),
+                loot_manual().get(type_id), coldarm_manual().get(type_id), ADMIN_OVERRIDES.get(type_id)):
+        if rec and (_positive_price(rec, 'cost') or _positive_price(rec, 'g_cost')):
+            return False
+    entry = catalogue().get(type_id)
+    return bool(entry and _GOLD_NAME.search(entry[1]))
+
+
 def static_info(type_id):
     """Everything the client needs to describe one item type.
 
@@ -1558,6 +1591,9 @@ def static_info(type_id):
             info[1]['repair_cost'] = repair_cost
         if type_id in repair_policy.SCARCE_EQUIPMENT:
             info[1]['repair_factory_scale'] = 1
+        repair_multiplier = repair_policy.ordinary_multiplier(type_id, info[1])
+        if repair_multiplier != 1:
+            info[1]['repair_mod'] = info[1].get('repair_mod', 1) * repair_multiplier
         if type_id == POISON_SYRINGE:
             info[1].update(max_break_abs=20, desc=DESC_ID_OFFSET + type_id)
     if info and info[1].get('max_count') == 50:
