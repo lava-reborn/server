@@ -22,6 +22,7 @@ import craft
 import events
 import effects
 import items
+import residence_gear
 import names
 import production
 import progression
@@ -655,7 +656,8 @@ check("description and name ranges are apart from quests and mobs",
 # --- stocks -----------------------------------------------------------------
 table = items.stock_table()
 check("the pistol stall opens on the guns the wiki named",
-      items.stock_for(1200)[:len(items.WIKI_PISTOLS)], items.WIKI_PISTOLS)
+      [t for t in items.stock_for(1200) if t not in residence_gear.COUNTERPARTS]
+      [:len(items.WIKI_PISTOLS)], items.WIKI_PISTOLS)
 check("and every one of them has a name to show it under",
       [t for t in items.WIKI_PISTOLS if t not in items.wiki_names()], [])
 check("cheapest first, the revolver up to the Desert Eagle",
@@ -803,13 +805,13 @@ check("  ..and not their plain and gold twins",
       [items.premium(t) for t in (25566, 25567, 10059, 10079, 6055, 6073)], [False] * 6)
 _offered = sorted({t for tr in list(npcs.STOCK) + list(items.stock_table())
                    for t in items.stock_for(tr)})
-check("no stall anywhere offers a premium item",
-      [t for t in _offered if items.premium(t)], [])
+check("no stall anywhere offers unreleased premium items",
+      [t for t in _offered if items.premium(t) and t not in residence_gear.COUNTERPARTS], [])
 check("Морис sells no P kit: 18 things at his market, none of 6067-6069",
       (len(items.stock_for(5211, 185)), {6067, 6068, 6069} & set(items.stock_for(5211, 185))),
       (18, set()))
-check("Борис sells no P pistol",
-      [t for t in items.stock_for(5212) if items.premium(t)], [])
+check("Борис sells only released P pistols",
+      [t for t in items.stock_for(5212) if items.premium(t) and t not in residence_gear.COUNTERPARTS], [])
 
 print()
 if fails:

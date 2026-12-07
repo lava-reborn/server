@@ -67,14 +67,31 @@ def lay_frame(type_id, params):
 
 
 def market_stock(stock):
-    """Add P only beside an eligible G model already sold by this counter."""
+    """Group each model A/P/G; never add an A/G model absent from this stall."""
+    present = set(stock)
+    afro_of = market_afro_counterparts()
+    gold_of = {a: g for g, a in afro_of.items() if g in present}
     out, seen = [], set()
-    for gold in stock:
-        for type_id in (_BY_GOLD.get(gold), gold):
+    for current in stock:
+        if current in COUNTERPARTS and COUNTERPARTS[current] in present:
+            continue  # An explicit P row joins its G group below.
+        gold = current if current in _BY_GOLD else gold_of.get(current)
+        group = ((afro_of[gold] if afro_of[gold] in present else None,
+                  _BY_GOLD[gold], gold) if gold is not None else (current,))
+        for type_id in group:
             if type_id is not None and type_id not in seen:
                 seen.add(type_id)
                 out.append(type_id)
     return out
+
+
+@lru_cache(maxsize=1)
+def market_afro_counterparts():
+    # The same established A/G pairing already determines repair valuation;
+    # resolve it once, without another model-name matching implementation.
+    import repair_policy
+    references = repair_policy.counterparts()
+    return {g: references[g] for g in _BY_GOLD}
 
 
 def with_sets(doc):

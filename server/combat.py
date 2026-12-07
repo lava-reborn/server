@@ -491,8 +491,8 @@ def drops_on_death(type_id):
     on the body whatever the roll:
 
       * a gold thing (gold_item) -- «если голд-предметы, то они не падают»;
-      * a premium one (items.premium): out of the game, and priced in gold
-        anyway; and so one the owner took out by name (items.out_of_game,
+      * a P item (items.premium), including released Afro-priced P gear;
+        and one the owner took out by name (items.out_of_game,
         data/retired.json items): a bag on the ground would pass it on;
       * a quest's own thing, the quest flag of its frame: it belongs to the
         quest, as at the stall, in the post, at the auction and in a barter
@@ -537,7 +537,7 @@ def drops_on_death(type_id):
         return False
     if quests.kept_on_death(type_id):
         return False
-    return not items.out_of_game(type_id) and not gold_item(type_id)
+    return not items.premium(type_id) and not items.out_of_game(type_id) and not gold_item(type_id)
 
 
 def pieces_of(row):

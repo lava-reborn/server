@@ -826,6 +826,22 @@ class Quest:
         return bool(self.repeatable and self.per_day and self.rew_gold > 0)
 
     @property
+    def account_equipment_rewards(self):
+        """One-off P/G equipment prizes; story completion stays per character.
+
+        Repeatable production, exchanges and event rewards keep their own
+        rules. Consumables and other prizes in the same quest are unchanged.
+        """
+        if self.repeatable:
+            return frozenset()
+        import items
+        candidates = set(self.rew_obj) | {t for t, _n in self.rew_also} | {
+            t for t, _n, _w in self.rew_random}
+        return frozenset(t for t in candidates
+                         if items.root_of(t) in (items.FIRE_ARM, items.COLD_ARM, items.WEAR)
+                         and (items.premium(t) or items.gold_item_fields(t, items.params_of(t))))
+
+    @property
     def fee_at_take(self):
         """Whether the fee is paid when the quest is taken, not at the
         hand-in: a kill quest's (the docstring's cost_afro)."""

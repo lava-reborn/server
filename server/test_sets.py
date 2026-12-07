@@ -255,12 +255,12 @@ check("the valley's rungs, 0-4, are for sale: Беженец, Колонист, 
 # («Шелк находится в самом низу списка товаров», texts.xml 59817).
 SILK = 3482
 check("his stall at the market is exactly them, in order: level, A before G, helm to boots,"
-      " then the quest's silk", items.stock_for(5213, LOXLEY_PLACE), LOXLEY + [SILK])
+      " then the quest's silk", items.stock_for(5213, LOXLEY_PLACE), residence_gear.market_stock(LOXLEY) + [SILK])
 check("  ..30 types", len(LOXLEY), 30)
 check("  ..the sets from the valley's band, the silk from his own list in data/npcs.json",
       npcs.stock(5213), [SILK])
 check("  ..nothing above level 4 on it",
-      [t for t in items.stock_for(5213, LOXLEY_PLACE) if t not in LOXLEY + [SILK]], [])
+      [t for t in items.stock_for(5213, LOXLEY_PLACE) if t not in residence_gear.market_stock(LOXLEY) + [SILK]], [])
 
 # --- names and descriptions ----------------------------------------------------------
 print()

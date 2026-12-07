@@ -19,6 +19,7 @@ sys.path.insert(0, HERE)
 import accounts
 import inventory
 import items
+import residence_gear
 import progression
 from protocol import decode
 
@@ -287,9 +288,9 @@ try:
     check("over a stack's max_count: refused", [n for n, _ in got], ["cmdAck"])
     check("with a non-zero code", got[0][1]["res"] != 0, True)
 
-    # Premium items are out of the game: the stall shows none.
-    check("no premium item on the shelf",
-          [t for t in price_list if items.params_of(t).get("premium")], [])
+    check("only released premium equipment on the shelf",
+          [t for t in price_list if items.params_of(t).get("premium")
+           and t not in residence_gear.COUNTERPARTS], [])
     # A gold-only item asked for with the afro code (1) costs 0 afro. That
     # used to hand it over for nothing; it has to be refused, money untouched.
     gold_only = [i for i in range(len(price_list))

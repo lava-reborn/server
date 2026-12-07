@@ -595,7 +595,7 @@ try:
           " and, since 2026-10-13, Чёрный Ловелас, each A and G), Алима and Гали sell in the port"
           " market 187", (len(sold[5160]), not sold[5161], sorted(set(sold[5160]) - port),
                           ALIMA in stood_in(PORT), GALI in stood_in(PORT)),
-          (30, True, [], True, True))
+          (45, True, [], True, True))
     check("  ..its row held out of the room (5162/5163) stays, as the cut assembly shop 1055's does",
           sorted(r["types"] for r in SCHEDULE["held_out"] if r["loc"] == CLOTHES), [[5162, 5163]])
     check("no ambush on its cell nor beside it: the town's ground still",

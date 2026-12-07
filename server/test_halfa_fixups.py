@@ -88,6 +88,7 @@ import accounts  # noqa: E402
 import combat  # noqa: E402
 import inventory  # noqa: E402
 import items  # noqa: E402
+import residence_gear  # noqa: E402
 import mobs  # noqa: E402
 import names  # noqa: E402
 import npcs  # noqa: E402
@@ -122,7 +123,7 @@ def ladder(lo, hi):
     for s in sorted(SETS.values(), key=lambda s: (s["level"], s["family"], s["variant"])):
         if lo <= s["level"] <= min(hi, 17) and s["variant"] in ("A", "G"):
             out += [s["members"][k]["type"] for k in SLOTS]
-    return out
+    return residence_gear.market_stock(out)
 
 
 # --- 1. the clothing market ------------------------------------------------------------
@@ -142,17 +143,18 @@ check("  ..5160 and 5161 their city's band at its market, nothing of their own",
       ({k: items.stock_for(*k) for k in CITY_MARKETS}, items.stock_for(5160), items.stock_for(5161)),
       ({k: ([] if k == (5161, 378) else ladder(*band)) for k, band in CITY_MARKETS.items()}, [], []))
 piece_order = {p["type"]: (s["level"], s["family"], s["variant"], slot)
-               for s in SETS.values() for slot, p in s["members"].items()}
+               for s in residence_gear.with_sets({'sets': SETS})['sets'].values()
+               for slot, p in s["members"].items()}
 broken_pairs = []
 for market in CITY_MARKETS:
     stock = items.stock_for(*market)
-    for start in range(0, len(stock), 10):
-        group = [piece_order[t] for t in stock[start:start + 10]]
+    for start in range(0, len(stock), 15):
+        group = [piece_order[t] for t in stock[start:start + 15]]
         level, family = group[0][:2]
-        expected = [(level, family, variant, slot) for variant in ("A", "G") for slot in SLOTS]
+        expected = [(level, family, variant, slot) for slot in SLOTS for variant in ("A", "P", "G")]
         if group != expected:
             broken_pairs.append((market, start, group))
-check("  ..every family stays whole: five A pieces then its five G pieces, including shared levels",
+check("  ..each family's pieces are ordered A/P/G, including shared levels",
       broken_pairs, [])
 check("  ..which is Беженец to Магриб, Налетчик and Пустынник; Абри's Налетчик to Чёрный"
       " Ловелас (sold since 2026-10-13), Донгола's Чёрный Ловелас to Красное Эхо, Абу-Хамед's"
@@ -169,8 +171,8 @@ check("  ..which is Беженец to Магриб, Налетчик and Пус�
 SOLD = sorted({t for tr, place in [(5158, None), (5159, None), (1204, 102), (1205, 102),
                                    (5181, 378)] + list(CITY_MARKETS)
                for t in items.stock_for(tr, place)})
-check("nothing premium, no quest piece, every piece a thing the client can show",
-      ([t for t in SOLD if items.premium(t)],
+check("only released premium gear, no quest piece, every piece a thing the client can show",
+      ([t for t in SOLD if items.premium(t) and t not in residence_gear.COUNTERPARTS],
        [t for t in SOLD if (items.params_of(t) or {}).get("quest")
         or items.params_of(t) is None or not names.known(items.STRING_ID_OFFSET + t)]),
       ([], []))

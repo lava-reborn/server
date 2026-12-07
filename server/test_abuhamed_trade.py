@@ -63,6 +63,7 @@ import combat  # noqa: E402
 import craft  # noqa: E402
 import inventory  # noqa: E402
 import items  # noqa: E402
+import residence_gear  # noqa: E402
 import mobs  # noqa: E402
 import names  # noqa: E402
 import npcs  # noqa: E402
@@ -378,7 +379,7 @@ check("  ..named as the ladder names them, the quest pieces without their «(Q)�
       (["Шлем Тёмного Эха", "Шлем Тёмного Эха (G)"], [11125], [60005], [],
        [(a, True) for a in DARK_A]))
 check("Симона: only level-16/17 sets; Марат: ten base pouches, seven cross MOD A1, four A0 and plain A1",
-      (STALLS[(STATION, SIMONA)] == shop_bands.goods(("sets",), LO, 17),
+      (STALLS[(STATION, SIMONA)] == residence_gear.market_stock(shop_bands.goods(("sets",), LO, 17)),
        STALLS[(STATION, MARAT)], len(STALLS[(STATION, MARAT)])),
       (True, [3577, 3599, 3580, 3602, 5613, 5614, 3578, 3600, 3579, 3601,
               3735, 3736, 3737, 3738, 3739, 3740, 5615, 3722, 3723, 3724, 3725, 3726], 22))
@@ -402,7 +403,7 @@ check("nothing premium on a stall of Абу-Хамед, nothing a quest lends, e
       " currency but Мортимер's ingots (items.GOLD_INGOTS: sold for gold, loot worth afro) and"
       " the masters' blueprints the afro line asks, which their articles price both ways",
       sorted((p, t, x) for (p, t), s in STALLS.items() for x in s
-             if items.premium(x) or quests.lent(x)
+             if (items.premium(x) and x not in residence_gear.COUNTERPARTS) or quests.lent(x)
              or (bool(price(x)[0]) == bool(price(x)[1]) and x not in items.GOLD_INGOTS
                  and x not in CRAFT_PRINTS)), [])
 check("no thing on a stall of Абу-Хамед shows objects.xml's own words, or a description the"

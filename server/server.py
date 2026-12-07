@@ -4948,6 +4948,11 @@ class Session:
             return
         if boer_plan is not None and boer_plan[1]:
             taken = taken + [(boer_plan[1], 1)]
+        limited_equipment = quest.account_equipment_rewards.intersection(obj for obj, _n in reward)
+        equipment_claimed = bool(limited_equipment and STORE.account_quest_claimed(
+            self.char_id, (quest.type,)))
+        if equipment_claimed:
+            reward = [(obj, num) for obj, num in reward if obj not in limited_equipment]
         gold_site = holdings.gold_site(quest.type)
         if (gold_site is not None or not QUEST_ITEMS_PAST_WEIGHT) and self.over_weight(reward, taken):
             self.send("cmdAck", res=RES_OVERLOAD)
@@ -5001,6 +5006,13 @@ class Session:
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             self.answer("Это задание уже выполнено сегодня одним из персонажей аккаунта. Предметы сохранены.")
             return
+        # Reserve only after every refusal, before consuming inputs/history.
+        # A concurrent hand-in by another character can win this CAS; that
+        # removes only the equipment prize, never the story completion.
+        if limited_equipment and not equipment_claimed:
+            equipment_claimed = not STORE.claim_account_quest(self.char_id, (quest.type,))
+            if equipment_claimed:
+                reward = [(obj, num) for obj, num in reward if obj not in limited_equipment]
         # A craftsman's step changes the mod, not the wear (setcraft.py), and
         # so does a gun's upgrade or a knife's sharpening, the gun's rounds
         # given back first (craft.py).
@@ -5053,10 +5065,10 @@ class Session:
             self.push_stats(attribs=set(), skills=set(), specs=set())
         if self.counts_daily(quest):
             self.send("q_sys", daily_available=self.daily_available())
-        log.info("  ..    quest #%d (%s) handed in: %+d afro %+d gold, item %s%s%s, xp %s%s",
-                 q_id, quest.name, afro, gold, chosen,
-                 " and %s" % quest.rew_also if quest.rew_also else "",
-                 ", drawn %s" % (drawn,) if drawn else "",
+        if equipment_claimed:
+            self.answer("Снаряжение за это задание уже получено другим персонажем аккаунта. Задание завершено; остальные награды сохранены.")
+        log.info("  ..    quest #%d (%s) handed in: %+d afro %+d gold, items %s, xp %s%s",
+                 q_id, quest.name, afro, gold, reward,
                  quest.rew_xp or "-",
                  ", spec xp %s" % quest.rew_spec_xp if quest.rew_spec_xp else "")
         if eden_exit:

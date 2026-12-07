@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import battle_balance
+import combat
 import gold_trade
 import inventory
 import items
@@ -62,6 +63,11 @@ class ResidenceMarket(unittest.TestCase):
         self.assertEqual(total, 8750000)
 
     def test_stock_expands_only_declared_gold_models(self):
+        self.assertEqual(gear.market_stock([25421, 25422]), [25421, 25423, 25422])
+        self.assertEqual(gear.market_stock([25422, 25421]), [25421, 25423, 25422])
+        # A whole A set followed by G pieces becomes per-piece A/P/G groups.
+        self.assertEqual(gear.market_stock([11289, 11290, 11309, 11310]),
+                         [11289, 11299, 11309, 11290, 11300, 11310])
         self.assertEqual(gear.market_stock([25422, 25422, 6092]), [25423, 25422, 6092])
         self.assertEqual(gear.market_stock([6092]), [6092])
         for npc, location in ((5213, 185), (5161, 102)):
@@ -75,6 +81,34 @@ class ResidenceMarket(unittest.TestCase):
                 patch.object(items.shop_bands, 'apply', side_effect=lambda _t, _l, stock: stock):
             self.assertNotIn(60055, items._shop_stock(1, None))
             self.assertNotIn(60055, items.own_stock(1))
+
+    def test_p_equipment_is_kept_on_death_without_gold_currency_classification(self):
+        for p in (*gear.COUNTERPARTS, *gear.PERSONAL_REWARDS):
+            self.assertFalse(combat.drops_on_death(p), p)
+            self.assertFalse(combat.gold_item(p), p)
+        self.assertTrue(combat.drops_on_death(25421))
+        rows = [dict(uniq=i + 1, type_id=t, slot=inventory.BAG, count=1)
+                for i, t in enumerate((*gear.COUNTERPARTS, *gear.PERSONAL_REWARDS))]
+        # No successful loss roll can put P gear in a death bag.
+        with patch.object(combat, 'roll', return_value=True):
+            self.assertEqual(combat.death_losses(rows), [])
+            for row in rows:
+                row['slot'] = inventory.ARMOR
+            self.assertEqual(combat.death_losses(rows), [])
+
+    def test_city_counters_pair_p_with_gold_and_order_full_groups(self):
+        afro_of = gear.market_afro_counterparts()
+        for trader, place in ((5213, 185), (1224, 195), (1208, 49),
+                              (1216, 126), (5161, 467), (1223, 126)):
+            stock = items.stock_for(trader, place)
+            self.assertNotIn(60055, stock)
+            for p in set(stock) & gear.COUNTERPARTS.keys():
+                gold = gear.counterpart(p)
+                self.assertIn(gold, stock, (trader, place, p))
+                self.assertEqual(stock.index(gold), stock.index(p) + 1)
+                afro = afro_of[gold]
+                if afro in stock:
+                    self.assertEqual(stock.index(p), stock.index(afro) + 1)
 
     def test_restore_currency_rounding_and_client_quote_agree(self):
         for p in (*gear.COUNTERPARTS, *gear.PERSONAL_REWARDS):

@@ -61,6 +61,7 @@ import combat  # noqa: E402
 import craft  # noqa: E402
 import inventory  # noqa: E402
 import items  # noqa: E402
+import residence_gear  # noqa: E402
 import mobs  # noqa: E402
 import names  # noqa: E402
 import npcs  # noqa: E402
@@ -358,7 +359,7 @@ check("Чёрный Ловелас[12], A and G, remains at Дари; Галия
       (sorted(set(LOVELACE) - set(STALLS[(BLACK, DARI)])),
        sorted(set(LOVELACE) & set(STALLS[(BLACK, GALIA)]))), ([], []))
 check("Дари: the town's sets; Галия: pouches, each with its (G) right after it",
-      (STALLS[(BLACK, DARI)] == shop_bands.goods(("sets",), LO, HI), STALLS[(BLACK, GALIA)][-10:],
+      (STALLS[(BLACK, DARI)] == residence_gear.market_stock(shop_bands.goods(("sets",), LO, HI)), STALLS[(BLACK, GALIA)][-10:],
        len(STALLS[(BLACK, GALIA)])),
       (True, [3577, 3599, 3580, 3602, 5613, 5614, 3578, 3600, 3579, 3601], 10))
 check("Одноногий: the town's knives and his whetstone's six blueprints after them",
@@ -372,7 +373,7 @@ check("nothing premium on a stall of Донгола, nothing a quest lends, each
       " the masters' blueprints the afro line asks, which their articles price both ways (as at"
       " Вади-Хальфа's stalls, server/test_halfa_weaponcraft.py)",
       sorted((p, t, x) for (p, t), s in STALLS.items() for x in s
-             if items.premium(x) or quests.lent(x)
+             if (items.premium(x) and x not in residence_gear.COUNTERPARTS) or quests.lent(x)
              or (bool(price(x)[0]) == bool(price(x)[1]) and x not in items.GOLD_INGOTS
                  and x not in CRAFT_PRINTS)), [])
 check("no thing on a stall of Донгола shows objects.xml's own words, or a description the"
