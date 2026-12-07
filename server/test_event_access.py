@@ -29,13 +29,13 @@ class EventAccess(unittest.TestCase):
 
     def test_native_config_and_upper_limits(self):
         event_access.check()
-        for loc, limit in ((34, 4), (80, 5), (81, 7), (84, 9), (85, 9),
-                           (88, 12), (90, 12), (91, 16), (98, 16), (132, 20), (168, 20)):
+        for loc, limit in ((34, 4), (80, 5), (81, 7), (84, 9), (85, 10),
+                           (88, 13), (90, 13), (91, 16), (98, 16), (132, 20), (168, 20)):
             self.assertEqual(event_access.configured(loc).max_level, limit)
         self.assertIsNone(event_access.configured(52))  # peaceful Maghrib training
 
     def test_camp_boundary_has_no_lower_entry_limit(self):
-        for loc, cap in ((80, 5), (81, 7), (88, 12), (98, 16), (132, 20), (168, 20)):
+        for loc, cap in ((80, 5), (81, 7), (88, 13), (98, 16), (132, 20), (168, 20)):
             for level in (0, cap - 1, cap, cap + 1, 20):
                 blocked = event_access.denied(self.store, loc, level, now=at(20, 1))
                 self.assertEqual(blocked is not None, level > cap)
