@@ -2,6 +2,7 @@
 import argparse, collections, hashlib, json, os, sys
 from pathlib import Path
 from audit_boundary_runtime import approved_spawns
+import mountain_trail_rosters
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'server'))
 
 
@@ -93,6 +94,9 @@ def main():
     errors, additions, retired = [], collections.Counter(), []
     quest_scenes = {}
     patrol_overlays = {}
+    trail_scenes = {}
+    for key in mountain_trail_rosters.EXPECTED.keys() - manifest['cells'].keys():
+        errors.append(dict(cell=key, problem='mountain_trail_scene_missing'))
     for key in RESTORED_QUEST_SCENES.keys() - manifest['cells'].keys():
         errors.append(dict(cell=key, problem='restored_quest_scene_missing'))
     preserved = 0
@@ -140,6 +144,15 @@ def main():
                 expected = [actor for actor in expected if actor[1] != 98] + list(patrols.elements())
             if expected_spawns != list(map(tuple, raw_spawns)):
                 patrol_overlays[key] = sorted(patrols.elements())
+        trail_scene = mountain_trail_rosters.approved_scene(key, record, actual.elements())
+        if key in mountain_trail_rosters.EXPECTED:
+            if trail_scene:
+                trail_scenes[key] = sorted(actual.elements())
+                # Only the previous generated patrols are replaced here.
+                # Every native actor of another type still has to survive.
+                expected = [actor for actor in expected if actor[1] != 98]
+            else:
+                errors.append(dict(cell=key, problem='mountain_trail_roster_changed'))
         missing = collections.Counter(expected) - actual
         if missing:
             errors.append(dict(cell=key, problem='original_actor_missing_or_moved', actors=list(missing.elements())))
@@ -153,7 +166,7 @@ def main():
                                    actors=sorted(actual.elements())))
         extra = actual - collections.Counter(expected)
         for (hex_cell, kind, root), count in extra.items():
-            if not quest_scene and kind != 98 and not (record.get('crocodile') and kind == record['crocodile']['type_id']):
+            if not quest_scene and not trail_scene and kind != 98 and not (record.get('crocodile') and kind == record['crocodile']['type_id']):
                 errors.append(dict(cell=key, problem='unapproved_new_actor', hex=hex_cell, type=kind, root=root))
             additions[kind] += count
         if key not in copies:
@@ -196,6 +209,7 @@ def main():
                   preserved_actor_placements=preserved, new_combat_actors=dict(additions),
                   authorised_service_copies=copies, authorised_palm_retirements=retired,
                   authorised_quest_scenes=quest_scenes,
+                  authorised_mountain_trail_scenes=trail_scenes,
                   authorised_ufo_patrol_overlays=patrol_overlays,
                   camps=camp_rows, errors=errors)
     args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')

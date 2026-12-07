@@ -1217,7 +1217,7 @@ TEMPORARILY_DISABLED_QUESTS = frozenset(range(943, 948)) | frozenset(range(960, 
 # Reopen native weapon salvage and assembly on the mountain trails.
 # Other master services stay closed; reward acquisition caps still apply.
 MOUNTAIN_SALVAGE_QUESTS = frozenset(range(10500, 10528))
-MOUNTAIN_ASSEMBLY_QUESTS = frozenset(range(10600, 10648))
+MOUNTAIN_ASSEMBLY_QUESTS = frozenset(range(10600, 10672))
 DISABLED_MOUNTAIN_TRAIL_NPCS = frozenset((238, 239, 242, 243, 244, 246,
                                          247, 249, 730, 732, 733))
 # Preserve lesson definitions and journal ids, but close all paid academy XP.

@@ -979,7 +979,10 @@ def build(texts, types=None):
         salvage = salvage_rows(city, texts, parts, placed)
         fams["salvage"] += salvage
         given |= {o["obj"] for r in salvage for o in r["rew_random"]}
-        fams["assembly"] += assembly_rows(city, texts, parts, given)
+        assembly = assembly_rows(city, texts, parts, given)
+        assembly += weaponcraft_completion.assembly_additions(
+            city, assembly, fams['salvage'], service=service, native=fams['assembly'])
+        fams["assembly"] += assembly
         fams["decode"] += decode_rows(city, texts, ups)
     rows, types = number(fams, types)
     return {"_": __doc__.split("\n\n")[0], "quests": rows,

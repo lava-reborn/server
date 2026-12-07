@@ -25741,6 +25741,1246 @@
    "why": "RECOVERED: texts.xml 46225-46227, the parts the start names (7924-8139), the gun 25835. DESIGNED: the gunsmith of the class, the generic notfinish 47221."
   },
   {
+   "craft": {
+    "family": "assembly",
+    "gun": 25566,
+    "key": "assembly:halfa:completion-25566",
+    "weapon": "pistol"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    242
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": null,
+   "name": "Сборка: Наган 1895 (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 2577
+    },
+    {
+     "num": 1,
+     "obj": 2580
+    },
+    {
+     "num": 1,
+     "obj": 2583
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25566
+   ],
+   "rew_spec_xp": {
+    "recycling": 120
+   },
+   "service": true,
+   "start": "Для сборки модели «Наган 1895 (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Кустарный пистолетный ствол, Кустарный пистолетный корпус, Кустарный пистолетный ударно-спусковой механизм.",
+   "take": [
+    242
+   ],
+   "type": 10648,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
+   "craft": {
+    "family": "assembly",
+    "gun": 25576,
+    "key": "assembly:halfa:completion-25576",
+    "weapon": "pistol"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    242
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": null,
+   "name": "Сборка: С. и В. специальный (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 2577
+    },
+    {
+     "num": 1,
+     "obj": 2580
+    },
+    {
+     "num": 1,
+     "obj": 2583
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25576
+   ],
+   "rew_spec_xp": {
+    "recycling": 120
+   },
+   "service": true,
+   "start": "Для сборки модели «С. и В. специальный (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Кустарный пистолетный ствол, Кустарный пистолетный корпус, Кустарный пистолетный ударно-спусковой механизм.",
+   "take": [
+    242
+   ],
+   "type": 10649,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
+   "craft": {
+    "family": "assembly",
+    "gun": 25671,
+    "key": "assembly:halfa:completion-25671",
+    "weapon": "rifle"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    238
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": null,
+   "name": "Сборка: Самодельная винтовка (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 2610
+    },
+    {
+     "num": 1,
+     "obj": 2613
+    },
+    {
+     "num": 1,
+     "obj": 2616
+    },
+    {
+     "num": 1,
+     "obj": 2619
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25671
+   ],
+   "rew_spec_xp": {
+    "recycling": 120
+   },
+   "service": true,
+   "start": "Для сборки модели «Самодельная винтовка (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Кустарный ствол от винтовки, Кустарная ложа винтовки, Кустарный затвор для винтовки, Кустарный казенник для винтовки.",
+   "take": [
+    238
+   ],
+   "type": 10650,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
+   "craft": {
+    "family": "assembly",
+    "gun": 25691,
+    "key": "assembly:halfa:completion-25691",
+    "weapon": "rifle"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    238
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": null,
+   "name": "Сборка: Li-Enfield (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 2610
+    },
+    {
+     "num": 1,
+     "obj": 2613
+    },
+    {
+     "num": 1,
+     "obj": 2616
+    },
+    {
+     "num": 1,
+     "obj": 2619
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25691
+   ],
+   "rew_spec_xp": {
+    "recycling": 120
+   },
+   "service": true,
+   "start": "Для сборки модели «Li-Enfield (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Кустарный ствол от винтовки, Кустарная ложа винтовки, Кустарный затвор для винтовки, Кустарный казенник для винтовки.",
+   "take": [
+    238
+   ],
+   "type": 10651,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
+   "craft": {
+    "family": "assembly",
+    "gun": 25856,
+    "key": "assembly:halfa:completion-25856",
+    "weapon": "shotgun"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    239
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": null,
+   "name": "Сборка: Самопальный дробовик (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 2622
+    },
+    {
+     "num": 1,
+     "obj": 2625
+    },
+    {
+     "num": 1,
+     "obj": 2628
+    },
+    {
+     "num": 1,
+     "obj": 2631
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25856
+   ],
+   "rew_spec_xp": {
+    "recycling": 120
+   },
+   "service": true,
+   "start": "Для сборки модели «Самопальный дробовик (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Кустарный ствол дробовика, Кустарный приклад для дробовика, Кустарное цевье для дробовика, Кустарная ствольная коробка для дробовика.",
+   "take": [
+    239
+   ],
+   "type": 10652,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
+   "craft": {
+    "family": "assembly",
+    "gun": 25866,
+    "key": "assembly:halfa:completion-25866",
+    "weapon": "shotgun"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    239
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": null,
+   "name": "Сборка: Обрез (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 2622
+    },
+    {
+     "num": 1,
+     "obj": 2625
+    },
+    {
+     "num": 1,
+     "obj": 2628
+    },
+    {
+     "num": 1,
+     "obj": 2631
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25866
+   ],
+   "rew_spec_xp": {
+    "recycling": 120
+   },
+   "service": true,
+   "start": "Для сборки модели «Обрез (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Кустарный ствол дробовика, Кустарный приклад для дробовика, Кустарное цевье для дробовика, Кустарная ствольная коробка для дробовика.",
+   "take": [
+    239
+   ],
+   "type": 10653,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
+   "craft": {
+    "family": "assembly",
+    "gun": 25983,
+    "key": "assembly:halfa:completion-25983",
+    "weapon": "shotgun"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    239
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": null,
+   "name": "Сборка: Вепрь-12 (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 503
+    },
+    {
+     "num": 1,
+     "obj": 508
+    },
+    {
+     "num": 1,
+     "obj": 513
+    },
+    {
+     "num": 1,
+     "obj": 518
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25983
+   ],
+   "rew_spec_xp": {
+    "recycling": 120
+   },
+   "service": true,
+   "start": "Для сборки модели «Вепрь-12 (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Идеальный ствол для дробовика, Идеальный приклад для дробовика, Идеальное цевье для дробовика, Идеальное ствольная коробка для дробовика.",
+   "take": [
+    239
+   ],
+   "type": 10654,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
+   "craft": {
+    "family": "assembly",
+    "gun": 25996,
+    "key": "assembly:halfa:completion-25996",
+    "weapon": "shotgun"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    239
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": null,
+   "name": "Сборка: Striker (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 503
+    },
+    {
+     "num": 1,
+     "obj": 508
+    },
+    {
+     "num": 1,
+     "obj": 513
+    },
+    {
+     "num": 1,
+     "obj": 518
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25996
+   ],
+   "rew_spec_xp": {
+    "recycling": 120
+   },
+   "service": true,
+   "start": "Для сборки модели «Striker (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Идеальный ствол для дробовика, Идеальный приклад для дробовика, Идеальное цевье для дробовика, Идеальное ствольная коробка для дробовика.",
+   "take": [
+    239
+   ],
+   "type": 10655,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
+   "craft": {
+    "family": "assembly",
+    "gun": 26009,
+    "key": "assembly:halfa:completion-26009",
+    "weapon": "shotgun"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    239
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": null,
+   "name": "Сборка: Valtro PM-5 (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 503
+    },
+    {
+     "num": 1,
+     "obj": 508
+    },
+    {
+     "num": 1,
+     "obj": 513
+    },
+    {
+     "num": 1,
+     "obj": 518
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    26009
+   ],
+   "rew_spec_xp": {
+    "recycling": 120
+   },
+   "service": true,
+   "start": "Для сборки модели «Valtro PM-5 (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Идеальный ствол для дробовика, Идеальный приклад для дробовика, Идеальное цевье для дробовика, Идеальное ствольная коробка для дробовика.",
+   "take": [
+    239
+   ],
+   "type": 10656,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
+   "craft": {
+    "family": "assembly",
+    "gun": 26022,
+    "key": "assembly:halfa:completion-26022",
+    "weapon": "shotgun"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    239
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": null,
+   "name": "Сборка: Franchi SPAS-15 (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 503
+    },
+    {
+     "num": 1,
+     "obj": 508
+    },
+    {
+     "num": 1,
+     "obj": 513
+    },
+    {
+     "num": 1,
+     "obj": 518
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    26022
+   ],
+   "rew_spec_xp": {
+    "recycling": 120
+   },
+   "service": true,
+   "start": "Для сборки модели «Franchi SPAS-15 (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Идеальный ствол для дробовика, Идеальный приклад для дробовика, Идеальное цевье для дробовика, Идеальное ствольная коробка для дробовика.",
+   "take": [
+    239
+   ],
+   "type": 10657,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
+   "craft": {
+    "family": "assembly",
+    "gun": 26035,
+    "key": "assembly:halfa:completion-26035",
+    "weapon": "shotgun"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    239
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": null,
+   "name": "Сборка: Stoeger SP 312 (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 503
+    },
+    {
+     "num": 1,
+     "obj": 508
+    },
+    {
+     "num": 1,
+     "obj": 513
+    },
+    {
+     "num": 1,
+     "obj": 518
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    26035
+   ],
+   "rew_spec_xp": {
+    "recycling": 120
+   },
+   "service": true,
+   "start": "Для сборки модели «Stoeger SP 312 (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Идеальный ствол для дробовика, Идеальный приклад для дробовика, Идеальное цевье для дробовика, Идеальное ствольная коробка для дробовика.",
+   "take": [
+    239
+   ],
+   "type": 10658,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
+   "craft": {
+    "family": "assembly",
+    "gun": 26048,
+    "key": "assembly:halfa:completion-26048",
+    "weapon": "shotgun"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    239
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": null,
+   "name": "Сборка: Stoeger P 350 (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 503
+    },
+    {
+     "num": 1,
+     "obj": 508
+    },
+    {
+     "num": 1,
+     "obj": 513
+    },
+    {
+     "num": 1,
+     "obj": 518
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    26048
+   ],
+   "rew_spec_xp": {
+    "recycling": 120
+   },
+   "service": true,
+   "start": "Для сборки модели «Stoeger P 350 (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Идеальный ствол для дробовика, Идеальный приклад для дробовика, Идеальное цевье для дробовика, Идеальное ствольная коробка для дробовика.",
+   "take": [
+    239
+   ],
+   "type": 10659,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
+   "craft": {
+    "family": "assembly",
+    "gun": 26061,
+    "key": "assembly:halfa:completion-26061",
+    "weapon": "shotgun"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    239
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": null,
+   "name": "Сборка: Remington 1100 (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 503
+    },
+    {
+     "num": 1,
+     "obj": 508
+    },
+    {
+     "num": 1,
+     "obj": 513
+    },
+    {
+     "num": 1,
+     "obj": 518
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    26061
+   ],
+   "rew_spec_xp": {
+    "recycling": 120
+   },
+   "service": true,
+   "start": "Для сборки модели «Remington 1100 (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Идеальный ствол для дробовика, Идеальный приклад для дробовика, Идеальное цевье для дробовика, Идеальное ствольная коробка для дробовика.",
+   "take": [
+    239
+   ],
+   "type": 10660,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
+   "craft": {
+    "family": "assembly",
+    "gun": 26074,
+    "key": "assembly:halfa:completion-26074",
+    "weapon": "shotgun"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    239
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": null,
+   "name": "Сборка: Remington 11-87 (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 503
+    },
+    {
+     "num": 1,
+     "obj": 508
+    },
+    {
+     "num": 1,
+     "obj": 513
+    },
+    {
+     "num": 1,
+     "obj": 518
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    26074
+   ],
+   "rew_spec_xp": {
+    "recycling": 120
+   },
+   "service": true,
+   "start": "Для сборки модели «Remington 11-87 (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Идеальный ствол для дробовика, Идеальный приклад для дробовика, Идеальное цевье для дробовика, Идеальное ствольная коробка для дробовика.",
+   "take": [
+    239
+   ],
+   "type": 10661,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
+   "craft": {
+    "family": "assembly",
+    "gun": 25006,
+    "key": "assembly:dongola:completion-25006",
+    "weapon": "mg"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    246
+   ],
+   "kind": "bring_l_obj",
+   "level": 9,
+   "max_level": null,
+   "name": "Сборка: AUG /Hbar (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 525
+    },
+    {
+     "num": 1,
+     "obj": 530
+    },
+    {
+     "num": 1,
+     "obj": 535
+    },
+    {
+     "num": 1,
+     "obj": 540
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25006
+   ],
+   "rew_spec_xp": {
+    "recycling": 450
+   },
+   "service": true,
+   "start": "Для сборки модели «AUG /Hbar (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Кустарный пулеметный ствол, Кустарная пулеметная ствольная коробка, Кустарная пулеметная затворная рама, Кустарный пулеметный приклад.",
+   "take": [
+    246
+   ],
+   "type": 10662,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
+   "craft": {
+    "family": "assembly",
+    "gun": 25185,
+    "key": "assembly:dongola:completion-25185",
+    "weapon": "assault"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    247
+   ],
+   "kind": "bring_l_obj",
+   "level": 9,
+   "max_level": null,
+   "name": "Сборка: АК-47 (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 2598
+    },
+    {
+     "num": 1,
+     "obj": 2601
+    },
+    {
+     "num": 1,
+     "obj": 2604
+    },
+    {
+     "num": 1,
+     "obj": 2607
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25185
+   ],
+   "rew_spec_xp": {
+    "recycling": 120
+   },
+   "service": true,
+   "start": "Для сборки модели «АК-47 (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Старый автоматный ствол, Старый автоматный приклад, Старый автоматный газоотвод, Старая автоматная ствольная коробка.",
+   "take": [
+    247
+   ],
+   "type": 10663,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
+   "craft": {
+    "family": "assembly",
+    "gun": 25373,
+    "key": "assembly:dongola:completion-25373",
+    "weapon": "smg"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    249
+   ],
+   "kind": "bring_l_obj",
+   "level": 9,
+   "max_level": null,
+   "name": "Сборка: Stan MK3 (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 2586
+    },
+    {
+     "num": 1,
+     "obj": 2589
+    },
+    {
+     "num": 1,
+     "obj": 2592
+    },
+    {
+     "num": 1,
+     "obj": 2595
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25373
+   ],
+   "rew_spec_xp": {
+    "recycling": 120
+   },
+   "service": true,
+   "start": "Для сборки модели «Stan MK3 (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Старый ствол для пистолет-пулемета, Старый корпус для пистолет-пулемета, Старый ударно-спусковой механизм для пистолет-пулемета, Старый затвор для пистолет-пулемета.",
+   "take": [
+    249
+   ],
+   "type": 10664,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
+   "craft": {
+    "family": "assembly",
+    "gun": 25389,
+    "key": "assembly:dongola:completion-25389",
+    "weapon": "smg"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    249
+   ],
+   "kind": "bring_l_obj",
+   "level": 9,
+   "max_level": null,
+   "name": "Сборка: MP-40 (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 2586
+    },
+    {
+     "num": 1,
+     "obj": 2589
+    },
+    {
+     "num": 1,
+     "obj": 2592
+    },
+    {
+     "num": 1,
+     "obj": 2595
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25389
+   ],
+   "rew_spec_xp": {
+    "recycling": 120
+   },
+   "service": true,
+   "start": "Для сборки модели «MP-40 (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Старый ствол для пистолет-пулемета, Старый корпус для пистолет-пулемета, Старый ударно-спусковой механизм для пистолет-пулемета, Старый затвор для пистолет-пулемета.",
+   "take": [
+    249
+   ],
+   "type": 10665,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
+   "craft": {
+    "family": "assembly",
+    "gun": 25469,
+    "key": "assembly:dongola:completion-25469",
+    "weapon": "smg"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    249
+   ],
+   "kind": "bring_l_obj",
+   "level": 9,
+   "max_level": null,
+   "name": "Сборка: MP5 (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 480
+    },
+    {
+     "num": 1,
+     "obj": 483
+    },
+    {
+     "num": 1,
+     "obj": 486
+    },
+    {
+     "num": 1,
+     "obj": 489
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25469
+   ],
+   "rew_spec_xp": {
+    "recycling": 120
+   },
+   "service": true,
+   "start": "Для сборки модели «MP5 (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Идеальный ствол для пистолет-пулемета, Идеальный корпус для пистолет-пулемета, Идеальный ударно-спусковой механизм, Идеальный затвор для пистолет-пулемета.",
+   "take": [
+    249
+   ],
+   "type": 10666,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
+   "craft": {
+    "family": "assembly",
+    "gun": 25514,
+    "key": "assembly:dongola:completion-25514",
+    "weapon": "smg"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    249
+   ],
+   "kind": "bring_l_obj",
+   "level": 9,
+   "max_level": null,
+   "name": "Сборка: UMP (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 480
+    },
+    {
+     "num": 1,
+     "obj": 483
+    },
+    {
+     "num": 1,
+     "obj": 486
+    },
+    {
+     "num": 1,
+     "obj": 489
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25514
+   ],
+   "rew_spec_xp": {
+    "recycling": 120
+   },
+   "service": true,
+   "start": "Для сборки модели «UMP (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Идеальный ствол для пистолет-пулемета, Идеальный корпус для пистолет-пулемета, Идеальный ударно-спусковой механизм, Идеальный затвор для пистолет-пулемета.",
+   "take": [
+    249
+   ],
+   "type": 10667,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
+   "craft": {
+    "family": "assembly",
+    "gun": 25540,
+    "key": "assembly:dongola:completion-25540",
+    "weapon": "smg"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    249
+   ],
+   "kind": "bring_l_obj",
+   "level": 9,
+   "max_level": null,
+   "name": "Сборка: Бизон ПП-19 (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 480
+    },
+    {
+     "num": 1,
+     "obj": 483
+    },
+    {
+     "num": 1,
+     "obj": 486
+    },
+    {
+     "num": 1,
+     "obj": 489
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25540
+   ],
+   "rew_spec_xp": {
+    "recycling": 120
+   },
+   "service": true,
+   "start": "Для сборки модели «Бизон ПП-19 (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Идеальный ствол для пистолет-пулемета, Идеальный корпус для пистолет-пулемета, Идеальный ударно-спусковой механизм, Идеальный затвор для пистолет-пулемета.",
+   "take": [
+    249
+   ],
+   "type": 10668,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
+   "craft": {
+    "family": "assembly",
+    "gun": 25755,
+    "key": "assembly:dongola:completion-25755",
+    "weapon": "rifle"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    244
+   ],
+   "kind": "bring_l_obj",
+   "level": 9,
+   "max_level": null,
+   "name": "Сборка: Armalite AR-10(t) (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 451
+    },
+    {
+     "num": 1,
+     "obj": 456
+    },
+    {
+     "num": 1,
+     "obj": 461
+    },
+    {
+     "num": 1,
+     "obj": 466
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25755
+   ],
+   "rew_spec_xp": {
+    "recycling": 120
+   },
+   "service": true,
+   "start": "Для сборки модели «Armalite AR-10(t) (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Обычный ствол от винтовки, Обычная ложа винтовки, Обычный затвор для винтовки, Обычный казенник для винтовки.",
+   "take": [
+    244
+   ],
+   "type": 10669,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
+   "craft": {
+    "family": "assembly",
+    "gun": 25771,
+    "key": "assembly:dongola:completion-25771",
+    "weapon": "rifle"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    244
+   ],
+   "kind": "bring_l_obj",
+   "level": 9,
+   "max_level": null,
+   "name": "Сборка: SIG-Sauer SSG 2000 (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 451
+    },
+    {
+     "num": 1,
+     "obj": 456
+    },
+    {
+     "num": 1,
+     "obj": 461
+    },
+    {
+     "num": 1,
+     "obj": 466
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25771
+   ],
+   "rew_spec_xp": {
+    "recycling": 450
+   },
+   "service": true,
+   "start": "Для сборки модели «SIG-Sauer SSG 2000 (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Обычный ствол от винтовки, Обычная ложа винтовки, Обычный затвор для винтовки, Обычный казенник для винтовки.",
+   "take": [
+    244
+   ],
+   "type": 10670,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
+   "craft": {
+    "family": "assembly",
+    "gun": 25319,
+    "key": "assembly:abu_hamed:completion-25319",
+    "weapon": "assault"
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    733
+   ],
+   "kind": "bring_l_obj",
+   "level": 16,
+   "max_level": null,
+   "name": "Сборка: FN F2000 (A)",
+   "notfinish": "Жду от тебя деталей.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 1488
+    },
+    {
+     "num": 1,
+     "obj": 1489
+    },
+    {
+     "num": 1,
+     "obj": 1490
+    },
+    {
+     "num": 1,
+     "obj": 1491
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25319
+   ],
+   "rew_spec_xp": {
+    "recycling": 450
+   },
+   "service": true,
+   "start": "Для сборки модели «FN F2000 (A)» нужны детали.<Br><Br><b>Задача:</b> принести по одной детали: Идеальный автоматный ствол, Идеальный приклад автомата, Идеальный автоматный газоотвод, Идеальная автоматная ствольная коробка.",
+   "take": [
+    733
+   ],
+   "type": 10671,
+   "why": "Owner 2026-12-07: complete missing assembly of released ordinary A guns. Use the existing salvage class/level parts and native class assembly XP; Halfa retains shotgun services through level 12. Existing recipes unchanged."
+  },
+  {
    "cost_afro": 312,
    "craft": {
     "family": "decode",
@@ -31858,6 +33098,30 @@
   "upgrade:halfa:completion-26075-damage_clipsize": 10849,
   "upgrade:halfa:completion-26075-shotrange": 10850,
   "upgrade:halfa:completion-26242-damage": 10810,
-  "upgrade:halfa:completion-26242-precision": 10811
+  "upgrade:halfa:completion-26242-precision": 10811,
+  "assembly:abu_hamed:completion-25319": 10671,
+  "assembly:dongola:completion-25006": 10662,
+  "assembly:dongola:completion-25185": 10663,
+  "assembly:dongola:completion-25373": 10664,
+  "assembly:dongola:completion-25389": 10665,
+  "assembly:dongola:completion-25469": 10666,
+  "assembly:dongola:completion-25514": 10667,
+  "assembly:dongola:completion-25540": 10668,
+  "assembly:dongola:completion-25755": 10669,
+  "assembly:dongola:completion-25771": 10670,
+  "assembly:halfa:completion-25566": 10648,
+  "assembly:halfa:completion-25576": 10649,
+  "assembly:halfa:completion-25671": 10650,
+  "assembly:halfa:completion-25691": 10651,
+  "assembly:halfa:completion-25856": 10652,
+  "assembly:halfa:completion-25866": 10653,
+  "assembly:halfa:completion-25983": 10654,
+  "assembly:halfa:completion-25996": 10655,
+  "assembly:halfa:completion-26009": 10656,
+  "assembly:halfa:completion-26022": 10657,
+  "assembly:halfa:completion-26035": 10658,
+  "assembly:halfa:completion-26048": 10659,
+  "assembly:halfa:completion-26061": 10660,
+  "assembly:halfa:completion-26074": 10661
  }
 }

@@ -28,6 +28,15 @@ STARTERS = {"pistols_1_lvl_0", "assault_rifle_1_lvl_1"}
 # The old family index calls the native Q Lewis its A member.
 # Keep its original variant at the existing class master.
 NATIVE_Q_GUNS = frozenset((25145,))
+# Missing ordinary A assembly services through the released level-17 ladder.
+# Existing native recipes (including their parts, fees and XP) keep precedence.
+# Halfa's shotgun bench also serves 9-12: the later towns have no such bench.
+ASSEMBLY_GUNS = {
+    'halfa': (25566, 25576, 25671, 25691, 25856, 25866,
+              25983, 25996, 26009, 26022, 26035, 26048, 26061, 26074),
+    'dongola': (25006, 25185, 25373, 25389, 25469, 25514, 25540, 25755, 25771),
+    'abu_hamed': (25319,),
+}
 MISSING_GUNS = frozenset({
     25562, 26242, 25657, 25320, 25145,
     25373, 25374, 25389, 25390, 25405, 25406,
@@ -40,6 +49,57 @@ def owns_recipe(row):
     """Keep completion keys stable even if a repaired source row now resolves."""
     c = row["craft"]
     return c["gun"] in MISSING_GUNS or (c["gun"] == 25006 and c["effect"] == "attrition_x2")
+
+
+def assembly_additions(city, existing, salvage, *, service, native=()):
+    """Use each gun's existing salvage tier; preserve native assembly rows.
+
+    No new part, premium/gold output, high-level release or salvage economy.
+    New services use the native assembly XP for the same weapon class.
+    """
+    import craft
+    import items
+    import names
+
+    wanted = ASSEMBLY_GUNS.get(city['name'], ())
+    seen = {r['craft']['gun'] for r in existing}
+    references = [*native, *existing]
+    out = []
+    for gun in wanted:
+        if gun in seen:
+            continue
+        weapon, level = craft.salvageable(gun) or (None, None)
+        if (weapon is None or level > 17 or items.acquisition_blocked(gun)
+                or items.out_of_game(gun) or items.premium(gun)):
+            raise ValueError('Unreleased assembly completion: %s' % gun)
+        bench = next((r for r in salvage if r['craft']['weapon'] == weapon
+                      and r['craft']['levels'][0] <= level <= r['craft']['levels'][1]), None)
+        smith = city.get('gunsmiths', {}).get(weapon)
+        candidates = [r for r in references if r['craft']['weapon'] == weapon
+                      and craft.gun_level(r['craft']['gun']) <= 17]
+        if bench is None or smith is None or not candidates:
+            raise ValueError('Missing assembly bench or native XP reference: %s' % gun)
+        reference = min(candidates, key=lambda r: (
+            abs(craft.gun_level(r['craft']['gun']) - level),
+            craft.gun_level(r['craft']['gun']), r['craft']['gun']))
+        parts = [{'obj': r['obj'], 'num': 1} for r in bench['rew_random']]
+        title = names.text(items.STRING_ID_OFFSET + gun).split('$', 1)[0] + ' (A)'
+        part_names = ', '.join(names.text(items.STRING_ID_OFFSET + r['obj']).split('$', 1)[0]
+                               for r in parts)
+        row = dict(
+            kind='bring_l_obj', name='Сборка: ' + title,
+            start=('Для сборки модели «%s» нужны детали.<Br><Br><b>Задача:</b> '
+                   'принести по одной детали: %s.' % (title, part_names)),
+            notfinish='Жду от тебя деталей.', finish='Готово, пользуйся.',
+            give=[smith], take=[smith], objs=parts, rew_obj=[gun], num_rew_obj=[1],
+            rew_spec_xp=dict(reference.get('rew_spec_xp', {})),
+            craft=dict(family='assembly', gun=gun, weapon=weapon,
+                       key='assembly:%s:completion-%d' % (city['name'], gun)),
+            why=('Owner 2026-12-07: complete missing assembly of released ordinary A guns. '
+                 'Use the existing salvage class/level parts and native class assembly XP; '
+                 'Halfa retains shotgun services through level 12. Existing recipes unchanged.'))
+        out.append(service(city, row))
+    return out
 
 
 def additions(city, existing, *, blueprint, eligible, params, service,
