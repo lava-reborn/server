@@ -31,6 +31,8 @@ does):
                 offered (the original's own key; q_si carries the first);
   need_any      a list of types, one of them handed in -- where two branches
                 of a chain meet, as the valley's two starts do;
+  need_account_quest a type or list, all completed by the account; claims
+                survive deletion of the character that earned the reward;
   excludes      a list of types: not offered to a character who has taken
                 any of them or handed it in -- the other branch of a choice,
                 as the valley's two tutorials are (the owner's «делай»,
@@ -672,7 +674,7 @@ class Quest:
             raise ValueError("quest %d: rew_also pieces must be positive" % self.type)
         self.repeatable = 1 if row.get("repeatable") else 0
         self.level = int(row.get("level", 0))
-        if self.type == 10:
+        if self.type in (9, 10):
             self.repeatable = 0
         if self.type in BERT_EXCHANGES:
             self.repeatable = 0
@@ -689,8 +691,9 @@ class Quest:
         # the client keeps it and shows it nowhere.
         self.need_all = _types(row.get("need_quest"))
         self.need_any = _types(row.get("need_any"))
+        self.need_account = _types(row.get("need_account_quest"))
         self.need_quest = self.need_all[0] if self.need_all else 0
-        if self.type in self.need_all + self.need_any:
+        if self.type in self.need_all + self.need_any + self.need_account:
             raise ValueError("quest %d needs itself" % self.type)
         # The other branch (the docstring); asked of the log and the history.
         self.excludes = _types(row.get("excludes"))
@@ -815,7 +818,7 @@ class Quest:
     def account_once_group(self):
         if self.type in BERT_EXCHANGES:
             return BERT_EXCHANGES
-        return (10,) if self.type == 10 else ()
+        return (self.type,) if self.type in (9, 10) else ()
 
     @property
     def account_daily_gold(self):
@@ -896,6 +899,10 @@ class Quest:
             return True
         return all(done(t) for t in self.need_all) and \
             (not self.need_any or any(done(t) for t in self.need_any))
+
+    def account_prerequisites_met(self, store, char_id):
+        """Account-wide predecessors use the same persistent reward history."""
+        return all(store.account_quest_claimed(char_id, (t,)) for t in self.need_account)
 
     def training_skill_ready(self, character):
         """An old learned spec or a saved exam cannot bypass its skill gate.
@@ -1093,7 +1100,7 @@ def table_problems(out):
     worth reading."""
     found, wrong = [], set()
     for q in out.values():
-        missing = [t for t in q.need_all + q.need_any if t not in out]
+        missing = [t for t in q.need_all + q.need_any + q.need_account if t not in out]
         if missing:
             found.append("quest %d needs %s, which the table does not have"
                          % (q.type, missing))
@@ -1101,7 +1108,7 @@ def table_problems(out):
     for q in out.values():
         if q.type in wrong:
             continue
-        seen, todo = set(), list(q.need_all + q.need_any)
+        seen, todo = set(), list(q.need_all + q.need_any + q.need_account)
         while todo:
             t = todo.pop()
             if t == q.type:
@@ -1110,7 +1117,7 @@ def table_problems(out):
                 break
             if t not in seen and t in out:
                 seen.add(t)
-                todo += out[t].need_all + out[t].need_any
+                todo += out[t].need_all + out[t].need_any + out[t].need_account
     for q in out.values():
         if q.type in wrong:
             continue
@@ -1119,13 +1126,13 @@ def table_problems(out):
             found.append("quest %d excludes %s, which the table does not have"
                          % (q.type, missing))
             continue
-        # Everything that has to be handed in before it: need_all, and theirs.
-        needed, todo = set(), list(q.need_all)
+        # Required character/account completions, and their prerequisites.
+        needed, todo = set(), list(q.need_all + q.need_account)
         while todo:
             t = todo.pop()
             if t not in needed and t in out:
                 needed.add(t)
-                todo += out[t].need_all
+                todo += out[t].need_all + out[t].need_account
         blocked = sorted(needed & set(q.excludes))
         if blocked or (q.need_any and set(q.need_any) <= set(q.excludes)):
             found.append("quest %d excludes what it needs (%s): it would never be"
@@ -1144,7 +1151,7 @@ QUESTS = load()
 # than scanning every quest for every NPC during a character's location load.
 _STATUS_TYPES_BY_NPC = {}
 for _q in QUESTS.values():
-    _related = {_q.type, *_q.need_all, *_q.need_any, *_q.branch, *_q.excludes}
+    _related = {_q.type, *_q.need_all, *_q.need_any, *_q.need_account, *_q.branch, *_q.excludes}
     for _npc in set(_q.give + _q.take):
         _STATUS_TYPES_BY_NPC.setdefault(_npc, set()).update(_related)
 

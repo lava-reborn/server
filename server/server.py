@@ -4029,6 +4029,8 @@ class Session:
         if (self.char_id and quest.account_once_group
                 and STORE.account_quest_claimed(self.char_id, quest.account_once_group)):
             return False
+        if not quest.account_prerequisites_met(STORE, self.char_id):
+            return False
         # A row a timed window keeps (events.py, data/schedule.json quests):
         # on offer -- and, carried, at its taker's -- only while it is open.
         if not events.quest_open(quest.type, carried):
@@ -4786,6 +4788,10 @@ class Session:
                 and STORE.account_quest_claimed(self.char_id, quest.account_once_group)):
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             self.answer("Эта награда уже получена одним из персонажей аккаунта. Задание и предметы сохранены.")
+            return
+        if not quest.account_prerequisites_met(STORE, self.char_id):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Сначала завершите предыдущее задание одним из персонажей аккаунта. Предметы сохранены.")
             return
         if (quest.type == transmutation.TRANSMUTATION
                 and (self.skill_level() < transmutation.QUEST_LEVEL

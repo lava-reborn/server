@@ -68,7 +68,7 @@
       "type": 9,
       "kind": "bring_l_obj",
       "name": "Золотоискатель",
-      "start": "В шахте собери 10 мешков золотого песка, кирки у меня кончились, так что придется тебе добывать золотишко из бандитов, оружие у тебя смотрю есть.<Br><Br><b>Задача:</b> Отправиться в шахту и отобрать у мародеров 10 мешков с золотым песком.<Br><Br><hint><i><b>Подсказка:</b> Нажатие клавиши <b>Tab</b> выделит как цель ближайшего противника, клавиша <b>space/пробел</b> — атаковать.</i></hint><Br><Br><b>Награда:</b> 0,8 G. Задание можно выполнить один раз на персонажа.",
+      "start": "В шахте собери 10 мешков золотого песка, кирки у меня кончились, так что придется тебе добывать золотишко из бандитов, оружие у тебя смотрю есть.<Br><Br><b>Задача:</b> Отправиться в шахту и отобрать у мародеров 10 мешков с золотым песком.<Br><Br><hint><i><b>Подсказка:</b> Нажатие клавиши <b>Tab</b> выделит как цель ближайшего противника, клавиша <b>space/пробел</b> — атаковать.</i></hint><Br><Br><b>Награда:</b> 0,8 G. Задание можно выполнить один раз на аккаунт.",
       "notfinish": "В шахте держи ушки на макушке. Вспышка в темноте и штольня может стать твоей могилой.<Br><Br><b>Задача:</b> Отправиться в шахту и отобрать у мародеров 10 мешков с золотым песком.",
       "finish": "Ну, удивил%sex?:a%! А и не надеялся тебя увидеть...<Br>Что ж. Свою награду ты отработал%sex?:a%... держи 0,8 унции золота.",
       "own_texts": ["start", "notfinish", "finish"],
@@ -84,7 +84,7 @@
       "repeatable": 0,
       "level": 3,
       "q_type": 0,
-      "why": "BALANCE 2026-11-16: approved once per character for the entire character history, reward 0.8 G (80 hundredths). Existing char_quests_done history is retained: any earlier completion, including the former daily version, exhausts this quest. Previously accepted but unpaid first attempts use the current reward; old active repeats can be cancelled without consuming their sand and cannot pay again. Ten bags of gold sand (2258) and marauder sources 836/837 are unchanged. own_texts prevents the original archive from restoring the old count, reward or repeatability note. This is character-wide, not account-wide; neither previous rewards nor balances are clawed back."
+      "why": "ACCOUNT LIMIT 2026-12-07: Золотоискатель pays 0.8 G for ten bags of gold sand once per account. Previous completions, including the former daily version, exhaust this reward. Old active first attempts remain finishable; surplus sand, prior rewards and balances are retained. The source and normal trading of gold sand are unchanged."
     },
     {
       "type": 301,
@@ -478,7 +478,7 @@
       "type": 10,
       "kind": "bring_l_obj",
       "name": "Обмен слитка",
-      "start": "Новые колонисты опять шалят на дорогах: грабят караваны, а добычу их лидер, Ян Дуглас, переплавляет в золотые слитки и держит при себе. Забери у него слиток номиналом в одну унцию и принеси мне — золото долины должно остаться в долине. Я староста, и за каждый такой слиток плачу унцию золота, прямо на твой счёт.<Br><Br><b>Задача:</b> Добыть у Лидера Новых колонистов в Лагере бандитов один слиток «1 унция золота» и принести Джерраху в Западный поселок.<Br><Br><hint><i><b>Подсказка:</b> Лидер приходит в Лагерь бандитов только {boss_hours} по московскому времени и ждёт там час. У лидера при себе один слиток. Награду с Дугласа можно получить один раз на аккаунт.</i></hint><Br><Br>Задание можно выполнить один раз на аккаунт.",
+      "start": "Новые колонисты опять шалят на дорогах: грабят караваны, а добычу их лидер, Ян Дуглас, переплавляет в золотые слитки и держит при себе. Забери у него слиток номиналом в одну унцию и принеси мне — золото долины должно остаться в долине. За первый слиток я заплачу одну унцию золота прямо на твой счёт. После этого сможешь обменивать у меня слитки с комиссией 0,05 G: за каждый слиток получишь 0,95 G.<Br><Br><b>Задача:</b> Добыть у Лидера Новых колонистов в Лагере бандитов один слиток «1 унция золота» и принести Джерраху в Западный поселок.<Br><Br><hint><i><b>Подсказка:</b> Лидер приходит в Лагерь бандитов только {boss_hours} по московскому времени и ждёт там час. У лидера при себе один слиток.</i></hint><Br><Br>Задание можно выполнить один раз на аккаунт.",
       "notfinish": "Где слиток? Дуглас своё золото добром не отдаст, %имя%, — его надо забрать.<Br><Br><b>Задача:</b> Добыть у Лидера Новых колонистов в Лагере бандитов один слиток «1 унция золота» и принести Джерраху в Западный поселок.",
       "finish": "Добыл%sex?:а% всё-таки! Клеймо настоящее, одна унция ровно. Как обещал — одна унция золота на твой счёт.",
       "give": [5206],
@@ -495,7 +495,7 @@
       "q_type": 0,
       "loc": 51382064,
       "finish_loc": 51300129,
-      "why": "ACCOUNT LIMIT 2026-12-07: one ingot of 1 G for 1 G, once per account; historical completions included. Older figures below describe historical tariffs. Douglas gold first pickup is separately limited per account to prevent bypass through Mortimer. DESIGNED, all of it, the owner's (2026-09-25): «сделай квест, чтобы его можно было сдать и получить на баланс», the giver «давай чтобы квест был у Джерраха», the ingot «и слиток в 5 голд», halved on 2026-10-11 («у всех лагерей сделай голды в 2 раза меньше и округли в меньшую сторону») to two of one ounce. Джеррах ал-Хакам, 'Староста поселка' (5206, Npc_Trader000033, in the Западный поселок, location 183 at 6262x1825 inside the Nubian valley), whom the original calls the head of the military camp ('он главный в военном лагере', texts.xml 25181 and 59817) and whose voice its quests give ('Шелк, который ты принёс, - это знак', 59819); Камал's 'староста запретил ресурсы воровать' (59941) is the same headman keeping the valley's gold. He gave no quest before and keeps his services: a trader's empty stall and repairs, no residence (only a commoner registers one). The texts are ours: Ян Дуглас is the leader of the Новые колонисты in the original's own quests ('убить лидера Новых Колонистов Яна Дугласа', 25209) and the wiki's 'Лидер Ян Дуглас' of the Лагерь Бандитов at 6272x1840 -- the boss 2103 of location 34, who drops the ingots on every kill (data/loot_manual.json). The hint names the boss hours of server/bosses.py DEFAULT_HOURS and DEFAULT_STAY (14:00, 18:00 and 22:00 Moscow time, an hour; test_boss_ingot holds the text to them): the player learns them nowhere else. Two ingots of 1 ounce (7620 New_Gold_Ingot_1), the boss's whole drop, counted in the bag by pieces (server.py Session.count_bag, Inventory.bag_pieces) and taken at the hand-in (Session.cmd_q_co); exactly 2 ounces of gold paid, rew_gold 200 in hundredths (QuestInterface shows rew_gold / 100 'унций золота'), through the reward path into the in-memory Character. Until 2026-10-11 the quest took the boss's one ingot of 5 ounces (4796) for rew_gold 500. The article's own way to cash an ingot was a money-changer's: Мортимер cashes an ounce for 0.95 (quest 301), and the quest pays the two ingots' price at his stall, never more. Repeatable, journalled, a hand-in against the daily limit like «Золотоискатель». Map marks: loc is the camp's cell (6272, 1840), finish_loc Джеррах's (6262, 1825), as world.pack writes them."
+      "why": "ACCOUNT LIMIT 2026-12-07: first exchange at Джеррах (5206, location 183), one 1-ounce ingot (7620) for 1 G once per account, including historical completions. Repeat cashing is service 18410 at 0.95 G per ingot after this account reward. Douglas (2103, location 34) keeps his shared one-ingot drop and normal boss schedule without account loot limits. Old two-ingot journal instances are recounted; only the currently required one ingot is consumed. The separate notes/story chain is unchanged."
     },
     {
       "type": 1682,
@@ -16341,6 +16341,44 @@
       "q_type": 0,
       "need_quest": 461,
       "why": "Recovery passage: continue the mine ambush after the original one-time journey without replaying money, items, experience or story completion. Same native route geometry as the original story step."
+    },
+    {
+      "type": 18410,
+      "kind": "bring_l_obj",
+      "name": "Обналичить слиток",
+      "start": "Принеси слиток «1 унция золота». После обмена на твой счёт поступит 0,95 G. Комиссия — 0,05 G. Обмен доступен неограниченное число раз.<Br><Br><b>Задача:</b> Принести Джерраху один слиток «1 унция золота».",
+      "notfinish": "Для обмена нужен один слиток «1 унция золота» в рюкзаке.",
+      "finish": "Слиток принят. На твой счёт начислено 0,95 G.",
+      "own_texts": [
+        "name",
+        "start",
+        "notfinish",
+        "finish"
+      ],
+      "give": [
+        5206
+      ],
+      "take": [
+        5206
+      ],
+      "objs": [
+        {
+          "obj": 7620,
+          "num": 1
+        }
+      ],
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_afro": 0,
+      "rew_gold": 95,
+      "repeatable": 1,
+      "service": true,
+      "level": 3,
+      "q_type": 0,
+      "need_account_quest": 10,
+      "loc": 51300129,
+      "finish_loc": 51300129,
+      "why": "Repeatable ingot cashing at Джеррах after quest 10 has been completed by any character of the account. One ordinary 1-ounce ingot is consumed for 95 gold hundredths, matching Mortimer quest 301. A service outside the daily task quota; no additional boss kill, source tag or account pickup limit."
     }
   ]
 }

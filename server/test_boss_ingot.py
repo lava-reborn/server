@@ -55,7 +55,7 @@ Written against the code before the change it fails from the first table on
 
 Current owner hotfix (2026-10-26): the boss drops one 1 G ingot.
 Since 2026-12-07 one ingot is exchanged for 1 G, once per account;
-the first pickup of Douglas gold has its own lifetime account quota.
+repeat cashing is a separate 0.95 G service; Douglas loot remains repeatable.
 """
 import asyncio
 import json

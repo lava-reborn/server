@@ -56,8 +56,8 @@ class GroundTransfers(unittest.TestCase):
     def drop(self, row):
         return combat.Fighter.ss_upd(self.fighter, dict(s_status=2, obj=inventory.oid_of(row)))
 
-    def ground(self, count=2, source=None):
-        row = self.give(count, source)
+    def ground(self, count=2):
+        row = self.give(count)
         self.store.update_item(row['uniq'], char_id=combat.LOOT_OWNER)
         row = self.store.item(row['uniq'])
         until = {row['uniq']: time.time()+combat.LOOT_LIFETIME}
@@ -260,43 +260,6 @@ class GroundTransfers(unittest.TestCase):
         self.assertEqual(self.store.on_ground(combat.LOOT_OWNER), [])
         self.assertEqual(self.rc.loot, {})
         self.assertEqual(self.frames, [('ss_loot', dict(s_status=0, hex=[0]))])
-
-    def test_take_all_leaves_claimed_douglas_gold_and_collects_other_items(self):
-        self.room.players = []
-        ordinary = self.ground()
-        gold = self.ground(1, source=7620)
-        self.store.db.execute('INSERT INTO account_loot_rewards (uniq,source) VALUES (?,2103)',
-                              (gold['uniq'],))
-        self.store.db.execute('INSERT INTO account_loot_claims (account_id,source)'
-                              ' SELECT account_id,2103 FROM characters WHERE id=?', (self.cid,))
-        self.store.db.commit()
-        self.frames.clear()
-        # A legacy client cannot safely accept a partial success.
-        self.pickup()
-        self.assertEqual(self.frames, [('cmdAck', dict(res=inventory.RES_REFUSED))])
-        self.assertEqual(self.store.item(ordinary['uniq'])['char_id'], 0)
-        self.frames.clear()
-        combat.Fighter.ss_upd(self.fighter, dict(s_status=3, partial=1))
-        self.assertEqual(self.store.item(ordinary['uniq'])['char_id'], self.cid)
-        self.assertEqual(self.store.item(gold['uniq'])['char_id'], 0)
-        self.assertEqual(self.rc.loot[0].uniqs, [gold['uniq']])
-        self.assertEqual(self.frames, [('cmdAck', dict(res=inventory.RES_OK,
-            loot_partial=1, loot_taken=[inventory.oid_of(ordinary)]))])
-
-    def test_take_all_claims_at_most_one_of_two_fresh_douglas_rewards(self):
-        self.room.players = []
-        first, second = self.ground(1, source=7620), self.ground(1, source=7620)
-        for row in (first, second):
-            self.store.db.execute('INSERT INTO account_loot_rewards (uniq,source) VALUES (?,2103)',
-                                  (row['uniq'],))
-        self.store.db.commit()
-        self.frames.clear()
-        combat.Fighter.ss_upd(self.fighter, dict(s_status=3, partial=1))
-        self.assertEqual(self.store.item(first['uniq'])['char_id'], self.cid)
-        self.assertEqual(self.store.item(second['uniq'])['char_id'], 0)
-        self.assertEqual(self.rc.loot[0].uniqs, [second['uniq']])
-        self.assertEqual(self.frames, [('cmdAck', dict(res=inventory.RES_OK,
-            loot_partial=1, loot_taken=[inventory.oid_of(first)]))])
 
     def test_take_all_second_ground_delete_failure_rolls_back_rows_and_expired_cards(self):
         first, second = self.ground(), self.ground()
