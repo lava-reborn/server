@@ -804,14 +804,29 @@ def stray(loc, a, aim, offset, max_range):
     return flight(loc, a, aim, offset, max_range)[1]
 
 
-def ray_body_distance(loc, origin, aim, offset, body_cell):
-    """Position of a body's center along this bullet's actual ray."""
+_FlightGeometry = namedtuple('_FlightGeometry', 'key ax ay tx ty dx dy distance ux uy steps')
+
+
+def _flight_geometry(loc, origin, aim, max_range):
+    """Fixed geometry for one synchronous burst, not for individual rays."""
     ax, ay = mobs.real(origin, loc.width)
     tx, ty = mobs.real(aim, loc.width)
     dx, dy = tx - ax, ty - ay
     distance = math.hypot(dx, dy)
+    ux, uy = (dx / distance, dy / distance) if distance else (0., 0.)
+    steps = max(1, int(math.ceil(max_range * 2))) if distance else 1
+    return _FlightGeometry((origin, aim, loc.width, max_range),
+                           ax, ay, tx, ty, dx, dy, distance, ux, uy, steps)
+
+
+def ray_body_distance(loc, origin, aim, offset, body_cell, *, geometry=None):
+    """Position of a body's center along this bullet's actual ray."""
+    if geometry is None or geometry.key[:3] != (origin, aim, loc.width):
+        geometry = _flight_geometry(loc, origin, aim, 0)
+    _key, ax, ay, _tx, _ty, dx, dy, distance, _ux, _uy, _steps = geometry
     if not distance:
         return 0.0
+    # Keep this projection's arithmetic distinct from flight's normalization.
     rx, ry = dx - dy / distance * offset, dy + dx / distance * offset
     ray_length = math.hypot(rx, ry)
     bx, by = mobs.real(body_cell, loc.width)
@@ -819,7 +834,7 @@ def ray_body_distance(loc, origin, aim, offset, body_cell):
 
 
 def flight(loc, a, aim, offset, max_range, bodies=None, past=0.0, *, bush_hits=None, ground=None,
-           body_width=None):
+           body_width=None, geometry=None):
     """A round's way out from hex a: (the bodies it passes through, nearest
     first, and faWall at the first obstacle or else faMiss where it runs out
     at max_range). Its line goes through the point offset sideways at the
@@ -829,6 +844,7 @@ def flight(loc, a, aim, offset, max_range, bodies=None, past=0.0, *, bush_hits=N
 
     bush_hits optionally receives the distance to the first crossed bush.
     ground reuses the burst's obstacle view instead of rebuilding it per pellet.
+    geometry reuses fixed inputs for the same origin, aim and prepared range.
     body_width narrows body collisions without changing wall or foliage geometry;
     None keeps the legacy hex collision used by uncapped weapons.
 
@@ -841,13 +857,11 @@ def flight(loc, a, aim, offset, max_range, bodies=None, past=0.0, *, bush_hits=N
     (production, 2026-10-09: 'str' object has no attribute 'sp_now')."""
     bodies = bodies or {}
     w, h = loc.width, loc.height
-    ax, ay = mobs.real(a, w)
-    tx, ty = mobs.real(aim, w)
-    dx, dy = tx - ax, ty - ay
-    d = math.hypot(dx, dy)
+    if geometry is None or geometry.key != (a, aim, w, max_range):
+        geometry = _flight_geometry(loc, a, aim, max_range)
+    _key, ax, ay, tx, ty, _dx, _dy, d, ux, uy, steps = geometry
     if d == 0:
         return [], ("faMiss", miss_at(tx, ty))
-    ux, uy = dx / d, dy / d
     px, py = tx - uy * offset, ty + ux * offset
     bx, by = px - ax, py - ay
     b = math.hypot(bx, by)
@@ -860,7 +874,6 @@ def flight(loc, a, aim, offset, max_range, bodies=None, past=0.0, *, bush_hits=N
         ground = _Sights(loc) if getattr(loc, "shoot_over", None) or bushes else loc
     x, y = tx, ty
     crossed = []
-    steps = max(1, int(math.ceil(max_range * 2)))
     for i in range(1, steps + 1):
         t = min(max_range, i / 2.0)
         nx, ny = ax + bx * t, ay + by * t
@@ -3905,7 +3918,8 @@ class RoomCombat:
         ground at aim."""
         loc = self.room.loc
         width = loc.width
-        dist = mobs.hex_distance(shooter.cell, aim, width)
+        origin = shooter.cell
+        dist = mobs.hex_distance(origin, aim, width)
         # The line to the mark is the bullets' line only as far as the gun
         # reaches: past max_range they come down (stray), and a wall beyond
         # that is nothing to them. stray finds one within reach on each
@@ -3914,7 +3928,8 @@ class RoomCombat:
         # Reuse the obstacle view for every pellet in this burst.
         ground = _Sights(loc) if getattr(loc, 'shoot_over', None) or getattr(loc, 'bushes', None) else loc
         wall = shot_wall(ground, shooter.cell, aim) if weapon_accuracy.within_range(dist, weapon.max_range) else None
-        tx, ty = mobs.real(aim, width)
+        geometry = _flight_geometry(loc, origin, aim, weapon.max_range)
+        tx, ty = geometry.tx, geometry.ty
         reach = target is not None and wall is None and weapon_accuracy.within_range(dist, weapon.max_range)
         bodies = self.bodies(shooter, target, weapon) if live and wall is None else {}
         covers = bodies_between(loc, shooter.cell, aim, bodies) if reach else []
@@ -3927,11 +3942,17 @@ class RoomCombat:
         pairs = []
         scatter_cone, scatter_dist = weapon.cone, dist
         curved = weapon.accuracy_curve is not None
+        # These contexts belong only to this final prepared weapon and aim.
+        # No damage/critical result or mutable stamina is cached with them.
+        ray = None
+        body_probabilities = {}     # (origin, body cell) -> distance/probability
         if curved:
             # The inverse distance curve produces an aim-independent ray.
             # Free aim before/beyond a body cannot erase its distance penalty.
             scatter_dist = dist if dist > 0 else 1.0
             body_width = TARGET_SIZE
+            ray = weapon_accuracy.prepare_ray(weapon.accuracy_curve, scatter_dist,
+                weapon.max_range, weapon.hit_cap, TARGET_SIZE, weapon.accuracy_floor)
         elif weapon.hit_cap < 1:
             # One native scatter draw, widened only where it would otherwise
             # exceed the cap. At zero distance a virtual metre samples the
@@ -3947,8 +3968,7 @@ class RoomCombat:
             if curved:
                 sample = bullet_offset(1.0, 1.0)
                 quantile = abs(sample) * 2
-                offset = weapon_accuracy.ray_offset(weapon.accuracy_curve, sample,
-                    scatter_dist, weapon.max_range, weapon.hit_cap, TARGET_SIZE, weapon.accuracy_floor)
+                offset = ray.offset(sample)
             else:
                 offset = bullet_offset(scatter_cone, scatter_dist)
                 quantile = 0
@@ -3964,7 +3984,7 @@ class RoomCombat:
             if reach and on_target(offset, window):
                 behind, _end = flight(loc, shooter.cell, aim, flight_offset,
                                       weapon.max_range, bodies, past=dist, bush_hits=bush_hits, ground=ground,
-                                      body_width=body_width)
+                                      body_width=body_width, geometry=geometry)
                 chain = [target] + [b for b in behind if b not in covers]
             elif reach and on_target(offset):
                 # It would have hit, and the cover took it; through the
@@ -3972,7 +3992,8 @@ class RoomCombat:
                 chain = covers + [target]
                 _end = None
                 if getattr(loc, 'bushes', None):
-                    flight(loc, shooter.cell, aim, flight_offset, weapon.max_range, bush_hits=bush_hits, ground=ground)
+                    flight(loc, shooter.cell, aim, flight_offset, weapon.max_range,
+                           bush_hits=bush_hits, ground=ground, geometry=geometry)
             else:
                 # Aimed at the ground, at a mark the gun does not reach, or
                 # past the mark: on to where it lands, max_range at the
@@ -3980,7 +4001,7 @@ class RoomCombat:
                 # cover: what it had to give the cover is the window above.
                 passed, _end = flight(loc, shooter.cell, aim, flight_offset,
                                       weapon.max_range, bodies, bush_hits=bush_hits, ground=ground,
-                                      body_width=body_width)
+                                      body_width=body_width, geometry=geometry)
                 chain = [b for b in passed if b not in covers]
             # The same scatter sample caps every collision, including free aim
             # and stray rounds. A nearer body must not recover the miss tail
@@ -3997,13 +4018,19 @@ class RoomCombat:
                 # no harm, including free aim and a penetrating round.
                 if holdings.defender_friendly(self, body, shooter, cache=friendly_defenders):
                     break
-                d = mobs.hex_distance(shooter.cell, body.cell, width)
                 # Reuse the one native scatter quantile; only player attacks
                 # receive this coefficient. Geometry, NPC attacks and crit rolls
                 # retain their original prepared weapon and independent state.
-                hit_probability = weapon_hit_probability(weapon, d) if curved else 1
-                if curved and shooter.is_player:
-                    hit_probability *= weapon.player_hit_multiplier
+                # Fighter.cell can settle a timed walk even without an await.
+                # Reuse values only for the same actual source/target cells.
+                cell_pair = shooter.cell, body.cell
+                if cell_pair not in body_probabilities:
+                    d = mobs.hex_distance(cell_pair[0], cell_pair[1], width)
+                    hit_probability = weapon_hit_probability(weapon, d) if curved else 1
+                    if curved and shooter.is_player:
+                        hit_probability *= weapon.player_hit_multiplier
+                    body_probabilities[cell_pair] = d, hit_probability
+                d, hit_probability = body_probabilities[cell_pair]
                 if curved and quantile > hit_probability:
                     continue
                 rec = struck.setdefault(body, [0, 0, 0, body.sp_now()])
@@ -4026,7 +4053,7 @@ class RoomCombat:
                 # Foliage absorbs damage once per bullet, not once per hex.
                 # A bush beyond this body cannot protect it from the shot.
                 if bush_hits and bush_hits[0] <= ray_body_distance(
-                        loc, shooter.cell, aim, flight_offset, body.cell):
+                        loc, shooter.cell, aim, flight_offset, body.cell, geometry=geometry):
                     dmg = max(1, dmg * BUSH_DAMAGE_NUMERATOR // BUSH_DAMAGE_DENOMINATOR) if dmg > 0 else 0
                     st_dmg = max(1, st_dmg * BUSH_DAMAGE_NUMERATOR // BUSH_DAMAGE_DENOMINATOR) if st_dmg > 0 else 0
                 h, s = self.bullet_damage(shooter, body, weapon, dmg, st_dmg, crit, rec[3])

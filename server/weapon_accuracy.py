@@ -4,6 +4,7 @@ Input cones are fully prepared by combat/battle_balance. This module never
 prepares ammunition, applies character bonuses or changes catalogue records.
 Only immutable numeric curves and character-independent references are cached.
 """
+from collections import namedtuple
 from functools import lru_cache
 import math
 
@@ -110,6 +111,49 @@ def probability(curve, distance, max_range, floor=None):
     return chance
 
 
+class _PreparedRay(namedtuple('_PreparedRay',
+        'curve aim_distance max_range hit_cap target_size floor near far')):
+    """Immutable inverse-curve inputs, owned by a single prepared burst."""
+    __slots__ = ()
+
+    def offset(self, sample):
+        if not _finite(sample) or not -.5 <= sample <= .5:
+            raise ValueError('Invalid accuracy ray input')
+        curve, aim_distance, max_range, hit_cap, target_size, floor, near, far = self
+        quantile = 2. * abs(sample)
+        if quantile == 0:
+            return 0.
+        if near <= 0:
+            # A zero-probability ray is rejected by the caller's quantile gate.
+            angle = target_size * quantile / (2. * 1e-12)
+        elif quantile <= far:
+            angle = target_size * quantile / (2. * max_range * far)
+        elif quantile > near:
+            angle = target_size * quantile / (2. * min(1., max_range) * near)
+        else:
+            low, high = min(1., max_range), max_range
+            for _ in range(28):
+                middle = (low + high) / 2.
+                if min(hit_cap, probability(curve, middle, max_range, floor)) > quantile:
+                    low = middle
+                else:
+                    high = middle
+            angle = target_size / (low + high)
+        return math.copysign(angle * aim_distance, sample)
+
+
+def prepare_ray(curve, aim_distance, max_range, hit_cap=1., target_size=.3, floor=None):
+    """Prepare fixed probabilities once; never cache a weapon across bursts."""
+    values = (aim_distance, max_range, hit_cap, target_size)
+    if (not all(_finite(value) for value in values)
+            or aim_distance < 0 or max_range <= 0 or not 0 < hit_cap <= 1
+            or target_size <= 0 or curve is None):
+        raise ValueError('Invalid accuracy ray input')
+    near = min(hit_cap, probability(curve, min(1., max_range), max_range, floor))
+    far = min(hit_cap, probability(curve, max_range, max_range, floor))
+    return _PreparedRay(curve, aim_distance, max_range, hit_cap, target_size, floor, near, far)
+
+
 def ray_offset(curve, sample, aim_distance, max_range, hit_cap=1., target_size=.3,
                floor=None):
     """One quantile -> one straight ray, independent of the selected aim cell.
@@ -127,25 +171,7 @@ def ray_offset(curve, sample, aim_distance, max_range, hit_cap=1., target_size=.
     quantile = 2. * abs(sample)
     if quantile == 0:
         return 0.
-    near = min(hit_cap, probability(curve, min(1., max_range), max_range, floor))
-    far = min(hit_cap, probability(curve, max_range, max_range, floor))
-    if near <= 0:
-        # A zero-probability ray is rejected by the caller's quantile gate.
-        angle = target_size * quantile / (2. * 1e-12)
-    elif quantile <= far:
-        angle = target_size * quantile / (2. * max_range * far)
-    elif quantile > near:
-        angle = target_size * quantile / (2. * min(1., max_range) * near)
-    else:
-        low, high = min(1., max_range), max_range
-        for _ in range(28):
-            middle = (low + high) / 2.
-            if min(hit_cap, probability(curve, middle, max_range, floor)) > quantile:
-                low = middle
-            else:
-                high = middle
-        angle = target_size / (low + high)
-    return math.copysign(angle * aim_distance, sample)
+    return prepare_ray(curve, aim_distance, max_range, hit_cap, target_size, floor).offset(sample)
 
 
 def damage_scale(opt_hi, max_range, distance):
