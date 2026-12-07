@@ -1,0 +1,125 @@
+"""Read-only catalogue checks; no game server, sockets or client."""
+import copy
+import json
+import unittest
+from unittest.mock import patch
+
+import battle_balance
+import gold_trade
+import inventory
+import items
+import names
+import residence_gear as gear
+import restore_policy
+import sets
+
+
+class ResidenceMarket(unittest.TestCase):
+    def test_midpoints_preserve_sources_and_requirements(self):
+        with open(sets.PATH, encoding='utf-8') as source:
+            original = json.load(source)
+        before = copy.deepcopy(original)
+        expanded = gear.with_sets(original)['sets']
+        self.assertEqual(original, before)
+        for p_id, (a_id, g_id) in gear.SET_REFERENCES.items():
+            a, g, p = (expanded[str(t)] for t in (a_id, g_id, p_id))
+            self.assertEqual(p['level'], g['level'])
+            self.assertEqual(p['variant'], 'P')
+            for slot, member in p['members'].items():
+                ap, gp = a['members'][slot], g['members'][slot]
+                self.assertEqual(member.get('need'), gp.get('need'))
+                self.assertEqual(member.get('need'), ap.get('need'))
+                for key in {'armor_class', 'max_break_abs', 'weight'} | {
+                        k for k in ap.keys() | gp.keys() if k.startswith('bonus_')}:
+                    self.assertEqual(member[key], (ap.get(key, 0) + gp.get(key, 0)) // 2)
+                self.assertEqual(items.params_of(member['type'])['armor_class'], member['armor_class'])
+            for count, bonus in p['bonus'].items():
+                for key, value in bonus.items():
+                    self.assertEqual(value, (a.get('bonus', {}).get(count, {}).get(key, 0)
+                                             + g.get('bonus', {}).get(count, {}).get(key, 0)) // 2)
+        self.assertEqual(items.params_of(11301)['armor_class'], 495)
+
+    def test_public_prices_repair_and_acquisition(self):
+        for p, g in gear.COUNTERPARTS.items():
+            with self.subTest(p=p, g=g):
+                pp, gp = items.params_of(p), items.params_of(g)
+                self.assertEqual(pp['cost'], gp['g_cost'] * 500)
+                self.assertEqual(pp['g_cost'], 0)
+                self.assertTrue(gold_trade.transferable(p))
+                self.assertFalse(items.out_of_game(p))
+                self.assertFalse(items.acquisition_blocked(p))
+                self.assertIn(items.root_of(p), (items.FIRE_ARM, items.WEAR))
+                self.assertEqual(pp['repair_cost'], gp['repair_cost'])
+                self.assertEqual(pp.get('repair_mod', 1), gp.get('repair_mod', 1))
+                # Equal fractional wear: ordinary repair quotes must match,
+                # independent of the two models' factory durability.
+                for breakage in (0, 25, 99):
+                    self.assertEqual(inventory.repair_prices(pp, breakage, 100)[:2],
+                                     inventory.repair_prices(gp, breakage, 100)[:2])
+        with open(sets.PATH, encoding='utf-8') as source:
+            members = gear.with_sets(json.load(source))['sets']['11003']['members']
+        total = sum(items.params_of(m['type'])['cost'] for m in members.values())
+        self.assertEqual(total, 8750000)
+
+    def test_stock_expands_only_declared_gold_models(self):
+        self.assertEqual(gear.market_stock([25422, 25422, 6092]), [25423, 25422, 6092])
+        self.assertEqual(gear.market_stock([6092]), [6092])
+        for npc, location in ((5213, 185), (5161, 102)):
+            stock = items._shop_stock(npc, location)
+            self.assertEqual(len(stock), len(set(stock)))
+            p_items = [t for t in stock if t in gear.COUNTERPARTS]
+            self.assertTrue(p_items)
+            self.assertTrue(all(gear.counterpart(t) in stock for t in p_items))
+            self.assertNotIn(60055, stock)
+        with patch.object(items, '_own_list', return_value=[60055]), \
+                patch.object(items.shop_bands, 'apply', side_effect=lambda _t, _l, stock: stock):
+            self.assertNotIn(60055, items._shop_stock(1, None))
+            self.assertNotIn(60055, items.own_stock(1))
+
+    def test_restore_currency_rounding_and_client_quote_agree(self):
+        for p in (*gear.COUNTERPARTS, *gear.PERSONAL_REWARDS):
+            params = items.params_of(p)
+            factory = params['max_break_abs']
+            client_base = gold_trade.client_fields(p)['a_restore_base']
+            self.assertEqual(client_base, gear.shop_price(p))
+            for ceiling in (0, 1, factory // 2, factory - 1, factory):
+                self.assertEqual(restore_policy.quote(p, params, ceiling),
+                                 ('afro', restore_policy.price(dict(params, cost=client_base),
+                                                              ceiling, currency='afro')))
+            self.assertIsNone(restore_policy.quote(p, params, factory + 1)[1])
+
+    def test_personal_reward_clones_finished_stats_once(self):
+        public = items.static_info(25423)
+        personal = items.static_info(60055)
+        self.assertEqual(public[0], personal[0])
+        identity = {'type', 'name', 'cost', 'g_cost', 'quest', 'exchang', 'premium'}
+        self.assertEqual({k: v for k, v in public[1].items() if k not in identity},
+                         {k: v for k, v in personal[1].items() if k not in identity})
+        self.assertFalse(gold_trade.transferable(60055))
+        self.assertFalse(gold_trade.auctionable(60055))
+        self.assertEqual(personal[1]['quest'], 1)
+        for mode in (0, 1, 2):
+            self.assertEqual(battle_balance.weapon_hit_cap(60055, mode),
+                             battle_balance.weapon_hit_cap(25423, mode))
+        self.assertIn('(Личный)$', names.ALL[personal[1]['name']])
+        personal[1]['need_skills'].append(999)
+        self.assertNotIn(999, items.params_of(25423)['need_skills'])
+
+    def test_registration_gate_and_unreleased_models(self):
+        class Character:
+            def __init__(self, status):
+                self.status = status
+
+            def premium_level(self):
+                return self.status
+
+        for p in (11301, 25423, 60055):
+            self.assertEqual(gear.status_error(p, Character(0)), gear.STATUS_REQUIRED)
+            self.assertIsNone(gear.status_error(p, Character(1)))
+            self.assertIsNone(gear.status_error(p, Character(2)))
+        self.assertEqual(gear.status_error(6511, Character(2)), gear.MODEL_UNAVAILABLE)
+        self.assertTrue(items.out_of_game(6511))
+
+
+if __name__ == '__main__':
+    unittest.main()

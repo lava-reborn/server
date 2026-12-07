@@ -431,6 +431,8 @@ def weapon_hit_caps():
 
 
 def weapon_hit_cap(type_id, mode=0):
+    import residence_gear
+    type_id = residence_gear.personal_source(type_id) or type_id
     limits = weapon_hit_caps().get(type_id, PLAYER_HIT_CAP)
     if isinstance(limits, tuple):
         if type(mode) is not int or not 0 <= mode < len(limits):

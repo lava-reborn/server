@@ -1,10 +1,31 @@
-"""Explicitly restored residence equipment; no catalogue or database dependency.
+"""Released P equipment: one counterpart table for shops, prices and repairs.
 
-Native premium classification stays intact. A reward release is not permission
-to sell the model at NPC shops or put it into ordinary random loot.
+Loading the declarations never imports the item catalogue or storage. Public
+sets are derived once at startup from the approved current A/G ladder.
 """
+import copy
+import json
+import os
+from functools import lru_cache
 
-# Owner-approved reward of Anabel's debt/ring chain. No other P model is opened.
+PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                    'data', 'residence_gear.json')
+with open(PATH, encoding='utf-8') as _source:
+    _declarations = json.load(_source)
+COUNTERPARTS = {int(p): int(g) for p, g in _declarations['counterparts'].items()}
+SET_REFERENCES = {int(p): (int(r['afro']), int(r['gold']))
+                  for p, r in _declarations['sets'].items()}
+PERSONAL_REWARDS = {int(t): int(p) for t, p in _declarations['personal_rewards'].items()}
+if (any(not 0 < p <= 65535 or not 0 < g <= 65535 or p == g
+        for p, g in COUNTERPARTS.items())
+        or len(set(COUNTERPARTS.values())) != len(COUNTERPARTS)):
+    raise ValueError('data/residence_gear.json: invalid or ambiguous counterparts')
+if any(not 0 < t <= 65535 or t in COUNTERPARTS or source not in COUNTERPARTS
+       for t, source in PERSONAL_REWARDS.items()):
+    raise ValueError('data/residence_gear.json: invalid personal reward')
+_BY_GOLD = {g: p for p, g in COUNTERPARTS.items()}
+
+# Native P models explicitly released before the shop expansion.
 RESTORED = {25423: "Узи (P): награда цепочки Анабель «Разобраться с долгами»"}
 REQUIRED_STATUS = 1  # Both registration (10 G) and permit (30 G) qualify.
 STATUS_REQUIRED = "Для использования этого предмета нужна действующая прописка или ВНЖ"
@@ -12,7 +33,82 @@ MODEL_UNAVAILABLE = "Этот предмет (P) пока недоступен �
 
 
 def restored(type_id):
-    return type_id in RESTORED
+    return type_id in RESTORED or type_id in COUNTERPARTS or type_id in PERSONAL_REWARDS
+
+
+def counterpart(type_id):
+    return COUNTERPARTS.get(PERSONAL_REWARDS.get(type_id, type_id))
+
+
+def personal_source(type_id):
+    return PERSONAL_REWARDS.get(type_id)
+
+
+def afro_value(gold_hundredths):
+    import progression
+    return gold_hundredths * progression.GOLD_TO_AFRO_RATE // progression.GOLD_OUNCE
+
+
+@lru_cache(maxsize=None)
+def shop_price(type_id):
+    """Immutable public price; do not retain mutable item frames."""
+    import items
+    gold = counterpart(type_id)
+    params = items.static_info(gold)[1]
+    value = params.get('g_cost', 0)
+    if not isinstance(value, int) or value <= 0:
+        raise ValueError('P item %d has no priced G counterpart' % type_id)
+    return afro_value(value)
+
+
+def lay_frame(type_id, params):
+    if type_id in COUNTERPARTS:
+        params.update(cost=shop_price(type_id), g_cost=0, premium=1, exchang=1)
+
+
+def market_stock(stock):
+    """Add P only beside an eligible G model already sold by this counter."""
+    out, seen = [], set()
+    for gold in stock:
+        for type_id in (_BY_GOLD.get(gold), gold):
+            if type_id is not None and type_id not in seen:
+                seen.add(type_id)
+                out.append(type_id)
+    return out
+
+
+def with_sets(doc):
+    """Build the agreed integer midpoint, without changing either source set."""
+    result = copy.deepcopy(doc)
+    rows = result['sets']
+    numeric = ('armor_class', 'max_break_abs', 'weight')
+    for set_id, (afro_id, gold_id) in SET_REFERENCES.items():
+        if str(set_id) in rows:
+            raise ValueError('P set overlaps an existing set: %d' % set_id)
+        afro, gold = rows[str(afro_id)], rows[str(gold_id)]
+        if (afro['variant'] != 'A' or gold['variant'] != 'G'
+                or afro['family'] != gold['family'] or afro['level'] != gold['level']
+                or gold['level'] > 17):
+            raise ValueError('P set has incompatible A/G references: %d' % set_id)
+        pset = copy.deepcopy(gold)
+        pset['variant'] = 'P'
+        pset['name'] = gold['name'].replace('[G]', '[P]')
+        pset['_source'] = 'Approved midpoint of sets %d/%d' % (afro_id, gold_id)
+        pset['bonus'] = {}
+        for count in set(afro.get('bonus', {})) | set(gold.get('bonus', {})):
+            a, g = afro.get('bonus', {}).get(count, {}), gold.get('bonus', {}).get(count, {})
+            pset['bonus'][count] = {k: (a.get(k, 0) + g.get(k, 0)) // 2 for k in a.keys() | g.keys()}
+        for slot, gp in gold['members'].items():
+            ap, pp = afro['members'][slot], pset['members'][slot]
+            if ap.get('need') != gp.get('need'):
+                raise ValueError('P set requires an explicit requirements decision: %d' % set_id)
+            pp['type'] = _BY_GOLD[gp['type']]
+            pp['name'] = gp['name'].replace('[G]', '[P]')
+            pp.update(cost=afro_value(gp['g_cost']), g_cost=0, premium=1, exchang=1)
+            for key in set(numeric) | {k for k in ap.keys() | gp.keys() if k.startswith('bonus_')}:
+                pp[key] = (ap.get(key, 0) + gp.get(key, 0)) // 2
+        rows[str(set_id)] = pset
+    return result
 
 
 def status_error(type_id, character):

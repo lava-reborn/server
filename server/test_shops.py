@@ -42,6 +42,7 @@ import orig_texts  # noqa: E402
 import own_items  # noqa: E402
 import sets  # noqa: E402
 import shop_bands  # noqa: E402
+import residence_gear  # noqa: E402
 import world  # noqa: E402
 
 from testkit import check, fails  # noqa: E402
@@ -485,9 +486,10 @@ for trader, who in sorted(LISTS.items()):
                     6103, 6115, 6127, 6151, 6175, 6163, 60021]
     check("%s (%d): %d types, on the wire as written (a seller's band first)" % (
         who, trader, len(wire)), wire,
-        expected)
+        residence_gear.market_stock(expected))
     check("  ..none twice", len(set(wire)), len(wire))
-    check("  ..none premium", [t for t in wire if items.premium(t)], [])
+    check("  ..only explicitly released premium gear",
+          [t for t in wire if items.premium(t) and t not in residence_gear.COUNTERPARTS], [])
     check("  ..every one servable",
           {t: w for t, w in ((t, unservable(t)) for t in wire) if w}, {})
 # What this change chose itself, beyond the owner's own lists, is priced in

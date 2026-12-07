@@ -374,9 +374,11 @@ DISCOUNT_AMMO_COUPONS = frozenset((6294, 6295, 6296))
 def _shop_stock(trader_type, loc_id):
     """Unallocated stock; shared by the displayed list and the location owner map."""
     chosen = shop_bands.apply(trader_type, loc_id, with_gold_pouches(_own_list(trader_type)))
-    return [t for t in chosen if not premium(t) and not out_of_game(t) and not acquisition_blocked(t)
-            and not upgrade_blueprint_blocked(t) and t not in DISCOUNT_AMMO_COUPONS
-            and t not in REWARD_ONLY_EQUIPMENT]
+    available = [t for t in chosen if (not premium(t) or t in residence_gear.COUNTERPARTS)
+                 and not out_of_game(t) and not acquisition_blocked(t)
+                 and not upgrade_blueprint_blocked(t) and t not in DISCOUNT_AMMO_COUPONS
+                 and t not in REWARD_ONLY_EQUIPMENT]
+    return residence_gear.market_stock(available)
 
 
 def own_stock(trader_type):
@@ -388,8 +390,8 @@ def own_stock(trader_type):
     untouched Save leaves the file as it was and an empty GOLD_POUCHES still
     takes every (G) pouch the rule put on a stall off it. A gold copy the
     owner put on the list by hand is the owner's, and stays."""
-    return [t for t in _own_list(trader_type) if not premium(t) and not out_of_game(t)
-            and t not in REWARD_ONLY_EQUIPMENT]
+    return [t for t in _own_list(trader_type) if not out_of_game(t)
+            and t not in REWARD_ONLY_EQUIPMENT and t not in residence_gear.PERSONAL_REWARDS]
 
 
 def _own_list(trader_type):
@@ -522,7 +524,7 @@ def retired(type_id):
 
 
 def premium_out_of_game(type_id):
-    """The closed P catalogue, excluding explicitly restored reward models."""
+    """The closed P catalogue, excluding explicitly released models."""
     return premium(type_id) and not residence_gear.restored(type_id)
 
 
@@ -540,8 +542,7 @@ def residence_gear_use_error(type_id, character):
 def out_of_game(type_id):
     """Retired models and the unreleased P catalogue, across issuance/transfers.
 
-    Explicit P rewards retain their native classification and owned state.
-    Ordinary NPC retail and random loot still exclude every P model.
+    Only declared P shop models and personal rewards are released.
     """
     return retired(type_id) or premium_out_of_game(type_id)
 
@@ -1337,6 +1338,16 @@ def static_info(type_id):
             if effects.definition(type_id) is not None:
                 info[1]['heal_time'] = 0
         return info
+    personal = residence_gear.personal_source(type_id)
+    if personal is not None:
+        # Clone the finished frame: repair and weapon modifiers have already
+        # been applied once to the public model.
+        from copy import deepcopy
+        command, params = static_info(personal)
+        params = deepcopy(params)
+        params.update(type=type_id, name=STRING_ID_OFFSET + type_id,
+                      cost=0, g_cost=0, quest=1, exchang=0, premium=1)
+        return command, params
     info = designed_info(type_id)
     if info:
         rec = wiki().get(type_id)
@@ -1586,6 +1597,7 @@ def static_info(type_id):
                 # AS2 Math.round; retired P medicine keeps its original cost.
                 info[1]["heal_cost"] = math.floor(cost + 0.5)
         import repair_policy
+        residence_gear.lay_frame(type_id, info[1])
         repair_cost = repair_policy.valuation(type_id, info[1])
         if repair_cost is not None:
             info[1]['repair_cost'] = repair_cost

@@ -16077,7 +16077,7 @@
       "objs": [
         {"obj": 2187, "num": 1, "mobs": [800], "drop": 1.0}
       ],
-      "rew_obj": [25423],
+      "rew_obj": [60055],
       "num_rew_obj": [1],
       "rew_afro": 0,
       "rew_gold": 0,
@@ -16087,7 +16087,7 @@
       "need_quest": 18440,
       "loc": 48113626,
       "finish_loc": 48146395,
-      "why": "RECOVERED original Anabelle dialogue texts48126-48129: drinks precede the request, Ramires hunts on the coast, his ring proves his death, and the reward is a forgotten weapon. Native Anabelle807 in bar1010, Ramires800 in scene136, ring2187. DESIGNED new quest type18441 and owner-approved2026-12-02 adaptation: fromlevel10, one guaranteed ring while this quest is active and the bag still lacks it, one base Uzi(P)25423 once per character after handing in the ring. Native scene136 is bound to the existing ordinary coast cell5873:2010, keeping location ID48113626 and E/S exits; no new guards, buffs or explicit XP rewards. The later owner correction leaves Ramires at his current standardlevel10; no stat/weapon overrides."
+      "why": "RECOVERED original Anabelle dialogue texts48126-48129: drinks precede the request, Ramires hunts on the coast, his ring proves his death, and the reward is a forgotten weapon. Native Anabelle807 in bar1010, Ramires800 in scene136, ring2187. DESIGNED new quest type18441 and owner-approved2026-12-02 adaptation: fromlevel10, one guaranteed ring while this quest is active and the bag still lacks it, one personal Uzi(P)60055, cloned from public model25423, after handing in the ring; the reward cannot be transferred. Native scene136 is bound to the existing ordinary coast cell5873:2010, keeping location ID48113626 and E/S exits; no new guards, buffs or explicit XP rewards. The later owner correction leaves Ramires at his current standardlevel10; no stat/weapon overrides."
     },
     {
       "rew_obj": [],

@@ -41,6 +41,7 @@ import orig_texts  # noqa: E402
 import own_items  # noqa: E402
 import quests  # noqa: E402
 import sets  # noqa: E402
+import residence_gear  # noqa: E402
 import world  # noqa: E402
 from protocol import decode  # noqa: E402
 
@@ -180,8 +181,10 @@ print()
 print("the ladder")
 check("15 rungs, 30 sets, 150 pieces", (len(LADDER), len(GROUPS), len(ALL_TYPES)), (15, 30, 150))
 check("data/sets.json holds the ordinary ladder and the separate native Zuberi quest set",
-      sorted(sets.SETS), sorted([g["key"] for g in GROUPS] + [11111]))
-check("..and their pieces", sorted(sets.ITEMS), sorted(ALL_TYPES + list(range(35836, 35841))))
+      sorted(sets.SETS), sorted([g["key"] for g in GROUPS] + [11111]
+                                + list(residence_gear.SET_REFERENCES)))
+P_PIECES = [t for s in residence_gear.SET_REFERENCES for t in sets.SETS[s]['members'].values()]
+check("..and their pieces", sorted(sets.ITEMS), sorted(ALL_TYPES + list(range(35836, 35841)) + P_PIECES))
 check("Zuberi is Q only, with its native five mod00 types, outside the A/G ladder",
       (sets.SETS[11111]["variant"], sets.SETS[11111]["members"]),
       ("Q", dict(zip(PIECES, range(35836, 35841)))))
@@ -216,10 +219,11 @@ check("  ..its G: the five types of data/own_items.json, each drawing its A piec
        for i, p in enumerate(PIECES)]
       + [(60005 + i, True, (items.WEAR, "%s_Bs_U_LVL_16_G_mod00" % p), 36056 + i)
          for i, p in enumerate(PIECES)])
-check("the P copies of the ladder belong to no set and stand on no stall",
+check("unreleased P copies belong to no set and stand on no stall",
       [t for r in LADDER if "A" in r["keys"] and not r["named"] for p in PIECES
        for t in [by_name["%s_%s_P_mod00" % (p, r["series"])]]
-       if sets.set_of(t) or t in items.stock_for(5213, LOXLEY_PLACE)], [])
+       if t not in residence_gear.COUNTERPARTS
+       and (sets.set_of(t) or t in items.stock_for(5213, LOXLEY_PLACE))], [])
 check("the sets are named as the owner names them, gold and quest ones the way every such thing is",
       [names.text(sets.NAME_ID_OFFSET + g["key"]) for g in GROUPS],
       [g["word"] + SUFFIX[g["v"]] for g in GROUPS])

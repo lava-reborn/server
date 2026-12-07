@@ -76,7 +76,9 @@ def ordinary_multiplier(type_id, params):
             or items.root_of(type_id) not in items.BREAKABLE_ROOTS):
         return 1
     # Personal rewards retain the same repair tariff as their G reference.
-    if type_id in REWARD_GOLD_REFERENCES or items.gold_item_fields(type_id, params):
+    import residence_gear
+    if (type_id in REWARD_GOLD_REFERENCES or residence_gear.counterpart(type_id) is not None
+            or items.gold_item_fields(type_id, params)):
         return GOLD_REPAIR_MULTIPLIER
     return 1
 
@@ -139,6 +141,11 @@ def afro_cost(type_id):
 def valuation(type_id, params):
     """Repair valuation from the corresponding A type and the item's level."""
     import items
+    import residence_gear
+
+    gold = residence_gear.counterpart(type_id)
+    if gold is not None and params.get('max_break_abs'):
+        return residence_valuation(gold)
 
     if type_id in SCARCE_EQUIPMENT and params.get('max_break_abs'):
         return REPAIR_VALUATIONS.get(type_id, REPAIR_VALUATION)
@@ -169,3 +176,9 @@ def valuation(type_id, params):
     # Collectibles use the ordinary G tier exactly, including low levels.
     # Their former gold-price conversion is not a second repair ceiling.
     return cost * multiplier(level)
+
+
+@lru_cache(maxsize=None)
+def residence_valuation(gold_type):
+    import items
+    return valuation(gold_type, items.static_info(gold_type)[1])

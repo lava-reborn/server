@@ -83,7 +83,7 @@ SLOTS = ("helm", "shirt", "armor", "pants", "boots")
 # A set's variant (the file's "variant"): A sold for afro, G for gold, Q a
 # quest's, "" where the file says none. What the stalls sell of the ladder
 # is its A and G sets (shop_bands.wares).
-VARIANTS = ("", "A", "G", "Q")
+VARIANTS = ("", "A", "G", "Q", "P")
 # SetObject.initSet reads bonus_2_* .. bonus_6_*.
 PIECES = range(2, 7)
 
@@ -256,7 +256,8 @@ def _load():
     with io.open(PATH, encoding="utf-8") as fh:
         doc = json.load(fh)
     try:
-        return parse(doc)
+        import residence_gear
+        return parse(residence_gear.with_sets(doc))
     except ValueError as e:
         raise ValueError("data/sets.json: %s -- the server does not start without "
                          "a readable table" % e)

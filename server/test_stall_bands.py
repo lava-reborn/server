@@ -73,6 +73,7 @@ import craft  # noqa: E402
 import effects  # noqa: E402
 import inventory  # noqa: E402
 import items  # noqa: E402
+import residence_gear  # noqa: E402
 import names  # noqa: E402
 import npcs  # noqa: E402
 import own_items  # noqa: E402
@@ -289,6 +290,12 @@ for t, places in sorted(WHERE.items()):
     for p in places:
         _name, lo, hi = PLACE_CITY[p]
         stall = items.stock_for(t, p)
+        # Preserve this audit's A/G reference counts. The P expansion is
+        # checked independently, including its pairing with the same seller.
+        check('P stock is paired with this seller\'s G model: %s/%s' % (p, t),
+              [x for x in stall if x in residence_gear.COUNTERPARTS
+               and residence_gear.counterpart(x) not in stall], [])
+        stall = [x for x in stall if x not in residence_gear.COUNTERPARTS]
         stalls[(p, t)] = stall
         band_part = [x for x in stall if weapon_or_piece(x)]
         rest = [x for x in stall if not weapon_or_piece(x) and not med_line(x)
