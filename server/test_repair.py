@@ -172,11 +172,11 @@ check("  ..below it only for a thing with no afro price, a repair under one afro
       " the client's two floors themselves part", parted.get("unexplained", 0), 0)
 
 g_vest = items.params_of(GVEST)
-check("level-8 G vest: A's 12000 times five times 0.3 is 18000 afro or 0.36 G",
+check("level-8 G vest: A's 12000 times five times 0.3 times 1.25 is 22500 afro or 0.45 G",
       (inventory.repair_window(g_vest, 0, 1250), inventory.repair_prices(g_vest, 0, 1250)),
-      (((18000, 36, 0), (18000, 36)), (18000, 36, 0)))
-check("half-worn level-2 gold Walther: A's 2800 times five times 0.15; no lost ceiling means restore disabled",
-      inventory.repair_prices(items.params_of(GWALTHER), 250, 500), (2100, 4, 0))
+      (((22500, 45, 0), (22500, 45)), (22500, 45, 0)))
+check("half-worn level-2 gold Walther: A's 2800 times five times 0.15 times 1.25; no lost ceiling means restore disabled",
+      inventory.repair_prices(items.params_of(GWALTHER), 250, 500), (2625, 5, 0))
 check("repair valuation does not enable afro purchases or sales of gold weapons",
       (items.params_of(GWALTHER)["cost"], items.params_of(GWALTHER)["g_cost"]), (0, 13))
 check("  ..a repair under one afro: no afro (the slot's 1, the sum's 0), the 0.01 G both print",
@@ -324,16 +324,16 @@ check("short of the price, 839 for 840: 21, nothing moves",
 
 vest = thing(GVEST, G_ABS // 2, G_ABS)
 check("gold repairs refuse insufficient afro without changing money or durability",
-      short(vest, REP, afro=8999),
+      short(vest, REP, afro=11249),
       ([inventory.RES_NO_MONEY], [], (625, 1250), (0, 0)))
 check("gold repairs refuse insufficient gold without changing money or durability",
-      short(vest, GOLD, gold=17),
+      short(vest, GOLD, gold=22),
       ([inventory.RES_NO_MONEY], [], (625, 1250), (0, 0)))
-check("the G vest half worn, for afro: 9000,"
+check("the G vest half worn, for afro: 11250,"
       " to 1125 of 1125", press(vest, REP), ([OK], ["ss_di_wear", "userInfo_Player"],
-                                             (1125, 1125), (9000, 0)))
+                                             (1125, 1125), (11250, 0)))
 rstore.update_item(vest["uniq"], brk=100)
-check("  ..for gold: 0.33 G, to 1012", press(vest, GOLD)[2:], ((1012, 1012), (0, 33)))
+check("  ..for gold: 0.41 G, to 1012", press(vest, GOLD)[2:], ((1012, 1012), (0, 41)))
 check("  ..restore pays for 238/1250 lost ceiling: 0.57 G, as new",
       press(vest, RESTORE), ([OK], ["ss_di_wear", "userInfo_Player"], (G_ABS, G_ABS), (0, 57)))
 check("  ..as new, a restore has nothing to do: 0, nothing paid",
@@ -364,7 +364,7 @@ check("the ledger: every repair and restore paid for, under «repair» and the t
       ([("repair", WALTHER, -420, 0), ("repair", WALTHER, 0, -want_gold),
         ("repair", WALTHER, -51, 0)],
        3 + len(tops) + 1 + 1 + 4, ["repair"],
-       [("repair", GVEST, -9000, 0), ("repair", GVEST, 0, -33)]
+       [("repair", GVEST, -11250, 0), ("repair", GVEST, 0, -41)]
        + [("repair", GVEST, 0, -57), ("repair", GVEST, 0, -300)]))
 rstore.close()
 
@@ -671,10 +671,10 @@ try:
         wants[label] = ([0], pay, [new])
     check("each press charged what the window computes from the frames, and the thing came"
           " back as the rule says", results, wants)
-    check("  ..in figures: ordinary repairs unchanged; G restoration pays the lost ceiling share",
+    check("  ..in figures: A repairs unchanged, G repairs +25%; restoration pays the lost ceiling share",
           [results[label][1] for label, *_r in CASES],
-          [(420, 0), (0, 1), (33, 0), (9000, 0), (0, 18), (0, 60), (0, 300),
-           (2100, 0), (0, 4)])
+          [(420, 0), (0, 1), (33, 0), (11250, 0), (0, 23), (0, 60), (0, 300),
+           (2625, 0), (0, 5)])
 
     # «Отремонтировать все», as the client sends it: every listed thing's
     # ss_upd at once, then one repAck per answer, each a 0 or the list
@@ -743,12 +743,12 @@ try:
           " with nothing to do",
           book, [("repair", WALTHER, -420, 0), ("repair", WALTHER, 0, -1),
                  ("repair", WALTHER, -33, 0),
-                 ("repair", GVEST, -9000, 0), ("repair", GVEST, 0, -18),
+                 ("repair", GVEST, -11250, 0), ("repair", GVEST, 0, -23),
                  ("repair", GVEST, 0, -60), ("repair", GVEST, 0, -300),
-                 ("repair", GWALTHER, -2100, 0), ("repair", GWALTHER, 0, -4),
+                 ("repair", GWALTHER, -2625, 0), ("repair", GWALTHER, 0, -5),
                  ("repair", WALTHER, -33, 0), ("repair", WALTHER, -672, 0),
-                 ("repair", GWALTHER, -2100, 0),
-                 ("repair", GVEST, -18000, 0),
+                 ("repair", GWALTHER, -2625, 0),
+                 ("repair", GVEST, -22500, 0),
                  ("shop_buy", SHOCK, 0, -100), ("shop_buy", OT, 0, -20)])
 except Exception:
     import traceback
