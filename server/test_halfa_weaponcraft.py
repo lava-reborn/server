@@ -151,7 +151,7 @@ try:
           [("knife", (ABRI_WHETSTONE,))])
     check("  ..the families", {f: len(family(f)) for f in
                                ("upgrade", "knife", "salvage", "assembly", "decode")},
-          {"upgrade": 186, "knife": 24, "salvage": 10, "assembly": 19, "decode": 8})
+          {"upgrade": 186, "knife": 24, "salvage": 10, "assembly": 33, "decode": 8})
     check("  ..each row's type the one its key was given (the table's \"types\"), no type"
           " given twice",
           ([r["type"] for r in ROWS if DOC["types"].get(r["craft"]["key"]) != r["type"]],

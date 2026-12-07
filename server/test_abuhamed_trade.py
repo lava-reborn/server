@@ -542,8 +542,8 @@ sal, ass, dec, kni = fam("salvage"), fam("assembly"), fam("decode"), fam("knife"
 check("the gunsmiths of «Горные тропы: Мастера» (624): salvage and assembly at the gunsmith of"
       " the class -- the rifles' 5th class and the machine guns' 2nd-5th, the band's machine"
       " guns and HK PSG-1 and Brugger & Thomet APR 338; every part an assembly asks one a"
-      " salvage row draws; the assault rifles' gunsmith stands with nothing of 17-20 to do (the"
-      " class's parts are of 12-16, Донгола's)",
+      " salvage row draws; the assault rifles' gunsmith assembles the released level-17"
+      " model using the existing parts of 12-16 from Донгола",
       (sorted({(r["give"][0], r["craft"]["weapon"]) for r in sal}),
        sorted({(r["give"][0], craft.weapon_of(r["rew_obj"][0])) for r in ass}),
        sorted(r["rew_obj"][0] for r in ass if craft.weapon_of(r["rew_obj"][0]) == "rifle"),
@@ -551,7 +551,7 @@ check("the gunsmiths of «Горные тропы: Мастера» (624): salva
               - {o["obj"] for r in CRAFT_DOC["quests"] if r["craft"]["family"] == "salvage"
                  for o in r["rew_random"]}),
        sorted(GUNSMITHS.values()) == sorted(t for t in standing(SMITHS) if t in (730, 732, 733))),
-      ([(730, "rifle"), (732, "mg")], [(730, "rifle"), (732, "mg")], [25819, 25835], [], True))
+      ([(730, "rifle"), (732, "mg")], [(730, "rifle"), (732, "mg"), (733, "assault")], [25819, 25835], [], True))
 check("the decoder Техногик (796, the living quarter): «Чертежи N-го уровня» for 17-20, a fee, a"
       " blueprint of the level drawn, no ordinary quest-mob source",
       ([(r["give"], r["craft"]["level"], r["cost_afro"] > 0,
