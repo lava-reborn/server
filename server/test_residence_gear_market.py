@@ -40,6 +40,37 @@ class ResidenceMarket(unittest.TestCase):
                                              + g.get('bonus', {}).get(count, {}).get(key, 0)) // 2)
         self.assertEqual(items.params_of(11301)['armor_class'], 495)
 
+    def test_released_homemade_p_rifle_has_real_rifle_stats_and_midpoint_damage(self):
+        a, p, g = (items.params_of(t) for t in (25671, 25673, 25672))
+        for field in ('weapon_type', 'weight', 'clip_size', 'reload_time', 'reload_cost',
+                      'max_break_abs', 'fire_mods', 'st_damage_min', 'st_damage_max',
+                      'max_range', 'opt_range', 'end_opt_range', 'target_size', 'piercing',
+                      'fire_costs', 'fire_times', 'comp_array', 'need_skills_m', 'need_skills'):
+            self.assertEqual(p[field], a[field], field)
+            self.assertEqual(p[field], g[field], field)
+        self.assertEqual((p['weapon_type'], p['clip_size'], p['max_break_abs']), (items.RIFLE, 3, 800))
+        self.assertEqual((p['equip_level'], p['equip_allowance']), (6, 3))
+        self.assertEqual(p['h_damage_min'], [33, 0, 60])
+        self.assertEqual(p['h_damage_max'], [110, 0, 159])
+        for field in ('h_damage_min', 'h_damage_max'):
+            self.assertEqual(p[field], [(lo + hi) // 2 for lo, hi in zip(a[field], g[field])])
+        self.assertIn(6099, p['comp_array'])
+        self.assertNotIn(6092, p['comp_array'])
+        self.assertEqual(p['cost'], 32500)
+        self.assertEqual((p['repair_cost'], p['repair_mod']), (g['repair_cost'], g['repair_mod']))
+        for mode in (0, 1, 2):
+            self.assertEqual(battle_balance.weapon_hit_cap(25673, mode),
+                             battle_balance.weapon_hit_cap(25672, mode))
+        stock = items.stock_for(1202, 36)
+        self.assertEqual(stock[stock.index(25671):stock.index(25671) + 3], [25671, 25673, 25672])
+        # Public restoration must not rewrite the range's frozen source frame.
+        from training.balance import before_release
+        archived = before_release(25673, copy.deepcopy(p))
+        self.assertEqual((archived['weapon_type'], archived['clip_size'], archived['max_break_abs']),
+                         (items.PISTOL, 8, 120))
+        self.assertEqual(archived['comp_array'], [6092, 6104, 6116, 6189])
+        self.assertNotIn('equip_level', archived)
+
     def test_public_prices_repair_and_acquisition(self):
         for p, g in gear.COUNTERPARTS.items():
             with self.subTest(p=p, g=g):

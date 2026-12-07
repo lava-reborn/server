@@ -290,6 +290,8 @@ def deliberate(t):
         p['comp_array'] = with_shock(p['comp_array'])
     p.update(release_changes.get(str(t), {}))
     p.update(approved_release_overlay(t))
+    if root == items.FIRE_ARM:
+        p['comp_array'] = with_shock(p['comp_array'])
     if t == 1314:
         p.update(PROTOTYPE_EXPECTED)
         p['comp_array'] = with_shock([6098, 6110, 6122, 6134, 6146, 6158, 6170,
