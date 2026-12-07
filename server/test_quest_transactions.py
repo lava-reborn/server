@@ -534,6 +534,7 @@ class BertExchanges(unittest.TestCase):
                 self.assertNotEqual([p['res'] for c, p in self.frames if c == 'cmdAck'], [0])
                 self.assertEqual((self.s.inv.bag_pieces(), self.store.money(self.cid)), before)
                 self.assertIsNotNone(self.store.item(certificate['uniq']))
+                self.assertIsNotNone(self.store.quest(qid))
                 self.assertFalse(self.store.account_quest_claimed(self.cid, quests.BERT_EXCHANGES))
                 self.s.char.set_skill(progression.SHOOTING, minimum)
                 self.assertTrue(self.q.training_skill_ready(self.s.char))
@@ -659,6 +660,16 @@ class DouglasRewards(unittest.TestCase):
                 if path != 'hand_in':
                     self.store.drop_quest(qid, self.cid)
                     self.s.inv.take_pieces(7620, 1)
+
+    def test_old_ready_two_ingot_instance_consumes_only_one(self):
+        qid = self.prepare()
+        self.give(7620)
+        self.store.update_quest(qid, {'obj_num': [2]}, True)
+        before = self.s.char.gold
+        self.hand_in(qid)
+        self.assertIsNone(self.store.quest(qid))
+        self.assertEqual(self.s.char.gold - before, 100)
+        self.assertEqual(self.s.inv.bag_pieces().get(7620), 1)
 
     def test_unavailable_old_instances_can_be_cancelled_without_losing_inputs(self):
         for kind in (10, 1895):
