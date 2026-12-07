@@ -547,8 +547,8 @@ class BertExchanges(unittest.TestCase):
         self.assertEqual(self.s.inv.bag_pieces().get(5047), 1)
         self.assertEqual(self.s.inv.bag_pieces().get(46652), 1)
         aid = self.store.character(self.cid)['account_id']
-        peer, error = self.store.create_character(aid, 'BertPeer', 0, '1')
-        self.assertIsNone(error)
+        peer, slot = self.store.create_character(aid, 'BertPeer', 0, '1')
+        self.assertEqual(slot, 1)
         self.assertTrue(self.store.account_quest_claimed(peer, quests.BERT_EXCHANGES))
         self.store.finish_quest(0, peer, 357)
         self.assertEqual(quests.recover_lost_intermediates(self.store, peer, 366), [])
@@ -616,8 +616,8 @@ class DouglasRewards(unittest.TestCase):
 
     def peer(self):
         aid = self.store.character(self.cid)['account_id']
-        cid, error = self.store.create_character(aid, 'DouglasPeer', 0, '1')
-        self.assertIsNone(error)
+        cid, slot = self.store.create_character(aid, 'DouglasPeer', 0, '1')
+        self.assertEqual(slot, 1)
         return cid
 
     def test_exchange_pays_one_gold_once_and_keeps_stale_inputs(self):
