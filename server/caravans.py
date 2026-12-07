@@ -500,8 +500,9 @@ class Caravans:
         provoked = 0
         for member in self.group_members(combat, mob):
             if member.caravan_camel:
-                # Camels stay anchored; the separate spit action owns this target.
-                member.spit_target = attacker
+                # Escort retaliation does not provoke the camel. Only direct
+                # damage or a player within one hex activates its own defence.
+                continue
             elif member.stats.can_attack and member.target is not attacker:
                 combat.aggro(member, attacker, t, retaliation=True)
                 provoked += int(member.target is attacker)
