@@ -427,7 +427,7 @@ try:
           {t: (frm, to, 16 if t in (276, 283) else 0, 1) for t, (_d, frm, to) in RIDES.items()})
     check("Нур-ад-Дин and Веласкес list their rides where q_idx finds them",
           (quests.given_by(NUR), quests.given_by(VELASQUEZ)),
-          ([276, 282, 283, 631, 632, 636, 18100], [277, 284, 880, 884]))
+          ([276, 282, 283, 631, 632, 636, 18100, 18481], [277, 284, 880, 884, 18481]))
 
     # The prison.
     sched = events.table()

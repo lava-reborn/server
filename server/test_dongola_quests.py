@@ -367,7 +367,7 @@ try:
           {t: (frm, to, 0, 1) for t, (_d, frm, to) in RIDES.items()})
     check("Хассир, Луиджи and Нур-ад-Дин list their rides where q_idx finds them",
           (quests.given_by(HASSIR), quests.given_by(LUIGI), quests.given_by(NUR)),
-          ([273, 279, 158, 159, 630], [274, 275, 280, 281], [276, 282, 283, 631, 632, 636, 18100]))
+          ([273, 279, 158, 159, 630], [274, 275, 280, 281], [276, 282, 283, 631, 632, 636, 18100, 18481]))
     # With «Осмотр пирамиды» (741) and «Выбраться наверх» (748) free, a free
     # way into Zone 49 was a free ride to Донгола's station (the review of
     # 2026-10-14).

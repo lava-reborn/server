@@ -1052,7 +1052,7 @@ try:
           " ticket home on his stall",
           (shown.get(VELASQUEZ, ("", {}))[1].get("give_quests"),
            shown.get(VELASQUEZ, ("", {}))[1].get("type_list")),
-          ([RIDE_DN, TICKET_DN_RIDE, PRISON_RIDE, SANATORIUM], [TICKET_TO_DN]))
+          ([RIDE_DN, TICKET_DN_RIDE, PRISON_RIDE, SANATORIUM, 18481], [TICKET_TO_DN]))
     check("  ..arrived beside Веласкес's way back",
           first(arrival, "lenter").get("pos")
           == travel.door_arrival(world.location(STATION), DN_STATION), True)
