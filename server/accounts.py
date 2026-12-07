@@ -160,6 +160,11 @@ CREATE TABLE IF NOT EXISTS account_daily_quest_claims (
     day        INTEGER NOT NULL,
     PRIMARY KEY (account_id, type)
 );
+CREATE TABLE IF NOT EXISTS account_quest_claims (
+    account_id INTEGER NOT NULL,
+    type       INTEGER NOT NULL,
+    PRIMARY KEY (account_id, type)
+);
 CREATE TABLE IF NOT EXISTS mail (
     -- One row per letter, seen from two sides: the addressee's inbox and
     -- the sender's outbox are the same row under two deletion flags, so a
@@ -899,6 +904,8 @@ def migrate(db):
     run_once(db, "trophy-drop-pairs-2026-12-03", preserve_trophy_drop_pairs)
     run_once(db, "death-loot-finisher-marks-2026-12-06", preserve_finisher_marks)
     run_once(db, "death-loot-bag-marks-2026-12-06", preserve_bag_marks)
+    run_once(db, "bert-certificate-account-once-2026-12-07", preserve_bert_exchanges)
+    run_once(db, "nubian-gold-account-once-2026-12-07", preserve_nubian_gold_rewards)
     run_once(db, "maghrib-festival-single-mauser-2026-12-05", preserve_maghrib_festival)
     run_once(db, "laborant-warehouse-cycle-2026-12-02", preserve_laborant_cycle)
     run_once(db, "heal-relink-2026-09-23", relink_heals)
@@ -1059,6 +1066,27 @@ def preserve_bag_marks(db):
                ' SELECT DISTINCT loc,COALESCE(gx,-1),COALESCE(gy,-1),cell,dropped_by'
                ' FROM ground WHERE dropped_by IS NOT NULL'
                ' ON CONFLICT (loc,gx,gy,cell,killer_id) DO NOTHING')
+
+
+def preserve_nubian_gold_rewards(db):
+    """Historical completions spend each one-off Nubian gold quest reward."""
+    db.execute(
+        'INSERT INTO account_quest_claims (account_id,type)'
+        ' SELECT DISTINCT c.account_id,d.type FROM characters c'
+        ' JOIN char_quests_done d ON d.char_id=c.id WHERE d.type IN (9,10)'
+        ' ON CONFLICT (account_id,type) DO NOTHING')
+
+
+def preserve_bert_exchanges(db):
+    """Existing rewards spend the lifetime account quota, even after deletion."""
+    # Frozen migration IDs; opening storage must not load the quest catalogue.
+    types = (4, 366, 1829, 1895, 1971, 2128)
+    db.execute(
+        'INSERT INTO account_quest_claims (account_id,type)'
+        ' SELECT DISTINCT c.account_id, ? FROM characters c'
+        ' JOIN char_quests_done d ON d.char_id=c.id'
+        ' WHERE d.type IN (' + ','.join('?' for _t in types) + ')'
+        ' ON CONFLICT (account_id,type) DO NOTHING', (types[0], *types))
 
 
 def ran(db, name):
@@ -1977,6 +2005,7 @@ class Store:
             # SQLite may reuse a deleted account's id; its quota is not
             # inherited by a newly registered account under that number.
             self.db.execute('DELETE FROM account_daily_quest_claims WHERE account_id = ?', (new_id,))
+            self.db.execute('DELETE FROM account_quest_claims WHERE account_id = ?', (new_id,))
             self.db.commit()
             return new_id, None
         except storage.IntegrityError:
@@ -3099,6 +3128,35 @@ class Store:
             " WHERE c.account_id = ? AND d.done_at >= ? AND d.type IN (%s)"
             % ", ".join("?" * len(types)),
             (int(account_id), int(since), *types)).fetchone()["c"]
+
+    def account_quest_claimed(self, char_id, quest_types):
+        """Lifetime quota shared by a group, including historical hand-ins."""
+        types = tuple(sorted({int(t) for t in quest_types}))
+        if not types:
+            return False
+        return self.db.execute(
+            'SELECT c.account_id FROM characters c WHERE c.id=? AND ('
+            ' EXISTS (SELECT 1 FROM account_quest_claims a'
+            ' WHERE a.account_id=c.account_id AND a.type=?)'
+            ' OR EXISTS (SELECT 1 FROM char_quests_done d JOIN characters peer ON peer.id=d.char_id'
+            ' WHERE peer.account_id=c.account_id AND d.type IN ('
+            + ','.join('?' for _t in types) + ')))',
+            (int(char_id), types[0], *types)).fetchone() is not None
+
+    def claim_account_quest(self, char_id, quest_types):
+        """Reserve inside the reward transaction; the unique key selects one winner."""
+        types = tuple(sorted({int(t) for t in quest_types}))
+        if not types:
+            return False
+        return self.db.execute(
+            'INSERT INTO account_quest_claims (account_id,type)'
+            ' SELECT c.account_id, ? FROM characters c WHERE c.id=?'
+            ' AND NOT EXISTS (SELECT 1 FROM char_quests_done d'
+            ' JOIN characters peer ON peer.id=d.char_id'
+            ' WHERE peer.account_id=c.account_id AND d.type IN ('
+            + ','.join('?' for _t in types) + '))'
+            ' ON CONFLICT (account_id,type) DO NOTHING',
+            (types[0], int(char_id), *types)).rowcount == 1
 
     def account_daily_quest_claimed(self, char_id, quest_type, day):
         """Live account quota, including hand-ins made before this policy."""

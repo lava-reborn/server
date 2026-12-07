@@ -502,8 +502,351 @@ class AccountDailyGold(unittest.TestCase):
         self.assertFalse(self.store.account_daily_quest_claimed(cid, 51, 86400))
 
 
+class BertExchanges(unittest.TestCase):
+    setUp = QuestTransactions.setUp
+    give = QuestTransactions.give
+    hand_in = QuestTransactions.hand_in
+
+    def prepare(self, kind=4):
+        self.q = quests.get(kind)
+        self.s.loc = NS(id=102, spawns=[])
+        contact(self.s, 5)
+        self.store.finish_quest(0, self.cid, 357)
+        certificate = self.give(quests.BERT_CERTIFICATE)
+        qid = self.store.take_quest(self.cid, kind,
+                                    self.q.bag_progress(self.s.inv.bag_pieces()), True)
+        self.frames.clear()
+        return certificate, qid
+
+    def shooting(self, base, bonus=0):
+        for skill in self.s.char.skill:
+            skill[0] = 0
+        self.s.char.set_skill(progression.SHOOTING, base)
+        self.s.char.bonus_skills[progression.SHOOTING] = bonus
+
+    def test_all_thresholds_accept_effective_shooting_above_base_character_level(self):
+        for kind, spec in quests.BERT_EXCHANGE_SPECS.items():
+            with self.subTest(kind=kind):
+                self.prepare(kind)
+                minimum = progression.SPEC_MIN_SKILL[spec]
+                self.shooting(minimum - 1, bonus=1)
+                self.assertEqual(self.s.skill_level(), minimum - 1)
+                self.assertEqual(self.q.level, minimum)  # displayed threshold stays intact
+                self.assertTrue(self.s.quest_available(self.q))
+
+    def test_equipment_bonus_allows_real_take_and_hand_in_below_base_level(self):
+        certificate, old = self.prepare(366)
+        self.store.drop_quest(old)
+        self.shooting(9)
+        self.assertFalse(self.s.quest_available(self.q))
+        self.s.char.bonus_skills[progression.SHOOTING] = 1
+        self.assertTrue(self.s.quest_available(self.q))
+        with patch.object(quests, 'given_by', return_value=[366]):
+            self.s.cmd_q_st(dict(mob=1, q_idx=0))
+        active = self.store.quests(self.cid)
+        self.assertEqual(len(active), 1)
+        self.assertEqual(active[0]['type'], 366)
+        self.frames.clear()
+        self.hand_in(active[0]['q_id'])
+        self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'], [0])
+        self.assertTrue(self.store.quest_done(self.cid, 366))
+        self.assertIsNone(self.store.item(certificate['uniq']))
+        self.assertEqual(self.s.inv.bag_pieces().get(self.q.rew_obj[0]), 1)
+        self.assertEqual(self.s.inv.bag_pieces().get(46652), 1)
+
+    def test_low_level_stale_exchange_explains_refusal_and_keeps_inputs(self):
+        certificate, qid = self.prepare(366)
+        self.shooting(6)
+        before = self.s.inv.bag_pieces(), self.store.money(self.cid)
+        self.hand_in(qid)
+        self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'],
+                         [server.RES_NOT_AVAILABLE])
+        self.assertIn('Недостаточный уровень навыка для обучения. Задание и предметы сохранены.',
+                      [p['entry'] for c, p in self.frames if c == 'userMsg'])
+        self.assertEqual((self.s.inv.bag_pieces(), self.store.money(self.cid)), before)
+        self.assertIsNotNone(self.store.item(certificate['uniq']))
+        self.assertIsNotNone(self.store.quest(qid))
+        self.assertFalse(self.store.quest_done(self.cid, 366))
+        self.assertFalse(self.store.account_quest_claimed(self.cid, quests.BERT_EXCHANGES))
+
+    def test_ordinary_quest_retains_base_character_level_gate(self):
+        self.q.level = 10
+        self.shooting(9, bonus=1)
+        self.assertFalse(self.s.quest_available(self.q))
+        before = self.s.inv.bag_pieces(), self.store.money(self.cid)
+        self.give(6043)
+        qid = self.store.take_quest(self.cid, self.q.type, {'obj_num': [1]}, True)
+        self.hand_in(qid)
+        self.assertIsNotNone(self.store.quest(qid))
+        self.assertEqual(self.s.inv.bag_pieces().get(6043), 1)
+        self.assertEqual(self.store.money(self.cid), before[1])
+        self.assertNotIn(6106, self.s.inv.bag_pieces())
+
+    def test_all_class_thresholds_and_stale_instances_keep_certificate_on_refusal(self):
+        for kind, spec in quests.BERT_EXCHANGE_SPECS.items():
+            with self.subTest(kind=kind):
+                minimum = progression.SPEC_MIN_SKILL[spec]
+                certificate, qid = self.prepare(kind)
+                self.assertFalse(self.q.repeatable)
+                self.assertEqual(self.q.level, minimum)
+                self.assertIn('один раз на аккаунт', self.q.texts[quests.START])
+                self.s.char.set_skill(progression.SHOOTING, minimum - 1)
+                # Other skills stay at 20: a high character level is insufficient.
+                before = self.s.inv.bag_pieces(), self.store.money(self.cid)
+                self.assertFalse(self.s.quest_available(self.q))
+                self.hand_in(qid)
+                self.assertNotEqual([p['res'] for c, p in self.frames if c == 'cmdAck'], [0])
+                self.assertEqual((self.s.inv.bag_pieces(), self.store.money(self.cid)), before)
+                self.assertIsNotNone(self.store.item(certificate['uniq']))
+                self.assertIsNotNone(self.store.quest(qid))
+                self.assertFalse(self.store.account_quest_claimed(self.cid, quests.BERT_EXCHANGES))
+                self.s.char.set_skill(progression.SHOOTING, minimum)
+                self.assertTrue(self.q.training_skill_ready(self.s.char))
+
+    def test_one_reward_closes_all_six_for_the_account_and_keeps_stale_inputs(self):
+        certificate, qid = self.prepare()
+        self.hand_in(qid)
+        self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'], [0])
+        self.assertIsNone(self.store.item(certificate['uniq']))
+        self.assertEqual(self.s.inv.bag_pieces().get(5047), 1)
+        self.assertEqual(self.s.inv.bag_pieces().get(46652), 1)
+        aid = self.store.character(self.cid)['account_id']
+        peer, slot = self.store.create_character(aid, 'BertPeer', 0, '1')
+        self.assertEqual(slot, 1)
+        self.assertTrue(self.store.account_quest_claimed(peer, quests.BERT_EXCHANGES))
+        self.store.finish_quest(0, peer, 357)
+        self.assertEqual(quests.recover_lost_intermediates(self.store, peer, 366), [])
+        with storage.atomic(self.store.db):
+            self.assertFalse(self.store.claim_account_quest(peer, quests.BERT_EXCHANGES))
+        for kind in quests.BERT_EXCHANGES:
+            self.assertFalse(self.s.quest_available(quests.get(kind)))
+        certificate, stale = self.prepare(366)
+        before = self.s.inv.bag_pieces()
+        self.hand_in(stale)
+        self.assertNotEqual([p['res'] for c, p in self.frames if c == 'cmdAck'], [0])
+        self.assertEqual(self.s.inv.bag_pieces(), before)
+        self.assertIsNotNone(self.store.item(certificate['uniq']))
+        other, _ = self.store.register('bert-other-account', 'test-only')
+        cid, _ = self.store.create_character(other, 'BertOther', 0, '1')
+        self.assertFalse(self.store.account_quest_claimed(cid, quests.BERT_EXCHANGES))
+
+    def test_failed_reward_rolls_back_quota_certificate_and_history(self):
+        certificate, qid = self.prepare()
+        with patch.object(self.s.inv, 'give_pieces', side_effect=RuntimeError('reward failure')):
+            self.hand_in(qid)
+        self.assertIsNotNone(self.store.item(certificate['uniq']))
+        self.assertIsNotNone(self.store.quest(qid))
+        self.assertFalse(self.store.quest_done(self.cid, 4))
+        self.assertFalse(self.store.account_quest_claimed(self.cid, quests.BERT_EXCHANGES))
+        self.frames.clear()
+        self.hand_in(qid)
+        self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'], [0])
+        self.assertEqual(self.s.inv.bag_pieces().get(5047), 1)
+
+    def test_legacy_exchange_is_preserved_when_character_history_is_removed(self):
+        self.store.finish_quest(0, self.cid, 1895)
+        accounts.preserve_bert_exchanges(self.store.db)
+        self.store.db.execute('DELETE FROM char_quests_done WHERE char_id=?', (self.cid,))
+        self.store.db.commit()
+        self.assertTrue(self.store.account_quest_claimed(self.cid, quests.BERT_EXCHANGES))
+        with storage.atomic(self.store.db):
+            self.assertFalse(self.store.claim_account_quest(self.cid, quests.BERT_EXCHANGES))
+
+
+class DouglasRewards(unittest.TestCase):
+    setUp = QuestTransactions.setUp
+    give = QuestTransactions.give
+    hand_in = QuestTransactions.hand_in
+
+    def test_account_predecessor_refuses_missing_character_without_querying_store(self):
+        exchange = quests.get(18410)
+        for char_id in (None, 0):
+            with self.subTest(char_id=char_id), patch.object(
+                    self.store, 'account_quest_claimed', side_effect=AssertionError('unexpected query')):
+                self.assertFalse(exchange.account_prerequisites_met(self.store, char_id))
+                self.assertTrue(quests.get(9).account_prerequisites_met(self.store, char_id))
+                self.s.char_id = char_id
+                self.assertFalse(self.s.quest_available(exchange))
+
+    def prepare(self):
+        self.q = quests.get(10)
+        self.s.loc = NS(id=183, spawns=[])
+        contact(self.s, 5206)
+        self.give(7620)
+        return self.store.take_quest(self.cid, 10,
+                                     self.q.bag_progress(self.s.inv.bag_pieces()), True)
+
+    def ground_ingot(self):
+        fields = inventory.new_fields(7620)
+        return self.store.create_item(0, 7620, fields.pop('root'), **fields)
+
+    def prepare_service(self):
+        self.q = quests.get(18410)
+        self.s.loc = NS(id=183, spawns=[])
+        contact(self.s, 5206)
+        self.give(7620)
+        return self.store.take_quest(self.cid, self.q.type,
+                                     self.q.bag_progress(self.s.inv.bag_pieces()), True)
+
+    def peer(self):
+        aid = self.store.character(self.cid)['account_id']
+        cid, slot = self.store.create_character(aid, 'DouglasPeer', 0, '1')
+        self.assertEqual(slot, 1)
+        return cid
+
+    def test_exchange_pays_one_gold_once_and_keeps_stale_inputs(self):
+        qid = self.prepare()
+        before = self.s.char.gold
+        self.hand_in(qid)
+        self.assertEqual(self.s.char.gold - before, 100)
+        self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'], [0])
+        self.assertFalse(self.q.repeatable)
+        peer = self.peer()
+        self.assertTrue(self.store.account_quest_claimed(peer, (10,)))
+        self.assertFalse(self.s.quest_available(self.q))
+        stale = self.prepare()
+        inputs = self.s.inv.bag_pieces()
+        self.hand_in(stale)
+        self.assertEqual(self.s.inv.bag_pieces(), inputs)
+        self.assertEqual(self.s.char.gold - before, 100)
+        with storage.atomic(self.store.db):
+            self.assertFalse(self.store.claim_account_quest(peer, (10,)))
+
+    def test_old_one_of_two_instance_becomes_ready_without_changing_the_bag(self):
+        # Saved under the old two-ingot requirement: count 1, complete false.
+        for path in ('journal', 'bag', 'hand_in'):
+            with self.subTest(path=path):
+                qid = self.prepare()
+                self.store.update_quest(qid, {'obj_num': [1]}, False)
+                self.frames.clear()
+                if path == 'journal':
+                    self.s.cmd_q_di(dict(q_id=qid))
+                    row = self.store.quest(qid)
+                    self.assertTrue(row['complete'])
+                    self.assertEqual([p['complete'] for c, p in self.frames
+                                      if c == 'q_di_bring_l_obj'], [1])
+                elif path == 'bag':
+                    changed = quests.bring_progress(self.store, self.cid, self.s.inv.bag_pieces())
+                    self.assertTrue(self.store.quest(qid)['complete'])
+                    self.assertTrue(any(p['q_id'] == qid and p['complete'] == 1 for c, p in changed))
+                else:
+                    before = self.s.char.gold
+                    self.hand_in(qid)
+                    self.assertEqual(self.s.char.gold - before, 100)
+                    self.assertIsNone(self.store.quest(qid))
+                if path != 'hand_in':
+                    self.store.drop_quest(qid, self.cid)
+                    self.s.inv.take_pieces(7620, 1)
+
+    def test_old_ready_two_ingot_instance_consumes_only_one(self):
+        qid = self.prepare()
+        self.give(7620)
+        self.store.update_quest(qid, {'obj_num': [2]}, True)
+        before = self.s.char.gold
+        self.hand_in(qid)
+        self.assertIsNone(self.store.quest(qid))
+        self.assertEqual(self.s.char.gold - before, 100)
+        self.assertEqual(self.s.inv.bag_pieces().get(7620), 1)
+
+    def test_unavailable_old_instances_can_be_cancelled_without_losing_inputs(self):
+        for kind in (10, 1895):
+            with self.subTest(kind=kind):
+                if kind == 10:
+                    qid = self.prepare()
+                    group = (10,)
+                else:
+                    self.q = quests.get(kind)
+                    self.store.finish_quest(0, self.cid, 357)
+                    self.give(quests.BERT_CERTIFICATE)
+                    qid = self.store.take_quest(self.cid, kind, {'obj_num': [1]}, True)
+                    group = quests.BERT_EXCHANGES
+                with storage.atomic(self.store.db):
+                    self.assertTrue(self.store.claim_account_quest(self.cid, group))
+                before = self.s.inv.bag_pieces(), self.store.money(self.cid)
+                self.frames.clear()
+                self.s.cmd_q_ca(dict(q_id=qid))
+                self.assertIsNone(self.store.quest(qid))
+                self.assertEqual((self.s.inv.bag_pieces(), self.store.money(self.cid)), before)
+                self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'], [0])
+                self.assertTrue(self.store.account_quest_claimed(self.cid, group))
+
+    def test_failed_exchange_rolls_back_quota_and_ingots(self):
+        qid = self.prepare()
+        before = self.s.inv.bag_pieces(), self.store.money(self.cid)
+        with patch.object(self.store, 'finish_quest', side_effect=RuntimeError('history failure')):
+            self.hand_in(qid)
+        self.assertEqual((self.s.inv.bag_pieces(), self.store.money(self.cid)), before)
+        self.assertFalse(self.store.account_quest_claimed(self.cid, (10,)))
+        self.assertIsNotNone(self.store.quest(qid))
+
+    def test_gold_pickup_remains_repeatable_after_the_first_quest(self):
+        self.store.finish_quest(0, self.cid, 10)
+        for owner in (self.cid, self.cid, self.peer()):
+            row = self.ground_ingot()
+            self.store.pick_up([row['uniq']], owner, inventory.BAG)
+            self.assertEqual(self.store.item(row['uniq'])['char_id'], owner)
+
+    def test_repeat_service_requires_first_account_reward_even_for_stale_instances(self):
+        qid = self.prepare_service()
+        self.assertFalse(self.s.quest_available(self.q))
+        before = self.s.inv.bag_pieces(), self.store.money(self.cid)
+        self.hand_in(qid)
+        self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'],
+                         [server.RES_NOT_AVAILABLE])
+        self.assertEqual((self.s.inv.bag_pieces(), self.store.money(self.cid)), before)
+        self.assertIsNotNone(self.store.quest(qid))
+
+    def test_first_reward_unlocks_repeat_cashing_without_daily_limit(self):
+        first = self.prepare()
+        before = self.s.char.gold
+        self.hand_in(first)
+        self.assertEqual(self.s.char.gold - before, 100)
+        peer = self.peer()
+        service = quests.get(18410)
+        self.assertTrue(service.account_prerequisites_met(self.store, peer))
+        self.assertTrue(service.repeatable and service.service)
+        self.assertFalse(service.account_once_group)
+        self.assertFalse(service.account_daily_gold)
+        self.assertNotIn(service.type, quests.repeatable_types())
+        with patch.object(self.s, 'daily_available', return_value=0):
+            for i in range(2):
+                qid = self.prepare_service()
+                self.assertTrue(self.s.quest_available(self.q))
+                self.frames.clear()
+                self.hand_in(qid)
+                self.assertEqual(self.s.char.gold - before, 100 + 95 * (i + 1))
+                self.assertIsNone(self.store.quest(qid))
+                self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'], [0])
+                self.hand_in(qid)
+                self.assertEqual(self.s.char.gold - before, 100 + 95 * (i + 1))
+                self.assertNotIn(7620, self.s.inv.bag_pieces())
+
+    def test_repeat_cashing_failure_rolls_back_ingot_history_and_money(self):
+        self.store.finish_quest(0, self.cid, 10)
+        qid = self.prepare_service()
+        before = self.s.inv.bag_pieces(), self.store.money(self.cid)
+        with patch.object(self.store, 'finish_quest', side_effect=RuntimeError('history failure')):
+            self.hand_in(qid)
+        self.assertEqual((self.s.inv.bag_pieces(), self.store.money(self.cid)), before)
+        self.assertIsNotNone(self.store.quest(qid))
+        self.hand_in(qid)
+        self.assertEqual(self.s.char.gold, before[1][1] + 95)
+
+    def test_old_nubian_gold_rewards_survive_character_history_removal(self):
+        for kind in (9, 10):
+            self.store.finish_quest(0, self.cid, kind)
+        accounts.preserve_nubian_gold_rewards(self.store.db)
+        self.store.db.execute('DELETE FROM char_quests_done WHERE char_id=?', (self.cid,))
+        self.store.db.commit()
+        peer = self.peer()
+        for kind in (9, 10):
+            self.assertTrue(self.store.account_quest_claimed(peer, (kind,)))
+            self.assertEqual(quests.get(kind).account_once_group, (kind,))
+        self.assertTrue(quests.get(18410).account_prerequisites_met(self.store, peer))
+
+
 if __name__ == "__main__":
     try:
-        run_cases(QuestTransactions, AccountDailyGold)
+        run_cases(QuestTransactions, AccountDailyGold, BertExchanges, DouglasRewards)
     finally:
         server.STORE.close()

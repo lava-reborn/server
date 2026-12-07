@@ -4002,7 +4002,7 @@ class Session:
             if loc is None or holdings.rent_refusal(STORE, base, self.char_id, loc.id, check_funds=False):
                 return False
         if (quests.acquisition_blocked(quest) or quest.over_cap(self.skill_level())
-                or quest.level > self.skill_level()):
+                or not quest.base_level_ready(self.skill_level())):
             return False
         if quest.type in quests.LABORANT_QUESTS:
             loc = getattr(self, "loc", None)
@@ -4026,6 +4026,11 @@ class Session:
         if self.char_id and quest.account_daily_gold and STORE.account_daily_quest_claimed(
                 self.char_id, quest.type, self.day_start()):
             return False
+        if (self.char_id and quest.account_once_group
+                and STORE.account_quest_claimed(self.char_id, quest.account_once_group)):
+            return False
+        if not quest.account_prerequisites_met(STORE, self.char_id):
+            return False
         # A row a timed window keeps (events.py, data/schedule.json quests):
         # on offer -- and, carried, at its taker's -- only while it is open.
         if not events.quest_open(quest.type, carried):
@@ -4040,7 +4045,7 @@ class Session:
             return False
         if not quest.prerequisites_met(done, carried=carried):
             return False
-        if (quest.requires_spec or quest.rew_spec_xp) and (
+        if (quest.requires_spec or quest.rew_spec_xp or quest.type in quests.BERT_EXCHANGES) and (
                 not self.char_id or not quest.training_skill_ready(self.character())):
             return False
         if carried:
@@ -4049,7 +4054,7 @@ class Session:
         if not setcraft.offered(quest, self.inv.bag_pieces):
             return False
         if not self.char_id:
-            return not (quest.need_all or quest.need_any or quest.requires_spec)
+            return not (quest.need_all or quest.need_any or quest.need_account or quest.requires_spec)
         if any(self.character().spec[i][0] < 0 for i in quest.requires_spec):
             return False
         if quest.maxed(self.character().skill, self.character().spec):
@@ -4339,7 +4344,7 @@ class Session:
         else:
             progress, complete = json.loads(row["progress_json"]), row["complete"]
             if quest.counts_bag:
-                progress, moved = quests.recount(quest, progress, self.inv.bag_pieces())
+                progress, moved = quests.recount(quest, progress, self.inv.bag_pieces(), complete)
                 if moved:
                     complete = quest.is_complete(progress)
                     STORE.update_quest(q_id, progress, complete)
@@ -4737,7 +4742,7 @@ class Session:
             self.answer(why)
             return
         if quests.acquisition_blocked(quest) or quest.over_cap(self.skill_level()) \
-                or quest.level > self.skill_level() \
+                or not quest.base_level_ready(self.skill_level()) \
                 or not events.quest_open(quest.type, True):
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             if quest.type in quests.DISABLED_ACADEMY_LESSONS:
@@ -4778,6 +4783,15 @@ class Session:
                 self.char_id, quest.type, self.day_start()):
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             self.answer("Это задание уже выполнено сегодня одним из персонажей аккаунта. Повторите после суточного сброса.")
+            return
+        if (quest.account_once_group
+                and STORE.account_quest_claimed(self.char_id, quest.account_once_group)):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Эта награда уже получена одним из персонажей аккаунта. Задание и предметы сохранены.")
+            return
+        if not quest.account_prerequisites_met(STORE, self.char_id):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Сначала завершите предыдущее задание одним из персонажей аккаунта. Предметы сохранены.")
             return
         if (quest.type == transmutation.TRANSMUTATION
                 and (self.skill_level() < transmutation.QUEST_LEVEL
@@ -4850,7 +4864,7 @@ class Session:
         progress = json.loads(row["progress_json"])
         complete = row["complete"]
         if quest.counts_bag:
-            progress, moved = quests.recount(quest, progress, self.inv.bag_pieces())
+            progress, moved = quests.recount(quest, progress, self.inv.bag_pieces(), complete)
             if moved:
                 complete = quest.is_complete(progress)
                 STORE.update_quest(q_id, progress, complete)
@@ -4977,6 +4991,11 @@ class Session:
             self.answer("Эта астроблема уже исследована или недоступна.")
             return
         daily_gold_at = time.time() if quest.account_daily_gold else None
+        if (quest.account_once_group
+                and not STORE.claim_account_quest(self.char_id, quest.account_once_group)):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Эта награда уже получена одним из персонажей аккаунта. Предметы сохранены.")
+            return
         if daily_gold_at is not None and not STORE.claim_account_daily_quest(
                 self.char_id, quest.type, self.day_start(daily_gold_at)):
             self.send("cmdAck", res=RES_NOT_AVAILABLE)

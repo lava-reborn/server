@@ -982,10 +982,15 @@ try:
     check("the course over: the certificate in the bag, no training gun, the journal empty of"
           " lessons", (have[CERT], [g for g in GUNS if have[g]],
                        [t for t in journal(CADET) if t in LESSONS]), (1, [], []))
-    check("  ..and nothing of the course offered again; Тиль's trainings are",
+    check("  ..the course cannot repeat; certificate exchanges wait for the Shooting threshold",
           [status(c, t) for t in [COURSE] + LESSONS + TRAININGS],
-          [0] * 8 + [1] * 6)
+          [0] * 14)
+    check("the ore mines' gate refuses a level-0 player, carried or not",
+          [status(c, t) for t in MINES_IN], [0, 0, 0])
+    c.send("userMsg;entry=@/skill 1 4@;group=0;")
+    c.sync()
     here = inhabitants(goto(c, BLACK_MARKET))
+    check("Shooting 4 opens the shotgun certificate exchange", status(c, 1829), 1)
     got, q = take(c, here, TIL, 1829)
     check("«Охотник» at Мастер Тиль: the certificate in the bag, complete",
           (acks(got), first(got, "q_di_bring_l_obj").get("complete")), ([0], 1))
@@ -993,8 +998,6 @@ try:
     have = held(CADET)
     check("  ..handed in: the certificate out, the part chosen (the first of the six) and the coin"
           " in", (acks(got), have[CERT], have[SHOTGUN_PARTS[0]], have[COIN]), ([0], 0, 1, 1))
-    check("the ore mines' gate refuses a level-0 player, carried or not",
-          [status(c, t) for t in MINES_IN], [0, 0, 0])
     check("an exam is not offered without «Самоучители» and the specialisation",
           [status(c, t) for t in (EXAMS_A[2], EXAMS_G[2])], [0, 0])
     logout(c)

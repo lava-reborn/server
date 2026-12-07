@@ -95,9 +95,7 @@ EMERALDS = 59                       # Камал's «Изумруды» (test_va
 # offered after it, or after «Золотоискатель» (need_any), and Рудо takes it
 # (test_valley_market).
 OLD_ADITS = 57
-OTHER = 10                          # Джеррах's «Обмен слитка», repeatable, for the day's
-                                    # history (the market's «Голодные собаки», 5, left the
-                                    # table on 2026-09-28)
+OTHER = 51                          # Repeatable daily quest for quota-history fixtures.
 BANDITS = (836, 837)
 NO_SUCH = 1                         # server.RES_NO_SUCH: no such instance
 WRONG_NPC = 2                       # server.RES_WRONG_NPC: nobody here takes it

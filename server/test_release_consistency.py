@@ -92,11 +92,19 @@ class ReleaseConsistency(unittest.TestCase):
             self.assertIn('больше урона', text)
             self.assertEqual(times(text), (1200, 1260, 1140, 1155))
 
-    def test_leader_hint_matches_one_ingot_without_changing_two_ingot_exchange(self):
-        text = quests.QUESTS[10].texts[quests.START]
+    def test_leader_hint_and_first_repeat_exchange_match_actual_ingots(self):
+        first = quests.QUESTS[10]
+        text = first.texts[quests.START]
         self.assertIn('У лидера при себе один слиток.', text)
         self.assertNotIn('Два слитка у него при себе всегда', text)
-        self.assertIn('два слитка', text)
+        self.assertNotIn('два слитка', text)
+        self.assertIn('один раз на аккаунт', text)
+        self.assertEqual((first.wants(), first.rew_gold, first.account_once_group),
+                         ([(7620, 1)], 100, (10,)))
+        repeat = quests.QUESTS[18410]
+        self.assertEqual((repeat.wants(), repeat.rew_gold, repeat.need_account),
+                         ([(7620, 1)], 95, [10]))
+        self.assertTrue(repeat.repeatable and repeat.service)
         # The actual drop table, not a second description of its settings.
         ingots = [r for r in mobs.loot_table(2103) if r[0] in (7620, 4796, 4797)]
         self.assertEqual(ingots, [(7620, 1.0, True)])
