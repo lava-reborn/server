@@ -447,9 +447,9 @@ def recover_water_stone(store, char_id):
 
 
 # One-off intermediate rights; a completed consumer closes recovery forever.
-# The six certificate exchanges stay repeatable for existing legacy copies.
 BERT_CERTIFICATE = 3742
-BERT_EXCHANGES = frozenset((4, 366, 1829, 1895, 1971, 2128))
+BERT_EXCHANGE_SPECS = {4: 2, 366: 4, 1829: 3, 1895: 6, 1971: 5, 2128: 7}
+BERT_EXCHANGES = frozenset(BERT_EXCHANGE_SPECS)
 RECOVERABLE_STEPS = (
     (889, (893,), 4197), (890, (894,), 4198),
     (891, (895,), 4199), (892, (896,), 4200),
@@ -544,7 +544,9 @@ def recover_lost_intermediates(store, char_id, consumer=None):
             'SELECT type FROM char_quests_done WHERE char_id=? AND type IN ('
             + ','.join('?' for _q in relevant) + ')', (char_id, *relevant)).fetchall()}
         eligible = [(p, cs, t) for p, cs, t in steps
-                    if p in done and not done.intersection(cs)]
+                    if p in done and not done.intersection(cs)
+                    and not (t == BERT_CERTIFICATE and
+                             store.account_quest_claimed(char_id, BERT_EXCHANGES))]
         owned = recovery_owned_counts(store, char_id, [t for _p, _cs, t in eligible])
         if owned is None:
             return []
@@ -670,6 +672,10 @@ class Quest:
             raise ValueError("quest %d: rew_also pieces must be positive" % self.type)
         self.repeatable = 1 if row.get("repeatable") else 0
         self.level = int(row.get("level", 0))
+        if self.type in BERT_EXCHANGES:
+            self.repeatable = 0
+            self.level = max(self.level, progression.SPEC_MIN_SKILL[
+                BERT_EXCHANGE_SPECS[self.type]])
         self.q_type = int(row.get("q_type", 0))
         self.party_size = int(row.get("party_size", 0))
         # geoIDs for the map markers; 0 and -1 are the client's "none".
@@ -889,8 +895,10 @@ class Quest:
         Afro exams award parent-skill XP, but still name requires_spec.
         Gold exams award spec XP; both use the same parent-skill threshold.
         """
-        return all(character.spec_skill_ready(i) for i in
-                   set(self.requires_spec) | {i for i, _xp in self.rew_spec_xp})
+        specs = set(self.requires_spec) | {i for i, _xp in self.rew_spec_xp}
+        if self.type in BERT_EXCHANGES:
+            specs.add(BERT_EXCHANGE_SPECS[self.type])
+        return all(character.spec_skill_ready(i) for i in specs)
 
     def excluded_by(self, touched):
         """Whether the other branch keeps this quest back (excludes);
@@ -1375,6 +1383,12 @@ def served(q, k, line):
         if note not in line:
             line += note
     line = per_day_start(line, q.per_day)
+    if q.type in BERT_EXCHANGES:
+        minimum = progression.SPEC_MIN_SKILL[BERT_EXCHANGE_SPECS[q.type]]
+        note = ('Сертификат можно обменять один раз на аккаунт: выберите одно из шести заданий. '
+                'Требуется навык «Стрельба» не ниже %d-го уровня.' % minimum)
+        if note not in line:
+            line += '<Br><Br><b>Примечание:</b> ' + note
     if q.account_daily_gold:
         note = 'Задание можно выполнить один раз в сутки на аккаунт.'
         line, replaced = re.subn(
