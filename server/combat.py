@@ -436,7 +436,32 @@ def roll_fractional(chance, rng=None):
 
 # --- what a dead player loses -----------------------------------------------
 
+# The gold mark in a type's internal name, where the client's own table says
+# what the price does not: the _G_ of the LVL clothing
+# ("helm_Set_M_LVL_2_G_mod00"), _gold/_Gold on the guns and medicines
+# ("pistols_1_lvl_1_gold", "Salus_MK_1_Gold"), _g on the belts
+# ("belt_pistols_g"), G_ on the Ninth of May guns.
+_GOLD_NAME = re.compile(r"(?:^|_)(?:G|g|gold|Gold|GOLD)(?:_|$)")
 _GOLD = {}
+_ORIG_NAMES = None
+
+
+def _positive(rec, key):
+    v = rec.get(key)
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
+
+
+def _price_written(type_id):
+    """Whether some table names this type's price -- the wiki's, a set's in
+    data/sets.json, one of the hand-made files, an admin's -- rather than the
+    designed frame guessing one (items.designed_info: 80 or 120 afro a tier,
+    for 28 000 types the wiki says nothing about)."""
+    for rec in (items.wiki().get(type_id), sets.item(type_id),
+                items.heal_manual().get(type_id), items.loot_manual().get(type_id),
+                items.coldarm_manual().get(type_id), items.ADMIN_OVERRIDES.get(type_id)):
+        if rec and (_positive(rec, "cost") or _positive(rec, "g_cost")):
+            return True
+    return False
 
 
 def gold_item(type_id):
@@ -454,7 +479,7 @@ def gold_item(type_id):
     the player as "(G)" (orig_texts.item_name), is a gold copy whatever a
     wiki column linked to it by its icon says. And where no table names a
     price at all the designed frame's afro figure is a guess, so the gold
-    mark of the internal name decides: a "_G_" piece of
+    mark of the internal name decides (_GOLD_NAME): a "_G_" piece of
     clothing is the gold copy of its [A] twin even though the frame prices
     both at 80 afro. A written afro price is believed over the name: the
     stun bolts "Ammo_stun_bolt_gold_10" are sold for afro in their article.
@@ -480,7 +505,20 @@ def gold_item(type_id):
 
 
 def _gold_item(type_id):
-    return items.gold_item_fields(type_id, items.params_of(type_id) or {})
+    global _ORIG_NAMES
+    if type_id in items.GOLD_INGOTS:
+        return False
+    si = items.params_of(type_id) or {}
+    if _positive(si, "g_cost") and not _positive(si, "cost"):
+        return True
+    if _ORIG_NAMES is None:
+        _ORIG_NAMES = orig_texts.item_names()
+    if "(G)" in (_ORIG_NAMES.get(type_id) or ""):
+        return True
+    if _price_written(type_id):
+        return False
+    entry = items.catalogue().get(type_id)
+    return bool(entry and _GOLD_NAME.search(entry[1]))
 
 
 def drops_on_death(type_id):

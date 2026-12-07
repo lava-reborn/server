@@ -292,11 +292,6 @@ def deliberate(t):
                                      6099, 6111, 6123, 6135, 6147, 6159, 6171])
     if t in RARE_REPAIR_TYPES:
         p.update(repair_cost=500000 if t == 1547 else 2500000, repair_factory_scale=1)
-    # Ordinary G repairs have the approved +25% overlay, including types
-    # with only a designed frame. Fixed rare-equipment tariffs stay separate.
-    if (root in items.BREAKABLE_ROOTS and p.get('max_break_abs')
-            and t not in RARE_REPAIR_TYPES and items.gold_item_fields(t, p)):
-        p['repair_mod'] = p.get('repair_mod', 1) * 1.25
     if t in (4881, 4882, 4883, 4884):
         p.update(quest=0, exchang=1, desc=items.DESC_ID_OFFSET + t,
                  weight={4881: 8000, 4882: 10000, 4883: 10000, 4884: 12000}[t])

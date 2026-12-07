@@ -25,7 +25,6 @@ REPAIR_VALUATION = FULL_REPAIR_COST * 10 // 3
 # Restoration of lost maximum durability retains its existing tariff.
 REPAIR_VALUATIONS = {1547: 150000 * 10 // 3}
 FULL_RESTORE_COST = FULL_REPAIR_COST * 2
-GOLD_REPAIR_MULTIPLIER = 1.25
 
 
 LEVEL_MULTIPLIERS = {
@@ -67,18 +66,6 @@ def ks12_reference(type_id, level):
     if root == items.FIRE_ARM and re.fullmatch(r'lamantin_shotgun_\d+(?:_.*)?', name):
         return KS12_AFRO_REFERENCES.get(level)
     return None
-
-
-def ordinary_multiplier(type_id, params):
-    """Raise ordinary G repairs only; nominal values and restore stay separate."""
-    import items
-    if (type_id in SCARCE_EQUIPMENT or not params.get('max_break_abs')
-            or items.root_of(type_id) not in items.BREAKABLE_ROOTS):
-        return 1
-    # Personal rewards retain the same repair tariff as their G reference.
-    if type_id in REWARD_GOLD_REFERENCES or items.gold_item_fields(type_id, params):
-        return GOLD_REPAIR_MULTIPLIER
-    return 1
 
 
 def multiplier(level):
