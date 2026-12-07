@@ -11,6 +11,69 @@ from testkit import run_cases
 
 
 class QuestWindow(unittest.TestCase):
+    def test_hand_in_refusals_use_quest_messages_and_keep_quest_and_queue(self):
+        reports, removed, events, shown, native = [], [], [], [], []
+        equipment = dict(removeEventListener=lambda *args: removed.append(args))
+        env = dict(lol=dict(core=dict(Master=dict(getInstance=lambda: dict(gamer=dict(equipment=equipment))),
+                                     quests=dict(QuestEvent=dict(UPDATE='update')),
+                                     SceneShifter=dict(newServiceMessage=lambda text, kind: reports.append(text))),
+                            gpui=dict(ServiceMessage=dict(QUEST_MESSAGE='quest'))))
+        spec = next(row for row in patches(w.Asm, w.UNDEF)['wraps']
+                    if row[0] == ('core','quests','QuestInspector') and row[1] == 'takeAck')
+        callback = Function(spec[3], spec[4].assemble(), env)
+        queue, active = Arr([dict(q_type=888)]), {17: dict(typeID=888)}
+        inspector = dict(currentQuests=active, callStack=queue, closedQuest=887,
+                         getRewardItem='reward-listener', showRewardMessage=lambda: shown.append(1),
+                         dispatchEvent=events.append, __qwHandInAckOrig=lambda obj: native.append(obj))
+        for code in (1, 2, 3, 4, 21, 27, 38, 44):
+            callback.invoke(inspector, [dict(param=dict(res=code), data=17)])
+            self.assertEqual('ежедневных' in reports[-1], code == 44)
+            self.assertNotIn('Аккаунт', reports[-1])
+            self.assertIs(inspector['currentQuests'], active)
+            self.assertIn(17, active)
+            self.assertIs(inspector['callStack'], queue)
+            self.assertEqual(events[-1], dict(type='update', handInFailed=True))
+        self.assertEqual(native, [])
+        self.assertEqual(len(removed), 8)
+        success = dict(param=dict(res=0), data=17)
+        callback.invoke(inspector, [success])
+        self.assertEqual(native, [success])
+        self.assertEqual(len(reports), 8)
+
+    def test_global_login_error_report_is_suppressed_only_for_pending_quest_hand_in(self):
+        native = []
+        handler = object()
+        inspector = dict(takeAck=handler)
+        head = dict(handler=inspector, handlerFunc=handler)
+        queue = Arr([head])
+        stacks = dict(cmdAck=dict(commandList=queue))
+        env = dict(lol=dict(server=dict(XMLCCallStack=dict(callList=stacks)),
+                            core=dict(quests=dict(QuestInspector=dict(sInstance=inspector)))))
+        spec = next(row for row in patches(w.Asm, w.UNDEF)['wraps']
+                    if row[0] == ('utils','ErrorReport'))
+        callback = Function(spec[3], spec[4].assemble(), env)
+        reporter = dict(event='cmdAck', __qwGlobalErrorOrig=native.append)
+        failed = dict(param=dict(res=4))
+        callback.invoke(reporter, [failed])
+        self.assertEqual(native, [])
+        self.assertEqual(list(queue), [head])
+        for change in (dict(handler=object()), dict(handlerFunc=object())):
+            queue[0] = dict(head, **change)
+            callback.invoke(reporter, [failed])
+        queue.clear()
+        callback.invoke(reporter, [failed])
+        self.assertEqual(native, [failed] * 3)
+
+    def test_failed_hand_in_restores_panel_listener_without_a_success_message(self):
+        self.panel.update(__qwAlive=True, takeQuestName='Письмо Президента Крюгера',
+                          questsUpdate='status-listener',
+                          __qwTakeAckOrig=lambda obj: self.events.append('false-success'))
+        self.panel['questInspector']['addEventListener'] = lambda *args: self.events.append(('add', args))
+        self.call('takeAck', dict(handInFailed=True))
+        self.assertNotIn('false-success', self.events)
+        self.assertEqual([e[0] if isinstance(e, tuple) else e for e in self.events], ['remove','add','list'])
+        self.assertIsNone(self.panel['takeQuestName'])
+
     def test_npc_refresh_enumerates_sparse_ids_without_reading_array_length(self):
         class SparsePlayers(dict):
             def get(self, key, default=None):
