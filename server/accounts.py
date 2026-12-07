@@ -2615,6 +2615,24 @@ class Store:
             " JOIN items i ON i.uniq = g.uniq WHERE i.char_id = ? ORDER BY g.uniq",
             (int(loot_owner),)).fetchall()]
 
+    def reserved_account_rewards(self, char_id, uniqs):
+        """Preview selective pickup; the actual claim still happens atomically."""
+        serials = sorted({int(u) for u in uniqs})
+        if not serials:
+            return set()
+        rows = self.db.execute(
+            'SELECT r.uniq,r.source,a.source AS claimed FROM account_loot_rewards r'
+            ' JOIN characters c ON c.id=? LEFT JOIN account_loot_claims a'
+            ' ON a.account_id=c.account_id AND a.source=r.source WHERE r.uniq IN ('
+            + ','.join('?' for _u in serials) + ') ORDER BY r.uniq',
+            (int(char_id), *serials)).fetchall()
+        reserved, sources = set(), set()
+        for row in rows:
+            if row['claimed'] is not None or row['source'] in sources:
+                reserved.add(row['uniq'])
+            sources.add(row['source'])
+        return reserved
+
     def pick_up(self, uniqs, char_id, slot):
         """Things off the ground into char_id's slot, in one transaction: each
         items row changes owner under its own serial -- the oid the client

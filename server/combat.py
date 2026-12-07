@@ -3099,6 +3099,10 @@ class Fighter:
                         and (rec := self.store.trophy(row['uniq']))
                         and rec['killer_id'] != self.sess.char_id
                         and rec['pickup_until'] > now}
+            # Only gold candidates need this indexed batch lookup. Ordinary
+            # bags keep their existing path; final pickup rechecks the quota.
+            reserved |= self.store.reserved_account_rewards(
+                self.sess.char_id, [r['uniq'] for r in rows if r['type_id'] in items.GOLD_INGOTS])
             if reserved:
                 # Legacy clients move the whole visible bag on a success ACK.
                 # Only a client advertising selective pickup can accept a subset.

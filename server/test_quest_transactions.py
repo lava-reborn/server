@@ -711,6 +711,7 @@ class DouglasRewards(unittest.TestCase):
             self.store.pick_up([second['uniq']], peer, inventory.BAG)
         self.assertEqual(self.store.item(second['uniq'])['char_id'], 0)
         ordinary = self.ground_ingot(marked=False)
+        self.assertEqual(self.store.reserved_account_rewards(peer, [ordinary['uniq']]), set())
         self.store.pick_up([ordinary['uniq']], peer, inventory.BAG)
         # Once claimed, it is ordinary loot: its later death/drop is not a new reward.
         self.store.db.execute('UPDATE items SET char_id=0 WHERE uniq=?', (first['uniq'],))
