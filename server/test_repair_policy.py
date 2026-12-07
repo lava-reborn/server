@@ -30,6 +30,7 @@ class RepairPolicy(unittest.TestCase):
             with self.subTest(type=t):
                 current=items.params_of(t);level=inventory.item_level(t)
                 fallback=dict(current);fallback.pop('repair_cost',None)
+                self.assertEqual(current.get('repair_mod', 1), 1.25)
                 self.assertEqual(current['repair_cost'],afro*repair_policy.multiplier(level))
                 expected=dict(fallback,repair_cost=afro*repair_policy.multiplier(level))
                 for brk in (0,current['max_break_abs']//2,current['max_break_abs']-1):
@@ -155,10 +156,11 @@ class RepairPolicy(unittest.TestCase):
             if 'repair_cost' not in g:
                 continue
             a = items.static_info(afro)[1]
-            self.assertEqual(g.get('repair_mod', 1), a.get('repair_mod', 1))
+            self.assertEqual(g.get('repair_mod', 1), a.get('repair_mod', 1) * 1.25)
             factor = repair_policy.multiplier(inventory.item_level(gold))
             self.assertEqual(g['repair_cost'], a['cost'] * factor)
-            expected = dict(a, repair_cost=a['cost'] * factor)
+            expected = dict(a, repair_cost=a['cost'] * factor,
+                            repair_mod=a.get('repair_mod', 1) * 1.25)
             for ceiling in (1000, 900):
                 for wear in (0, 1, 450, 899):
                     if wear >= ceiling:
@@ -173,6 +175,7 @@ class RepairPolicy(unittest.TestCase):
     def test_shop_restore_and_afro_unchanged(self):
         for afro in set(repair_policy.counterparts().values()):
             self.assertNotIn('repair_cost', items.static_info(afro)[1])
+        self.assertEqual(items.params_of(24989)['repair_mod'], 1)  # Ordinary A RPD.
         rem = items.static_info(26062)[1]
         self.assertEqual((rem['cost'], rem['g_cost']), (0, 1037))
         self.assertEqual(inventory.repair_window(rem, 750, 1500)[0][2], 0)
@@ -192,6 +195,7 @@ class RepairPolicy(unittest.TestCase):
         for gold in items.GOLD_POUCHES.values():
             p = items.static_info(gold)[1]
             self.assertEqual(p['repair_cost'], p['g_cost'] * 100)
+            self.assertEqual(p['repair_mod'], 1.25)
 
     def test_shop_and_alternate_modification_names_are_covered(self):
         import shop_bands
@@ -247,7 +251,7 @@ class RepairPolicy(unittest.TestCase):
             inv.repair(dict(obj=inventory.oid_of(row)), code)
             self.assertEqual([p['res'] for n, p in frames if n == 'cmdAck'], [0])
             self.assertEqual((before[0] - char.afro, before[1] - char.gold),
-                             (20718, 0) if code == inventory.UPD_REPAIR else (0, 41))
+                             (25898, 0) if code == inventory.UPD_REPAIR else (0, 52))
             updated = store.item(row['uniq'])
             self.assertEqual((updated['brk'], updated['max_break_cur']), (1350, 1350))
 
