@@ -788,6 +788,9 @@ class AccountEquipmentRewards(unittest.TestCase):
     def test_current_catalogue_is_covered_by_the_historical_migration(self):
         self.assertEqual({q.type for q in quests.QUESTS.values() if q.account_equipment_rewards},
                          {20, 32, 40, 269, 18441})
+        for kind in (20, 32, 40, 269, 18441):
+            self.assertIn('Снаряжение за это задание выдаётся один раз на аккаунт.',
+                          quests.get(kind).texts[quests.START])
 
     def test_first_reward_pays_equipment_and_other_prizes(self):
         qid = self.prepare()

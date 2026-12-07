@@ -1282,6 +1282,9 @@ CINEMA_FINISH_REPLACEMENT = (
     'Учти, что его хватит на 20 применений только против других игроков. '
     'Его нельзя отремонтировать или восстановить.')
 
+ACCOUNT_EQUIPMENT_NOTE = '<Br><Br>Снаряжение за это задание выдаётся один раз на аккаунт.'
+ACCOUNT_EQUIPMENT_QUESTS = frozenset((20, 32, 40, 269))
+
 
 # Live prison rewards differ from the archive only in these reviewed phrases.
 PRISON_REWARD_START_REPLACEMENTS = {
@@ -1378,6 +1381,11 @@ def build_quests(texts, rows):
         prison_reward = PRISON_REWARD_START_REPLACEMENTS.get(qtype) if 'start' in own else None
         if prison_reward:
             matched = dict(matched, start=row['start'].replace(prison_reward[1], prison_reward[0]))
+        equipment_note = qtype in ACCOUNT_EQUIPMENT_QUESTS and 'start' in own
+        if equipment_note:
+            if not row['start'].endswith(ACCOUNT_EQUIPMENT_NOTE):
+                raise SystemExit('quest %d: missing account equipment note' % qtype)
+            matched = dict(matched, start=row['start'][:-len(ACCOUNT_EQUIPMENT_NOTE)])
         ids = match_quest(index, matched)
         if ids is None and "start" in own and qtype in VERIFIED:
             # The matcher finds a row by its start, and a start of the row's
@@ -1409,6 +1417,10 @@ def build_quests(texts, rows):
         for key, i in zip(QUEST_KEYS, ids):
             original = texts[i] if i is not None else ""
             if key in reviewed:
+                continue
+            if equipment_note and key == 'start':
+                if row[key] != original + ACCOUNT_EQUIPMENT_NOTE:
+                    raise SystemExit('quest %d: unreviewed account reward start' % qtype)
                 continue
             if cinema_finish and key == 'finish':
                 if row[key] != original.replace(*CINEMA_FINISH_REPLACEMENT):

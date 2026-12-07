@@ -97,6 +97,7 @@ own_desc = {t: items.DESC_ID_OFFSET + setcraft.base_of(t) for t in crafted}
 # And the miner's clothes (items.MINER_WEAR: a rung's piece's numbers) and
 # what the admin's overrides set (items.ADMIN_OVERRIDES).
 unlinked = sorted(t for t in cat if t not in wiki and t not in manual and t not in sets.ITEMS
+                  and t not in residence_gear.PERSONAL_REWARDS
                   and t not in cold and t not in loot and t not in crafted
                   and not craft.derived(t) and t not in items.MINER_WEAR
                   and t not in items.ADMIN_OVERRIDES)
@@ -177,6 +178,10 @@ for t in linked:
     # wiki fields must still remain intact here.
     ours.update(release_changes.get(str(t), {}))
     ours.update(approved_release_overlay(t))
+    if t in residence_gear.COUNTERPARTS:
+        gold_price = items.params_of(residence_gear.COUNTERPARTS[t])['g_cost']
+        ours.update(cost=gold_price * progression.GOLD_TO_AFRO_RATE // progression.GOLD_OUNCE,
+                    g_cost=0)
     if root == items.FIRE_ARM and t not in items.ADMIN_OVERRIDES:
         ours['comp_array'] = with_shock(ours.get('comp_array', p['comp_array']))
     if t == 25803:
@@ -302,6 +307,12 @@ def deliberate(t):
         p.update(quest=0, exchang=1, desc=items.DESC_ID_OFFSET + t,
                  weight={4881: 8000, 4882: 10000, 4883: 10000, 4884: 12000}[t])
     p.update(items.equipment_level_fields(t, p))
+    gold = residence_gear.counterpart(t)
+    if gold is not None:
+        gp = items.params_of(gold)
+        p.update(cost=gp['g_cost'] * progression.GOLD_TO_AFRO_RATE // progression.GOLD_OUNCE,
+                 g_cost=0, premium=1, exchang=1,
+                 repair_cost=gp['repair_cost'], repair_mod=gp.get('repair_mod', 1))
     return cmd, p
 
 
@@ -393,6 +404,9 @@ for t in linked + sorted(manual) + pieces + sorted(set(cold) - set(linked)) + so
                     or p['repair_cost'] != (500000 if t == 1547 else 2500000)
                     or p.get('repair_factory_scale') != 1):
                 why.append("invalid scarce weapon repair valuation")
+        elif residence_gear.counterpart(t) is not None:
+            if p['repair_cost'] != items.params_of(residence_gear.counterpart(t))['repair_cost']:
+                why.append('invalid P repair valuation')
         elif (root not in (items.FIRE_ARM, items.COLD_ARM, items.WEAR)
               or not p.get("g_cost") or p["repair_cost"] <= 0):
             why.append("invalid repair-only valuation")

@@ -335,7 +335,7 @@ check("one merchant per non-ammunition item within a location",
 
 def ag(stall):
     """(ordinary, gold) of the weapons and set pieces on a stall."""
-    part = [x for x in stall if weapon_or_piece(x)]
+    part = [x for x in stall if weapon_or_piece(x) and not items.premium(x)]
     return (sum(1 for x in part if not gold_of(x)), sum(1 for x in part if gold_of(x)))
 
 
@@ -457,15 +457,19 @@ for (p, t), s in stalls.items():
             if i and cat[part[i - 1]][1] != twin and any(cat[y][1] == twin for y in part):
                 order.append((p, t, x))
     pieces = [x for x in part if x in PIECES]
-    for i in range(0, len(pieces), 5):
-        five = pieces[i:i + 5]
+    for i in range(0, len(pieces), 10):
+        # The live stall groups each slot A/P/G. This audit's frozen
+        # reference omits P, leaving alternating A/G pairs per slot.
+        group = pieces[i:i + 10]
+        five = group[::2]
         s5 = PIECES[five[0]]
         if [PIECES[y] is s5 for y in five] != [True] * 5 or \
                 five != [s5["members"][slot]["type"] for slot in SLOTS]:
             order.append((p, t, "set", five))
-        if s5["variant"] == "G" and (i < 5 or PIECES[pieces[i - 5]]["level"] != s5["level"]
-                                     or PIECES[pieces[i - 5]]["variant"] != "A"):
-            order.append((p, t, "G set before its A", five))
+        if (len(group) != 10 or [PIECES[y]['variant'] for y in group] != ['A', 'G'] * 5
+                or any(PIECES[y]['level'] != s5['level']
+                       or PIECES[y]['family'] != s5['family'] for y in group)):
+            order.append((p, t, "A/G slot pairing", group))
 check("the order: kind by kind as the seller lists them, by level within; an ordinary gun"
       " or knife right before its (G); a set whole, helm to boots, its A before its G", order, [])
 

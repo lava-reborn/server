@@ -24,6 +24,7 @@ logging.disable(logging.CRITICAL)
 import accounts  # noqa: E402
 import audit_weapon_upgrades  # noqa: E402
 import craft  # noqa: E402
+import residence_gear  # noqa: E402
 import barter  # noqa: E402
 import eden_shop  # noqa: E402
 import gold_trade  # noqa: E402
@@ -159,6 +160,8 @@ class UpgradeCatalogue(unittest.TestCase):
         for row in self.audit["uncovered_base_weapons"]:
             name = row["internal"]
             self.assertTrue(name.startswith(("lamantin_", "gift_"))
+                            or row['type'] in residence_gear.COUNTERPARTS
+                            or row['type'] in residence_gear.PERSONAL_REWARDS
                             or (name.startswith("knife_lvl") and name.endswith("_A"))
                             or row["type"] in (items.PROTOTYPE, 25423, 2943, 3552, 3941, *range(3728, 3734),
                                                *items.GOLD_VALENTINES, *items.PERSONAL_EMITTERS,
@@ -172,7 +175,10 @@ class UpgradeCatalogue(unittest.TestCase):
                 25851: {25852, 25853, 25854, 25855, *range(41596, 41604)},
                 26087: {26088, 26089, 26090, 26091, *range(38038, 38046)},
             }
-            self.assertEqual(modifications, native_only.get(row["type"], set()))
+            if row['type'] in residence_gear.COUNTERPARTS or row['type'] in residence_gear.PERSONAL_REWARDS:
+                self.assertTrue(all(items.out_of_game(t) for t in modifications), row)
+            else:
+                self.assertEqual(modifications, native_only.get(row["type"], set()))
             if row["type"] in undocumented_q:
                 # Native festival guns remain available, but a base article
                 # alone does not release their undocumented Mod placeholders.

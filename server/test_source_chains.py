@@ -154,7 +154,7 @@ class SourceChains(unittest.IsolatedAsyncioTestCase):
         # uses the original source scenes, not an invented extra carrier.
         self.source(48113626 if boundary_world.manifest() else 136,{800},{2187})
         self.enter_bar();self.finish(debt,807)
-        self.assertEqual(self.s.inv.bag_pieces().get(25423),1)
+        self.assertEqual(self.s.inv.bag_pieces().get(60055),1)
         start=self.take(18442,808)
         self.visit(36);self.finish(start,49)
         parcel=self.take(18443,49)

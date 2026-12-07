@@ -127,8 +127,10 @@ class SetExtensions(unittest.TestCase):
         with self.assertRaises(ValueError):
             sets.register(doc, variants=sets.VARIANTS + ("P",))
         self.assertEqual(sets._EXTRA_SET_OF, {})
+        invalid = self.document()
+        invalid['sets']['99000']['variant'] = 'unsupported'
         with self.assertRaises(ValueError):
-            sets.parse(self.document())
+            sets.parse(invalid)
 
 
 class Strings(unittest.TestCase):

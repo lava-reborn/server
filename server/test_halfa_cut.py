@@ -299,7 +299,8 @@ try:
                           93 in standing(104), 5104 in standing(35)), (True, True, True, True))
     # Each sells the town's band of the ladder where he stands, 4-8, both
     # versions (the owner's «по уровню городов», 2026-10-10, shop_bands.py).
-    town = ["Магриб", "Магриб (G)", "Налетчик", "Налетчик (G)", "Странник", "Странник (G)"]
+    town = ["Магриб", "Магриб (G)", "Магриб (P)", "Налетчик", "Налетчик (G)", "Налетчик (P)",
+            "Странник", "Странник (G)", "Странник (P)"]
     check("  ..whose stalls still sell the ladder's sets, now the town's band: Странник,"
           " Магриб and Налетчик, each with its (G)",
           {t: sorted({sets.SETS[sets.set_of(i)]["name"] for i in items.stock_for(t, place)

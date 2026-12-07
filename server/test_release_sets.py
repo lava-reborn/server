@@ -17,6 +17,7 @@ import combat
 import inventory
 import items
 import progression
+import residence_gear
 import sets
 import shop_bands
 from testkit import run_cases
@@ -41,17 +42,17 @@ class ReleaseSets(unittest.TestCase):
         self.assertFalse(pieces.intersection(marat))
         expected = {t for t, ware in shop_bands.wares().items()
                     if ware[0] == 'sets' and 16 <= ware[1] <= 17}
+        expected = set(residence_gear.market_stock(sorted(expected)))
         for trader, loc in ((1223, 126), (5161, 467)):
             stock = items.stock_for(trader, loc)
             self.assertEqual(set(stock), expected)
-            self.assertEqual(len(stock), 20)
+            self.assertEqual(len(stock), 30)
             self.assertLessEqual(len(stock), 64)
-            for start in range(0, len(stock), 10):
-                a, g = stock[start:start + 5], stock[start + 5:start + 10]
-                self.assertTrue(all(sets.variant_of(t) == 'A' for t in a))
-                self.assertTrue(all(sets.variant_of(t) == 'G' for t in g))
-                self.assertEqual(sets.SETS[sets.set_of(a[0])]['family'],
-                                 sets.SETS[sets.set_of(g[0])]['family'])
+            for start in range(0, len(stock), 3):
+                group = stock[start:start + 3]
+                self.assertEqual([sets.variant_of(t) for t in group], ['A', 'P', 'G'])
+                self.assertEqual(len({sets.slot_of(t) for t in group}), 1)
+                self.assertEqual(len({sets.SETS[sets.set_of(t)]['family'] for t in group}), 1)
 
     def test_stock_order_uses_family_even_when_gold_display_name_changes(self):
         before = shop_bands.goods(('sets',), 16, 20)

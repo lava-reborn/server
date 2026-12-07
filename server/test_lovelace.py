@@ -56,6 +56,7 @@ import items  # noqa: E402
 import names  # noqa: E402
 import orig_texts  # noqa: E402
 import own_items  # noqa: E402
+import residence_gear  # noqa: E402
 import sets  # noqa: E402
 import setcraft  # noqa: E402
 import shop_bands  # noqa: E402
@@ -388,10 +389,11 @@ print("Гали's stall")
 stall = items.stock_for(GALI, PORT)
 check("Гали at Портовый рынок Абри: Абри's band 8-12, Налетчик, Пустынник and Чёрный Ловелас,"
       " each A then G, helm to boots",
-      stall, members(11185) + members(11187) + members(DESERT_A) + members(DESERT_G)
-      + A_TYPES + G_TYPES)
-check("  ..the last ten: the five afro pieces for afro, then the five gold ones for gold",
-      [price(t) for t in stall[-10:]], [(p, 0) for p in A_PRICES] + [(0, p) for p in G_PRICES])
+      stall, residence_gear.market_stock(members(11185) + members(11187)
+      + members(DESERT_A) + members(DESERT_G) + A_TYPES + G_TYPES))
+check("  ..the last fifteen: each piece in A/P/G order and P at the shared conversion rate",
+      [price(t) for t in stall[-15:]],
+      [pair for a, g in zip(A_PRICES, G_PRICES) for pair in ((a, 0), (g * 500, 0), (0, g))])
 check("  ..the city's band says so on its own (shop_bands.wares): kind, level, slot, currency",
       [shop_bands.ware(t) for t in A_TYPES + G_TYPES],
       [("sets", 12, i, 0) for i in range(5)] + [("sets", 12, i, 1) for i in range(5)])
@@ -512,7 +514,7 @@ async def main():
     sess.pos = sess.room.npcs[npc].cell
     info = of(run(sess, "getInfo;lvl=0;id=%d;type=0;" % npc), "userInfo_Trader")
     window = list(info[0]["type_list"]) if info else []
-    check("  ..his window is his stall there, the thirty", (window == stall, len(window)), (True, 30))
+    check("  ..his window is his stall there, the forty-five", (window == stall, len(window)), (True, 45))
     si = {p["type"]: p for t in (A_TYPES[0], G_TYPES[0])
           for p in of(run(sess, "ss_get_si;type=%d;" % t), "ss_si_wear")}
     check("ss_get_si: the gold helmet's frame, a piece of the set 60000 for 10.50 ounces alone,"

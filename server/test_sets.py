@@ -289,7 +289,9 @@ ZUBERI_WORDS = {
 check("  ..and the pieces' names are all names.py adds for them: sets.item_names() under the item ids",
       {items.STRING_ID_OFFSET + t: n for t, n in sets.item_names().items()},
       {items.STRING_ID_OFFSET + t: n for t, (n, _w) in shown.items()} |
-      {items.STRING_ID_OFFSET + t: n for t, (n, _d) in ZUBERI_WORDS.items()})
+      {items.STRING_ID_OFFSET + t: n for t, (n, _d) in ZUBERI_WORDS.items()} |
+      {items.STRING_ID_OFFSET + t: names.text(items.STRING_ID_OFFSET + gold).replace('(G)', '(P)')
+       for t, gold in residence_gear.COUNTERPARTS.items() if items.root_of(t) == items.WEAR})
 check("  ..all five Zuberi Q names are exactly the native archived names in the preload",
       {t: names.text(items.STRING_ID_OFFSET + t) for t in ZUBERI_WORDS},
       {t: n for t, (n, _d) in ZUBERI_WORDS.items()})
@@ -304,7 +306,8 @@ def description_with_level(type_id, original):
 
 
 check("every piece has a description of its own in the file", sorted(descs),
-      sorted(ALL_TYPES + list(ZUBERI_WORDS)))
+      sorted(ALL_TYPES + list(ZUBERI_WORDS) +
+             [t for t in residence_gear.COUNTERPARTS if items.root_of(t) == items.WEAR]))
 check("  ..Zuberi's five file descriptions preserve their exact native lore",
       {t: descs[t] for t in ZUBERI_WORDS},
       {t: d for t, (_n, d) in ZUBERI_WORDS.items()})

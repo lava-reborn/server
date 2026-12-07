@@ -154,6 +154,16 @@ class ResidenceMarket(unittest.TestCase):
         self.assertEqual(gear.status_error(6511, Character(2)), gear.MODEL_UNAVAILABLE)
         self.assertTrue(items.out_of_game(6511))
 
+    def test_new_public_aliases_do_not_expand_the_frozen_training_catalogue(self):
+        from training import catalog
+        from training import items as copies
+        catalogue = catalog.item_catalogue()
+        self.assertFalse(set(range(60050, 60056)) & catalogue.keys())
+        self.assertIn(25423, catalogue)
+        # Registry validation must succeed with all old identities retained.
+        self.assertTrue(copies.registered_ids(
+            set(catalogue) - set(copies.prototype_rows()), items.catalogue()))
+
 
 if __name__ == '__main__':
     unittest.main()

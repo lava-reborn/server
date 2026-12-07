@@ -563,7 +563,7 @@ check("«Пулеметы и патроны» (1208) stands at Донгола's 
       " link had given Серхио; Серхио sells no gun",
       (1208 in AT[103], STALLS[(103, 1208)],
        [x for x in STALLS[(103, 1214)] if items.root_of(x) != items.HEAL]),
-      (True, [24989, 24990, 25006, 25007, 6098, 6110, 6122, 6146, 6170, 6158, 60016,
+      (True, [24989, 24991, 24990, 25006, 25008, 25007, 6098, 6110, 6122, 6146, 6170, 6158, 60016,
               6097, 6109, 6121, 6145, 6169, 6157, 60015], []))
 check("the four medics of Донгола and Абу-Хамед and the machine-gun trader by the original's rows"
       " (data/orig_names_manual.json: 62161, 62162, 62165, 62166, 50655)",
