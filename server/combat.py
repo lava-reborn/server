@@ -3159,6 +3159,10 @@ class Fighter:
                     self.ack(inventory.RES_OVERLOAD)
                     return
                 self.store.pick_up([row["uniq"] for row in rows], self.sess.char_id, inventory.BAG)
+        except accounts.AccountRewardClaimed:
+            self.ack(inventory.RES_REFUSED)
+            self.sess.answer('Награду Дугласа можно получить только один раз на аккаунт.')
+            return
         except accounts.TrophyReserved:
             self.ack(inventory.RES_REFUSED)
             return
@@ -4639,6 +4643,14 @@ class RoomCombat:
                     with storage.atomic(self.store.db):
                         row = self.store.create_item(LOOT_OWNER, type_id, root, **fields)
                         prison_armbands.bind(self.store, row, band_event)
+                elif self.room.loc.id == 34 and mob.type_id == 2103 and type_id in items.GOLD_INGOTS:
+                    # Bind only newly generated Douglas gold, never all ingots
+                    # in this room or ingots brought/dropped by a player.
+                    with storage.atomic(self.store.db):
+                        row = self.store.create_item(LOOT_OWNER, type_id, root, **fields)
+                        self.store.db.execute(
+                            'INSERT INTO account_loot_rewards (uniq,source) VALUES (?,?)',
+                            (row['uniq'], 2103))
                 else:
                     row = self.store.create_item(LOOT_OWNER, type_id, root, **fields)
                 rows.append(row)

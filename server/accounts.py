@@ -165,6 +165,15 @@ CREATE TABLE IF NOT EXISTS account_quest_claims (
     type       INTEGER NOT NULL,
     PRIMARY KEY (account_id, type)
 );
+CREATE TABLE IF NOT EXISTS account_loot_claims (
+    account_id INTEGER NOT NULL,
+    source INTEGER NOT NULL,
+    PRIMARY KEY (account_id, source)
+);
+CREATE TABLE IF NOT EXISTS account_loot_rewards (
+    uniq INTEGER PRIMARY KEY REFERENCES items(uniq) ON DELETE CASCADE,
+    source INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS mail (
     -- One row per letter, seen from two sides: the addressee's inbox and
     -- the sender's outbox are the same row under two deletion flags, so a
@@ -859,6 +868,10 @@ class _Stale(Exception):
         self.uniq = uniq
 
 
+class AccountRewardClaimed(ValueError):
+    """The account already received this source's lifetime loot reward."""
+
+
 class TrophyReserved(ValueError):
     """The finisher still has exclusive first pickup of a ground trophy."""
 
@@ -905,6 +918,7 @@ def migrate(db):
     run_once(db, "death-loot-finisher-marks-2026-12-06", preserve_finisher_marks)
     run_once(db, "death-loot-bag-marks-2026-12-06", preserve_bag_marks)
     run_once(db, "bert-certificate-account-once-2026-12-07", preserve_bert_exchanges)
+    run_once(db, "douglas-account-once-2026-12-07", preserve_douglas_rewards)
     run_once(db, "maghrib-festival-single-mauser-2026-12-05", preserve_maghrib_festival)
     run_once(db, "laborant-warehouse-cycle-2026-12-02", preserve_laborant_cycle)
     run_once(db, "heal-relink-2026-09-23", relink_heals)
@@ -1065,6 +1079,17 @@ def preserve_bag_marks(db):
                ' SELECT DISTINCT loc,COALESCE(gx,-1),COALESCE(gy,-1),cell,dropped_by'
                ' FROM ground WHERE dropped_by IS NOT NULL'
                ' ON CONFLICT (loc,gx,gy,cell,killer_id) DO NOTHING')
+
+
+def preserve_douglas_rewards(db):
+    """Known old exchanges exhaust both quotas; do not infer other ingot sources."""
+    for table, field, value in (('account_quest_claims', 'type', 10),
+                                ('account_loot_claims', 'source', 2103)):
+        db.execute(
+            'INSERT INTO ' + table + ' (account_id,' + field + ')'
+            ' SELECT DISTINCT c.account_id, ? FROM characters c'
+            ' JOIN char_quests_done d ON d.char_id=c.id WHERE d.type=10'
+            ' ON CONFLICT (account_id,' + field + ') DO NOTHING', (value,))
 
 
 def preserve_bert_exchanges(db):
@@ -1996,6 +2021,7 @@ class Store:
             # inherited by a newly registered account under that number.
             self.db.execute('DELETE FROM account_daily_quest_claims WHERE account_id = ?', (new_id,))
             self.db.execute('DELETE FROM account_quest_claims WHERE account_id = ?', (new_id,))
+            self.db.execute('DELETE FROM account_loot_claims WHERE account_id = ?', (new_id,))
             self.db.commit()
             return new_id, None
         except storage.IntegrityError:
@@ -2493,6 +2519,7 @@ class Store:
 
     def delete_item(self, uniq):
         self.db.execute("DELETE FROM items WHERE uniq = ?", (uniq,))
+        self.db.execute('DELETE FROM account_loot_rewards WHERE uniq=?', (uniq,))
         self.db.commit()
 
     def clear_ground(self, loot_owner, now=None):
@@ -2528,6 +2555,8 @@ class Store:
                             " AND COALESCE(g.gx,-1)=ground_bag_marks.gx"
                             " AND COALESCE(g.gy,-1)=ground_bag_marks.gy"
                             " AND g.cell=ground_bag_marks.cell)")
+            self.db.execute('DELETE FROM account_loot_rewards WHERE NOT EXISTS'
+                            ' (SELECT 1 FROM items WHERE items.uniq=account_loot_rewards.uniq)')
         return max(0, n or 0)
 
     # --- the ground (the ground table, combat.RoomCombat.loot) -------------------
@@ -2594,6 +2623,19 @@ class Store:
         if int(char_id) <= 0 or len(serials) != len(set(serials)):
             raise ValueError("invalid ground pickup")
         with storage.atomic(self.db):
+            # One indexed batch lookup, not one query per unmarked item.
+            rewards = self.db.execute(
+                'SELECT uniq,source FROM account_loot_rewards WHERE uniq IN ('
+                + ','.join('?' for _u in serials) + ') ORDER BY uniq', serials).fetchall() if serials else ()
+            for reward in rewards:
+                claimed = self.db.execute(
+                    'INSERT INTO account_loot_claims (account_id,source)'
+                    ' SELECT account_id,? FROM characters WHERE id=?'
+                    ' ON CONFLICT (account_id,source) DO NOTHING',
+                    (reward['source'], int(char_id))).rowcount
+                if claimed != 1:
+                    raise AccountRewardClaimed(reward['source'])
+            reward_serials = {row['uniq'] for row in rewards}
             now = time.time()
             for u in serials:
                 hit = self.db.execute(
@@ -2610,6 +2652,8 @@ class Store:
                 self.db.execute("UPDATE trophies SET pickup_until = 0 WHERE uniq = ?"
                                 " AND pickup_until <> 0", (u,))
                 self.db.execute("DELETE FROM ground WHERE uniq = ?", (u,))
+                if u in reward_serials:
+                    self.db.execute('DELETE FROM account_loot_rewards WHERE uniq=?', (u,))
 
     def sweep_ground(self, uniqs, loot_owner):
         """Things on the ground whose time has run out (combat.RoomCombat.
@@ -2625,6 +2669,7 @@ class Store:
                 self.db.execute("DELETE FROM items WHERE uniq = ? AND char_id = ?",
                                 (int(u), owner))
                 self.db.execute("DELETE FROM ground WHERE uniq = ?", (int(u),))
+                self.db.execute('DELETE FROM account_loot_rewards WHERE uniq=?', (int(u),))
 
     # --- bosses killed in their window (the boss_kills table) --------------------------
     def boss_killed(self, spot, slot):

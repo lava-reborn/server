@@ -672,6 +672,8 @@ class Quest:
             raise ValueError("quest %d: rew_also pieces must be positive" % self.type)
         self.repeatable = 1 if row.get("repeatable") else 0
         self.level = int(row.get("level", 0))
+        if self.type == 10:
+            self.repeatable = 0
         if self.type in BERT_EXCHANGES:
             self.repeatable = 0
             self.level = max(self.level, progression.SPEC_MIN_SKILL[
@@ -808,6 +810,12 @@ class Quest:
     @property
     def has_fee(self):
         return bool(self.cost_afro or self.cost_gold)
+
+    @property
+    def account_once_group(self):
+        if self.type in BERT_EXCHANGES:
+            return BERT_EXCHANGES
+        return (10,) if self.type == 10 else ()
 
     @property
     def account_daily_gold(self):

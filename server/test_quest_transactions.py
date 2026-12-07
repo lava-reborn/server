@@ -588,8 +588,123 @@ class BertExchanges(unittest.TestCase):
             self.assertFalse(self.store.claim_account_quest(self.cid, quests.BERT_EXCHANGES))
 
 
+class DouglasRewards(unittest.TestCase):
+    setUp = QuestTransactions.setUp
+    give = QuestTransactions.give
+    hand_in = QuestTransactions.hand_in
+
+    def prepare(self):
+        self.q = quests.get(10)
+        self.s.loc = NS(id=183, spawns=[])
+        contact(self.s, 5206)
+        for _ in range(2):
+            self.give(7620)
+        return self.store.take_quest(self.cid, 10,
+                                     self.q.bag_progress(self.s.inv.bag_pieces()), True)
+
+    def ground_ingot(self, marked=True):
+        fields = inventory.new_fields(7620)
+        row = self.store.create_item(0, 7620, fields.pop('root'), **fields)
+        if marked:
+            self.store.db.execute('INSERT INTO account_loot_rewards (uniq,source) VALUES (?,2103)',
+                                  (row['uniq'],))
+            self.store.db.commit()
+        return row
+
+    def peer(self):
+        aid = self.store.character(self.cid)['account_id']
+        cid, error = self.store.create_character(aid, 'DouglasPeer', 0, '1')
+        self.assertIsNone(error)
+        return cid
+
+    def test_exchange_pays_two_gold_once_and_keeps_stale_inputs(self):
+        qid = self.prepare()
+        before = self.s.char.gold
+        self.hand_in(qid)
+        self.assertEqual(self.s.char.gold - before, 200)
+        self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'], [0])
+        self.assertFalse(self.q.repeatable)
+        peer = self.peer()
+        self.assertTrue(self.store.account_quest_claimed(peer, (10,)))
+        self.assertFalse(self.s.quest_available(self.q))
+        stale = self.prepare()
+        inputs = self.s.inv.bag_pieces()
+        self.hand_in(stale)
+        self.assertEqual(self.s.inv.bag_pieces(), inputs)
+        self.assertEqual(self.s.char.gold - before, 200)
+        with storage.atomic(self.store.db):
+            self.assertFalse(self.store.claim_account_quest(peer, (10,)))
+
+    def test_failed_exchange_rolls_back_quota_and_ingots(self):
+        qid = self.prepare()
+        before = self.s.inv.bag_pieces(), self.store.money(self.cid)
+        with patch.object(self.store, 'finish_quest', side_effect=RuntimeError('history failure')):
+            self.hand_in(qid)
+        self.assertEqual((self.s.inv.bag_pieces(), self.store.money(self.cid)), before)
+        self.assertFalse(self.store.account_quest_claimed(self.cid, (10,)))
+        self.assertIsNotNone(self.store.quest(qid))
+
+    def test_douglas_pickup_is_once_per_account_but_other_ingots_still_work(self):
+        first = self.ground_ingot()
+        self.store.pick_up([first['uniq']], self.cid, inventory.BAG)
+        second = self.ground_ingot()
+        peer = self.peer()
+        with self.assertRaises(accounts.AccountRewardClaimed):
+            self.store.pick_up([second['uniq']], peer, inventory.BAG)
+        self.assertEqual(self.store.item(second['uniq'])['char_id'], 0)
+        ordinary = self.ground_ingot(marked=False)
+        self.store.pick_up([ordinary['uniq']], peer, inventory.BAG)
+        # Once claimed, it is ordinary loot: its later death/drop is not a new reward.
+        self.store.db.execute('UPDATE items SET char_id=0 WHERE uniq=?', (first['uniq'],))
+        self.store.db.commit()
+        self.store.pick_up([first['uniq']], self.cid, inventory.BAG)
+        aid, _ = self.store.register('douglas-other', 'test-only')
+        other, _ = self.store.create_character(aid, 'DouglasOther', 0, '1')
+        self.store.pick_up([second['uniq']], other, inventory.BAG)
+        self.assertEqual(self.store.item(second['uniq'])['char_id'], other)
+
+    def test_only_actual_douglas_drops_are_bound_to_the_source(self):
+        import combat
+        room = NS(loc=NS(id=34))
+        rc = NS(store=self.store, room=room)
+        mob = NS(type_id=2103, stats=NS(role='boss'), quest_wants=set())
+        with patch.object(combat.mobs, 'loot_for', return_value=[(7620, 1)]), \
+                patch.object(combat.transmutation, 'guard_loot', return_value=[]), \
+                patch.object(combat.events, 'loot', return_value=[]), \
+                patch.object(combat.production, 'yield_of', return_value=[]), \
+                patch.object(combat.bosses, 'keeps_hours', return_value=True):
+            bound = combat.RoomCombat.drop_loot(rc, mob)
+            mob.type_id = 269
+            normal = combat.RoomCombat.drop_loot(rc, mob)
+        self.assertEqual(len(bound), 1)
+        self.assertEqual(len(normal), 1)
+        marked = self.store.db.execute('SELECT uniq,source FROM account_loot_rewards').fetchall()
+        self.assertEqual([(r['uniq'], r['source']) for r in marked], [(bound[0]['uniq'], 2103)])
+
+    def test_failed_pickup_rolls_back_quota_and_ownership(self):
+        row = self.ground_ingot()
+        with self.assertRaises(RuntimeError):
+            with storage.atomic(self.store.db):
+                self.store.pick_up([row['uniq']], self.cid, inventory.BAG)
+                raise RuntimeError('ground transaction failed')
+        self.assertEqual(self.store.item(row['uniq'])['char_id'], 0)
+        self.store.pick_up([row['uniq']], self.cid, inventory.BAG)
+        self.assertEqual(self.store.item(row['uniq'])['char_id'], self.cid)
+
+    def test_old_exchange_preserves_both_quotas_after_history_removal(self):
+        self.store.finish_quest(0, self.cid, 10)
+        accounts.preserve_douglas_rewards(self.store.db)
+        self.store.db.execute('DELETE FROM char_quests_done WHERE char_id=?', (self.cid,))
+        self.store.db.commit()
+        peer = self.peer()
+        self.assertTrue(self.store.account_quest_claimed(peer, (10,)))
+        row = self.ground_ingot()
+        with self.assertRaises(accounts.AccountRewardClaimed):
+            self.store.pick_up([row['uniq']], peer, inventory.BAG)
+
+
 if __name__ == "__main__":
     try:
-        run_cases(QuestTransactions, AccountDailyGold, BertExchanges)
+        run_cases(QuestTransactions, AccountDailyGold, BertExchanges, DouglasRewards)
     finally:
         server.STORE.close()
