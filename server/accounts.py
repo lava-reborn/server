@@ -323,8 +323,8 @@ CREATE TABLE IF NOT EXISTS trophies (
     kills         INTEGER NOT NULL DEFAULT 1,
     owner         INTEGER NOT NULL DEFAULT 0,   -- whose collection; 0 while a thing,
                                                 -- and 0 again once deleted from it
-    registered_at INTEGER,                      -- NULL while it is a thing
-    paid_at       INTEGER                       -- last registration that paid rep
+    registered_at INTEGER,                      -- NULL while a thing or a surrender receipt
+    paid_at       INTEGER                       -- last registration/surrender that paid rep
     -- and the columns it gained since: TROPHY_COLUMNS
 );
 CREATE INDEX IF NOT EXISTS trophies_by_owner ON trophies (owner);
@@ -3549,9 +3549,27 @@ class Store:
             (int(owner), int(type_id), int(victim_id))).fetchone()
         return dict(row) if row else None
 
+    def surrender_trophy(self, row, rec, char_id, paid_at):
+        """Consume an exchange input, retaining only an unregistered receipt.
+
+        The caller holds the quest transaction/character lock; item, receipt,
+        money, reputation and quest history therefore commit or roll back together.
+        """
+        if not getattr(self.db, '_atomic_depth', 0):
+            raise RuntimeError('trophy surrender needs a quest transaction')
+        gone = self.db.execute(
+            'DELETE FROM items WHERE uniq=? AND char_id=? AND slot=? AND type_id=? AND root=?',
+            (row['uniq'], char_id, row['slot'], row['type_id'], row['root'])).rowcount
+        hit = self.db.execute(
+            'UPDATE trophies SET paid_at=?, pickup_until=0 WHERE uniq=? AND type_id=?'
+            ' AND killer_id=? AND victim_id=? AND registered_at IS NULL AND paid_at IS NULL AND owner=0',
+            (paid_at, row['uniq'], row['type_id'], rec['killer_id'], rec['victim_id'])).rowcount
+        if gone != 1 or hit != 1:
+            raise ValueError('trophy changed before surrender')
+
     def trophy_paid_since(self, killer_id, victim_id, since):
         """Whether a registration after `since` (epoch seconds) already paid
-        this killer the fighter's skill for this victim -- an entry deleted
+        this killer the fighter's skill for this victim -- a surrendered trophy or an entry deleted
         from the collection since included (delete_trophy keeps its row)."""
         return self.db.execute(
             "SELECT 1 AS hit FROM trophies WHERE killer_id = ? AND victim_id = ?"

@@ -5018,9 +5018,13 @@ class Session:
         # given back first (craft.py).
         worn = setcraft.wear(quest, self.inv)
         worn_gun = craft.before_take(quest, self.inv)
-        for obj, num in taken:
-            if self.inv.take_pieces(obj, num) != num:
-                raise ValueError("quest input changed during hand-in")
+        if quest.type in trophies.SURRENDERS:
+            if not trophies.surrender(self, STORE, quest):
+                return
+        else:
+            for obj, num in taken:
+                if self.inv.take_pieces(obj, num) != num:
+                    raise ValueError("quest input changed during hand-in")
         for obj, num in quest.returns():
             self.inv.reclaim_pieces(obj, num)
         craft.hand_in(self, quest)

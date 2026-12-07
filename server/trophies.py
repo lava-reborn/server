@@ -162,6 +162,47 @@ FIRST_PICKUP = 15 * 60
 # levels at the kill is no longer paid here.
 TROPHY_REP = 1
 
+# Owner's cash exchanges, distinct from paid collection registration.
+BUTCHERS = frozenset({939, 940, 941, 942, 943, 1132})
+SURRENDERS = {18482: (EAR, 2500), 18483: (FINGER, 3000),
+              18484: (SCALP, 5000), 18485: (SKULL, 5000), 18486: (HAND, 3500)}
+
+
+def surrender(sess, store, quest):
+    """Consume one genuine trophy in the enclosing locked quest transaction.
+
+    Keep its words only as a reward receipt: registered_at stays NULL and
+    owner stays zero, so neither the collection nor the public show sees it.
+    paid_at shares the registration cooldown without crediting a foreign kill.
+    """
+    type_id, _price = SURRENDERS[quest.type]
+    for row in store.items_of(sess.char_id, type_id=type_id, slots=(inventory.BAG,)):
+        if row['uniq'] in sess.inv.locked or row['root'] != items.TROPHY:
+            continue
+        rec = store.trophy(row['uniq'])
+        if (rec is not None and rec['type_id'] == type_id
+                and rec['registered_at'] is None and rec['paid_at'] is None):
+            break
+    else:
+        sess.send('cmdAck', res=inventory.RES_UNWORDED)
+        sess.answer('Для сдачи нужен трофей в рюкзаке с записью о настоящем убийце и жертве.')
+        return False
+    now = int(time.time())
+    own = rec['killer_id'] == sess.char_id
+    paid = own and not store.trophy_paid_since(rec['killer_id'], rec['victim_id'], now - PAY_REPEAT)
+    store.surrender_trophy(row, rec, sess.char_id, now if paid else None)
+    ch = sess.character()
+    before = ch.rep
+    if paid:
+        ch.set_rep(min(progression.REP_CAP, before + TROPHY_REP))
+    sess.inv.forget_reload(row['uniq'])
+    sess.inv.push_status(row, 0)
+    reason = ('Трофей добыт другим персонажем: навык бойца не увеличен.' if not own else
+              'За эту жертву навык бойца уже начислялся в течение часа.' if not paid else
+              'Навык бойца уже на пределе.' if ch.rep == before else 'Навык бойца увеличен на 1.')
+    sess.answer('Трофей сдан живодёрам и не зарегистрирован в коллекции. ' + reason)
+    return True
+
 # The show («демонстрируемые трофеи»), all DESIGNED -- the original's numbers
 # did not survive (see the top). The owner's to change:
 # places every character has without buying any (three is what the
@@ -413,6 +454,11 @@ class Collection:
 
     # --- the registration: ss_upd;s_status=6 in a trade session -------------
     def register(self, p):
+        # Share the character lock and rollback/recovery rules with cash
+        # surrender, so the two paths cannot pay the same pair concurrently.
+        return self.sess.quest_write(self._register, p)
+
+    def _register(self, p):
         """Trade.regTrophy -> exactly one cmdAck; on 0 the trophy leaves the
         bag (ss_obj_status 0) and the purse and the skill arrive whole
         (userInfo_Player), the client announcing a rise by itself."""
