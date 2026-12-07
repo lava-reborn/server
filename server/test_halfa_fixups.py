@@ -242,10 +242,12 @@ check("  ..LoteryKey by its own name and article: «Лотерейный бил�
 TABLE = quests.load(quests.PATH)
 check("the black market's placeholders 1-3, 5, 6 are out of the table; 4 stays",
       ([t for t in (1, 2, 3, 5, 6) if t in TABLE], 4 in TABLE), ([], True))
-check("«Золотоискатель» (9) pays 0.8 G once per character",
-      (TABLE[9].rew_gold, TABLE[9].repeatable, TABLE[9].per_day), (80, 0, 0))
-check("«Обмен слитка» (10) stays: two ounces for the boss's two ingots of one",
-      (TABLE[10].rew_gold, TABLE[10].wants()), (200, [(7620, 2)]))
+check("«Золотоискатель» (9) pays 0.8 G once per account",
+      (TABLE[9].rew_gold, TABLE[9].repeatable, TABLE[9].per_day, TABLE[9].account_once_group),
+      (80, 0, 0, (9,)))
+check("«Обмен слитка» (10): one ounce for one ingot, once per account",
+      (TABLE[10].rew_gold, TABLE[10].wants(), TABLE[10].account_once_group),
+      (100, [(7620, 1)], (10,)))
 GOLD_ROWS = {t: q for t, q in TABLE.items() if q.rew_gold > 0}
 INGOTS = set(items.GOLD_INGOTS)
 check("every row that pays gold asks for something or for kills (Фрэнк's raid, 221)"

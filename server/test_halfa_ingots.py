@@ -434,11 +434,11 @@ for q in taking:
     paid = q.rew_gold + sum(worth.get(o, 0) * n for o, n in zip(q.rew_obj, q.num_rew_obj)) \
         + q.rew_afro * OUNCE // RATE
     gains[q.type] = paid - cost
-check("every quest that takes ingots: Мортимер's seven and Джеррах's",
-      sorted(gains), [10, 301, 302, 303, 304, 305, 306, 307])
+check("every quest that takes ingots: Мортимер's seven and Джеррах's first/repeat exchanges",
+      sorted(gains), [10, 301, 302, 303, 304, 305, 306, 307, 18410])
 check("  ..pays no more than the stall asks for them: cashing 0.05 less, change and"
       " Джеррах's even",
-      gains, {10: 0, 301: -5, 302: -5, 303: -5, 304: 0, 305: 0, 306: 0, 307: 0})
+      gains, {10: 0, 301: -5, 302: -5, 303: -5, 304: 0, 305: 0, 306: 0, 307: 0, 18410: -5})
 check("  ..cashing pays the ounces less 0.05 on the account",
       [quests.get(CASH[t]).rew_gold for t in INGOTS], [95, 495, 995])
 check("a trader pays for an ingot less afro than c_ga gives for its ounces",

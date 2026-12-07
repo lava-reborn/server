@@ -54,7 +54,8 @@ Written against the code before the change it fails from the first table on
     LAVA_RES=.../lava/res python3 server/test_boss_ingot.py
 
 Current owner hotfix (2026-10-26): the boss drops one 1 G ingot.
-The existing two-ingot exchange still pays 2 G and needs two kills.
+Since 2026-12-07 one ingot is exchanged for 1 G, once per account;
+repeat cashing is a separate 0.95 G service; Douglas loot remains repeatable.
 """
 import asyncio
 import json
@@ -98,10 +99,11 @@ BOSS = 2103                                      # m05_nc_Leader_lvl5
 CAMP, WEST = 34, 183                             # Лагерь бандитов, Западный поселок
 CAMP_CELL, WEST_CELL = (6272, 1840), (6262, 1825)
 JERRAKH = 5206
+NOT_AVAILABLE = 4                     # server.RES_NOT_AVAILABLE
 QUEST = 10
 ADMIN_GUN, ROUNDS = 1534, 6092
 OUNCE = 100                         # gold travels in hundredths (progression.GOLD_OUNCE)
-QUEST_INGOTS = 2                        # Exchange still requires two ingots.
+QUEST_INGOTS = 1                        # One Douglas ingot, once per account.
 DROP_PER_KILL = 1                   # Temporary hotfix: one ingot per boss kill.
 REWARD = QUEST_INGOTS * OUNCE
 # afro: the article's 1 G at the one rate, and what a trader pays for it
@@ -322,10 +324,10 @@ if q:
     # stays the first he gives, q_idx 0.
     check("Джеррах gives it and takes it back, and nobody else; it is the first he gives",
           (q.give, q.take, quests.given_by(JERRAKH)[0]), ([JERRAKH], [JERRAKH], QUEST))
-    check("two ingots of one ounce, the boss's whole drop; exactly 2 ounces of gold, "
-          "again and again, from level three",
+    check("one ingot of one ounce, the boss's whole drop; exactly 1 ounce of gold, "
+          "once per account, from level three",
           (q.kind, q.objs, q.rew_gold, q.rew_afro, q.rew_obj, q.repeatable, q.level, q.rew_loc),
-          (quests.BRING_L_OBJ, [(INGOT, QUEST_INGOTS, [BOSS])], REWARD, 0, [], 1, 3, 0))
+          (quests.BRING_L_OBJ, [(INGOT, QUEST_INGOTS, [BOSS])], REWARD, 0, [], 0, 3, 0))
     check("its marks on the map: the camp to go to, Джеррах to hand it in to",
           (q.loc, q.finish_loc), (world.pack(*CAMP_CELL), world.pack(*WEST_CELL)))
     check("four texts of its own, every id in the launcher's table",
@@ -574,18 +576,18 @@ try:
           [(QUEST, 1, quests.STRING_BASE + quests.STRINGS_PER_QUEST * QUEST + quests.NAME)])
     c.send("q_si;q_type=%d;" % QUEST)
     si_frames = named(c.frames(), "q_si_bring_l_obj")
-    check("it asks for two ingots of one ounce off the boss and pays 2 ounces of gold, "
-          "again and again",
+    check("it asks for one ingot off the boss and pays 1 ounce of gold, "
+          "once per account",
           [(p["obj_1"], p["obj_num_1"], p["mobs_1"], p["obj_2"], p["rew_gold"], p["rew_afro"],
             p["rew_obj"], p["repeatable"], p["rew_loc"]) for p in si_frames],
-          [(INGOT, QUEST_INGOTS, [BOSS], 0, REWARD, 0, [], 1, 0)])
-    check("  ..which the client shows as 2 унции (rew_gold / 100)",
-          [p["rew_gold"] / 100.0 for p in si_frames], [2.0])
+          [(INGOT, QUEST_INGOTS, [BOSS], 0, REWARD, 0, [], 0, 0)])
+    check("  ..which the client shows as 1 унция (rew_gold / 100)",
+          [p["rew_gold"] / 100.0 for p in si_frames], [1.0])
 
     testkit.contact_npc(c, jid)
     c.send("q_st;mob=%d;q_idx=0;" % jid)
     got = c.frames(0.8)
-    check("taking it: the ack, then the quest in the journal at nought of two",
+    check("taking it: the ack, then the quest in the journal at nought of one",
           ([(n, p.get("res")) for n, p in got if n in ("cmdAck", "lcall")], counts(got)),
           ([("cmdAck", 0)], [([0], 0)]))
     Q = named(got, "q_di_bring_l_obj")[0]["q_id"] if named(got, "q_di_bring_l_obj") else 0
@@ -682,16 +684,12 @@ try:
         check("in it: one ingot of an ounce", stacks, [(INGOT, DROP_PER_KILL)])
         c.send("ss_upd;s_status=3;obj=x0;param=1;")
         got = c.frames(0.8)
-        check("taken whole: the ack first, and the journal counts one of two, incomplete",
+        check("taken whole: the ack first, and the journal counts one of one, complete",
               ([p["res"] for p in named(got, "cmdAck")][:1], counts(got)),
-              ([0], [([DROP_PER_KILL], 0)]))
+              ([0], [([DROP_PER_KILL], 1)]))
         c.send("ss_upd;s_status=0;obj=x0;param=1;")
         c.frames(0.3)
     check("the boss ingot is in the bag", bag_of(CHAR, INGOT), DROP_PER_KILL)
-    # The exchange still needs two kills worth of gold; supply a prior kill.
-    supplied, _oid = give(c, INGOT, QUEST_INGOTS - DROP_PER_KILL)
-    check("a prior kill completes the unchanged two-ingot exchange",
-          counts(supplied), [([QUEST_INGOTS], 1)])
     probe = accounts.Store(DB)
     input_rows = sum(1 for r in probe.items_of(CHAR)
                      if r["type_id"] == INGOT and r["slot"] == inventory.BAG)
@@ -716,13 +714,11 @@ try:
     jid = npc(arrival, JERRAKH).get("id", 0)
     got = hand_in(c, jid, Q)
     gone = [p for p in named(got, "ss_obj_status") if p["status"] == 0]
-    # A repeatable quest: the day's count follows the purse, before the ack
-    # (server.DAILY_MAX counts repeatable hand-ins, and the journal reads it).
-    check("handed in: the stack of two leaves the bag, the purse follows, the day's"
-          " count, then the ack",
+    # A one-off account reward does not consume the daily repeatable quota.
+    check("handed in: the stack leaves the bag, then the purse and ack",
           (answer(got), len(gone), [p["res"] for p in named(got, "cmdAck")]),
-          (["ss_obj_status"] * input_rows + ["userInfo_Player", "q_sys", "cmdAck"], input_rows, [0]))
-    check("  ..paid in full: 2 ounces of gold, as the client shows it (floor(gold / 100))",
+          (["ss_obj_status"] * input_rows + ["userInfo_Player", "cmdAck"], input_rows, [0]))
+    check("  ..paid in full: 1 ounce of gold, as the client shows it (floor(gold / 100))",
           [(p["gold"] - GOLD0, p["gold"] // OUNCE - GOLD0 // OUNCE, p["afro"])
            for p in named(got, "userInfo_Player")], [(REWARD, QUEST_INGOTS, AFRO0)])
     check("  ..and so in the database, the ingots gone",
@@ -730,38 +726,19 @@ try:
     c.send("q_list;")
     check("the quest is out of the log", named(c.frames(), "q_list"), [{"q_id": [], "q_types": []}])
 
-    # --- again ---------------------------------------------------------------------
+    # --- account quota survives returning to the giver -----------------------------
     c.send("q_status;q_type=%d;" % QUEST)
-    check("it is on offer again", [p["status"] for p in named(c.frames(), "q_status")], [1])
+    check("the one-off reward is no longer offered",
+          [p["status"] for p in named(c.frames(), "q_status")], [0])
     testkit.contact_npc(c, jid)
     c.send("q_st;mob=%d;q_idx=0;" % jid)
     got = c.frames(0.8)
-    check("taken again, at nought", ([p["res"] for p in named(got, "cmdAck")], counts(got)),
-          ([0], [([0], 0)]))
-    Q2 = named(got, "q_di_bring_l_obj")[0]["q_id"] if named(got, "q_di_bring_l_obj") else 0
-    got, _oid = give(c, INGOT, 1)
-    check("one more ingot (from another hand, say): one of two, not yet complete",
-          counts(got), [([1], 0)])
-    got = hand_in(c, jid, Q2)
-    check("  ..handed in so: refused, nothing paid",
+    check("another take is refused without another payment",
           ([p["res"] for p in named(got, "cmdAck")], money(CHAR)),
-          ([NOT_READY], (AFRO0, GOLD0 + REWARD)))
-    got, _oid = give(c, INGOT, 1)
-    check("and a second: two of two, complete", counts(got), [([QUEST_INGOTS], 1)])
-    got = hand_in(c, jid, Q2)
-    # The two given one by one may lie as one stack or two: whichever, each
-    # leaves the bag before the purse moves.
-    check("handed in again: the ingots leave the bag, a second 2 ounces, then the ack",
-          (sorted(set(answer(got)[:-3])), [p["status"] for p in named(got, "ss_obj_status")][:1],
-           answer(got)[-3:], [p["gold"] - GOLD0 for p in named(got, "userInfo_Player")],
-           [p["res"] for p in named(got, "cmdAck")]),
-          (["ss_obj_status"], [0], ["userInfo_Player", "q_sys", "cmdAck"], [2 * REWARD], [0]))
-    check("  ..4 ounces in all, no ingot left", (bag_of(CHAR, INGOT), money(CHAR)),
-          (0, (AFRO0, GOLD0 + 2 * REWARD)))
-
+          ([NOT_AVAILABLE], (AFRO0, GOLD0 + REWARD)))
     arrival, pos = goto(c, WEST)
-    check("two hand-ins counted against the day, like any quest's",
-          [p["daily_available"] for p in named(arrival, "q_sys")], [DAILY_MAX - 2])
+    check("the one-off does not reduce the daily repeatable quota",
+          [p["daily_available"] for p in named(arrival, "q_sys")], [DAILY_MAX])
     jid = npc(arrival, JERRAKH).get("id", 0)
 
     # --- or sold at his stall ---------------------------------------------------------
@@ -777,7 +754,7 @@ try:
     c.send("ss_upd;obj=x0;s_status=0;")
     c.frames(0.3)
     check("  ..and in the database", (bag_of(CHAR, INGOT), money(CHAR)),
-          (0, (AFRO0 + SOLD, GOLD0 + 2 * REWARD)))
+          (0, (AFRO0 + SOLD, GOLD0 + REWARD)))
     c.send("logout;")
     c.frames(0.5)
 except Exception:
@@ -797,8 +774,8 @@ finally:
 try:
     probe = accounts.Store(DB)
     if CHAR is not None:
-        check("the history holds the two hand-ins, the log nothing",
-              (probe.quests_done_since(CHAR, 0), len(probe.quests(CHAR))), (2, 0))
+        check("the history holds one hand-in, the log nothing",
+              (probe.quests_done_since(CHAR, 0), len(probe.quests(CHAR))), (1, 0))
     probe.close()
 except Exception:
     import traceback

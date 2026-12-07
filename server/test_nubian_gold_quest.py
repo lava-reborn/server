@@ -1,4 +1,4 @@
-"""The Nubian gold quest pays 0.8 G once per character, including old history.
+"""The Nubian gold quest pays 0.8 G once per account, including old history.
 
 Runs real transactional handlers against isolated SQLite stores. No sockets,
 test-client accounts or production data are used.
@@ -79,7 +79,7 @@ class NubianGoldQuest(unittest.TestCase):
         row = next(r for r in rows if r["type"] == 9)
         old_texts = {9: {"start": "Плати раз в сутки", "finish": "Держи унцию золота"}}
         served = quests.player_texts(row, originals=old_texts)
-        self.assertIn("один раз на персонажа", served["start"])
+        self.assertIn("один раз на аккаунт", served["start"])
         self.assertIn("0,8 G", served["start"])
         self.assertIn("0,8 унции", served["finish"])
         self.assertNotIn("сутки", served["start"])
@@ -151,15 +151,16 @@ class NubianGoldQuest(unittest.TestCase):
             self.assertFalse(fresh.quest_available(self.q))
             self.assertFalse(fresh.quest_available(self.q, fresh.quest_status_state(9)))
 
-    def test_other_character_of_same_account_keeps_an_independent_attempt(self):
+    def test_other_character_of_same_account_cannot_repeat_the_reward(self):
         self.old_completion()
         self.cid, _ = self.store.create_character(self.aid, "secondminer", 0, "1")
         self.s = self.make_session(self.cid)
-        self.assertTrue(self.s.quest_available(self.q))
+        self.assertFalse(self.s.quest_available(self.q))
         self.give_sand()
         before = self.store.money(self.cid)
-        self.assertEqual(self.hand_in(self.active()), [0])
-        self.assertEqual(self.store.money(self.cid), (before[0], before[1] + 80))
+        self.assertEqual(self.hand_in(self.active()), [server.RES_NOT_AVAILABLE])
+        self.assertEqual(self.store.money(self.cid), before)
+        self.assertEqual(self.s.inv.bag_pieces().get(2258), 10)
 
     def test_reward_failure_rolls_back_sand_history_and_money_then_retry_pays_once(self):
         self.give_sand()

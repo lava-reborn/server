@@ -696,7 +696,11 @@ try:
     check("the black market as the client is shown it: Тиль, Ваккас and Хамис, and no"
           " wh_modif_armor_g (639), out of the game by the owner's word of 2026-10-10",
           (TIL in here, WAKKAS in here, KHAMIS in here, ARMOR_G in here), (True, True, True, False))
-    check("Мастер Тиль offers «Охотник» now", status(c, HUNTER), 1)
+    check("the course pays no skill or specialisation experience", learned(CID), SKILLS_BEFORE)
+    check("Мастер Тиль refuses «Охотник» below Shooting 4", status(c, HUNTER), 0)
+    c.send("userMsg;entry=@/skill 1 4@;group=0;")
+    check("Мастер Тиль offers «Охотник» at Shooting 4", status(c, HUNTER), 1)
+    SKILLS_FOR_EXCHANGE = learned(CID)
     got, q = take(c, here, TIL, HUNTER)
     check("«Охотник» taken at Тиль: the certificate in the bag, complete",
           (acks(got), first(got, "q_di_bring_l_obj").get("complete")), ([0], 1))
@@ -705,9 +709,8 @@ try:
     check("  ..handed in: the certificate out, one part of the self-teacher and the coin in",
           (acks(got), have[CERT], sum(have[p] for p in PARTS), have[COIN]), ([0], 0, 1, 1))
     logout(c)
-    check("the whole course and «Охотник» after it: the skills and specialisations as they"
-          " were before the Tir (objects pay no experience, the lessons none of their own)",
-          learned(CID), SKILLS_BEFORE)
+    check("«Охотник» pays items without skill or specialisation experience",
+          learned(CID), SKILLS_FOR_EXCHANGE)
 
     # --- the healer at the station ----------------------------------------------------------
     c, _got, _call, _arr = login()
