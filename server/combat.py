@@ -4325,8 +4325,10 @@ class RoomCombat:
                 with storage.atomic(self.store.db):
                     eligible = (manager is None or manager.checkpoint(self, mob))
                     eligible = eligible and transmutation.checkpoint(self, mob)
-                    if warehouse is not None:
-                        eligible = eligible and not holdings.warehouse_loot_paid(self, mob)
+                    if warehouse is not None and eligible:
+                        warehouse_state = holdings.warehouse_loot_state(self, mob)
+                        eligible = not (warehouse_state is not None
+                                        and warehouse_state.get('loot', {}).get('paid'))
                     if eligible:
                         import event_access
                         event_access.protect_rewards(self, mob, LOOT_LIFETIME + CORPSE_DELAY)
@@ -4335,7 +4337,7 @@ class RoomCombat:
                     if loot:
                         self.store.lay_down(until, self.place, mob.cell)
                     if warehouse is not None and eligible:
-                        holdings.checkpoint_warehouse_loot(self, mob)
+                        holdings.checkpoint_warehouse_loot(self, mob, warehouse_state)
             except storage.CommitError:
                 durable = (manager is not None and manager.is_actor(mob)
                            or transmutation.is_guard(self.room, mob) or warehouse is not None)

@@ -921,19 +921,17 @@ def prepare_warehouse_loot(rc, mob):
     return mob._warehouse_loot
 
 
-def warehouse_loot_paid(rc, mob):
-    """Read inside the loot transaction, including an uncertain prior COMMIT."""
+def warehouse_loot_state(rc, mob):
+    """Read this spawn once inside each loot transaction, including COMMIT retries."""
     s = site_for(rc.room.loc.id, mob.type_id)
     saved = rc.store.holding_battle(s.key)
-    return bool(saved is not None and saved[0] == mob.slot
-                and saved[1].get('loot', {}).get('paid'))
+    return saved[1] if saved is not None and saved[0] == mob.slot else None
 
 
-def checkpoint_warehouse_loot(rc, mob):
+def checkpoint_warehouse_loot(rc, mob, previous):
     """The receipt and ground items commit together; capture is independent."""
     s = site_for(rc.room.loc.id, mob.type_id)
-    saved = rc.store.holding_battle(s.key)
-    settled = saved is not None and saved[0] == mob.slot and saved[1].get('settled', False)
+    settled = previous is not None and previous.get('settled', False)
     state = _battle_state(mob, settled=settled)
     state['loot'] = dict(mob._warehouse_loot, paid=True)
     rc.store.save_holding_battle(s.key, mob.slot, state)

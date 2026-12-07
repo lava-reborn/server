@@ -276,6 +276,45 @@ class WarehouseSettlementRecovery(unittest.TestCase):
                 self.assertEqual(len(self.store.holding_log(site.key)), 1)
         asyncio.run(check())
 
+    def test_materializing_loot_reads_its_receipt_once_inside_the_transaction(self):
+        async def check():
+            site, rc, mob = self.scene()
+            with patch.object(rc, 'drop_loot', side_effect=RuntimeError('pending loot')):
+                rc.kill(mob, None)
+            self.addCleanup(mob._corpse_timer.cancel)
+            state = self.store.holding_battle(site.key)[1]
+            state['settled'] = True
+            self.store.save_holding_battle(site.key, mob.slot, state)
+            original = self.store.holding_battle
+            def read(key):
+                self.assertGreater(self.store.db._atomic_depth, 0)
+                return original(key)
+            with patch.object(self.store, 'holding_battle', side_effect=read) as lookup, \
+                    patch.object(mobs, 'loot_for', return_value=[(217, 2)]):
+                rc.materialize_loot(mob)
+            lookup.assert_called_once_with(site.key)
+            saved = original(site.key)[1]
+            self.assertTrue(saved['settled'])
+            self.assertTrue(saved['loot']['paid'])
+        asyncio.run(check())
+
+    def test_paid_receipt_from_an_older_spawn_does_not_suppress_current_loot(self):
+        async def check():
+            site, rc, mob = self.scene()
+            with patch.object(rc, 'drop_loot', side_effect=RuntimeError('pending loot')):
+                rc.kill(mob, None)
+            self.addCleanup(mob._corpse_timer.cancel)
+            self.store.save_holding_battle(site.key, mob.slot - 1,
+                                          dict(settled=True, loot=dict(paid=True)))
+            with patch.object(mobs, 'loot_for', return_value=[(217, 2)]):
+                rc.materialize_loot(mob)
+            slot, state = self.store.holding_battle(site.key)
+            self.assertEqual(slot, mob.slot)
+            self.assertFalse(state['settled'])
+            self.assertTrue(state['loot']['paid'])
+            self.assertTrue(list(self.store.db.execute('SELECT * FROM ground')))
+        asyncio.run(check())
+
     def test_loot_receipt_rolls_back_with_items_and_recovers_an_uncertain_commit(self):
         async def check():
             site, rc, mob = self.scene()

@@ -897,6 +897,33 @@ class CombatClient(unittest.TestCase):
             self.assertEqual(figure['burstArr'],[])
         self.assertEqual(self.applied,[])
 
+    def test_shot_hits_are_consumed_in_order_with_one_bulk_array_removal(self):
+        class Hits(Arr):
+            removals = 0
+            def shift(self):
+                raise AssertionError('Do not shift the remaining hits for every impact')
+            def splice(self, start, count):
+                self.removals += 1
+                return super().splice(start, count)
+        hits = Hits(dict(type=('point', 'wall', 'target')[i % 3], index=i) for i in range(60))
+        seen, traces = [], []
+        def impact(hit):
+            seen.append(hit['index'])
+            return dict(x=hit['index'], y=0)
+        scene = dict(hitPoint=impact, hitWall=impact, hitTarget=impact,
+                     traceShot=lambda *args: traces.append(args))
+        origin = dict(x=10, y=20)
+        event = dict(shot=True, gunnerID=1, hits=hits, __bfOrigin=origin)
+        self.call('__bfApplyFire', scene, event)
+        self.assertEqual(seen, list(range(60)))
+        self.assertIs(event['hits'], hits)
+        self.assertEqual(hits, [])
+        self.assertEqual(hits.removals, 1)
+        self.assertEqual(traces, [(1, dict(x=59, y=0), origin)])
+        self.call('__bfApplyFire', scene, event)
+        self.assertEqual(len(seen), 60)
+        self.assertEqual(len(traces), 1)
+
     def test_delayed_trace_keeps_the_shot_positions_instead_of_following_moving_figures(self):
         scene,figure=self.scene()
         figure.update(_x=100,_y=200)
