@@ -4026,6 +4026,9 @@ class Session:
         if self.char_id and quest.account_daily_gold and STORE.account_daily_quest_claimed(
                 self.char_id, quest.type, self.day_start()):
             return False
+        if (self.char_id and quest.type in quests.BERT_EXCHANGES
+                and STORE.account_quest_claimed(self.char_id, quests.BERT_EXCHANGES)):
+            return False
         # A row a timed window keeps (events.py, data/schedule.json quests):
         # on offer -- and, carried, at its taker's -- only while it is open.
         if not events.quest_open(quest.type, carried):
@@ -4040,7 +4043,7 @@ class Session:
             return False
         if not quest.prerequisites_met(done, carried=carried):
             return False
-        if (quest.requires_spec or quest.rew_spec_xp) and (
+        if (quest.requires_spec or quest.rew_spec_xp or quest.type in quests.BERT_EXCHANGES) and (
                 not self.char_id or not quest.training_skill_ready(self.character())):
             return False
         if carried:
@@ -4779,6 +4782,11 @@ class Session:
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             self.answer("Это задание уже выполнено сегодня одним из персонажей аккаунта. Повторите после суточного сброса.")
             return
+        if (quest.type in quests.BERT_EXCHANGES
+                and STORE.account_quest_claimed(self.char_id, quests.BERT_EXCHANGES)):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Сертификат уже обменян одним из персонажей аккаунта. Задание и предметы сохранены.")
+            return
         if (quest.type == transmutation.TRANSMUTATION
                 and (self.skill_level() < transmutation.QUEST_LEVEL
                      or not STORE.quest_done(self.char_id, transmutation.ENTRANCE))):
@@ -4977,6 +4985,11 @@ class Session:
             self.answer("Эта астроблема уже исследована или недоступна.")
             return
         daily_gold_at = time.time() if quest.account_daily_gold else None
+        if (quest.type in quests.BERT_EXCHANGES
+                and not STORE.claim_account_quest(self.char_id, quests.BERT_EXCHANGES)):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Сертификат уже обменян одним из персонажей аккаунта. Предметы сохранены.")
+            return
         if daily_gold_at is not None and not STORE.claim_account_daily_quest(
                 self.char_id, quest.type, self.day_start(daily_gold_at)):
             self.send("cmdAck", res=RES_NOT_AVAILABLE)

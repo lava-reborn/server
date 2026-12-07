@@ -540,6 +540,8 @@ try:
     got = enter(c)
     npc = npc_ids(got)
     TIL = npc[5]
+    c.send("userMsg;entry=@/skill 1 4@;group=0;")
+    c.frames()  # Meet the shooting thresholds for pistol/shotgun exchanges.
     store = accounts.Store(DB)
     me = store.db.execute("SELECT id FROM characters WHERE name = 'Archivist'").fetchone()["id"]
     store.close()
@@ -567,16 +569,16 @@ try:
     testkit.contact_npc(c, TIL)
     c.send("q_co;obj_idx=0;mob=%d;q_id=%d;" % (TIL, q_pistol))
     got = c.frames()
-    check("handed in: the certificate out, the part and the coin in, the day's count, the ack",
+    check("handed in: the certificate out, the part and the coin in, the ack",
           [f.split(";")[0] for f in got],
           ["ss_obj_status", "ss_obj_status", "ss_di_heap", "ss_obj_status", "ss_di_heap",
-           "q_sys", "cmdAck"])
+           "cmdAck"])
     check("the certificate left, the part and the coin came",
           [field(f, "status") for f in got if f.startswith("ss_obj_status")], ["0", "1", "1"])
     check("one of each", [field(f, "size") for f in got if f.startswith("ss_di_heap")],
           ["1", "1"])
-    check("two of the day's hand-ins used",
-          [f for f in got if f.startswith("q_sys")], ["q_sys;daily_available=8;"])
+    check("the one-off certificate exchange does not spend the daily repeatable quota",
+          [f for f in got if f.startswith("q_sys")], [])
     check("acknowledged", got[-1], "cmdAck;res=0;")
     store = accounts.Store(DB)
     kept = sorted((r["type_id"], r["count"]) for r in store.items_of(me)

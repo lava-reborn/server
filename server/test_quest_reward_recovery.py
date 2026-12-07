@@ -161,6 +161,7 @@ class QuestRewardRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.s.inv.bag_pieces().get(6155), 100)
 
     async def test_bert_legacy_bank_mail_and_auction_block_duplicate_then_lost_certificate_pays_once(self):
+        self.level(10)  # Assault-rifle certificate exchange requires Shooting 10.
         self.done(357)  # Completed native course, not a second free graduation.
         self.at(102, 5)
         certificate = self.s.inv.give_pieces(3742, 1)[0]
@@ -194,7 +195,8 @@ class QuestRewardRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.s.inv.bag_pieces().get(5077), 1)
         self.assertEqual(self.s.inv.bag_pieces().get(46652), 1)
         self.assertNotEqual(self.finish(qid), [0])
-        second = self.take(366)  # Repeatable only for existing old certificates.
+        self.refused(366)
+        second = self.store.take_quest(self.s.char_id, 366, {}, True)  # Saved legacy instance.
         self.assertNotEqual(self.finish(second), [0])
         self.assertNotIn(3742, self.s.inv.bag_pieces())
         self.assertEqual(self.s.inv.bag_pieces().get(5077), 1)
