@@ -16371,6 +16371,36 @@
       "loc": 51300129,
       "finish_loc": 51300129,
       "why": "Repeatable ingot cashing at Джеррах after quest 10 has been completed by any character of the account. One ordinary 1-ounce ingot is consumed for 95 gold hundredths, matching Mortimer quest 301. A service outside the daily task quota; no additional boss kill, source tag or account pickup limit."
+    },
+    {
+      "type": 18481,
+      "kind": "kill_mobs",
+      "name": "Контракт: живодёры",
+      "start": "Отряды живодёров продолжают нападать на людей. Нужен тот, кто сократит их численность.<Br><Br><b>Задача:</b> Убить 12 живодёров в Живодерне Донголы или рядовых бойцов Элфрида в Лагере Живодеров возле Абри. Казначеи и главари не засчитываются.<Br><Br>Контракт можно взять и сдать у мясников Вади-Хальфы, Нур-ад-Дина на вокзале Донголы или Веласкеса на вокзале Абу-Хамеда.<Br><Br><b>Награда:</b> 2000 афро, 100 опыта Ближнего боя и 100 опыта Стрельбы.<Br><Br>Выполнить контракт можно один раз в сутки.",
+      "notfinish": "Нужно устранить 12 живодёров. Проверь счётчик в журнале заданий.",
+      "finish": "Работа выполнена. Забирай награду.",
+      "own_texts": ["name", "start", "notfinish", "finish"],
+      "give": [939, 940, 941, 942, 943, 1132, 156, 740],
+      "take": [939, 940, 941, 942, 943, 1132, 156, 740],
+      "mobs_kill": [158],
+      "num_kill": [12],
+      "kill_also": {
+        "348": 158, "349": 158, "350": 158, "351": 158,
+        "352": 158, "353": 158, "354": 158, "355": 158,
+        "356": 158, "357": 158, "358": 158, "359": 158
+      },
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_afro": 2000,
+      "rew_gold": 0,
+      "rew_xp": {"melee": 100, "shooting": 100},
+      "repeatable": 1,
+      "per_day": 1,
+      "level": 10,
+      "q_type": 0,
+      "loc": 48072510,
+      "finish_loc": 0,
+      "why": "DESIGNED 2026-12-07, owner chose a repeatable flayer contract for afro and experience. One shared quest across Halfa's native butchers and the existing Dongola/Abu-Hamed trophy registrars; no duplicate room identities or missing-location restoration. Twelve ordinary flayers (158 or Elfrid ranks 348-359, levels 8-12), once per character per reset day; 2000 afro and 100 XP each in melee/shooting. Bosses/treasurers, equipment prizes, Headhunter Knife quests 268/269, hides and level-18 content are unchanged. Existing daily-task and transactional hand-in rules apply."
     }
   ]
 }
