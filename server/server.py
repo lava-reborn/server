@@ -453,9 +453,10 @@ QUEST_ITEMS_PAST_WEIGHT = True
 # the original's, 150 afro, 250 in the prison.
 MEDIC_PRICE = 10
 
-# cmdAck codes for quest and service refusals. The client shows any non-zero
-# answer to q_co as "сдали максимум ежедневных" (ErrorReport 44) and to
-# on_conv;op=2 as GET_TRANSPORT_FAIL, so the distinctions are for the log.
+# cmdAck codes for quest and service refusals. Legacy clients show every
+# q_co failure as ErrorReport 44; quest_window_client handles these as quest
+# refusals and keeps the global login-error listener out of that callback.
+# on_conv;op=2 retains the native GET_TRANSPORT_FAIL presentation.
 RES_NO_SUCH = 1
 RES_WRONG_NPC = 2
 RES_NOT_READY = 3
@@ -4050,6 +4051,8 @@ class Session:
             return False
         if carried:
             return True
+        if quest.type in (887, 888) and not quests.boer_letters_available(STORE, self.char_id):
+            return False
         # A craftsman's step (setcraft.py) only for the piece in the bag.
         if not setcraft.offered(quest, self.inv.bag_pieces):
             return False
@@ -4915,10 +4918,12 @@ class Session:
             return
         # Re-read route history and every store under quest_write's lock.
         # A stale reward window must not consume another set of fragments.
-        if quest.type in (887, 888) and not quests.boer_route_open(STORE, self.char_id, chosen[0]):
-            self.send("cmdAck", res=RES_NOT_AVAILABLE)
-            self.answer("Этот архив уже найден. Выберите письмо к другому оазису. Части сохранены.")
-            return
+        if quest.type in (887, 888):
+            why = quests.boer_letter_refusal(STORE, self.char_id, chosen[0])
+            if why:
+                self.send("cmdAck", res=RES_NOT_AVAILABLE)
+                self.answer(why)
+                return
         boer_plan = None
         if quest.type in quests.BOER_RECOVERY_SERVICES:
             npc = self.room.npc(int(p.get("mob", 0))) if self.room else None
@@ -4930,7 +4935,7 @@ class Session:
                 STORE, self.char_id, quest.type, self.inv.bag_pieces())
             if boer_plan is None:
                 self.send("cmdAck", res=RES_NOT_AVAILABLE)
-                self.answer("Восстановление этого письма недоступно. Проверьте незавершённые архивы, банк, почту и аукцион; старое ненужное письмо для замены положите в рюкзак.")
+                self.answer("Восстановление этого письма недоступно. Проверьте незавершённые архивы, банк, почту и аукцион; лишнее или неактуальное письмо для замены положите в рюкзак.")
                 return
             if chosen != (boer_plan[0], 1):
                 raise ValueError("unexpected Boer recovery reward")
