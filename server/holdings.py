@@ -368,7 +368,8 @@ def box_site(loc_id, npc_type):
 
 def box_available(store, s, day, now=None):
     """Room-wide state only; personal rights/level/tenure stay in hand-in gates."""
-    return holder(store, s, now) is not None and not store.holding_gold_claimed(s.key, day)
+    boundary = warehouse_reset_at(now) if s.kind == "warehouse" else None
+    return store.holding_box_available(s.key, day, owner_since=boundary)
 
 
 def gold_refusal(store, s, char_id, day):

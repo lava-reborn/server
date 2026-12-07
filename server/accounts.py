@@ -2861,6 +2861,17 @@ class Store:
         return self.db.execute("SELECT site FROM clan_holding_claims WHERE site = ? AND day = ?",
                                (str(site), int(day))).fetchone() is not None
 
+    def holding_box_available(self, site, day, *, owner_since=None):
+        """Fresh room-wide visibility in one read, without committing callers' work."""
+        sql = ("SELECT h.site FROM clan_holdings h JOIN clans k ON k.id = h.clan_id"
+               " WHERE h.site = ? AND NOT EXISTS (SELECT 1 FROM clan_holding_claims c"
+               " WHERE c.site = h.site AND c.day = ?)")
+        args = (str(site), int(day))
+        if owner_since is not None:
+            sql += " AND h.since >= ?"
+            args += (float(owner_since),)
+        return self.db.execute(sql, args).fetchone() is not None
+
     def holding_gold_claim(self, site, day, char_id, tenure, when=None, *, owner_since=None):
         """Reserve a warehouse's gold in the caller's item/quest transaction.
 
