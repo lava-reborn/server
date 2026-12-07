@@ -19,13 +19,14 @@ import rooms
 import weaponcraft_completion
 import world
 from test_quest_state import contact
-from test_quest_transactions import QuestTransactions
+import test_quest_transactions as transactions
+from testkit import run_cases
 _given_by = quests.given_by
 
 
 class MountainAssembly(unittest.TestCase):
     def setUp(self):
-        QuestTransactions.setUp(self)
+        transactions.QuestTransactions.setUp(self)
         quests.given_by.side_effect = _given_by
 
     def test_every_released_shop_firearm_has_an_available_native_assembly(self):
@@ -111,4 +112,4 @@ class MountainPopulation(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    unittest.main()
+    run_cases(MountainAssembly, MountainPopulation)
