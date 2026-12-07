@@ -39,6 +39,48 @@ class ActionRecoveryClient(unittest.TestCase):
         self.call('__bfRecovery',None,dict(param=dict(id=0,recovery_ms=120)))
         return scene,figure
 
+    def test_authoritative_wait_schedules_one_wakeup_at_the_deadline(self):
+        self.global_['__bfRecoveryUntil'] = 10100
+        owner = dict(__bfRequestFireOrig=lambda *args:self.executed.append(args))
+        for target in range(100):
+            self.call('__bfRequest1', owner, 1, target)
+        self.assertEqual(len(self.timers), 1)
+        callback, delay = self.timers[0]
+        self.assertEqual(delay, 10000)
+        self.assertEqual(self.global_['__bfInputTimerAt'], 10100)
+        self.now = 10100
+        callback.invoke(None, [])
+        callback.invoke(None, [])  # A late duplicate callback cannot replay the command.
+        self.assertEqual(self.executed, [(1, 99)])
+        self.assertIsNone(self.global_['__bfInputTimer'])
+
+    def test_new_recovery_replaces_the_timer_without_losing_the_pending_command(self):
+        self.global_['__bfRecoveryUntil'] = 500
+        self.call('__bfRequest1', dict(__bfRequestFireOrig=lambda *args:self.executed.append('fire')), 1, 42)
+        old_timer = self.global_['__bfInputTimer']
+        self.now = 200
+        self.call('__bfRecovery', None, dict(param=dict(id=0, recovery_ms=600)))
+        self.assertIn(old_timer, self.cleared)
+        self.assertEqual(self.timers[-1][1], 600)
+        self.assertEqual(self.global_['__bfInputTimerAt'], 800)
+        self.now = 500
+        self.timers[0][0].invoke(None, [])  # A callback dispatched before clear is safe.
+        self.assertFalse(self.executed)
+        self.assertEqual(self.timers[-1][1], 300)
+        self.now = 800
+        self.timers[-1][0].invoke(None, [])
+        self.assertEqual(self.executed, ['fire'])
+
+    def test_visual_progress_keeps_its_sampling_when_it_replaces_a_server_only_wait(self):
+        self.stalled_shot()
+        self.call('__bfRequest1', dict(__bfRequestFireOrig=lambda *args:None), 1, 42)
+        self.assertEqual(self.timers[-1][1], 120)
+        old_timer = self.global_['__bfInputTimer']
+        self.call('__bfRequest4', dict(__bfRequestHealOrig=lambda *args:None), 'med')
+        self.assertIn(old_timer, self.cleared)
+        self.assertEqual(self.timers[-1][1], 10)
+        self.assertIsNotNone(self.global_['__bfObservedFigure'])
+
     def test_stalled_firing_releases_last_deferred_input_once_after_server_floor(self):
         _,figure=self.stalled_shot()
         owner=dict(__bfRequestHealOrig=lambda cell:self.executed.append(cell))

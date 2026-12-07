@@ -6,6 +6,7 @@ def __bfClearInput():
     if _global.__bfInputTimer:
         clearInterval(_global.__bfInputTimer)
     _global.__bfInputTimer = None
+    _global.__bfInputTimerAt = None
     _global.__bfPendingInput = None
     _global.__bfRecoveryUntil = 0
     _global.__bfOwnerFigure = None
@@ -42,6 +43,20 @@ def __bfWaiting(serverOnly):
         return True
     return False
 
+def __bfScheduleInput():
+    now = getTimer()
+    due = now + 10
+    if not _global.__bfObservedFigure and _global.__bfRecoveryUntil > now:
+        # A purely authoritative wait needs one wake-up at its deadline.
+        # Visual waits keep their progress sampling and completion callback.
+        due = _global.__bfRecoveryUntil
+    if _global.__bfInputTimer:
+        if _global.__bfInputTimerAt == due or (_global.__bfObservedFigure and _global.__bfInputTimerAt <= due):
+            return
+        clearInterval(_global.__bfInputTimer)
+    _global.__bfInputTimerAt = due
+    _global.__bfInputTimer = setInterval(_global.__bfDrainInput, Math.max(1, due - now))
+
 def __bfDefer(owner, method, args):
     if not _global.__bfWaiting(method == "__bfRequestFireOrig" or method == "__bfRequestMoveOrig"):
         figure = _global.__bfOwnerFigure
@@ -53,33 +68,35 @@ def __bfDefer(owner, method, args):
         if _global.__bfInputTimer:
             clearInterval(_global.__bfInputTimer)
         _global.__bfInputTimer = None
+        _global.__bfInputTimerAt = None
         return False
     master = lol.core.Master.getInstance()
     if method != "__bfRequestFireOrig" and method != "__bfRequestStrikeOrig":
         if master.gamer.acManager:
             master.gamer.acManager.autoFireTargetDead()
     _global.__bfPendingInput = {"owner":owner, "method":method, "args":args, "location":master.currentLocation}
-    if not _global.__bfInputTimer:
-        _global.__bfInputTimer = setInterval(_global.__bfDrainInput, 10)
+    _global.__bfScheduleInput()
     return True
 
 def __bfDrainInput():
+    # setInterval is available in the native client; clear it before handling
+    # the callback so each authoritative deadline acts as a single wake-up.
+    if _global.__bfInputTimer:
+        clearInterval(_global.__bfInputTimer)
+    _global.__bfInputTimer = None
+    _global.__bfInputTimerAt = None
     pending = _global.__bfPendingInput
     if not pending:
-        if _global.__bfInputTimer:
-            clearInterval(_global.__bfInputTimer)
-        _global.__bfInputTimer = None
         return
     master = lol.core.Master.getInstance()
     if master.currentLocation != pending.location:
         _global.__bfClearInput()
         return
     if _global.__bfWaiting(pending.method == "__bfRequestFireOrig" or pending.method == "__bfRequestMoveOrig"):
+        _global.__bfScheduleInput()
         return
     _global.__bfPendingInput = None
     _global.__bfObservedFigure = None
-    clearInterval(_global.__bfInputTimer)
-    _global.__bfInputTimer = None
     figure = _global.__bfOwnerFigure
     if pending.method != "__bfRequestFireOrig" and figure and figure.__bfBursts and len(figure.__bfBursts) > 0:
         _global.__bfVisualFlush(figure.__bfScene, figure, False)
@@ -91,6 +108,10 @@ def __bfRecovery(obj):
         until = getTimer() + p.recovery_ms
         _global.__bfRecoveryUntil = Math.max(_global.__bfRecoveryUntil or 0, until)
         _global.__bfObservedFigure = None
+        pending = _global.__bfPendingInput
+        if pending:
+            _global.__bfWaiting(pending.method == "__bfRequestFireOrig" or pending.method == "__bfRequestMoveOrig")
+            _global.__bfScheduleInput()
 
 def __bfRecoveryNotify(cmd):
     _global.__bfQuietHit = (cmd.messID == "faHit" or cmd.messID == "caHit") and cmd.params.no_war
