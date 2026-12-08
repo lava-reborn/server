@@ -59,7 +59,7 @@
       "type": 18406,
       "kind": "bring_l_obj",
       "name": "Открыть тюк Магриба",
-      "start": "Принеси тюк и 5 000 афро. Разберёмся, какая глава самоучителя тебе досталась.",
+      "start": "Принеси тюк и 2 500 афро. Разберёмся, какая глава самоучителя тебе досталась.",
       "notfinish": "Давай тюк и деньги.",
       "finish": "Держи главу самоучителя.",
       "give": [
@@ -139,18 +139,18 @@
           "w": 1
         }
       ],
-      "cost_afro": 5000,
+      "cost_afro": 2500,
       "repeatable": 1,
       "service": true,
       "level": 0,
       "q_type": 0,
-      "why": "Original wiki: four «Открыть тюк …» quests, Eddai in Halfa residential quarter; native camel_case identities and the listed book chapter pools. Owner-approved fees 5000/10000/15000/20000 A, one uniformly selected chapter, no daily cap or residence gate. This restores opening services, not caravan encounter spawns."
+      "why": "Original wiki: four «Открыть тюк …» quests, Eddai in Halfa residential quarter; native camel_case identities and the listed book chapter pools. Owner-approved fees 2500/5000/7500/10000 A (halved by owner on 2026-12-08), one uniformly selected chapter, no daily cap or residence gate. This restores opening services, not caravan encounter spawns."
     },
     {
       "type": 18407,
       "kind": "bring_l_obj",
       "name": "Открыть тюк работорговцев",
-      "start": "Принеси тюк и 10 000 афро. Разберёмся, какая глава самоучителя тебе досталась.",
+      "start": "Принеси тюк и 5 000 афро. Разберёмся, какая глава самоучителя тебе досталась.",
       "notfinish": "Давай тюк и деньги.",
       "finish": "Держи главу самоучителя.",
       "give": [
@@ -260,18 +260,18 @@
           "w": 1
         }
       ],
-      "cost_afro": 10000,
+      "cost_afro": 5000,
       "repeatable": 1,
       "service": true,
       "level": 0,
       "q_type": 0,
-      "why": "Original wiki: four «Открыть тюк …» quests, Eddai in Halfa residential quarter; native camel_case identities and the listed book chapter pools. Owner-approved fees 5000/10000/15000/20000 A, one uniformly selected chapter, no daily cap or residence gate. This restores opening services, not caravan encounter spawns."
+      "why": "Original wiki: four «Открыть тюк …» quests, Eddai in Halfa residential quarter; native camel_case identities and the listed book chapter pools. Owner-approved fees 2500/5000/7500/10000 A (halved by owner on 2026-12-08), one uniformly selected chapter, no daily cap or residence gate. This restores opening services, not caravan encounter spawns."
     },
     {
       "type": 18408,
       "kind": "bring_l_obj",
       "name": "Открыть тюк военного каравана",
-      "start": "Принеси тюк и 15 000 афро. Разберёмся, какая глава самоучителя тебе досталась.",
+      "start": "Принеси тюк и 7 500 афро. Разберёмся, какая глава самоучителя тебе досталась.",
       "notfinish": "Давай тюк и деньги.",
       "finish": "Держи главу самоучителя.",
       "give": [
@@ -381,18 +381,18 @@
           "w": 1
         }
       ],
-      "cost_afro": 15000,
+      "cost_afro": 7500,
       "repeatable": 1,
       "service": true,
       "level": 0,
       "q_type": 0,
-      "why": "Original wiki: four «Открыть тюк …» quests, Eddai in Halfa residential quarter; native camel_case identities and the listed book chapter pools. Owner-approved fees 5000/10000/15000/20000 A, one uniformly selected chapter, no daily cap or residence gate. This restores opening services, not caravan encounter spawns."
+      "why": "Original wiki: four «Открыть тюк …» quests, Eddai in Halfa residential quarter; native camel_case identities and the listed book chapter pools. Owner-approved fees 2500/5000/7500/10000 A (halved by owner on 2026-12-08), one uniformly selected chapter, no daily cap or residence gate. This restores opening services, not caravan encounter spawns."
     },
     {
       "type": 18409,
       "kind": "bring_l_obj",
       "name": "Открыть тюк каравана особого назначения",
-      "start": "Принеси тюк и 20 000 афро. Разберёмся, какая глава самоучителя тебе досталась.",
+      "start": "Принеси тюк и 10 000 афро. Разберёмся, какая глава самоучителя тебе досталась.",
       "notfinish": "Давай тюк и деньги.",
       "finish": "Держи главу самоучителя.",
       "give": [
@@ -502,12 +502,12 @@
           "w": 1
         }
       ],
-      "cost_afro": 20000,
+      "cost_afro": 10000,
       "repeatable": 1,
       "service": true,
       "level": 0,
       "q_type": 0,
-      "why": "Original wiki: four «Открыть тюк …» quests, Eddai in Halfa residential quarter; native camel_case identities and the listed book chapter pools. Owner-approved fees 5000/10000/15000/20000 A, one uniformly selected chapter, no daily cap or residence gate. This restores opening services, not caravan encounter spawns."
+      "why": "Original wiki: four «Открыть тюк …» quests, Eddai in Halfa residential quarter; native camel_case identities and the listed book chapter pools. Owner-approved fees 2500/5000/7500/10000 A (halved by owner on 2026-12-08), one uniformly selected chapter, no daily cap or residence gate. This restores opening services, not caravan encounter spawns."
     },
     {
       "type": 18420,

@@ -1163,6 +1163,7 @@ def gold_round(p):
 # RECOVERED.
 CRAT_TOOLS = (7025, 7026, 7027, 7028, 7029, 7036, 7037, 7038, 7039, 7040, 7041, 7042)
 OWN_ARTICLE_PRICE = {1307: 500,
+                     5268: 50000,  # Meteorite shards: 35,000 Afro at the ordinary 70% buyback.
                      4934: 84000,                   # Salus MK IX above MK VIII
                      6544: 100, 6545: 150,          # ticket_WH_to_Abri, ticket_Abri_to_WH
                      6546: 100, 6547: 110,          # ticket_Abri_to_DN, ticket_DN_to_Abri

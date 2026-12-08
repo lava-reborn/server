@@ -226,6 +226,8 @@ class RestoredServices(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.s.quest_available(quests.get(quests.BAR_VOUCHER_ISSUE)))
 
     async def test_open_every_chapter_then_assemble_all_eleven_books(self):
+        self.assertEqual(caravan_cargo.OPENING_FEES,
+                         {4881: 2500, 4882: 5000, 4883: 7500, 4884: 10000})
         self.s.character().afro = 2000000
         self.s.character().save(self.store)
         before = self.store.money(self.s.char_id)[0]
@@ -274,7 +276,7 @@ class RestoredServices(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.money(self.s.char_id), before)
         self.assertEqual(self.s.inv.bag_pieces().get(4881), 1)
         self.assertIsNotNone(self.store.quest(qid))
-        self.s.character().afro = 4999
+        self.s.character().afro = caravan_cargo.OPENING_FEES[4881] - 1
         self.s.character().save(self.store)
         self.assertNotEqual(self.finish(qid), [0])
         self.assertEqual(self.s.inv.bag_pieces().get(4881), 1)

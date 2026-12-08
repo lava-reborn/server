@@ -29,6 +29,21 @@ class GoldCommerce(unittest.TestCase):
         import world
         self.s.room.npc = lambda n: (0, 123, world.TRADER)
 
+    def test_meteorite_shards_pay_35000_afro_per_piece_and_match_client_quote(self):
+        params = items.params_of(5268)
+        self.assertEqual(gold_trade.afro_sale_unit(5268, params), 35000)
+        self.assertEqual(gold_trade.client_fields(5268)['a_sale_unit'], 35000)
+        row = self.give(5268, 3)
+        before = self.store.money(self.cid)
+        self.assertEqual(self.sell(row, 1), 0)
+        self.assertEqual(self.store.money(self.cid), (before[0]+35000, before[1]))
+        self.assertEqual(self.store.item(row['uniq'])['count'], 2)
+        self.assertEqual(self.sell(row, 2), 0)
+        self.assertEqual(self.store.money(self.cid), (before[0]+105000, before[1]))
+        self.assertIsNone(self.store.item(row['uniq']))
+        self.assertNotEqual(self.sell(row, 2), 0)
+        self.assertEqual(self.store.money(self.cid), (before[0]+105000, before[1]))
+
     def test_token_weapons_and_khopesh_refuse_npc_quote_direct_and_stale_confirm_without_consuming(self):
         import time
         for type_id in sorted(items.NO_NPC_BUYBACK):
