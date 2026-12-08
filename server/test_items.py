@@ -710,7 +710,7 @@ check("every stocked type answers ss_get_si",
 # the old list are out of the game.
 import re                                             # noqa: E402
 import npcs                                           # noqa: E402
-MORIS = [6055, 6061, 6073, 7100, 6056, 6062, 6074, 7101,
+MORIS = [6055, 6061, 6067, 6073, 7100, 6056, 6062, 6068, 6074, 7101,
          6043, 6898, 6049, 6904, 6044, 6899, 6050, 6905,
          2178, 2184]
 # HealItem.initialize (HealItem.as:35-51) reads these seventeen; a missing one
@@ -823,10 +823,10 @@ check("  ..and not their plain and gold twins",
 _offered = sorted({t for tr in list(npcs.STOCK) + list(items.stock_table())
                    for t in items.stock_for(tr)})
 check("no stall anywhere offers unreleased premium items",
-      [t for t in _offered if items.premium(t) and t not in residence_gear.COUNTERPARTS], [])
-check("Морис sells no P kit: 18 things at his market, none of 6067-6069",
+      [t for t in _offered if items.premium(t) and t not in residence_gear.COUNTERPARTS and t not in residence_gear.MEDICINES], [])
+check("Морис sells the two P kits of his medicine tiers",
       (len(items.stock_for(5211, 185)), {6067, 6068, 6069} & set(items.stock_for(5211, 185))),
-      (18, set()))
+      (20, {6067, 6068}))
 check("Борис sells only released P pistols",
       [t for t in items.stock_for(5212) if items.premium(t) and t not in residence_gear.COUNTERPARTS], [])
 

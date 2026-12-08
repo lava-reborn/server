@@ -290,7 +290,7 @@ try:
 
     check("only released premium equipment on the shelf",
           [t for t in price_list if items.params_of(t).get("premium")
-           and t not in residence_gear.COUNTERPARTS], [])
+           and t not in residence_gear.COUNTERPARTS and t not in residence_gear.MEDICINES], [])
     # A gold-only item asked for with the afro code (1) costs 0 afro. That
     # used to hand it over for nothing; it has to be refused, money untouched.
     gold_only = [i for i in range(len(price_list))

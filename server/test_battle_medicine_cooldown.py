@@ -1,4 +1,4 @@
-"""One shared deadline: three seconds for A, six for G, after commitment."""
+"""One shared deadline: A 3s, P 4.5s, G 6s, after commitment."""
 import asyncio
 import unittest
 from types import SimpleNamespace as NS
@@ -8,13 +8,18 @@ import combat
 import inventory
 import items
 import protocol
+import progression
 from test_healing_completion import HealingCompletion
 from testkit import run_cases
 
 
 class BattleMedicineCooldown(unittest.IsolatedAsyncioTestCase):
     def fixture(self, type_id=7100):
-        return HealingCompletion().fixture(type_id)
+        result = HealingCompletion().fixture(type_id)
+        if items.premium(type_id):
+            result[1].premium = 1
+            result[1].set_skill(progression.MEDICINE, 10)
+        return result
 
     def use(self, f):
         return HealingCompletion().start(f)
@@ -36,7 +41,8 @@ class BattleMedicineCooldown(unittest.IsolatedAsyncioTestCase):
             if not items.battle_medicine(type_id):
                 continue
             with self.subTest(type_id=type_id):
-                self.assertEqual(battle_medicine.duration(type_id), 3 if name.endswith('_A') else 6)
+                expected = 4.5 if items.premium(type_id) else (3 if name.endswith('_A') else 6)
+                self.assertEqual(battle_medicine.duration(type_id), expected)
 
     async def test_success_starts_only_after_dose_commits_and_expires_at_six_seconds(self):
         f,ch,room,used=self.fixture()
@@ -53,6 +59,8 @@ class BattleMedicineCooldown(unittest.IsolatedAsyncioTestCase):
 
     async def test_shared_by_all_battle_items_and_rejection_keeps_aim_ap_and_dose(self):
         f,ch,room,used=self.fixture()
+        ch.premium = 1
+        ch.set_skill(progression.MEDICINE, 10)
         room.ws=True
         with patch.object(combat,'now',return_value=100):
             f.heal_now(*self.use(f))
@@ -125,6 +133,65 @@ class BattleMedicineCooldown(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(command[0],'medCooldown')
         self.assertEqual(command[1]['time_ms'],2100)
         self.assertEqual(command[1]['description'],battle_medicine.DESCRIPTION)
+
+    async def test_p_dose_commits_one_of_five_and_sets_shared_4500ms_deadline(self):
+        f,ch,room,used=self.fixture(6067)
+        room.ws=True
+        row=f.store.item(1)
+        row['use_count']=5
+        ch.sp=1
+        hp,sp=ch.hp,ch.sp
+        f.store.update_item=lambda uniq,**values: row.update(values)
+        f.sess.inv.push_di=lambda row:None
+        with patch.object(combat,'now',return_value=100):
+            args=self.use(f)
+            self.assertEqual(battle_medicine.remaining_ms(f.store,1,100),0)
+            f.heal_now(*args)
+        self.assertEqual((row['use_count'],used,f.ap),(4,[],93))
+        self.assertGreater(ch.hp,hp)
+        self.assertGreater(ch.sp,sp)
+        self.assertEqual(battle_medicine.remaining_ms(f.store,1,100),4500)
+        self.assertEqual(f.frames[-1][1]['time_ms'],4500)
+        for type_id in (6055,6067,7100):
+            with patch.object(combat,'now',return_value=104.499):
+                self.assertEqual(combat.Fighter.medicine_cooldown_blocked(f,type_id),1)
+        replacement,_,_,_=self.fixture(6067)
+        replacement.store=f.store
+        replacement.rc=None
+        with patch.object(combat,'now',return_value=102):
+            combat.Fighter.resend_room(replacement,resumed=True)
+        self.assertEqual(replacement.frames[-1][1]['time_ms'],2500)
+        self.assertEqual(battle_medicine.remaining_ms(f.store,1,104.5),0)
+
+    async def test_p_refuses_without_status_or_medicine_and_rechecks_at_completion(self):
+        for mode in ('no_status','no_skill','expired_before_commit'):
+            f,ch,room,used=self.fixture(6071)
+            room.ws=True
+            hp,ap=ch.hp,f.ap
+            if mode=='no_status': ch.premium=0
+            if mode=='no_skill': ch.set_skill(progression.MEDICINE,7)
+            if mode=='expired_before_commit':
+                args=self.use(f)
+                ch.premium=0
+                f.heal_now(*args)
+            else:
+                combat.Fighter.use_heal(f,dict(obj='1'),inventory.USE_IDLE)
+                self.assertIsNone(f.healing)
+            self.assertEqual((ch.hp,f.ap,used),(hp,ap,[]),mode)
+            self.assertEqual(battle_medicine.remaining_ms(f.store,1,combat.now()),0)
+
+    async def test_p_failed_dose_write_grants_no_healing_ap_cost_or_cooldown(self):
+        f,ch,room,used=self.fixture(6070)
+        room.ws=True
+        row=f.store.item(1)
+        row['use_count']=5
+        f.store.update_item=lambda *args,**values: (_ for _ in ()).throw(RuntimeError('write failed'))
+        hp,ap=ch.hp,f.ap
+        args=self.use(f)
+        with patch.object(combat.log,'exception'):
+            f.heal_now(*args)
+        self.assertEqual((ch.hp,f.ap,row['use_count'],used),(hp,ap,5,[]))
+        self.assertEqual(battle_medicine.remaining_ms(f.store,1,combat.now()),0)
 
 
 if __name__=='__main__':

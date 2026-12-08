@@ -375,7 +375,8 @@ DISCOUNT_AMMO_COUPONS = frozenset((6294, 6295, 6296))
 def _shop_stock(trader_type, loc_id):
     """Unallocated stock; shared by the displayed list and the location owner map."""
     chosen = shop_bands.apply(trader_type, loc_id, with_gold_pouches(_own_list(trader_type)))
-    available = [t for t in chosen if (not premium(t) or t in residence_gear.COUNTERPARTS)
+    available = [t for t in chosen if (not premium(t) or t in residence_gear.COUNTERPARTS
+                                     or t in residence_gear.MEDICINES)
                  and not out_of_game(t) and not acquisition_blocked(t)
                  and not upgrade_blueprint_blocked(t) and t not in DISCOUNT_AMMO_COUPONS
                  and t not in REWARD_ONLY_EQUIPMENT]

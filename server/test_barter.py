@@ -68,7 +68,7 @@ ALICE, BOB, CAROL = (accounts.credential(n, "secret") for n in ("alice", "bob", 
 
 BERETTA = 25586                 # pistols_1_lvl_2, exchang=1
 ROUNDS = inventory.STARTER_AMMO  # a stack of 20, exchang=1
-PREMIUM = 6067                  # Аптечка «Мини» (P): exchang=1, but premium
+PREMIUM = 10069                 # Unreleased P clothing: exchang=1, still closed
 PAPER = 233                     # Бумага с посланием: exchang=0
 DUMP = 100
 

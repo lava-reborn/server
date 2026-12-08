@@ -193,7 +193,7 @@ try:
                          for t in items.stock_for(tr, place)})
     check("every good can be shown and priced; only explicitly released P models",
           ([t for t in everything if not servable(t)],
-           [t for t in everything if items.premium(t) and t not in residence_gear.COUNTERPARTS]),
+           [t for t in everything if items.premium(t) and t not in residence_gear.COUNTERPARTS and t not in residence_gear.MEDICINES]),
           ([], []))
     rows = {t: quests.get(t) for t in range(CASH_1, LOTTERY_G + 1)}
     check("Мортимер's seven rows are his, services, repeatable, their strings preloaded",

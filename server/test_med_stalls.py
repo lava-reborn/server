@@ -18,7 +18,7 @@ of the original the wiki describes did); a tier's rows go bandage, energy
 drink, injector (G), its 20 doses (G) / food, food of ten, water, kit (G).
 
 In process:
-  1. the catalogue: the 48 types of the two lines, 6 tiers of 4 rows each,
+  1. the catalogue: 54 types, six tiers of battle A/P/G and peace A/G medicine,
      are the band's wares at their tier's floor, (G) by the name, priced in
      their own currency alone at the original's prices (but «Эгоист»'s,
      0.02 G over its article's 0.01), named by the original and drawn by
@@ -113,7 +113,7 @@ TIERS = ("0_3", "4_7", "8_11", "12_15", "16_19", "20")
 FLOOR = {tier: int(tier.split("_")[0]) for tier in TIERS}
 LINE_WORD = {"combat_meds": "Battle", "peace_meds": "Pacific"}
 # A tier's rows in the stall's order: what, variant. The afro ones first.
-ROWS = {"combat_meds": (("Heal", "A"), ("Rest", "A"), ("HR", "G"), ("HR", "G_Pack")),
+ROWS = {"combat_meds": (("Heal", "A"), ("Rest", "A"), ("HR", "P"), ("HR", "G"), ("HR", "G_Pack")),
         "peace_meds": (("Heal", "A"), ("Heal", "Ax10"), ("Rest", "A"), ("HR", "G"))}
 REACH = 4          # a tier under the band: the design's (2026-10-12), shop_bands.MED_REACH
 NAME = re.compile(r"^Med_(Battle|Pacific)_")
@@ -126,11 +126,11 @@ def med(kind, tier, row):
 
 
 def gold_row(kind, row):
-    return ROWS[kind][row][1].startswith("G")
+    return ROWS[kind][row][1] == 'P' or ROWS[kind][row][1].startswith("G")
 
 
 LADDER = {(kind, tier, row): med(kind, tier, row) for kind in ROWS for tier in TIERS
-          for row in range(4)}
+          for row in range(len(ROWS[kind]))}
 OF = {t: key for key, t in LADDER.items()}
 
 
@@ -143,7 +143,7 @@ def expect(kinds, low, top, only=None, reach=REACH):
     out = []
     for kind in kinds:
         for tier in tiers_of(low, top, reach):
-            for row in range(4):
+            for row in range(len(ROWS[kind])):
                 gold = gold_row(kind, row)
                 if (only == "afro" and gold) or (only == "gold" and not gold):
                     continue
@@ -191,18 +191,17 @@ def buffs(trader, top):
 # --- 1. the catalogue ------------------------------------------------------------------------
 print("the catalogue")
 WARES = shop_bands.wares()
-check("the two lines: 6 tiers of 4 rows each, 48 types of objects.xml under the medicine root",
+check("the two lines: six tiers, battle A/P/G and peace A/G, 54 medicine types",
       (len(LADDER), len(set(LADDER.values())), {cat[t][0] for t in LADDER.values()}),
-      (48, 48, {items.HEAL}))
+      (54, 54, {items.HEAL}))
 check("  ..each a ware of the band: its kind, the floor of its tier for its level, its row, (G)"
       " by its name",
       {t: WARES.get(t) for (kind, tier, row), t in LADDER.items()
        if WARES.get(t) != (kind, FLOOR[tier], row, 1 if gold_row(kind, row) else 0)}, {})
-check("  ..and no other medicine is one: not the (P) kits 6067-6072, the thousand-dose pack"
+check("  ..and no other medicine is one: not the thousand-dose pack"
       " 31746, the May ones, the tests",
       sorted(t for t, w in WARES.items() if w[0] in shop_bands.MED_KINDS and t not in OF), [])
-check("  ..those left out are out for their reasons: the (P) premium, 31746 and the tests no"
-      " numbers of an article",
+check("  ..P kits retain their premium identity; 31746 and tests still have no supported table",
       ([items.premium(t) for t in range(6067, 6073)], 31746 in items.wiki() or 31746 in MANUAL,
        sorted(t for t, (r, n) in cat.items() if n.startswith("may_Med_") and t in WARES)),
       ([True] * 6, False, []))
@@ -217,8 +216,9 @@ check("each priced in its own currency alone: afro for the afro rows, gold for t
 PRICES = {
     ("combat_meds", 0): [22, 34, 61, 105, 196, 306],         # bandages
     ("combat_meds", 1): [19, 46, 82, 127, 183, 307],         # energy drinks
-    ("combat_meds", 2): [1, 2, 3, 4, 5, 6],                  # injectors (G)
-    ("combat_meds", 3): [20, 40, 60, 80, 100, 120],          # 20 doses (G)
+    ("combat_meds", 2): [1, 2, 3, 4, 5, 6],                  # five uses (P)
+    ("combat_meds", 3): [1, 2, 3, 4, 5, 6],                  # injectors (G)
+    ("combat_meds", 4): [20, 40, 60, 80, 100, 120],          # 20 doses (G)
     ("peace_meds", 0): [12, 21, 42, 76, 150, 242],           # food
     ("peace_meds", 1): [118, 210, 416, 761, 1501, 2415],     # food of ten
     ("peace_meds", 2): [171, 527, 1062, 1778, 2700, 4725],   # water of ten uses
@@ -238,8 +238,9 @@ check("each named by the original, never by objects.xml, its description in the 
              or (items.params_of(t)["desc"] != "" and not names.known(items.params_of(t)["desc"]))
              or not os.path.isfile(os.path.join(world.RES, "classes", "Heal_Item", cat[t][1],
                                                 "ico.swf"))), [])
-check("  ..the gold ones with their (G), the afro ones without",
-      sorted(t for t in LADDER.values() if ("(G)" in shown(t)) != gold_only(t)), [])
+check("  ..gold-priced P kits keep their P names, G copies their G names",
+      sorted(t for t in LADDER.values()
+             if (("(G)" in shown(t) or "(P)" in shown(t)) != gold_only(t))), [])
 check("the peace line is no use in a fight (items.no_combat), the battle line is",
       sorted({(OF[t][0], items.no_combat(t)) for t in LADDER.values()}),
       [("combat_meds", False), ("peace_meds", True)])
@@ -250,7 +251,7 @@ print("the packs of 20 doses")
 NUMBERS = ("min_h_rest", "max_h_rest", "min_st_rest", "max_st_rest", "heal_cost", "weight")
 packs = {}
 for tier in TIERS:
-    pack, single = LADDER[("combat_meds", tier, 3)], LADDER[("combat_meds", tier, 2)]
+    pack, single = LADDER[("combat_meds", tier, 4)], LADDER[("combat_meds", tier, 3)]
     p, s = items.params_of(pack), items.params_of(single)
     packs[pack] = ([p[k] for k in NUMBERS] == [s[k] for k in NUMBERS], p["use_count"],
                    p["g_cost"] == 20 * s["g_cost"], p["cost"], combat.gold_item(pack),
@@ -287,7 +288,7 @@ def ap(t):
 
 weak = {}
 for tier in TIERS:
-    bandage, drink, injector = (LADDER[("combat_meds", tier, r)] for r in range(3))
+    bandage, drink, injector = (LADDER[("combat_meds", tier, r)] for r in (0, 1, 3))
     food, _ten, water, kit = (LADDER[("peace_meds", tier, r)] for r in range(4))
     why = []
     if hp(injector)[1] != 2 * hp(bandage)[1] or not 2 * hp(bandage)[0] - 1 <= hp(injector)[0] \
@@ -311,13 +312,13 @@ check("tier by tier the gold one gives more: the injector twice the bandage's he
       " stamina than the water", weak, {})
 check("  ..what the bandage and the drink cost in AP for both bars, and the injector",
       [(ap(LADDER[("combat_meds", tier, 0)]) + ap(LADDER[("combat_meds", tier, 1)]),
-        ap(LADDER[("combat_meds", tier, 2)])) for tier in TIERS],
+        ap(LADDER[("combat_meds", tier, 3)])) for tier in TIERS],
       [(21, 13), (29, 15), (36, 18), (44, 20), (51, 23), (59, 25)])
 RATE = progression.GOLD_TO_AFRO_RATE / progression.GOLD_OUNCE      # afro a hundredth
 check("afro is cheaper a dose in a fight: a bandage and an energy drink cost less afro than one"
       " injector at the rate (50 000 afro the ounce), every tier",
       [(price(LADDER[("combat_meds", tier, 0)])[0] + price(LADDER[("combat_meds", tier, 1)])[0],
-        int(price(LADDER[("combat_meds", tier, 2)])[1] * RATE)) for tier in TIERS],
+        int(price(LADDER[("combat_meds", tier, 3)])[1] * RATE)) for tier in TIERS],
       [(41, 500), (80, 1000), (143, 1500), (232, 2000), (379, 2500), (613, 3000)])
 per_use = [(int(math.floor(price(LADDER[("peace_meds", tier, 0)])[0]
                             + price(LADDER[("peace_meds", tier, 2)])[0] / 10.0 + 0.5)),
@@ -425,6 +426,9 @@ PINNED = {
     (126, 1222): [6046, 6901, 6052, 6907, 6047, 6902, 6053, 6908, 6048, 6903, 6054, 6909],
 }
 for (p, t), stock in PINNED.items():
+    # Each explicitly pinned G injector is preceded by its P five-use kit.
+    stock[:] = [part for item in stock
+                for part in ([item - 6, item] if 6073 <= item <= 6078 else [item])]
     at = next((i for i, x in enumerate(stock) if not line_med(x)), len(stock))
     stock[at:at] = buffs(t, PLACE_CITY[p][2])
 check("the stalls pinned (DESIGN.md 2.2): Морис, Хасани, Люций, Магдалена, Снитке, Бартоломью,"
@@ -439,7 +443,7 @@ check("  ..the supply men's rounds: their own list (data/npcs.json), the same at
       " prison yards, every calibre of the article, 49 types, each with a price",
       ([npcs.stock(t) == ROUNDS for t in (2180, 2181, 880)], len(ROUNDS),
        [x for x in ROUNDS if price(x) == (0, 0)], max(len(STALLS[k]) for k in PINNED)),
-      ([True] * 3, 49, [], 84))
+      ([True] * 3, 49, [], 87))
 check("  ..Донгола's grocer's own list (data/npcs.json) is the sack of beans and, since"
       " 2026-10-13, the Фуль «Старые приятели» and «Фуль ему!» send the player to buy «в местной"
       " лавке»: the «Коробка вяленого мяса» of his article is the food of ten of 12_15 (6901),"
@@ -614,7 +618,7 @@ for row in bare["sellers"].values():
         row.pop("only", None)
 check("  ..a file without only: Джут and the grocers in both currencies (Джут 24 at Абри's oasis)",
       (shop_bands.parse(bare)[3],
-       len(shop_bands.goods(shop_bands.parse(bare)[2][207], 8, 12, None))), ({}, 24))
+       len(shop_bands.goods(shop_bands.parse(bare)[2][207], 8, 12, None))), ({}, 27))
 refused = []
 for broken in ({"cities": [], "sellers": {"1": {"sells": ["pistols"], "only": "gold"}}},
                {"cities": [], "sellers": {"1": {"sells": ["peace_meds", "sets"], "only": "afro"}}},
@@ -753,6 +757,13 @@ async def main():
     check("  ..the bandage sold back for 0.7 of its price (23 afro), the injector not at all",
           (sell(sess, 6056), sell(sess, ROSA)),
           (([0], False, 23, 0), ([inventory.RES_REFUSED], True, 0, 0)))
+    check("P kit: the gold price is charged once, afro cannot buy it",
+          (buy(sess, stall.index(6069), inventory.UPD_BUY_GOLD),
+           buy(sess, stall.index(6069), inventory.UPD_BUY)),
+          (([0], [6069], 0, 3), ([inventory.RES_REFUSED], [], 0, 0)))
+    check("P kit: a purchased instance has five doses and cannot be sold back to the NPC",
+          ([r['use_count'] for r in server.STORE.items_of(sess.char_id) if r['type_id'] == 6069],
+           sell(sess,6069)), ([5], ([inventory.RES_REFUSED], True, 0, 0)))
     run(sess, "ss_upd;s_status=0;obj=x0;param=1;")
 
     bought = {}

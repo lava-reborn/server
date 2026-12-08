@@ -27,13 +27,15 @@ _BY_GOLD = {g: p for p, g in COUNTERPARTS.items()}
 
 # Native P models explicitly released before the shop expansion.
 RESTORED = {25423: "Узи (P): награда цепочки Анабель «Разобраться с долгами»"}
-REQUIRED_STATUS = 1  # Both registration (10 G) and permit (30 G) qualify.
+MEDICINES = frozenset(range(6067, 6073))
+REQUIRED_STATUS = 1  # Active weekly/monthly registration and permit all qualify.
 STATUS_REQUIRED = "Для использования этого предмета нужна действующая прописка или ВНЖ"
 MODEL_UNAVAILABLE = "Этот предмет (P) пока недоступен для использования"
 
 
 def restored(type_id):
-    return type_id in RESTORED or type_id in COUNTERPARTS or type_id in PERSONAL_REWARDS
+    return (type_id in RESTORED or type_id in COUNTERPARTS
+            or type_id in PERSONAL_REWARDS or type_id in MEDICINES)
 
 
 def counterpart(type_id):
@@ -134,4 +136,10 @@ def status_error(type_id, character):
         return MODEL_UNAVAILABLE
     if character is None or character.premium_level() < REQUIRED_STATUS:
         return STATUS_REQUIRED
+    if type_id in MEDICINES:
+        import items
+        import progression
+        required = max(items.params_of(type_id).get('need_skills') or [0])
+        if character.skill_level(progression.MEDICINE) < required:
+            return 'Для применения нужен навык «Медицина» %d.' % required
     return None

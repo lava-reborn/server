@@ -403,7 +403,7 @@ check("nothing premium on a stall of Абу-Хамед, nothing a quest lends, e
       " currency but Мортимер's ingots (items.GOLD_INGOTS: sold for gold, loot worth afro) and"
       " the masters' blueprints the afro line asks, which their articles price both ways",
       sorted((p, t, x) for (p, t), s in STALLS.items() for x in s
-             if (items.premium(x) and x not in residence_gear.COUNTERPARTS) or quests.lent(x)
+             if (items.premium(x) and x not in residence_gear.COUNTERPARTS and x not in residence_gear.MEDICINES) or quests.lent(x)
              or (bool(price(x)[0]) == bool(price(x)[1]) and x not in items.GOLD_INGOTS
                  and x not in CRAFT_PRINTS)), [])
 check("no thing on a stall of Абу-Хамед shows objects.xml's own words, or a description the"
@@ -417,7 +417,7 @@ check("every gun on a stall of Абу-Хамед has a round it chambers on sale
               and not set(items.params_of(x)["comp_array"]) & ROUNDS}), [])
 check("the prison supplier has all six released grades plus medicine, without makeshift rounds",
       (max(len(s) for s in STALLS.values()), max(STALLS, key=lambda k: len(STALLS[k]))),
-      (84, (YARD, SUPPLY)))
+      (87, (YARD, SUPPLY)))
 check("the healers' fees: Роуз (728) and the oasis's Лекарь (1270) 500, the prison's"
       " Альфред Петрович (2112) 600 (server/test_healer_fees.py)",
       {t: npcs.healer_price(t, 10) for t in (728, 1270, 2112)}, {728: 500, 1270: 500, 2112: 600})

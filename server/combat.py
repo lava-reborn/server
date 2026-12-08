@@ -2380,6 +2380,12 @@ class Fighter:
         if row is None or row["root"] != items.HEAL:
             self.ack(inventory.RES_NOT_FOUND)
             return
+        if items.premium(row['type_id']):
+            error = items.residence_gear_use_error(row['type_id'], self.character())
+            if error:
+                self.ack(inventory.RES_REFUSED)
+                sess.answer(error)
+                return
         if items.stimulant_unavailable(row["type_id"]):
             self.ack(inventory.RES_REFUSED)
             sess.answer(items.STIMULANT_UNAVAILABLE)
@@ -2462,6 +2468,12 @@ class Fighter:
                 or uniq in getattr(self.sess.inv, 'locked', ())):
             self.sess.send("actionCancel", release=1)
             return
+        if items.premium(row['type_id']):
+            error = items.residence_gear_use_error(row['type_id'], self.character())
+            if error:
+                self.sess.send('actionCancel', release=1)
+                self.sess.answer(error)
+                return
         if row is not None and effects.definition(row['type_id']) is not None:
             return effects.activate(self, uniq, target, ap_cost, peace_damage)
         if items.stimulant_unavailable(row["type_id"]):

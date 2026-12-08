@@ -373,7 +373,7 @@ check("nothing premium on a stall of Донгола, nothing a quest lends, each
       " the masters' blueprints the afro line asks, which their articles price both ways (as at"
       " Вади-Хальфа's stalls, server/test_halfa_weaponcraft.py)",
       sorted((p, t, x) for (p, t), s in STALLS.items() for x in s
-             if (items.premium(x) and x not in residence_gear.COUNTERPARTS) or quests.lent(x)
+             if (items.premium(x) and x not in residence_gear.COUNTERPARTS and x not in residence_gear.MEDICINES) or quests.lent(x)
              or (bool(price(x)[0]) == bool(price(x)[1]) and x not in items.GOLD_INGOTS
                  and x not in CRAFT_PRINTS)), [])
 check("no thing on a stall of Донгола shows objects.xml's own words, or a description the"

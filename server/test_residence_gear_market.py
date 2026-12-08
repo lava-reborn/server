@@ -13,9 +13,50 @@ import names
 import residence_gear as gear
 import restore_policy
 import sets
+import progression
+import shop_bands
 
 
 class ResidenceMarket(unittest.TestCase):
+    def test_p_medicines_keep_gold_prices_doses_descriptions_and_death_retention(self):
+        character = progression.Character()
+        character.set_skill(progression.MEDICINE, 10)
+        for type_id in range(6067,6073):
+            p=items.params_of(type_id)
+            self.assertEqual((p['cost'],p['g_cost'],p['use_count'],p['premium']),
+                             (0,type_id-6066,5,1))
+            self.assertEqual(p['heal_cost'],(7,10,12,15,17,20)[type_id-6067])
+            self.assertEqual(p['heal_time'],1200)
+            self.assertEqual(p['desc'],items.DESC_ID_OFFSET+type_id)
+            self.assertTrue(names.known(p['desc']))
+            self.assertFalse(items.out_of_game(type_id))
+            self.assertFalse(combat.drops_on_death(type_id))
+            self.assertTrue(gold_trade.transferable(type_id))
+            self.assertTrue(gold_trade.auctionable(type_id))
+            self.assertEqual(items.residence_gear_use_error(type_id,character),gear.STATUS_REQUIRED)
+            for status in (1,2):
+                character.premium=status
+                self.assertIsNone(items.residence_gear_use_error(type_id,character))
+            character.premium=0
+        for p_id,h_id,s_id,g_id in ((6071,6059,6065,6077),(6072,6060,6066,6078)):
+            p,h,s,g=map(items.params_of,(p_id,h_id,s_id,g_id))
+            for key in ('min_h_rest','max_h_rest'):
+                self.assertEqual(p[key],(h[key]+g[key])//2)
+            for key in ('min_st_rest','max_st_rest'):
+                self.assertEqual(p[key],(s[key]+g[key])//2)
+        self.assertTrue(items.out_of_game(6511))
+
+    def test_p_medicines_follow_city_tiers_and_gold_counters(self):
+        for _name,low,top,_places in shop_bands.CITIES:
+            gold=shop_bands.goods(('combat_meds',),low,top,'gold')
+            afro=shop_bands.goods(('combat_meds',),low,top,'afro')
+            expected={6067+i for i,floor in enumerate((0,4,8,12,16,20))
+                      if low-shop_bands.MED_REACH <= floor <= top}
+            self.assertEqual(set(gold)&gear.MEDICINES,expected)
+            self.assertFalse(set(afro)&gear.MEDICINES)
+        stock=items.stock_for(1206,102)
+        self.assertEqual([t for t in stock if t in gear.MEDICINES],[6067,6068,6069])
+
     def test_midpoints_preserve_sources_and_requirements(self):
         with open(sets.PATH, encoding='utf-8') as source:
             original = json.load(source)
