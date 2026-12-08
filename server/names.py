@@ -150,10 +150,8 @@ ALL[items.STRING_ID_OFFSET + items.ADMIN_GUN] = "Админский ствол"
 ALL[items.STRING_ID_OFFSET + items.PROTOTYPE] = prototype.NAME
 ALL[items.DESC_ID_OFFSET + items.PROTOTYPE] = prototype.DESCRIPTION
 
-# The cigarette (41) is what a creature with no parts of its own leaves in
-# its bag (mobs.FALLBACK_LOOT: a camel, a jackal, a goat), and neither the
-# original's text nor the wiki names it, so it reached the player as
-# objects.xml's "cigarette". DESIGNED: the plain word.
+# Keep the legacy cigarette's name for already owned items. New fallback
+# corpse loot uses the native cigarette pack (6930).
 ALL[items.STRING_ID_OFFSET + 41] = "Сигарета"
 
 # Some "inhabitants" are not people. Their sprite is a strongbox and they

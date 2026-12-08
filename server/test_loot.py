@@ -99,8 +99,8 @@ check("the level-2 junk is a plastic bottle, not a wiki page's title",
 check("and no name of the junk or the valuables carries the page's tag",
       [t for t in TRASH + VALUABLE
        if "(trash)" in names.ALL.get(items.STRING_ID_OFFSET + t, "")], [])
-check("the cigarette a creature with no parts of its own leaves reads in Russian",
-      names.ALL.get(items.STRING_ID_OFFSET + CIGARETTE), "Сигарета")
+check("the fallback loot uses the native cigarette pack's Russian name",
+      names.ALL.get(items.STRING_ID_OFFSET + CIGARETTE), "Пачка сигарет")
 MINI = items.resolve_title("Аптечка «Мини»")
 check("the wiki's Аптечка «Мини» is a premium medicine",
       (len(MINI), all(items.premium(t) for t in MINI)), (1, True))

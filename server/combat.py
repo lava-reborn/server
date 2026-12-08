@@ -4646,12 +4646,6 @@ class RoomCombat:
                 continue            # Final guard for new ordinary loot/event tables too.
             if type_id in items.GOLD_INGOTS and not gold_ok:
                 continue            # gold off the hours' bosses only, above
-            if thing and type_id == mobs.FALLBACK_LOOT:
-                # A box, a target or a stone (world.STANDING_OBJECTS) holds
-                # what its table rolls and what a quest wants of it -- and an
-                # ammunition box its rounds -- not the cigarette that keeps a
-                # creature's bag from being empty: nothing found, no bag.
-                continue
             limit = (items.params_of(type_id) or {}).get('max_count', 1) if items.heapable(type_id) else 1
             while count > 0:
                 amount = min(count, limit)
