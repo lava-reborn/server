@@ -426,8 +426,8 @@ CREATE TABLE IF NOT EXISTS ground (
     -- items row of nobody's (combat.LOOT_OWNER) that a bag holds (combat.
     -- RoomCombat.loot) -- a creature's loot, what fell off a dead player,
     -- a thing thrown down, a trophy. Each lies combat.LOOT_LIFETIME from
-    -- the moment it was put down, whoever is in the place or nobody (the
-    -- owner's rule, 2026-09-28), and a restart must not cut that short: a
+    -- the moment it was put down or its bag was last opened, whoever is in
+    -- the place or nobody, and a restart must not cut that short: a
     -- dead player's gear lying there is his one way back to it. So the
     -- game server writes a row as it puts a thing down, takes it away as
     -- the thing is picked up or runs out, and at its start puts back into
@@ -2599,7 +2599,7 @@ class Store:
             (int(loot_owner),)).fetchall()]
 
     def extend_ground(self, place, cell, now, lifetime):
-        """Refresh an opened caravan bag; expired items are never revived."""
+        """Refresh an opened bag; expired items are never revived."""
         key = self.bag_key(place, cell)
         until = now + lifetime
         where = ('loc=? AND COALESCE(gx,-1)=? AND COALESCE(gy,-1)=? AND cell=?'

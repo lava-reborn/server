@@ -2950,14 +2950,14 @@ class Fighter:
             self.ack(RES_TOO_FAR)
             return
         Fighter.stop_movement(self)
-        if bag is not None and getattr(rc.room, 'caravans', None) is not None:
+        if bag is not None:
             try:
                 deadlines = self.store.extend_ground(rc.place, cell, time.time(), LOOT_LIFETIME)
             except storage.CommitError:
                 self.sess.inv.close_after_uncertain_commit()
                 return
             except Exception:
-                log.exception('Could not refresh caravan ground at %s/%s', rc.place, cell)
+                log.exception('Could not refresh ground at %s/%s', rc.place, cell)
                 self.ack(inventory.RES_REFUSED)
                 return
             for uniq in bag.uniqs:

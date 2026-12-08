@@ -1,4 +1,4 @@
-"""Caravan bags expire after fifteen minutes without an actual nearby open."""
+"""All bags expire after fifteen minutes without an actual nearby open."""
 import logging
 from types import SimpleNamespace as NS
 import unittest
@@ -12,14 +12,16 @@ from testkit import run_cases
 
 
 class CaravanGroundLifetime(unittest.TestCase):
+    caravan_room = True
     setUp = Fixture.setUp
     make_room_combat = Fixture.make_room_combat
     give = Fixture.give
     ground = Fixture.ground
 
     def prepare(self):
-        self.room.caravans = NS()
-        self.room.loc.title = 'Caravan field'
+        if self.caravan_room:
+            self.room.caravans = NS()
+        self.room.loc.title = 'Caravan field' if self.caravan_room else 'Ordinary location'
         self.now = 2000000.
         self.enterContext(patch.object(combat.time, 'time', side_effect=lambda:self.now))
         return self.ground()
@@ -84,7 +86,17 @@ class CaravanGroundLifetime(unittest.TestCase):
         self.assertNotIn(0, self.rc.loot)
         self.assertIsNone(self.store.item(row['uniq']))
 
-    def test_far_open_does_not_extend_and_ordinary_room_keeps_existing_policy(self):
+    def test_open_refreshes_remaining_contents_without_reviving_expired_item(self):
+        expired = self.prepare()
+        self.now += 800
+        fresh = self.ground()
+        self.now += 100
+        self.assertEqual(self.open(), [0])
+        self.assertIsNone(self.store.item(expired['uniq']))
+        self.assertEqual(self.rc.loot[0].uniqs, [fresh['uniq']])
+        self.assertEqual(self.rc.loot[0].until[fresh['uniq']], self.now + 900)
+
+    def test_far_open_does_not_extend_but_successful_nearby_open_does(self):
         row = self.prepare()
         deadline = self.rc.loot[0].until[row['uniq']]
         self.now += 800
@@ -92,9 +104,8 @@ class CaravanGroundLifetime(unittest.TestCase):
         self.assertEqual(self.open(), [combat.RES_TOO_FAR])
         self.assertEqual(self.rc.loot[0].until[row['uniq']], deadline)
         self.fighter.cell = 0
-        del self.room.caravans
         self.assertEqual(self.open(), [0])
-        self.assertEqual(self.rc.loot[0].until[row['uniq']], deadline)
+        self.assertEqual(self.rc.loot[0].until[row['uniq']], self.now + 900)
 
     def test_failed_open_refresh_keeps_deadline_and_item_and_refuses_once(self):
         row = self.prepare()
@@ -114,5 +125,9 @@ class CaravanGroundLifetime(unittest.TestCase):
         self.assertEqual(self.rc.loot[0].until[row['uniq']], before[0]['expires_at'])
 
 
+class OrdinaryGroundLifetime(CaravanGroundLifetime):
+    caravan_room = False
+
+
 if __name__ == '__main__':
-    run_cases(CaravanGroundLifetime)
+    run_cases(CaravanGroundLifetime, OrdinaryGroundLifetime)
