@@ -2313,7 +2313,7 @@ class Fighter:
             if target.is_player and Fighter.same_clan(self, target):
                 fields['no_war'] = 1
             rc.room.broadcast(("caHit", fields))
-            rc.hit_landed(self, target, h, s)
+            rc.hit_landed(self, target)
             eden_harvest.before_native_damage(rc, target)
             killed = target.apply_damage(h, s)
             rc.push_vitals(target)
@@ -3864,7 +3864,7 @@ class RoomCombat:
                     result = (h, s, hits, killed)
                 elif others is not None:
                     others.append((body, h, s, killed, pool))
-                self.hit_landed(shooter, body, h, s)
+                self.hit_landed(shooter, body)
                 self.push_vitals(body)
         except Exception:
             log.exception("  !!    applying the burst of %s at hex %d of %s failed after"
@@ -4034,14 +4034,10 @@ class RoomCombat:
             pairs.append((None, fates))
         return pairs, struck
 
-    def hit_landed(self, attacker, target, hp_damage=0, sp_damage=0):
+    def hit_landed(self, attacker, target):
         """A faHit or a caHit has just gone out: the exit timer restarts for
         each player at either end of it, as the client's countdown does
         (Location.faHit/caHit -> startExitTimer)."""
-        if (attacker is not None and target is not None and attacker.is_player
-                and not target.is_player and (hp_damage > 0 or sp_damage > 0)):
-            import camel_spit
-            camel_spit.provoke(self, target, attacker)
         if attacker is not None and target is not None and attacker.is_player and target.is_player:
             if Fighter.same_clan(attacker, target) or Fighter.allied(attacker, target):
                 return

@@ -42,7 +42,7 @@ class CaravanGroupAggro(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(rc.mobs[eid].target is None for eid in adjacent))
         camel = next(m for m in members if m.caravan_camel)
         self.assertIsNone(camel.target)
-        self.assertIsNone(camel.spit_target)
+        self.assertIs(camel.spit_target, fighter)
         self.assertEqual(self.row()['state_json'], snapshot)
 
     async def test_camel_attack_calls_only_its_escort_without_a_normal_camel_target(self):
@@ -53,7 +53,7 @@ class CaravanGroupAggro(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({m.eid for m in rc.mobs.values() if m.target is fighter}, own)
         self.assertTrue(all(rc.mobs[eid].target is None for eid in adjacent))
         self.assertIsNone(camel.target)
-        self.assertIsNone(camel.spit_target)  # A missed attack can wake guards, never the camel.
+        self.assertIs(camel.spit_target, fighter)
 
     async def test_fatal_hit_before_native_kill_still_alerts_surviving_escort(self):
         _room, rc, fighter, source, members, own, adjacent = self.setup_group()

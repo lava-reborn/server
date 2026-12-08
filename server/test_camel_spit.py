@@ -223,26 +223,20 @@ class CamelSpit(unittest.IsolatedAsyncioTestCase):
     async def test_outside_range_wall_dead_departed_and_foreign_generation_refused(self):
         camel=self.camels[0]
         for seat_cell,obstacles in ((106,set()),(104,{102})):
-            camel.spit_target=self.s.combat
             self.s.pos=seat_cell;self.room.loc.obstacles=obstacles
             self.spit(camel)
             self.assertEqual(self.hits(),[])
         self.room.loc.obstacles=set();self.s.pos=101
-        camel.spit_target=self.s.combat
         self.s.combat.dead=True;self.spit(camel);self.assertEqual(self.hits(),[])
-        camel.spit_target=self.s.combat
         self.s.combat.dead=False
         self.room.players.pop(self.s);self.spit(camel);self.assertEqual(self.hits(),[])
         self.room.players[self.s]=True
-        camel.spit_target=self.s.combat
         original=camel.caravan_generation;camel.caravan_generation='stale'
         self.spit(camel);self.assertEqual(self.hits(),[])
-        camel.caravan_generation=original;camel.spit_target=self.s.combat
-        self.spit(camel);self.assertEqual(len(self.hits()),1)
+        camel.caravan_generation=original;self.spit(camel);self.assertEqual(len(self.hits()),1)
 
-    async def test_guard_targets_do_not_provoke_a_camel_but_one_hex_proximity_does(self):
+    async def test_only_own_active_group_target_and_guard_fallback(self):
         camel,other=self.camels
-        self.s.pos=104  # In spit range, outside proximity aggro for both camels.
         for member in self.rc.mobs.values():member.target=None
         camel.spit_target=None
         other.spit_target=self.s.combat
@@ -251,8 +245,6 @@ class CamelSpit(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(camel_spit.target_for(self.rc,camel))
         own_guard=next(m for m in self.manager.group_members(self.rc,camel) if not m.caravan_camel)
         own_guard.target=self.s.combat
-        self.assertIsNone(camel_spit.target_for(self.rc,camel))
-        self.s.pos=101
         self.assertIs(camel_spit.target_for(self.rc,camel),self.s.combat)
 
     async def test_hit_freezes_completed_prefix_and_preserves_heal_fifo(self):
@@ -352,9 +344,8 @@ class CamelSpit(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(c=='caMiss' for c,p in self.s.writer.frames))
         self.assertEqual(self.s.combat.camel_spit_next_at,self.t+5.)
 
-    async def test_surviving_camel_releases_war_outside_range_and_cannot_retain_stale_aggro(self):
+    async def test_attacked_surviving_camel_keeps_war_out_of_range_until_departure_or_death(self):
         camel = self.camels[0]
-        self.s.pos = 104
         for other in self.rc.mobs.values():
             if other is not camel:
                 other.alive = False
@@ -363,12 +354,11 @@ class CamelSpit(unittest.IsolatedAsyncioTestCase):
         camel.spit_target = None
         self.assertFalse(camel_spit.engaged(self.rc, camel))
         self.rc.after_hostile(self.s.combat, camel)
-        self.rc.hit_landed(self.s.combat, camel, 1, 0)
         self.assertTrue(camel_spit.engaged(self.rc, camel))
         self.rc.set_ws(True)
         self.s.pos = 399
         self.assertFalse(camel_spit.in_reach(self.rc, camel, self.s.combat))
-        self.assertFalse(self.rc.hostilities(self.t + 1000))
+        self.assertTrue(self.rc.hostilities(self.t + 1000))
         anchor = camel.cell
         camel.hp -= 100
         camel.sp -= 100
@@ -379,20 +369,14 @@ class CamelSpit(unittest.IsolatedAsyncioTestCase):
             camel.think(self.rc, self.t)
             self.rc.regen_mob(camel, self.t)
             self.rc.calm(self.t)
-            self.assertFalse(self.room.ws)
-            self.assertEqual(camel.cell, anchor)
-            self.assertGreaterEqual(camel.hp, hp)
-            self.assertGreaterEqual(camel.sp, sp)
-            self.assertIsNone(camel.spit_target)
-            self.assertFalse(self.s.combat.medicine_blocked(True))
-            self.assertIsNone(self.s.fight_hold())
+            self.assertTrue(self.room.ws)
+            self.assertEqual((camel.cell, camel.hp, camel.sp), (anchor, hp, sp))
         # Use the actual departure hook: a later arrival must not revive aggro.
         self.s.combat.left()
         self.assertIsNone(camel.spit_target)
         self.assertIsNone(camel.spit_next_at)
         self.rc.calm(self.t)
         self.assertFalse(self.room.ws)
-
         self.s.combat.entered()
         self.rc.calm(self.t)
         self.assertFalse(camel_spit.engaged(self.rc, camel))
@@ -429,28 +413,6 @@ class CamelSpit(unittest.IsolatedAsyncioTestCase):
         self.rc.calm(self.t)
         self.assertFalse(self.room.ws)
 
-    async def test_dead_escort_and_live_camels_allow_peace_out_of_reach_but_not_in_spit_range(self):
-        for camel in self.camels:
-            self.rc.after_hostile(self.s.combat, camel)
-        self.rc.set_ws(True)
-        self.s.combat.hit_exchanged(self.t)
-        with patch.object(self.rc, 'drop_loot', return_value=[]):
-            for mob in list(self.rc.mobs.values()):
-                if not mob.caravan_camel:
-                    mob.hp = 0
-                    self.rc.kill(mob, self.s.combat)
-        self.rc.calm(self.t)
-        self.assertTrue(self.room.ws)
-        self.assertTrue(self.s.combat.medicine_blocked(True))
-        self.s.pos = 399
-        self.s.writer.frames.clear()
-        self.rc._step()
-        self.assertTrue(all(camel.alive for camel in self.camels))
-        self.assertFalse(self.room.ws)
-        self.assertFalse(self.s.combat.medicine_blocked(True))
-        self.assertIsNone(self.s.fight_hold())
-        self.assertTrue(any(c == 'lch' and p.get('ws') == 0 for c, p in self.s.writer.frames))
-
     async def test_camel_never_uses_ordinary_melee_or_chase_and_other_npc_unchanged(self):
         camel=self.camels[0]
         anchor=camel.cell
@@ -466,46 +428,6 @@ class CamelSpit(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.rc,'mob_attack') as attack:
             plain.think(self.rc,self.t)
         attack.assert_called_once()
-
-    async def test_killing_escort_does_not_leave_untouched_camels_aggroed_within_spit_range(self):
-        self.s.pos = 104  # 4 and 2 hexes: both can spit, neither is adjacent.
-        for camel in self.camels:
-            camel.spit_target = None
-        guards = [m for m in self.rc.mobs.values() if not m.caravan_camel]
-        self.rc.after_hostile(self.s.combat, guards[0])
-        self.assertTrue(self.room.ws)
-        self.assertTrue(all(camel.spit_target is None for camel in self.camels))
-        with patch.object(self.rc, 'drop_loot', return_value=[]):
-            for guard in guards:
-                guard.hp = 0
-                self.rc.kill(guard, self.s.combat)
-        self.rc._step()
-        self.assertTrue(all(camel.alive for camel in self.camels))
-        self.assertFalse(self.room.ws)
-        self.assertFalse(self.s.combat.medicine_blocked(True))
-        self.assertIsNone(self.s.fight_hold())
-        self.assertEqual(self.hits(), [])
-
-    async def test_camel_needs_actual_hp_or_sp_damage_or_one_hex_approach(self):
-        camel = self.camels[0]
-        self.s.pos = 104
-        for other in self.camels:
-            other.spit_target = None
-        self.rc.after_hostile(self.s.combat, camel)  # A miss wakes its escort only.
-        self.assertIsNone(camel.spit_target)
-        self.assertIsNone(camel_spit.target_for(self.rc, camel))
-        self.rc.hit_landed(self.s.combat, camel, 0, 0)
-        self.assertIsNone(camel.spit_target)
-        for hp, sp in ((1, 0), (0, 1)):
-            camel.spit_target = None
-            self.rc.hit_landed(self.s.combat, camel, hp, sp)
-            self.assertIs(camel.spit_target, self.s.combat)
-            self.assertTrue(camel_spit.engaged(self.rc, camel))
-        camel.spit_target = None
-        self.s.pos = 101
-        camel.think(self.rc, self.t)
-        self.assertIs(camel.spit_target, self.s.combat)
-        self.assertTrue(camel_spit.engaged(self.rc, camel))
 
     def last_actor(self, actor=None):
         actor = self.camels[0] if actor is None else actor

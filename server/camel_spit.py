@@ -12,7 +12,6 @@ REACH = 5.0
 INTERVAL = (5.0, 10.0)
 DURATION = (3.0, 5.0)
 WALK_WINDOW = 1.0
-AGGRO_REACH = 1.0
 
 
 def _present(rc, target):
@@ -22,9 +21,11 @@ def _present(rc, target):
 
 
 def engaged(rc, camel):
-    """A stationary camel keeps war only while it can actually spit."""
-    return (getattr(camel, 'caravan_camel', False)
-            and target_for(rc, camel) is not None)
+    """An attacked camel keeps the fight, even beyond its spit range."""
+    manager = getattr(rc.room, 'caravans', None)
+    return (getattr(camel, 'caravan_camel', False) and manager is not None
+            and _present(rc, getattr(camel, 'spit_target', None))
+            and camel in manager.group_members(rc, camel))
 
 
 def target_for(rc, camel):
@@ -35,20 +36,15 @@ def target_for(rc, camel):
     if camel not in members:
         return None
     direct = getattr(camel, 'spit_target', None)
-    if _present(rc, direct) and in_reach(rc, camel, direct):
-        return direct
-    near = rc.nearest_fighter(camel.cell, AGGRO_REACH, camel)
-    if near is not None and in_reach(rc, camel, near):
-        return near
+    candidates = [direct] + [member.target for member in members if member is not camel]
+    seen = set()
+    for target in candidates:
+        if id(target) in seen:
+            continue
+        seen.add(id(target))
+        if _present(rc, target) and in_reach(rc, camel, target):
+            return target
     return None
-
-
-def provoke(rc, camel, attacker):
-    """Called only for actual HP/SP damage by a player, never an escort shot."""
-    manager = getattr(rc.room, 'caravans', None)
-    if (getattr(camel, 'caravan_camel', False) and manager is not None
-            and _present(rc, attacker) and camel in manager.group_members(rc, camel)):
-        camel.spit_target = attacker
 
 
 def in_reach(rc, camel, target):
@@ -87,13 +83,7 @@ def think(rc, camel, t):
     import combat
     target = target_for(rc, camel)
     if target is None:
-        # Unlike a pursuing guard, a stationary camel cannot reach a player
-        # outside its range/line of fire. Do not retain an endless war there.
-        if getattr(camel, 'spit_target', None) is not None:
-            rc.mob_release(camel)
         return
-    camel.spit_target = target
-    rc.set_ws(True)
     ready = getattr(camel, 'spit_next_at', None)
     if ready is None:
         camel.spit_next_at = t + combat.RNG.uniform(*INTERVAL)
