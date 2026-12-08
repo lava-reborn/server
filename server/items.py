@@ -1343,9 +1343,7 @@ def static_info(type_id):
         from copy import deepcopy
         command, params = static_info(personal_loot.POUCHES[type_id])
         params = deepcopy(params)
-        params.update(type=type_id, name=STRING_ID_OFFSET + type_id,
-                      desc=DESC_ID_OFFSET + type_id, exchang=0, sell_mod=0,
-                      gold_trade_restricted=1)
+        params.update(type=type_id, exchang=0, sell_mod=0, gold_trade_restricted=1)
         return command, params
     info = designed_info(type_id)
     if info:

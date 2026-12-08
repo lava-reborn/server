@@ -59,7 +59,7 @@ class PersonalPouches(unittest.TestCase):
         for personal, public in personal_loot.POUCHES.items():
             with self.subTest(personal=personal):
                 original, bound = items.params_of(public), items.params_of(personal)
-                identity = {'type', 'name', 'desc', 'exchang', 'sell_mod', 'gold_trade_restricted'}
+                identity = {'type', 'exchang', 'sell_mod', 'gold_trade_restricted'}
                 self.assertEqual({k:v for k,v in original.items() if k not in identity},
                                  {k:v for k,v in bound.items() if k not in identity})
                 fields = gold_trade.client_fields(personal)
@@ -68,8 +68,8 @@ class PersonalPouches(unittest.TestCase):
                 self.assertFalse(mail.postable(personal))
                 self.assertFalse(gold_trade.auctionable(personal))
                 self.assertTrue(combat.gold_item(personal))
-                self.assertIn('Личные', names.ALL[bound['name']])
-                self.assertNotIn('один раз на аккаунт', names.ALL[bound['desc']])
+                self.assertEqual(names.ALL[bound['name']], names.ALL[original['name']])
+                self.assertEqual(names.ALL[bound['desc']], names.ALL[original['desc']])
                 self.assertTrue(gold_trade.transferable(public))
                 self.assertGreater(gold_trade.sale_unit(public, original), 0)
                 self.assertNotIn(personal, items.with_gold_pouches([3581, 3582]))
