@@ -26,7 +26,8 @@ push to main is ever tested, and deployed, on part of it.
 
 --affected compares the working tree with --base (origin/main) and runs:
 
-  * a suite that changed, itself, and a suite the map does not know yet;
+  * a suite that changed, itself, and a suite the map does not know yet or
+    whose recorded dependency set is empty;
   * for a changed function of server/, every suite that ran it (the map) --
     and for a line taken away, the function of the base that held it, so a
     deleted line or a deleted function counts as much as a written one;
@@ -408,6 +409,9 @@ def affected(base, impact):
     # A suite the map has never seen run (added since it was recorded) is
     # never anyone's user: it runs, whatever changed.
     take(sorted(set(every) - set(ran)), "not in the map yet")
+    # An empty record is unknown coverage, not proof of no dependencies
+    # (a child process may have dropped the recording PYTHONPATH).
+    take(sorted(n for n, keys in ran.items() if not keys), "no recorded dependencies")
 
     def server_lines(path, source, lines, side):
         module = set()

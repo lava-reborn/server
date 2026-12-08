@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 
 from testkit import run_cases
@@ -12,7 +13,7 @@ class EdenTrainingCompatibility(unittest.TestCase):
     def test_cold_export_preserves_both_profiles_without_local_work_items(self):
         root = Path(__file__).resolve().parents[1]
         code = '''
-import copy, json
+import copy, json, os
 import eden, items, names
 from training import api, catalog, content, items as copies
 
@@ -85,12 +86,30 @@ for t, before in local_before.items():
         if sid:
             assert names.known(sid), (t, field, sid)
 assert export_texts.verify(export_texts.document_bytes()) == ([], [])
+print('IMPACT_CHILD_PID=%d' % os.getpid())
 '''
-        env = dict(os.environ, PYTHONPATH=os.pathsep.join((str(root / 'server'), str(root / 'tools'))),
-                   LAVA_TRAINING_GROUND='1', LAVA_DB=':memory:', LAVA_DB_URL='')
-        result = subprocess.run([sys.executable, '-B', '-c', code], env=env,
-                                capture_output=True, text=True, encoding='utf-8', timeout=45)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        # Keep the recorder and inherited paths in the cold child. Otherwise
+        # this suite's main process touches no server code and records nothing.
+        paths = [str(root / 'tools' / 'impact'), str(root / 'server'), str(root / 'tools')]
+        if os.environ.get('PYTHONPATH'):
+            paths.append(os.environ['PYTHONPATH'])
+        with tempfile.TemporaryDirectory(prefix='eden_impact_') as temporary:
+            record_dir = Path(os.environ.get('LAVA_IMPACT_OUT') or temporary)
+            suite_name = os.environ.get('LAVA_IMPACT_SUITE') or 'test_eden_training_compat'
+            env = dict(os.environ, PYTHONPATH=os.pathsep.join(paths),
+                       LAVA_TRAINING_GROUND='1', LAVA_DB=':memory:', LAVA_DB_URL='',
+                       LAVA_IMPACT_OUT=str(record_dir), LAVA_IMPACT_ROOT=str(root),
+                       LAVA_IMPACT_SUITE=suite_name)
+            result = subprocess.run([sys.executable, '-B', '-c', code], env=env,
+                                    capture_output=True, text=True, encoding='utf-8', timeout=45)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            child_pid = next(line.split('=', 1)[1] for line in result.stdout.splitlines()
+                             if line.startswith('IMPACT_CHILD_PID='))
+            child_record = record_dir / ('%s-%s.txt' % (suite_name, child_pid))
+            self.assertTrue(child_record.is_file(), result.stderr)
+            dependencies = set(child_record.read_text(encoding='utf-8').splitlines())
+            self.assertIn('server/training/content.py:data', dependencies)
+            self.assertIn('server/training/content.py:validate', dependencies)
 
 
 if __name__ == '__main__':
