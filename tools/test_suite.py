@@ -24,7 +24,7 @@ tree and handed to suite.affected, as `--affected` would:
   * the docs: nothing; a file nobody names: everything;
   * a base git does not know, and a folder git cannot read: everything, with
     the reason -- it used to say «nothing to run» and exit 0;
-  * a suite the map has never seen: always.
+  * a suite the map has never seen, or with no recorded dependencies: always.
 
 And the map of a recorded run is written where git cannot say the commit
 (a worktree of Windows git read from WSL) -- it used to be lost, run and all.
@@ -84,6 +84,7 @@ def sorts():
 TREE = {
     "server/mod.py": MODULE,
     "server/feature/nested.py": "import json\nDATA = json.load(open('data/nested.json'))\n",
+    "server/helper_dep.py": "def read():\n    return 1\n",
     "data/nested.json": "{}\n",
     "server/test_a.py": "import mod\nmod.used_by_a()\n",
     "server/test_b.py": ("import mod\nmod.used_by_b()\nopen('../data/table.json')\n"
@@ -93,7 +94,7 @@ TREE = {
     "data/kinds.json": "{}\n",
     "data/names.json": "{}\n",
     "tools/helper.py": "def run():\n    return 1\n",
-    "tools/test_helper.py": "import helper\nhelper.run()\n",
+    "tools/test_helper.py": "import helper, helper_dep\nhelper.run()\nhelper_dep.read()\n",
     "README.md": "# docs\n",
     "Dockerfile": "FROM scratch\n",
 }
@@ -105,7 +106,7 @@ MAP = {"suites": {"test_a": ["server/mod.py:<module>", "server/mod.py:used_by_a"
                   "test_b": ["server/mod.py:used_by_b", "server/mod.py:load_table"],
                   "test_c": ["server/mod.py:gone_soon", "server/mod.py:load_table",
                              "server/mod.py:sorts"],
-                  "test_helper": []}}
+                  "test_helper": ["server/helper_dep.py:read"]}}
 EVERY = ["test_a", "test_b", "test_c", "test_helper"]
 
 
@@ -190,6 +191,20 @@ check("a base git does not know: everything, and why",
 _names, _why = picked(lambda: edit(ROOT, "README.md", "docs", "the docs"),
                       impact={"suites": {k: v for k, v in MAP["suites"].items() if k != "test_c"}})
 check("a suite the map has never seen runs, whatever changed", _names, ["test_c"])
+_empty_map = json.loads(json.dumps(MAP))
+_empty_map['suites']['test_helper'] = []
+_names, _why = picked(impact=_empty_map)
+check("an empty dependency record runs even with no detected change, and says why",
+      (_names, _why.get('test_helper')), (["test_helper"], "no recorded dependencies"))
+check("an empty dependency record cannot be skipped by a known function change",
+      picked(lambda: edit(ROOT, "server/mod.py", "x = 1", "x = 3"), impact=_empty_map)[0],
+      ["test_a", "test_helper"])
+check("an empty dependency record runs even for a prose-only diff",
+      picked(lambda: edit(ROOT, "README.md", "docs", "the docs"), impact=_empty_map)[0],
+      ["test_helper"])
+check("after dependencies are recorded the suite is selected by them",
+      picked(lambda: edit(ROOT, "server/helper_dep.py", "return 1", "return 2"))[0],
+      ["test_helper"])
 check("no map: everything", picked(impact=None)[0], EVERY)
 
 # A folder git cannot read as a checkout: the tree without its .git.
