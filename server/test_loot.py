@@ -200,7 +200,7 @@ check("and no longer a cigarette", any(t == CIGARETTE for drop in bum for t, _n 
 # belt three times in four (data/loot_manual.json, mobs.ONE_OF; the owner's
 # of 2026-10-02). Gold-priced, so not in the ordinary table, which wants an
 # afro price; outside its cap.
-MVAMBA, PISTOL_BELT, HUNTER_BELT = 1406, 3604, 3603
+MVAMBA, PISTOL_BELT, HUNTER_BELT = 1406, 60056, 60057
 check("Большой Мвамба: one group, his two gold belts, 3 to 1",
       mobs.one_of_groups(MVAMBA), [[(PISTOL_BELT, 3.0), (HUNTER_BELT, 1.0)]])
 check("  ..and neither in his ordinary table",

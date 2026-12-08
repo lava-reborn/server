@@ -2950,6 +2950,23 @@ class Fighter:
             self.ack(RES_TOO_FAR)
             return
         Fighter.stop_movement(self)
+        if bag is not None and getattr(rc.room, 'caravans', None) is not None:
+            try:
+                deadlines = self.store.extend_ground(rc.place, cell, time.time(), LOOT_LIFETIME)
+            except storage.CommitError:
+                self.sess.inv.close_after_uncertain_commit()
+                return
+            except Exception:
+                log.exception('Could not refresh caravan ground at %s/%s', rc.place, cell)
+                self.ack(inventory.RES_REFUSED)
+                return
+            for uniq in bag.uniqs:
+                if uniq in deadlines:
+                    bag.until[uniq] = deadlines[uniq]
+            rc.expire_bag(cell)
+            if cell not in rc.loot and cell != self.cell:
+                self.ack(inventory.RES_NOT_FOUND)
+                return
         self.loot = cell
         self.ran_out = []           # a new window, listed afresh (ss_get)
         self.ack(inventory.RES_OK)
@@ -4623,6 +4640,8 @@ class RoomCombat:
                     or items.acquisition_blocked(type_id)):
                 continue            # Restored P rewards are never ordinary corpse loot.
             if (not (type_id in mob.quest_wants and mobs.personal_quest_item(type_id))
+                    and not (mob.type_id == items.personal_loot.MVAMBA
+                             and type_id in items.personal_loot.POUCHES)
                     and not mob_equipment_loot.random_drop_allowed(type_id)):
                 continue            # Final guard for new ordinary loot/event tables too.
             if type_id in items.GOLD_INGOTS and not gold_ok:
@@ -4685,6 +4704,8 @@ class RoomCombat:
         bag = self.loot.get(cell)
         if bag is None:
             return
+        if bag.expiry is not None:
+            bag.expiry.cancel()
         bag.expiry = None
         t = time.time()
         gone = [u for u in bag.uniqs if bag.until.get(u, 0.0) <= t]

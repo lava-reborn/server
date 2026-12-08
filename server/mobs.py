@@ -726,7 +726,8 @@ def one_of_droppable(type_id):
     litter, though no trader pays afro for them."""
     si = items.params_of(type_id)
     return bool(si) and not items.out_of_game(type_id) and not items.acquisition_blocked(type_id) \
-        and not si.get("quest") and mob_equipment_loot.random_drop_allowed(type_id)
+        and not si.get("quest") and (mob_equipment_loot.random_drop_allowed(type_id)
+                                   or type_id in items.personal_loot.POUCHES)
 
 
 def one_of_groups(type_id):

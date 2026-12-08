@@ -2598,6 +2598,20 @@ class Store:
             " JOIN items i ON i.uniq = g.uniq WHERE i.char_id = ? ORDER BY g.uniq",
             (int(loot_owner),)).fetchall()]
 
+    def extend_ground(self, place, cell, now, lifetime):
+        """Refresh an opened caravan bag; expired items are never revived."""
+        key = self.bag_key(place, cell)
+        until = now + lifetime
+        where = ('loc=? AND COALESCE(gx,-1)=? AND COALESCE(gy,-1)=? AND cell=?'
+                 ' AND expires_at>? AND EXISTS'
+                 ' (SELECT 1 FROM items i WHERE i.uniq=ground.uniq AND i.char_id=0)')
+        with storage.atomic(self.db):
+            self.db.execute(
+                'UPDATE ground SET expires_at=CASE WHEN expires_at<? THEN ? ELSE expires_at END WHERE ' + where,
+                (until, until, *key, now))
+            return {r['uniq']:r['expires_at'] for r in self.db.execute(
+                'SELECT uniq,expires_at FROM ground WHERE ' + where, (*key, now)).fetchall()}
+
     def pick_up(self, uniqs, char_id, slot):
         """Things off the ground into char_id's slot, in one transaction: each
         items row changes owner under its own serial -- the oid the client

@@ -136,6 +136,13 @@ ALL.update(QUEST_STRINGS)
 ALL.update(TRANSPORT_STRINGS)
 ALL.update(SET_STRINGS)
 ALL.update(effects.strings())
+import personal_loot
+for _personal, _public in personal_loot.POUCHES.items():
+    _title, _separator, _kind = ALL[items.STRING_ID_OFFSET + _public].partition('$')
+    ALL[items.STRING_ID_OFFSET + _personal] = _title + ' (Личные)' + _separator + _kind
+    ALL[items.DESC_ID_OFFSET + _personal] = (
+        'Личная добыча с Большого Мвамбы. '
+        'Нельзя продать, обменять, отправить почтой или выставить на аукцион.')
 
 
 # The developers' own weapon (items.ADMIN_GUN) has an internal name and no
