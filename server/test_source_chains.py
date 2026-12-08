@@ -201,8 +201,8 @@ class SourceChains(unittest.IsolatedAsyncioTestCase):
                 # day boundaries are controlled, never completion history.
                 with patch.object(self.s,'day_start',return_value=self.s.day_start()+86400*attempt):
                     again=self.take(888,1757)
-                self.source(615,{930,931},set(range(4189,4193)))
-                self.visit(127);self.finish_choice(again,1757,index)
+                    self.source(615,{930,931},set(range(4189,4193)))
+                    self.visit(127);self.finish_choice(again,1757,index)
             self.visit(oasis)
             rock=1753+index;archive_step=889+index
             qid=self.take(archive_step,rock);self.finish(qid,rock)
