@@ -23,6 +23,32 @@ from restore_price_client import patches
 class RestorePrice(unittest.TestCase):
     give = fixtures.MortimerSales.give
 
+    def test_p_half_tariff_matches_client_and_actual_afro_charge(self):
+        import residence_gear
+        client = RestoreClient()
+        client.setUp()
+        for type_id in (25673, 25676, 10069, 60055, 60058):
+            params = items.params_of(type_id)
+            factory = params['max_break_abs']
+            ceiling = factory * 9 // 10
+            expected = math.floor(residence_gear.shop_price(type_id) * .5 *
+                                  (factory - ceiling) / factory + .5)
+            self.assertEqual(restore_policy.quote(type_id, params, ceiling), ('afro', expected))
+            for function in client.methods.values():
+                panel = client.panel(0, factory, ceiling, gold_trade.client_fields(type_id)['a_restore_base'])
+                function.invoke(panel, [])
+                self.assertEqual(float(panel['restoreGoldCost_txt']['text']), expected)
+            self.store.set_money(self.cid, 10000000, 10000)
+            self.s.char.afro, self.s.char.gold = 10000000, 10000
+            row = self.give(type_id)
+            self.store.update_item(row['uniq'], brk=0, max_break_cur=ceiling)
+            row = self.store.item(row['uniq'])
+            self.assertEqual(self.restore(row), [0])
+            self.assertEqual(self.store.money(self.cid), (10000000 - expected, 10000))
+            self.assertEqual(self.store.item(row['uniq'])['max_break_cur'], factory)
+            self.assertEqual(self.restore(row), [0])
+            self.assertEqual(self.store.money(self.cid), (10000000 - expected, 10000))
+
     def setUp(self):
         fixtures.MortimerSales.setUp(self)
         self.s.room.loc = self.s.loc

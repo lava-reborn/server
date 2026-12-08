@@ -7,10 +7,59 @@ Samostrel uses existing level-1 blueprints, available to a level-0 player.
 All existing recipes and their identifiers remain authoritative.
 """
 import json
+import copy
 from pathlib import Path
 
 
 DATA = Path(__file__).resolve().parent
+
+
+def residence_additions(existing):
+    """P recipes inherit the exact A/G masters, thresholds and blueprint.
+
+    Distinct A/G blueprints remain distinct choices. No extra blueprint loot
+    slots, currencies, experience or repeat upgrades are introduced.
+    """
+    import items
+    import names
+    import residence_gear as gear
+    afro = gear.market_afro_counterparts()
+    public = {source: p for p, gold in gear.COUNTERPARTS.items()
+              if items.root_of(p) == items.FIRE_ARM for source in (gold, afro[gold])}
+    outputs = {(r['base'], r['effect']): t for t, r in gear.MODIFICATIONS.items()}
+    personal = {public_type: own for own, public_type in gear.PERSONAL_REWARDS.items()}
+    made, seen = [], set()
+    for row in existing:
+        c = row['craft']
+        gun = public.get(c.get('gun'))
+        if c.get('family') != 'upgrade' or gun is None:
+            continue
+        result = outputs[gun, c['effect']]
+        variants = [(gun, result)]
+        if gun in personal and result in personal:
+            variants.append((personal[gun], personal[result]))
+        for source, target in variants:
+            identity = (source, target, c['blueprint'], tuple(row['give']), tuple(row['take']))
+            if identity in seen:
+                continue
+            seen.add(identity)
+            p = copy.deepcopy(row)
+            p.pop('type', None)
+            title = names.text(items.STRING_ID_OFFSET + source).split('$')[0]
+            blueprint = names.text(items.STRING_ID_OFFSET + c['blueprint']).split('$')[0]
+            p.update(name=title + ': ' + blueprint,
+                     start=('Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж '
+                            'и само оружие.<Br><Br><b>Задача:</b> принести %s и чертёж «%s».'
+                            '<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.'
+                            % (title, blueprint)),
+                     objs=[dict(obj=source, num=1), dict(obj=c['blueprint'], num=1)],
+                     rew_obj=[target], num_rew_obj=[1],
+                     why='Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; '
+                         'P stats, status, binding and wear remain intact. No new drop source.')
+            p['craft'].update(gun=source, mod=target, line='P',
+                              key=c['key'] + ':residence-' + str(source))
+            made.append(p)
+    return made
 FAMILIES = {
     "pistols_1_lvl_0": "halfa",
     "assault_rifle_1_lvl_1": "halfa",

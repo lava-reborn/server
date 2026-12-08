@@ -442,7 +442,7 @@ check("each A/G recipe at the master of its gun's class and line; native Q is ch
        [r["type"] for r in ups if not 9 <= r["craft"]["level"] <= 16
         or r["craft"]["gun"] not in items.wiki()
         or level_of_bp(r["craft"]["blueprint"]) != r["craft"]["level"]]),
-      ([], ["A", "G", "Q"], []))
+      ([], ["A", "G", "P", "Q"], []))
 check("  ..every master with recipes (no shotgun master: Halfa serves the shotguns of 9-12)",
       sorted({r["give"][0] for r in ups}), sorted(MASTERS))
 worse = []
@@ -470,7 +470,7 @@ for r in ups:
 check("the stat blueprints of 9-16 drop off the chiefs of the camps of their level (Лагерь"
       " ДСР 93/91 12-14, Лагерь Миротворцев 98/99 15-16), those of 9-11 off nobody: bought",
       (stray, sorted({r["craft"]["level"] for r in ups if r["objs"][1].get("mobs")}),
-       sorted({r["craft"]["level"] for r in ups if not r["objs"][1].get("mobs")})),
+       sorted({r["craft"]["level"] for r in ups if r['craft']['line'] != 'P' and not r["objs"][1].get("mobs")})),
       ([], [12, 13, 14, 15, 16], [9, 10, 11]))
 by_class = {}
 for r in mass_ups:
@@ -505,7 +505,7 @@ for r in ups:
     asked.setdefault(r["craft"]["blueprint"], set()).add(r["craft"]["line"])
 check("  ..the gold line's own blueprints (asked only by the (G) guns' rows) for gold alone, a"
       " gold thing; every blueprint the afro line asks has its afro price",
-      ([t for t, ls in asked.items() if ls == {"G"} and not (gold_only(t) and combat.gold_item(t))],
+      ([t for t, ls in asked.items() if (ls - {"P"}) == {"G"} and not (gold_only(t) and combat.gold_item(t))],
        [t for t, ls in asked.items() if "A" in ls and not price(t)[0]]), ([], []))
 gun_stalls = {x for s in STALLS.values() for x in s if items.root_of(x) == items.FIRE_ARM}
 city_guns = {x for _n, _lo, _hi, places in shop_bands.CITIES for p in places for t in stood(p)

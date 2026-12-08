@@ -198,8 +198,19 @@ def _by_name():
 def mod_of(type_id):
     """(base type, effect) of a modified firearm, or None: objects.xml's
     <base>_mod_<effect> and its _gold copy, whose base is <base>_gold. A
-    premium copy (_pm) has none: premium is out of the game."""
+    P copies are admitted only through the restored residence catalogue."""
     global _MODS
+    import residence_gear
+    source = residence_gear.PERSONAL_REWARDS.get(int(type_id))
+    personal = residence_gear.MODIFICATIONS.get(source)
+    if personal is not None:
+        base = next((t for t, public in residence_gear.PERSONAL_REWARDS.items()
+                     if public == personal['base']), None)
+        if base is not None:
+            return base, personal['effect']
+    restored = residence_gear.MODIFICATIONS.get(int(type_id))
+    if restored is not None:
+        return restored['base'], restored['effect']
     if _MODS is None:
         import items
         _MODS = {}
@@ -521,19 +532,18 @@ def upgrade(sess, master, row, out):
     import items
     import setcraft                    # late: it imports items, items this module
     inv = sess.inv
-    recipe = None
-    for q, gun, mod, bp in recipes_of(master) if master is not None else ():
-        if gun == row["type_id"] and mod == out:
-            recipe = (q, bp)
-            break
-    if recipe is None:
+    candidates = [(q, bp) for q, gun, mod, bp in
+                  (recipes_of(master) if master is not None else ())
+                  if gun == row['type_id'] and mod == out]
+    if not candidates:
         inv.ack(inventory.RES_NOT_FOUND)
         return
-    quest, bp = recipe
     level = sess.skill_level()
     have = inv.bag_pieces()
-    blueprint = next((t for t in blueprint_variants(bp) if have.get(t, 0) >= 1), None)
-    if quest.over_cap(level) or quest.level > level or blueprint is None:
+    blueprint = next((t for quest, bp in candidates
+                      if not quest.over_cap(level) and quest.level <= level
+                      for t in blueprint_variants(bp) if have.get(t, 0) >= 1), None)
+    if blueprint is None:
         inv.ack(inventory.RES_REFUSED)
         return
     inv.ack(inventory.RES_OK)

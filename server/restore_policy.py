@@ -13,7 +13,9 @@ EXCLUDED = frozenset((2185, 1572)) | frozenset(range(35836, 35841))
 def afro_multiplier(type_id):
     """The native firearm blueprint mapping, never a client-selected tariff."""
     import residence_gear
-    if type_id in repair_policy.SCARCE_EQUIPMENT or residence_gear.counterpart(type_id) is not None:
+    if residence_gear.counterpart(type_id) is not None:
+        return .5
+    if type_id in repair_policy.SCARCE_EQUIPMENT:
         return 1
     import craft
     return MODIFIED_AFRO_MULTIPLIER if craft.mod_of(type_id) else AFRO_MULTIPLIER

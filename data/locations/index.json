@@ -480,6 +480,20 @@
    "author": "Lava Reborn",
    "created": "2026-12-03",
    "why": "Owner-approved Wadi Halfa base at 6041,1764. Reuses the current Dongola base native artwork, geometry and staff; independent ownership and local defender stats."
+  },
+  "1446": {
+   "title": "Мясники Донголы",
+   "from": 164,
+   "author": "Lava Reborn",
+   "created": "2026-12-08",
+   "why": "RECOVERED archived location 164 layout and staff; all three archived butcher pages use E55b4c582cd6.png. DESIGNED distinct location IDs, owner approved 2026-12-08; Abu-Hamed moved one cell east because archived 6183,1976 is occupied by city centre 128."
+  },
+  "1447": {
+   "title": "Мясники Абу-Хамеда",
+   "from": 164,
+   "author": "Lava Reborn",
+   "created": "2026-12-08",
+   "why": "RECOVERED archived location 164 layout and staff; all three archived butcher pages use E55b4c582cd6.png. DESIGNED distinct location IDs, owner approved 2026-12-08; Abu-Hamed moved one cell east because archived 6183,1976 is occupied by city centre 128."
   }
  }
 }

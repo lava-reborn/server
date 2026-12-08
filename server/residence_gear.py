@@ -16,12 +16,18 @@ COUNTERPARTS = {int(p): int(g) for p, g in _declarations['counterparts'].items()
 SET_REFERENCES = {int(p): (int(r['afro']), int(r['gold']))
                   for p, r in _declarations['sets'].items()}
 PERSONAL_REWARDS = {int(t): int(p) for t, p in _declarations['personal_rewards'].items()}
+MODIFICATIONS = {int(t): r for t, r in _declarations.get('modifications', {}).items()}
+if any(not 0 < t <= 65535 or t in COUNTERPARTS or t in PERSONAL_REWARDS
+       or r.get('base') not in COUNTERPARTS or not isinstance(r.get('gold'), int)
+       or not 0 < r['gold'] <= 65535 or not isinstance(r.get('effect'), str)
+       for t, r in MODIFICATIONS.items()):
+    raise ValueError('data/residence_gear.json: invalid P modification')
 if (any(not 0 < p <= 65535 or not 0 < g <= 65535 or p == g
         for p, g in COUNTERPARTS.items())
         or len(set(COUNTERPARTS.values())) != len(COUNTERPARTS)):
     raise ValueError('data/residence_gear.json: invalid or ambiguous counterparts')
 if any(not 0 < t <= 65535 or t in COUNTERPARTS or source not in COUNTERPARTS
-       for t, source in PERSONAL_REWARDS.items()):
+       and source not in MODIFICATIONS for t, source in PERSONAL_REWARDS.items()):
     raise ValueError('data/residence_gear.json: invalid personal reward')
 _BY_GOLD = {g: p for p, g in COUNTERPARTS.items()}
 
@@ -35,11 +41,12 @@ MODEL_UNAVAILABLE = "Этот предмет (P) пока недоступен �
 
 def restored(type_id):
     return (type_id in RESTORED or type_id in COUNTERPARTS
-            or type_id in PERSONAL_REWARDS or type_id in MEDICINES)
+            or type_id in PERSONAL_REWARDS or type_id in MEDICINES or type_id in MODIFICATIONS)
 
 
 def counterpart(type_id):
-    return COUNTERPARTS.get(PERSONAL_REWARDS.get(type_id, type_id))
+    type_id = PERSONAL_REWARDS.get(type_id, type_id)
+    return MODIFICATIONS[type_id]['gold'] if type_id in MODIFICATIONS else COUNTERPARTS.get(type_id)
 
 
 def personal_source(type_id):

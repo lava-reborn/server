@@ -81,6 +81,22 @@
    "name": "HuxleyCoupon_EK_BB_5000",
    "like": 6296,
    "_what": "Купон Хаксли: 5000 патронов ЭК/ББ"
+  },
+  "60058": {
+   "name": "sub_machine_guns_2_lvl_10_mod_clipsize_pm_personal",
+   "like": 25426
+  },
+  "60059": {
+   "name": "sub_machine_guns_2_lvl_10_mod_shotspeed_pm_personal",
+   "like": 25429
+  },
+  "60060": {
+   "name": "sub_machine_guns_2_lvl_10_mod_attrition_x2_pm_personal",
+   "like": 25432
+  },
+  "60061": {
+   "name": "sub_machine_guns_2_lvl_10_mod_damage_clipsize_pm_personal",
+   "like": 25435
   }
  }
 }

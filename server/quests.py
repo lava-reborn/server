@@ -1273,7 +1273,8 @@ def check_items(table=None):
 # Temporary release gate: keep definitions, NPC indices and journal instances
 # intact. Both taking and handing in call acquisition_blocked before writes.
 # 943-947 award Paladin components; 960-964 assemble the five armour pieces.
-TEMPORARILY_DISABLED_QUESTS = frozenset(range(943, 948)) | frozenset(range(960, 965))
+TEMPORARILY_DISABLED_QUESTS = (frozenset(range(943, 948)) | frozenset(range(960, 965))
+                               | frozenset((18481,)))
 # Reopen native weapon salvage and assembly on the mountain trails.
 # Other master services stay closed; reward acquisition caps still apply.
 MOUNTAIN_SALVAGE_QUESTS = frozenset(range(10500, 10528))

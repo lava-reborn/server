@@ -183,11 +183,11 @@ class ResidenceMarket(unittest.TestCase):
                     self.assertEqual(stock.index(p), stock.index(afro) + 1)
 
     def test_restore_currency_rounding_and_client_quote_agree(self):
-        for p in (*gear.COUNTERPARTS, *gear.PERSONAL_REWARDS):
+        for p in (*gear.COUNTERPARTS, *gear.MODIFICATIONS, *gear.PERSONAL_REWARDS):
             params = items.params_of(p)
             factory = params['max_break_abs']
             client_base = gold_trade.client_fields(p)['a_restore_base']
-            self.assertEqual(client_base, gear.shop_price(p))
+            self.assertEqual(client_base, gear.shop_price(p) / 2)
             for ceiling in (0, 1, factory // 2, factory - 1, factory):
                 self.assertEqual(restore_policy.quote(p, params, ceiling),
                                  ('afro', restore_policy.price(dict(params, cost=client_base),
@@ -235,6 +235,157 @@ class ResidenceMarket(unittest.TestCase):
         # Registry validation must succeed with all old identities retained.
         self.assertTrue(copies.registered_ids(
             set(catalogue) - set(copies.prototype_rows()), items.catalogue()))
+
+
+class PWeaponCraft(unittest.TestCase):
+    def setUp(self):
+        from test_weapon_upgrade_integrity import UpgradeOperations
+        self.f = UpgradeOperations()
+        self.f.setUp()
+        self.addCleanup(self.f.doCleanups)
+        self.s, self.store = self.f.s, self.f.store
+        self.s.char.premium = 1
+        self.s.char.save(self.store)
+
+    def recipes(self, gun=None):
+        import quests
+        return [r for r in quests.table_rows()
+                if isinstance(r.get('craft'), dict) and r['craft'].get('line') == 'P'
+                and (gun is None or r['craft']['gun'] == gun)]
+
+    def clear(self):
+        for table in ('items', 'char_quests', 'char_quests_done'):
+            self.store.db.execute('DELETE FROM ' + table + ' WHERE char_id=?', (self.f.cid,))
+        self.store.db.commit()
+        self.f.frames.clear()
+
+    def test_p_recipes_cover_both_original_blueprint_lines_without_new_drop_slots(self):
+        import craft, quests
+        self.assertEqual(len(self.recipes()), 390)
+        afro = gear.market_afro_counterparts()
+        all_rows = craft.rows()
+        by_key = {r['craft']['key']: r for r in quests.table_rows()
+                  if isinstance(r.get('craft'), dict)}
+        for p, g in gear.COUNTERPARTS.items():
+            if items.root_of(p) != items.FIRE_ARM:
+                continue
+            expected = {(r['effect'], r['blueprint']) for r in all_rows.values()
+                        if r.get('family') == 'upgrade' and r['gun'] in (afro[g], g)}
+            actual = {(r['craft']['effect'], r['craft']['blueprint']) for r in self.recipes(p)}
+            self.assertEqual(actual, expected, p)
+        for r in self.recipes():
+            parent = by_key[r['craft']['key'].rsplit(':residence-', 1)[0]]
+            for field in ('give', 'take', 'level', 'max_level'):
+                self.assertEqual(r.get(field), parent.get(field), (r['type'], field))
+            self.assertFalse(any('mobs' in slot or 'drop' in slot for slot in r['objs']))
+            self.assertEqual(r.get('cost_afro', 0) + r.get('cost_gold', 0), 0)
+            self.assertEqual(r['rew_obj'], [r['craft']['mod']])
+
+    def test_upgrader_chooses_either_blueprint_for_the_same_p_result(self):
+        import craft
+        candidates = [r for r in self.recipes(60055) if r['craft']['effect'] == 'damage_clipsize']
+        self.assertEqual(len({r['craft']['blueprint'] for r in candidates}), 2)
+        for recipe in candidates:
+            self.clear()
+            c = recipe['craft']
+            gun = self.f.give(c['gun'])
+            self.f.give(c['blueprint'])
+            craft.upgrade(self.s, recipe['give'][0], gun, c['mod'])
+            self.assertEqual(self.f.acks(), [0])
+            self.assertEqual(self.s.inv.bag_pieces(), {c['mod']: 1})
+
+    def test_modifications_apply_to_p_stats_and_keep_status_death_and_g_repair(self):
+        import craft
+        for t, r in gear.MODIFICATIONS.items():
+            base, modified, gold = (items.params_of(k) for k in (r['base'], t, r['gold']))
+            self.assertEqual(modified['premium'], 1, t)
+            self.assertEqual((modified['cost'], modified['g_cost']), (base['cost'], 0))
+            self.assertFalse(combat.drops_on_death(t))
+            self.assertIsNone(items.residence_gear_use_error(t, self.s.char))
+            self.s.char.premium = 0
+            self.assertEqual(items.residence_gear_use_error(t, self.s.char), gear.STATUS_REQUIRED)
+            self.s.char.premium = 1
+            self.assertEqual(modified['comp_array'], base['comp_array'])
+            for brk in (0, 25, 99):
+                self.assertEqual(inventory.repair_prices(modified, brk, 100)[:2],
+                                 inventory.repair_prices(gold, brk, 100)[:2])
+            if r['effect'] in ('damage', 'damage_clipsize'):
+                self.assertEqual(modified['h_damage_max'],
+                                 [int(v * 1.1 + .5) if v else 0 for v in base['h_damage_max']])
+            if r['effect'] in ('clipsize', 'damage_clipsize'):
+                self.assertEqual(modified['clip_size'], base['clip_size'] * 2)
+            if r['effect'] == 'attrition_x2':
+                self.assertEqual(modified['max_break_abs'], base['max_break_abs'] * 2)
+
+    def test_real_a_and_g_blueprints_each_produce_p_and_keep_wear_and_loaded_ammo(self):
+        import craft, setcraft
+        candidates = [r for r in self.recipes(26076) if r['craft']['effect'] == 'damage_clipsize']
+        self.assertEqual(len({r['craft']['blueprint'] for r in candidates}), 2)
+        for recipe in candidates:
+            self.clear()
+            c = recipe['craft']
+            top = items.params_of(c['gun'])['max_break_abs']
+            ammo = items.params_of(c['gun'])['comp_array'][0]
+            gun = self.f.give(c['gun'], brk=top//3, max_break_cur=top*3//4,
+                              ammo_count=2, ammo_type=ammo)
+            old = craft.wear_of(gun)
+            qid = self.f.take(recipe)
+            self.f.give(c['blueprint'])
+            self.s.cmd_q_co(dict(mob=1, q_id=qid, obj_idx=0))
+            self.assertEqual(self.f.acks(), [0])
+            result = next(r for r in self.s.inv.rows() if r['type_id'] == c['mod'])
+            self.assertEqual((result['brk'], result['max_break_cur']),
+                             setcraft.worn_as(old, items.params_of(c['mod'])['max_break_abs']))
+            self.assertEqual(self.s.inv.bag_pieces(), {c['mod']: 1, ammo: 2})
+            self.f.frames.clear()
+            self.s.cmd_q_co(dict(mob=1, q_id=qid, obj_idx=0))
+            self.assertNotEqual(self.f.acks(), [0])
+            self.assertEqual(self.s.inv.bag_pieces(), {c['mod']: 1, ammo: 2})
+
+    def test_failed_upgrade_keeps_weapon_blueprint_and_wear(self):
+        recipe = self.recipes(25673)[0]
+        c = recipe['craft']
+        gun = self.f.give(c['gun'], brk=300, max_break_cur=700)
+        qid = self.f.take(recipe)
+        self.f.give(c['blueprint'])
+        before = list(self.s.inv.rows())
+        with patch.object(self.s.inv, 'give_pieces', side_effect=RuntimeError('test rollback')):
+            self.s.cmd_q_co(dict(mob=1, q_id=qid, obj_idx=0))
+        self.assertNotEqual(self.f.acks(), [0])
+        self.assertEqual(self.s.inv.rows(), before)
+        self.assertIsNotNone(self.store.quest(qid))
+
+    def test_personal_reward_keeps_binding_for_every_available_effect(self):
+        for recipe in self.recipes(60055):
+            self.clear()
+            c = recipe['craft']
+            self.f.give(c['gun'])
+            qid = self.f.take(recipe)
+            self.f.give(c['blueprint'])
+            self.s.cmd_q_co(dict(mob=1, q_id=qid, obj_idx=0))
+            self.assertEqual(self.f.acks(), [0])
+            p = items.params_of(c['mod'])
+            self.assertEqual((p['quest'], p['exchang'], p['premium']), (1, 0, 1))
+            self.assertFalse(gold_trade.transferable(c['mod']))
+            self.assertFalse(gold_trade.auctionable(c['mod']))
+            self.assertFalse(combat.drops_on_death(c['mod']))
+
+    def test_p_wears_and_loses_repair_ceiling_like_other_equipment(self):
+        import craft
+        self.s.inv.trade = inventory.TradeSession(1, 1200)
+        for t in (25673, 25676, 10069, 60055, 60058):
+            self.clear()
+            self.s.char.afro, self.s.char.gold = 10**12, 10**9
+            self.s.char.save(self.store)
+            factory = items.params_of(t)['max_break_abs']
+            row = self.f.give(t, brk=factory//2, max_break_cur=factory)
+            worn = self.s.inv.wear(row, 1)
+            self.assertEqual(worn['brk'], row['brk']-1)
+            self.s.inv.repair(dict(obj=inventory.oid_of(worn)), inventory.UPD_REPAIR)
+            repaired = self.store.item(row['uniq'])
+            self.assertEqual((repaired['brk'], repaired['max_break_cur']),
+                             (int(factory*.9), int(factory*.9)))
+            self.assertFalse(combat.drops_on_death(t))
 
 
 if __name__ == '__main__':

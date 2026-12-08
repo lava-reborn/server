@@ -59,6 +59,27 @@ class WeeklyRegistration(unittest.TestCase):
         self.assertEqual(self.store.money(self.cid), (2500000, 10000))
         self.assertEqual(self.store.character(self.cid)['premium'], 0)
 
+    def test_weekly_blocks_monthly_until_exact_expiry_without_charging_gold(self):
+        self.fund()
+        stamp = 2000000000
+        deadline = stamp + 604800
+        with patch.object(residence.time, 'time', return_value=stamp):
+            self.assertEqual(self.finish(self.ready(residence.WEEKLY_REGISTRATION)), [0])
+            self.ch = self.s.char = type(self.ch).load(self.store, self.cid)
+            self.assertEqual(self.ch.premium_until, deadline)
+        for now in (stamp, deadline - 1):
+            with patch.object(residence.time, 'time', return_value=now):
+                self.assertFalse(self.s.quest_available(quests.get(2129)))
+                self.assertNotEqual(self.finish(self.ready(2129)), [0])
+                self.assertEqual(self.store.money(self.cid), (500000, 10000))
+                self.assertEqual(self.store.character(self.cid)['premium_until'], deadline)
+        with patch.object(residence.time, 'time', return_value=deadline):
+            self.s.expire_residence()
+            self.assertTrue(self.s.quest_available(quests.get(2129)))
+            self.assertEqual(self.finish(self.ready(2129)), [0])
+            self.assertEqual(self.store.money(self.cid), (500000, 9000))
+            self.assertEqual(self.store.character(self.cid)['premium_until'], deadline + 2592000)
+
     def test_active_registration_or_permit_blocks_stale_weekly_hand_in(self):
         self.fund()
         for level in (residence.REGISTRATION, residence.PERMIT):

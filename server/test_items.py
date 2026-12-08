@@ -648,13 +648,16 @@ def expected_item_description(t, original):
         for row in craft.rows().values():
             if row.get("blueprint") != t:
                 continue
-            if row.get("family") == "upgrade" and row.get("line") in ("A", "G"):
+            if row.get("family") == "upgrade" and row.get("line") in ("A", "P", "G"):
                 used.add(row["line"])
             elif row.get("family") == "knife":
                 used.add("G")
+    if any(r.get('blueprint') == t and r.get('line') == 'P' for r in craft.rows().values()):
+        used.add('P')
     if used:
-        note = ("Только для (A) и (G) оружия." if used == {"A", "G"}
-                else "Только для (" + next(iter(used)) + ") оружия.")
+        labels = ['(' + v + ')' for v in ('A', 'P', 'G') if v in used]
+        note = 'Только для ' + (' и '.join(labels) if len(labels) < 3
+                              else ', '.join(labels[:-1]) + ' и ' + labels[-1]) + ' оружия.'
         original = (original + "<br>" if original else "") + note
     level_note = items.equipment_level_text(t)
     return original + ("<br>" if original else "") + level_note if level_note else original

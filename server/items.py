@@ -1352,6 +1352,20 @@ def static_info(type_id):
         params.update(type=type_id, name=STRING_ID_OFFSET + type_id,
                       cost=0, g_cost=0, quest=1, exchang=0, premium=1)
         return command, params
+    modification = residence_gear.MODIFICATIONS.get(type_id)
+    if modification is not None:
+        # Apply the existing effect to the finished P base, never to an old
+        # placeholder frame or to its stronger G sibling. Preserve P identity.
+        from copy import deepcopy
+        import repair_policy
+        command, params = static_info(modification['base'])
+        params = deepcopy(params)
+        craft._apply(params, modification['effect'])
+        params.update(type=type_id, name=STRING_ID_OFFSET + type_id)
+        if type_id in _orig_described():
+            params['desc'] = DESC_ID_OFFSET + type_id
+        params['repair_cost'] = repair_policy.residence_valuation(modification['gold'])
+        return command, params
     if type_id in personal_loot.POUCHES:
         from copy import deepcopy
         command, params = static_info(personal_loot.POUCHES[type_id])

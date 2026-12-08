@@ -98,7 +98,7 @@ class BlueprintCompatibility(unittest.TestCase):
 
     def test_magazine_capacities_match_current_release(self):
         expected = {26070: 10, 26071: 7, 26083: 10, 26084: 7,
-                    26185: 100, 26186: 100, 26187: 100, 25992: 16, 26005: 24,
+                    26185: 100, 26186: 100, 26187: 128, 25992: 16, 26005: 24,
                     26018: 14, 26031: 12, 26044: 12, 26057: 8, 25417: 64}
         for t, capacity in expected.items():
             self.assertEqual(items.params_of(t)['clip_size'], capacity, t)
@@ -127,7 +127,7 @@ class BlueprintCompatibility(unittest.TestCase):
             self.assertTrue(names.text(items.STRING_ID_OFFSET + t).endswith('(' + line + ')$BP'))
             desc = names.text(items.DESC_ID_OFFSET + t)
             self.assertIn('Урон +10%', desc)
-            self.assertIn('Только для (' + line + ') оружия.', desc)
+            self.assertIn('Только для ' + ('(A) и (P)' if line == 'A' else '(P) и (G)') + ' оружия.', desc)
 
     def test_all_advertised_blueprint_descriptions_are_preloaded(self):
         blueprints = {r['blueprint'] for r in craft.rows().values()
@@ -149,7 +149,7 @@ class BlueprintCompatibility(unittest.TestCase):
             q = next(quests.get(t) for t, r in craft.rows().items()
                      if r.get('gun') == gun and r.get('effect') == 'damage')
             self.assertTrue(q.is_complete(q.bag_progress({gun: 1, 822: 1})))
-        self.assertIn('Только для (A) и (G) оружия.',
+        self.assertIn('Только для (A), (P) и (G) оружия.',
                       names.text(items.DESC_ID_OFFSET + 822))
         self.assertEqual(items.params_of(822)['desc'], items.DESC_ID_OFFSET + 822)
 

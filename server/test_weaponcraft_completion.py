@@ -37,7 +37,7 @@ class WeaponcraftCompletion(unittest.TestCase):
     def setUpClass(cls):
         cls.doc = load('questgen_weaponcraft.json')
         cls.rows = [r for r in cls.doc['quests'] if r['craft']['family'] == 'upgrade']
-        cls.added = [r for r in cls.rows if 'completion-' in r['craft']['key']]
+        cls.added = [r for r in cls.rows if completion.owns_recipe(r)]
         cls.wiki = load('items_wiki.json')['items']
         cls.families = load('firearm_families.json')['lines']
         craft_tree = ast.parse((ROOT / 'server/craft.py').read_text(encoding='utf-8'))
@@ -173,7 +173,8 @@ class WeaponcraftCompletion(unittest.TestCase):
             c = row['craft']
             if c['effect'] != 'attrition_x2':
                 continue
-            base = self.wiki[str(c['gun'])]['max_break_abs']
+            import items
+            base = items.params_of(c['gun'])['max_break_abs']
             upgraded = self.durability_corrections.get(
                 c['mod'], self.wiki.get(str(c['mod']), {}).get('max_break_abs', base * 2))
             ratios.append(upgraded / base)

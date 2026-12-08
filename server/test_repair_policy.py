@@ -22,6 +22,35 @@ from avm_test import execute
 
 
 class RepairPolicy(unittest.TestCase):
+    def test_festival_rewards_and_available_modifications_use_gold_level_tariff(self):
+        import craft
+        bases = {25666: 4000, 26087: 32000, 25556: 98325,
+                 25145: 134800, 25851: 98325, 25335: 167650}
+        targets = dict(bases)
+        for row in craft.rows().values():
+            if row.get('family') == 'upgrade' and row.get('gun') in bases:
+                targets[row['mod']] = bases[row['gun']]
+        self.assertGreater(len(targets), 6)
+        for type_id, basis in targets.items():
+            with self.subTest(type=type_id):
+                with patch.object(repair_policy, 'valuation', return_value=None):
+                    before = items.params_of(type_id)
+                after = items.params_of(type_id)
+                self.assertEqual(after['repair_cost'], basis)
+                self.assertEqual(after['repair_mod'], 1.25)
+                self.assertEqual({k:v for k,v in before.items() if k != 'repair_cost'},
+                                 {k:v for k,v in after.items() if k != 'repair_cost'})
+                top = after['max_break_abs']
+                for ceiling in (top, top * 9 // 10):
+                    for brk in (0, ceiling // 2, ceiling - 1):
+                        expected = dict(before, repair_cost=basis)
+                        self.assertEqual(inventory.repair_prices(after, brk, ceiling),
+                                         inventory.repair_prices(expected, brk, ceiling))
+                        self.assertEqual(inventory.repair_prices(before, brk, ceiling)[2],
+                                         inventory.repair_prices(after, brk, ceiling)[2])
+        p = items.params_of(25145)
+        self.assertEqual(inventory.repair_prices(p, 1500, 3000)[0], 25275)
+
     def test_all_real_collectible_families_follow_ordinary_gold_repair_tiers(self):
         rows=[(7055,800),(7056,2800),(7057,4300),(7059,32500),(7065,39700),
               (7066,57100),(7067,67400),(7051,67400),(7052,78900),

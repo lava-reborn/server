@@ -10,6 +10,13 @@ import re
 # supply a repair-only valuation; no item variants or restore tariff are added.
 REWARD_AFRO_REFERENCES = {2185: 11721}  # Ess glasses -> A level-12 headpiece.
 
+# Festival rewards use the ordinary G repair tier of their public level.
+# References value repair only; reward prices and restoration stay separate.
+FESTIVAL_AFRO_REFERENCES = {
+    25666: 25586, 26087: 25899, 25556: 26009,
+    25145: 24989, 25851: 26009, 25335: 25217,
+}
+
 # Personal Zuberi Q pieces share their agreed G-Pustynnik repair tariff.
 # The reference supplies only repair_cost, never sale/restoration prices.
 REWARD_GOLD_REFERENCES = dict(zip(range(35836, 35841), range(10649, 10654)))
@@ -152,6 +159,11 @@ def valuation(type_id, params):
     gold_reference = REWARD_GOLD_REFERENCES.get(type_id)
     if gold_reference is not None and params.get('max_break_abs'):
         return valuation(gold_reference, items.static_info(gold_reference)[1])
+    import craft
+    modified = craft.mod_of(type_id)
+    festival = FESTIVAL_AFRO_REFERENCES.get(modified[0] if modified else type_id)
+    if festival is not None and params.get('max_break_abs'):
+        return afro_cost(festival) * multiplier(max(params.get('need_skills') or [0]))
     reference = REWARD_AFRO_REFERENCES.get(type_id)
     if reference is not None and params.get('max_break_abs'):
         return afro_cost(reference) or None

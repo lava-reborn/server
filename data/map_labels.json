@@ -1333,13 +1333,6 @@
    "why": "The owner's Донгола, 2026-10-13 («и потом сделай донголу тоже», decision 12 of its plan): no file of an expedition's camp exists (no title or name says so). Hidden, the cell is wasteland as before."
   },
   {
-   "x": 5881,
-   "y": 2005,
-   "was": "Мясники, скупка трофеев",
-   "hide": true,
-   "why": "The owner's Донгола, 2026-10-13 («и потом сделай донголу тоже», decision 14 of its plan): Донгола has no butchers' file of its own; Вади-Хальфа's 164 on a second cell would move world.cell_of(164) here (the first cell by order wins). Trophies are registered in Донгола by Нур-ад-Дин at the station 49, as the wiki has it (server/world.py TROPHY_REGISTRARS). Hidden, the cell is wasteland as before; its black square with the «!» is painted over (data/map_cells.json)."
-  },
-  {
    "x": 6160,
    "y": 1975,
    "was": "Лагерь Пиратов:<BR> Для игроков 16+ уровней. Центральный лагерь дает максимальный прирост опыта, тогда как патрули вокруг позволяют окупить затраты.<br>Сражение за чертежи в 01.00, 05.00, 18:00 и 22:00<br>Внимание!!! Необходимо прибывать за 15 минут до встречи с главарем.",
@@ -1415,13 +1408,6 @@
    "was": "Аэроплощадка ФСЦ",
    "hide": true,
    "why": "The owner's cut of Абу-Хамед, 2026-10-14 («сделай потом абу хамед в таком же формате»: the cut of Абри's and Донгола's kinds): the ФСЦ airfield 527 is off the map (data/retired.json places, data/settlements_verified.json null), as Вади-Хальфа's 528, Абри's 529 and Донгола's 530. Hidden, the cell is the wasteland it now leads into; its square is painted over."
-  },
-  {
-   "x": 6184,
-   "y": 1976,
-   "was": "Мясники, скупка трофеев",
-   "hide": true,
-   "why": "The owner's Абу-Хамед, 2026-10-14 («сделай потом абу хамед в таком же формате», decision 13 of its plan): Абу-Хамед has no butchers' file of its own, and Вади-Хальфа's 164 on a second cell would move world.cell_of(164) here. Trophies are registered in Абу-Хамед by Веласкес at the station 126, as the wiki has it (server/world.py TROPHY_REGISTRARS). Hidden, the cell is wasteland as before; its black square with the «!» is painted over (data/map_cells.json)."
   },
   {
    "x": 6126,
@@ -2029,6 +2015,20 @@
    "text": "Лагерь Живодёров<br>В 00:00, 02:00, 04:00, 06:00, 08:00, 10:00, 12:00, 14:00, 16:00, 18:00, 20:00 и 22:00 часто кто-то приезжает с золотом.<br>Внимание!!! Необходимо прибывать за 15 минут до встречи с главарем.<br>Во время события вход до 13-го уровня; перехват невозможен.",
    "event_access_compatibility": true,
    "why": "Update the released boss-entry limit caption without duplicate map rows."
+  },
+  {
+   "x": 5881,
+   "y": 2005,
+   "add": true,
+   "text": "Мясники, скупка трофеев",
+   "why": "RECOVERED archived location 164 layout and staff; all three archived butcher pages use E55b4c582cd6.png. DESIGNED distinct location IDs, owner approved 2026-12-08; Abu-Hamed moved one cell east because archived 6183,1976 is occupied by city centre 128."
+  },
+  {
+   "x": 6184,
+   "y": 1976,
+   "add": true,
+   "text": "Мясники, скупка трофеев",
+   "why": "RECOVERED archived location 164 layout and staff; all three archived butcher pages use E55b4c582cd6.png. DESIGNED distinct location IDs, owner approved 2026-12-08; Abu-Hamed moved one cell east because archived 6183,1976 is occupied by city centre 128."
   }
  ]
 }

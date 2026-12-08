@@ -16,6 +16,25 @@ given_by = quests.given_by
 
 
 class TrophySurrender(unittest.TestCase):
+    def test_restored_city_butchers_have_native_staff_and_accept_foreign_trophies(self):
+        native = world.location(164)
+        for loc, x, y in ((1446, 5881, 2005), (1447, 6184, 1976)):
+            with self.subTest(location=loc):
+                self.assertEqual(world.location_at(x, y), loc)
+                restored = world.location(loc)
+                self.assertEqual((restored.width, restored.height), (native.width, native.height))
+                for npc in trophies.BUTCHERS:
+                    self.visit(loc, npc)
+                    self.assertTrue(all(kind in given_by(npc) for kind in trophies.SURRENDERS))
+                    row = self.trophy(killer=self.cid + 100000, victim=loc * 10000 + npc)
+                    before = self.s.char.afro, self.s.char.rep
+                    self.finish(self.take())
+                    self.assertEqual((self.s.char.afro, self.s.char.rep), (before[0] + 2500, before[1]))
+                    self.assertIsNone(self.store.item(row['uniq']))
+                    self.assertEqual(self.store.trophies_of(self.cid), [])
+                    for kind in (268, 269, 18481):
+                        self.assertNotIn(kind, given_by(npc))
+
     def setUp(self):
         transactions.QuestTransactions.setUp(self)
         quests.given_by.side_effect = given_by

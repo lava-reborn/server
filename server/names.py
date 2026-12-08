@@ -201,13 +201,15 @@ for _t in SAFES - set(ORIG_PERSON_NAMES):
 # A/G double-blueprint pairs are restricted; shared recipes keep both lines.
 _blueprint_lines = {}
 for _recipe in craft.rows().values():
-    if _recipe.get("family") == "upgrade" and _recipe.get("line") in ("A", "G"):
+    if _recipe.get("family") == "upgrade" and _recipe.get("line") in ("A", "P", "G"):
         _blueprint_lines.setdefault(_recipe["blueprint"], set()).add(_recipe["line"])
     elif _recipe.get("family") == "knife":
         _blueprint_lines.setdefault(_recipe["blueprint"], set()).add("G")
 for _type in items.catalogue():
     _line = craft.blueprint_line(_type)
     _lines = {_line} if _line else _blueprint_lines.get(_type)
+    if _lines and 'P' in _blueprint_lines.get(_type, ()):
+        _lines = _lines | {'P'}
     if not _lines:
         continue
     _sid = items.STRING_ID_OFFSET + _type
@@ -215,8 +217,9 @@ for _type in items.catalogue():
         _label, _sep, _suffix = ALL[_sid].partition("$")
         ALL[_sid] = _label + " (" + _line + ")" + _sep + _suffix
     _did = items.DESC_ID_OFFSET + _type
-    _note = ("Только для (A) и (G) оружия." if _lines == {"A", "G"}
-             else "Только для (" + next(iter(_lines)) + ") оружия.")
+    _labels = ['(' + _v + ')' for _v in ('A', 'P', 'G') if _v in _lines]
+    _note = 'Только для ' + (' и '.join(_labels) if len(_labels) < 3
+                            else ', '.join(_labels[:-1]) + ' и ' + _labels[-1]) + ' оружия.'
     ALL[_did] = (ALL[_did] + "<br>" if ALL.get(_did) else "") + _note
 
 # Keep original/wiki ammunition prose. Missing descriptions use the original

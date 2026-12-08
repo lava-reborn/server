@@ -95,6 +95,12 @@ class UpgradeCatalogue(unittest.TestCase):
         expected = {(entry["members"].get(line), mod): key.split(":", 1)[1]
                     for entry in families.values() for line in ("A", "G", "Q")
                     for key, mod in entry["members"].items() if key.startswith(line + ":")}
+        expected.update({(r['base'], t): r['effect']
+                         for t, r in residence_gear.MODIFICATIONS.items()})
+        personal = {public: own for own, public in residence_gear.PERSONAL_REWARDS.items()}
+        expected.update({(personal[r['base']], personal[t]): r['effect']
+                         for t, r in residence_gear.MODIFICATIONS.items()
+                         if t in personal and r['base'] in personal})
         for row in RECIPES:
             c = row["craft"]
             self.assertIsNotNone(quests.get(row["type"]))
@@ -233,8 +239,9 @@ class UpgradeCatalogue(unittest.TestCase):
 
     def test_restored_quest_weapons_do_not_open_blueprints_or_specializations(self):
         uncovered = {r['type'] for r in self.audit['uncovered_base_weapons']}
-        self.assertTrue({items.PROTOTYPE, 25423} <= uncovered)
-        for type_id in (items.PROTOTYPE, 25423, *items.PERSONAL_EMITTERS):
+        self.assertIn(items.PROTOTYPE, uncovered)
+        self.assertTrue(any(r['craft']['gun'] == 25423 for r in RECIPES))
+        for type_id in (items.PROTOTYPE, *items.PERSONAL_EMITTERS):
             self.assertFalse(any(r['craft']['gun'] == type_id for r in RECIPES))
         params = items.params_of(items.PROTOTYPE)
         self.assertEqual((params['need_skills_m'], params['need_skills']), (2, [13]))
@@ -300,8 +307,8 @@ class UpgradeOperations(unittest.TestCase):
         contact(self.s, row["take"][0])
         return qid
 
-    def test_all_514_recipes_use_real_hand_in_and_preserve_wear(self):
-        self.assertEqual(len(RECIPES), 514)
+    def test_all_recipes_use_real_hand_in_and_preserve_wear(self):
+        self.assertEqual(len(RECIPES), 904)
         for recipe in RECIPES:
             with self.subTest(quest=recipe["type"]):
                 c = recipe["craft"]
