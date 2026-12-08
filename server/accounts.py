@@ -476,7 +476,8 @@ CREATE TABLE IF NOT EXISTS caravan_encounters (
     generation TEXT NOT NULL,
     kind TEXT NOT NULL,
     state_json TEXT NOT NULL,
-    ready_at REAL NOT NULL DEFAULT 0
+    ready_at REAL NOT NULL DEFAULT 0,
+    idle_until REAL NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS boss_kills (
     -- A boss that keeps the hours (server/bosses.py), killed in its window,
@@ -885,6 +886,7 @@ def migrate(db):
                           ("accounts", ACCOUNT_COLUMNS),
                           ("clan_holdings", [("paid_until", "REAL NOT NULL DEFAULT 0")]),
                           ("ground", [("dropped_by", "INTEGER")]),
+                          ("caravan_encounters", [("idle_until", "REAL NOT NULL DEFAULT 0")]),
                           ("char_effects", [("checkpoint_at", "REAL")])):
         have = db.columns(table)
         for col, decl in wanted:
