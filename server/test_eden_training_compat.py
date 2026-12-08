@@ -22,8 +22,9 @@ registry = json.loads(registry_before)
 ordinary_before = dict(items.catalogue())
 local_before = {t: copy.deepcopy(items.static_info(t)) for t in eden.LOCAL_ITEMS}
 assert eden.BASKET in catalog.obtainable_sources()[1], 'Regression requires the actual craft reward'
-excluded = eden.LOCAL_ITEMS | set(range(60022, 60027))
-assert set(map(int, content.data()['excluded_sources'])) == excluded
+excluded = eden.LOCAL_ITEMS | set(range(60022, 60027)) | {60056, 60057}
+actual_excluded = set(map(int, content.data()['excluded_sources']))
+assert actual_excluded == excluded, (sorted(excluded - actual_excluded), sorted(actual_excluded - excluded))
 assert excluded.isdisjoint(catalog.item_catalogue())
 
 # Exercise the failing packaging entry point, not a manually prepared registry.
