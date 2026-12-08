@@ -44,10 +44,13 @@ def __chatRender(rows, group):
                 parts.push('Персонаж находится в офлайне.\\rОтправьте Ваше сообщение повторно после его возвращения в игру или <A HREF="asfunction:goToMailInterface"><U>напишите ему письмо</U></A> \\r')
             else:
                 if private:
+                    # The native renderer normalized htmlText after each row.
+                    # A single assignment needs properly nested tags so private
+                    # header formatting cannot escape into the message/history.
                     if recipient:
-                        parts.push(stamp + ' <b><font color="#343f15"><A HREF="asfunction:selectPrivateUserNick,' + recipient + '">[' + name + '] private [' + recipient + ']</b>:</A></font> ' + message + "\\r")
+                        parts.push(stamp + ' <font color="#343f15"><A HREF="asfunction:selectPrivateUserNick,' + recipient + '"><b>[' + name + '] private [' + recipient + ']</b>:</A></font> ' + message + "\\r")
                     else:
-                        parts.push(stamp + ' <b><font color="#343f15"><A HREF="asfunction:selectPrivateUserNick,' + name + '">[' + name + '] private [' + own + ']:</b></A></font> ' + message + "\\r")
+                        parts.push(stamp + ' <font color="#343f15"><A HREF="asfunction:selectPrivateUserNick,' + name + '"><b>[' + name + '] private [' + own + ']:</b></A></font> ' + message + "\\r")
                 else:
                     parts.push(stamp + ' <A HREF="asfunction:selectUserNick,' + name + '"><b>[' + name + ']:</b></A> ' + message + "\\r")
         i = i + 1
