@@ -4,7 +4,7 @@
       "type": 18404,
       "kind": "del_obj",
       "name": "Получить вексель ЦСЦ",
-      "start": "Посетителям с действующей пропиской или видом на жительство полагается вексель ЦСЦ. Второй раз такой вексель я не выдам. По нему можно получить здесь 10 G.",
+      "start": "Посетителям с действующей пропиской или видом на жительство полагается вексель ЦСЦ. На весь твой аккаунт выдам только один вексель. По нему можно получить здесь 10 G.",
       "notfinish": "Покажи действующую прописку или вид на жительство.",
       "finish": "Держи вексель. Захочешь обналичить — обращайся.",
       "give": [
@@ -24,13 +24,13 @@
       "service": true,
       "level": 12,
       "q_type": 0,
-      "why": "Owner-approved Reborn adaptation, 2026-12-01: one voucher/payout per character, shared by registration and residence permit, including old eligible unclaimed characters. Native qBarCheck 2186. Issued by the existing Chakki in the restored bar, not by a new NPC."
+      "why": "Owner-approved Reborn adaptation, updated 2026-12-08: one voucher and one payout per account, shared by registration and residence permit, including historical completions. Native qBarCheck 2186. Issued by the existing Chakki in the restored bar, not by a new NPC."
     },
     {
       "type": 18405,
       "kind": "bring_l_obj",
       "name": "Обналичить вексель ЦСЦ",
-      "start": "Принеси вексель ЦСЦ и покажи действующую прописку или вид на жительство. Выплачу тебе 10 G.",
+      "start": "Принеси вексель ЦСЦ и покажи действующую прописку или вид на жительство. Выплачу тебе 10 G, но только один раз на весь аккаунт.",
       "notfinish": "Без векселя и действующих документов денег не выдам.",
       "finish": "С векселем всё в порядке. Держи свои 10 G.",
       "give": [
@@ -53,7 +53,7 @@
       "service": true,
       "level": 12,
       "q_type": 0,
-      "why": "Original dialogue names the voucher and Chakki in Dongola. Owner-approved adaptation: 10 G for either active resident status, one lifetime payout with a shared receipt. Existing voucher holders need not claim a new voucher. Status and history are checked at take and hand-in under the ordinary quest transaction."
+      "why": "Original dialogue names the voucher and Chakki in Dongola. Owner-approved adaptation, updated 2026-12-08: 10 G for either active resident status, one lifetime payout per account with a shared receipt, including historical completions. Existing voucher holders need not claim a new voucher if the account has never cashed one. Status and history are checked at take and hand-in under the ordinary quest transaction."
     },
     {
       "type": 18406,

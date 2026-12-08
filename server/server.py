@@ -3944,7 +3944,8 @@ class Session:
             # another entitlement, even after the paid voucher was removed.
             owned = quests.recovery_owned_counts(STORE, self.char_id, (quests.BAR_VOUCHER,))
             return (owned is not None and not owned[quests.BAR_VOUCHER]
-                    and not STORE.quest_done(self.char_id, quests.BAR_VOUCHER_PAYOUT))
+                    and not STORE.account_quest_claimed(
+                        self.char_id, (quests.BAR_VOUCHER_PAYOUT,)))
         return allowed
 
     def quest_available(self, quest, state=None):

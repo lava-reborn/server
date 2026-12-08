@@ -862,6 +862,10 @@ class Quest:
     def account_once_group(self):
         if self.type in BERT_EXCHANGES:
             return BERT_EXCHANGES
+        if self.type == BAR_VOUCHER_ISSUE:
+            return (BAR_VOUCHER_ISSUE, BAR_VOUCHER_PAYOUT)
+        if self.type == BAR_VOUCHER_PAYOUT:
+            return (BAR_VOUCHER_PAYOUT,)
         return (self.type,) if self.type in (9, 10) else ()
 
     @property

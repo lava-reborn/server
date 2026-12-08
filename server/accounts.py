@@ -909,6 +909,7 @@ def migrate(db):
     run_once(db, "bert-certificate-account-once-2026-12-07", preserve_bert_exchanges)
     run_once(db, "nubian-gold-account-once-2026-12-07", preserve_nubian_gold_rewards)
     run_once(db, "quest-equipment-account-once-2026-12-07", preserve_equipment_rewards)
+    run_once(db, "bar-voucher-account-once-2026-12-08", preserve_bar_vouchers)
     run_once(db, "maghrib-festival-single-mauser-2026-12-05", preserve_maghrib_festival)
     run_once(db, "laborant-warehouse-cycle-2026-12-02", preserve_laborant_cycle)
     run_once(db, "heal-relink-2026-09-23", relink_heals)
@@ -1078,6 +1079,21 @@ def preserve_nubian_gold_rewards(db):
         ' SELECT DISTINCT c.account_id,d.type FROM characters c'
         ' JOIN char_quests_done d ON d.char_id=c.id WHERE d.type IN (9,10)'
         ' ON CONFLICT (account_id,type) DO NOTHING')
+
+
+def preserve_bar_vouchers(db):
+    """Keep old issuance/payout limits even after the character is deleted.
+
+    A historical payout also spends issuance; an issued but uncashed voucher
+    must retain its one remaining payout. Never remove old items or gold.
+    """
+    for target, sources in ((18404, (18404, 18405)), (18405, (18405,))):
+        db.execute(
+            'INSERT INTO account_quest_claims (account_id,type)'
+            ' SELECT DISTINCT c.account_id,? FROM characters c'
+            ' JOIN char_quests_done d ON d.char_id=c.id WHERE d.type IN ('
+            + ','.join('?' for _ in sources) + ')'
+            ' ON CONFLICT (account_id,type) DO NOTHING', (target, *sources))
 
 
 def preserve_equipment_rewards(db):

@@ -4,6 +4,7 @@ import time
 import unittest
 from unittest.mock import patch
 
+import accounts
 import caravan_cargo
 import barter
 import combat
@@ -82,6 +83,113 @@ class RestoredServices(unittest.IsolatedAsyncioTestCase):
             for kind in (quests.BAR_VOUCHER_ISSUE, quests.BAR_VOUCHER_PAYOUT):
                 self.assertFalse(self.s.quest_available(quests.get(kind)))
 
+    def voucher_peer(self):
+        first, second = self.case.players[:2]
+        aid = self.store.character(first.char_id)['account_id']
+        self.store.db.execute('UPDATE characters SET account_id=?,slot=2 WHERE id=?',
+                              (aid, second.char_id))
+        self.store.db.commit()
+        return second
+
+    def voucher_player(self, player, status=1):
+        self.s = player
+        self.frames = player.writer.frames
+        player.over_weight = lambda *_: False
+        self.at(1010, 806)
+        self.status(status)
+
+    async def test_voucher_issuance_blocks_stale_second_character_but_not_first_payout(self):
+        first, peer = self.s, self.voucher_peer()
+        self.voucher_player(first)
+        issue = self.take(quests.BAR_VOUCHER_ISSUE)
+        self.voucher_player(peer, 2)
+        stale = self.take(quests.BAR_VOUCHER_ISSUE)
+        cached = peer.quest_status_state(quests.BAR_VOUCHER_ISSUE)
+        self.voucher_player(first)
+        self.assertEqual(self.finish(issue), [0])
+        self.voucher_player(peer, 2)
+        q = quests.get(quests.BAR_VOUCHER_ISSUE)
+        self.assertFalse(peer.quest_available(q, cached))
+        self.assertNotEqual(self.finish(stale), [0])
+        self.assertNotIn(2186, peer.inv.bag_pieces())
+        self.assertIsNotNone(self.store.quest(stale))
+        self.voucher_player(first)
+        before = self.store.money(first.char_id)
+        self.assertEqual(self.finish(self.take(quests.BAR_VOUCHER_PAYOUT)), [0])
+        self.assertEqual(self.store.money(first.char_id), (before[0], before[1]+1000))
+        self.voucher_player(peer, 2)
+        self.assertFalse(peer.quest_available(quests.get(quests.BAR_VOUCHER_PAYOUT)))
+
+    async def test_legacy_vouchers_pay_only_once_on_same_account_and_keep_losing_item(self):
+        first, peer = self.s, self.voucher_peer()
+        ids = []
+        for player in (first, peer):
+            self.voucher_player(player)
+            player.inv.give_pieces(2186, 1)
+            ids.append(self.take(quests.BAR_VOUCHER_PAYOUT))
+        self.voucher_player(first)
+        self.assertEqual(self.finish(ids[0]), [0])
+        self.voucher_player(peer)
+        before = self.store.money(peer.char_id)
+        self.assertNotEqual(self.finish(ids[1]), [0])
+        self.assertEqual(self.store.money(peer.char_id), before)
+        self.assertEqual(peer.inv.bag_pieces().get(2186), 1)
+        self.assertIsNotNone(self.store.quest(ids[1]))
+        # A retained receipt still blocks issuance after old character history goes.
+        self.store.db.execute('DELETE FROM char_quests_done WHERE char_id=?', (first.char_id,))
+        self.store.db.commit()
+        first.inv.give_pieces(2186, 1)  # Another old copy is not another entitlement.
+        self.voucher_player(first)
+        self.assertFalse(first.quest_available(quests.get(quests.BAR_VOUCHER_ISSUE)))
+        self.assertFalse(first.quest_available(quests.get(quests.BAR_VOUCHER_PAYOUT)))
+
+    async def test_legacy_payout_receipt_blocks_new_issue_without_personal_history(self):
+        peer = self.voucher_peer()
+        self.store.claim_account_quest(self.s.char_id, (quests.BAR_VOUCHER_PAYOUT,))
+        self.store.db.commit()
+        self.voucher_player(peer)
+        self.assertFalse(peer.quest_available(quests.get(quests.BAR_VOUCHER_ISSUE)))
+        self.assertFalse(peer.quest_available(quests.get(quests.BAR_VOUCHER_PAYOUT)))
+
+    async def test_historical_issue_migration_preserves_uncashed_payout(self):
+        self.voucher_peer()
+        self.voucher_player(self.s)
+        self.store.finish_quest(0, self.s.char_id, quests.BAR_VOUCHER_ISSUE)
+        self.s.inv.give_pieces(2186, 1)
+        accounts.preserve_bar_vouchers(self.store.db)
+        accounts.preserve_bar_vouchers(self.store.db)
+        self.store.db.execute('DELETE FROM char_quests_done WHERE char_id=?', (self.s.char_id,))
+        self.store.db.commit()
+        self.assertFalse(self.s.quest_available(quests.get(quests.BAR_VOUCHER_ISSUE)))
+        self.assertFalse(self.store.account_quest_claimed(self.s.char_id, (quests.BAR_VOUCHER_PAYOUT,)))
+        self.assertEqual(self.finish(self.take(quests.BAR_VOUCHER_PAYOUT)), [0])
+
+    async def test_historical_payout_migration_spends_both_account_entitlements(self):
+        first, peer = self.s, self.voucher_peer()
+        self.store.finish_quest(0, first.char_id, quests.BAR_VOUCHER_PAYOUT)
+        before = self.store.money(first.char_id)
+        accounts.preserve_bar_vouchers(self.store.db)
+        accounts.preserve_bar_vouchers(self.store.db)
+        self.store.db.execute('DELETE FROM char_quests_done WHERE char_id=?', (first.char_id,))
+        self.store.db.commit()
+        self.voucher_player(peer)
+        for kind in (quests.BAR_VOUCHER_ISSUE, quests.BAR_VOUCHER_PAYOUT):
+            self.assertTrue(self.store.account_quest_claimed(peer.char_id, quests.get(kind).account_once_group))
+            self.assertFalse(peer.quest_available(quests.get(kind)))
+        self.assertEqual(self.store.money(first.char_id), before)
+
+    async def test_failed_voucher_payout_rolls_back_item_money_and_account_receipt(self):
+        self.voucher_player(self.s)
+        self.s.inv.give_pieces(2186, 1)
+        qid = self.take(quests.BAR_VOUCHER_PAYOUT)
+        before = self.store.money(self.s.char_id)
+        with patch.object(self.store, 'finish_quest', side_effect=RuntimeError('test rollback')):
+            self.assertNotEqual(self.finish(qid), [0])
+        self.assertFalse(self.store.account_quest_claimed(self.s.char_id, (quests.BAR_VOUCHER_PAYOUT,)))
+        self.assertEqual(self.store.money(self.s.char_id), before)
+        self.assertEqual(self.s.inv.bag_pieces().get(2186), 1)
+        self.assertEqual(self.finish(qid), [0])
+
     async def test_voucher_level_and_persisted_status_rechecked_before_payment(self):
         self.at(1010, 806)
         self.status(1)
@@ -109,6 +217,8 @@ class RestoredServices(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.s.inv, 'give_pieces', side_effect=RuntimeError('test rollback')):
             self.assertNotEqual(self.finish(issue), [0])
         self.assertFalse(self.store.quest_done(self.s.char_id, quests.BAR_VOUCHER_ISSUE))
+        self.assertFalse(self.store.account_quest_claimed(
+            self.s.char_id, quests.get(quests.BAR_VOUCHER_ISSUE).account_once_group))
         self.assertIsNotNone(self.store.quest(issue))
         self.assertEqual(self.finish(issue), [0])
         voucher = next(r for r in self.s.inv.rows() if r['type_id'] == 2186)
