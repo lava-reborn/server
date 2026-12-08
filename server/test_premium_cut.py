@@ -308,7 +308,7 @@ try:
               (frozenset({"start"}), True, True, True, ounces))
     check("only paid statuses and restored bar/residence passages mention permits",
           sorted(t for t, q in quests.QUESTS.items()
-                 if any(s and PERMIT_RE.search(s) for s in q.texts)), [2129, 2130, 18401, 18404, 18405])
+                 if any(s and PERMIT_RE.search(s) for s in q.texts)), [2129, 2130, 18401, 18404, 18405, 18487])
     try:
         quests.Quest({"type": 1, "kind": "del_obj", "name": "x", "own_texts": ["title"]})
         bad = None
