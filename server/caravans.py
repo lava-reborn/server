@@ -383,6 +383,8 @@ class Caravans:
                 return
             previous[1].cancel()
         wait = max(0, row['idle_until'] - self.clock()) if delay is None else delay
+        if delay is None and wait == 0 and room.players:
+            return  # The last departure will recheck the overdue encounter.
         handle = self._loop().call_later(wait, self.expire_room, room, row['generation'])
         self.expiry[room] = row['generation'], handle
 
@@ -410,6 +412,12 @@ class Caravans:
             return False
         return changed.rowcount == 1
 
+    def room_left(self, room):
+        """The last player's departure releases an overdue idle encounter."""
+        generation = getattr(room, 'caravan_generation', None)
+        if not room.players and generation is not None:
+            self.expire_room(room, generation)
+
     def expire_room(self, room, generation):
         """End this generation atomically, then remove only its own figures."""
         previous = self.expiry.get(room)
@@ -432,6 +440,8 @@ class Caravans:
                     if row['idle_until'] > self.clock():
                         self._arm_expiry(room, row)
                         return
+                    if room.players:
+                        return  # Presence blocks cleanup without resetting the damage clock.
                     rc = room.combat
                     if (rc is not None and getattr(room, 'caravan_generation', None) == generation
                             and self._live_state(row, rc, strict=True) is None):
@@ -519,7 +529,7 @@ class Caravans:
         row = self._read(room.caravan_cell)
         if row is None or row['generation'] != room.caravan_generation:
             return False
-        if row['idle_until'] <= self.clock():
+        if row['idle_until'] <= self.clock() and not room.players:
             return False
         state = _state(row)
         site = state.get('astroblema')

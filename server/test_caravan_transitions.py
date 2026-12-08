@@ -81,6 +81,7 @@ class CaravanTransitions(unittest.IsolatedAsyncioTestCase):
         expected = [dict(r) for r in self.store.on_ground(0)]
         self.s.combat.die(None)
         self.assertEqual([dict(r) for r in self.store.on_ground(0)], expected)
+
         self.s.combat.resurrect({'res_type':0})
         self.s.cmd_lenter({'accept':1})
         self.assertIsNot(self.s.room, origin)
@@ -92,6 +93,17 @@ class CaravanTransitions(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(row['uniq'] in bag.uniqs for bag in rc.loot.values()))
         markers = [p for c,p in self.s.writer.frames if c == 'ss_loot' and p.get('s_status') == 1]
         self.assertTrue(markers)
+        self.assertEqual([dict(r) for r in self.store.on_ground(0)], expected)
+
+    async def test_last_real_session_exit_cleans_overdue_caravan_but_keeps_bag(self):
+        origin, rc = self.intercept()
+        row = self.ground(rc)
+        expected = [dict(r) for r in self.store.on_ground(0)]
+        self.wall += 900
+        self.caravans.expire_room(origin, origin.caravan_generation)
+        self.assertTrue(any(self.caravans.is_actor(m) for m in rc.mobs.values()))
+        self.exit('E')
+        self.assertFalse(any(self.caravans.is_actor(m) and m.alive for m in rc.mobs.values()))
         self.assertEqual([dict(r) for r in self.store.on_ground(0)], expected)
 
 

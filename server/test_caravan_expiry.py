@@ -139,10 +139,54 @@ class CaravanExpiry(unittest.IsolatedAsyncioTestCase):
         self.now += 900
         self.manager.expire_room(room, self.row()['generation'])
         self.assertIn(viewer, room.players)
+        self.assertIn(guard.eid, room.npcs)
+        self.assertFalse(json.loads(self.row()['state_json']).get('expired'))
+        room.players.clear()
+        self.manager.room_left(room)
         self.assertEqual(room.npcs, {999999: ordinary})
         self.assertEqual([dict(r) for r in self.store.on_ground(0)], ground_before)
         self.assertFalse(room.ws)
         self.assertIsNone(guard.target)
+
+    async def test_any_player_blocks_overdue_cleanup_without_busy_timer_or_deadline_reset(self):
+        _sess, room, rc = self.start()
+        first, second = object(), object()
+        room.players[first] = room.players[second] = None
+        deadline = self.row()['idle_until']
+        self.now += 900
+        generation = self.row()['generation']
+        for _ in range(3):
+            self.manager.expire_room(room, generation)
+            self.manager.restore_room(room)
+            self.assertTrue(rc.mobs)
+            self.assertNotIn(room, self.manager.expiry)
+            self.assertEqual(self.row()['idle_until'], deadline)
+            self.assertFalse(json.loads(self.row()['state_json']).get('expired'))
+        room.players.pop(first)
+        self.manager.room_left(room)
+        self.assertTrue(rc.mobs)
+        room.players.pop(second)
+        self.manager.room_left(room)
+        self.assertFalse(rc.mobs)
+
+    async def test_damage_while_player_blocks_expiry_preserves_remaining_time_after_departure(self):
+        _sess, room, rc = self.start()
+        visitor = object()
+        room.players[visitor] = None
+        self.now += 1000
+        self.manager.expire_room(room, self.row()['generation'])
+        rc.hit_landed(None, next(iter(rc.mobs.values())), 1, 0)
+        deadline = self.now + 900
+        room.players.clear()
+        self.manager.room_left(room)
+        self.assertTrue(rc.mobs)
+        self.assertIn(room, self.manager.expiry)
+        self.now = deadline - .001
+        self.manager.expire_room(room, self.row()['generation'])
+        self.assertTrue(rc.mobs)
+        self.now = deadline
+        self.manager.expire_room(room, self.row()['generation'])
+        self.assertFalse(rc.mobs)
 
     async def test_chief_site_removed_without_loot_or_kill_for_remaining_actors(self):
         _sess, room, rc = self.start()
