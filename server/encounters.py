@@ -128,6 +128,7 @@ PER_DAY = int(os.environ.get("LAVA_ENCOUNTERS_PER_DAY", "12"))
 # How far into the cell, in cells, the figure is stopped: inside the square
 # the client draws, not on its border.
 INSIDE = 0.3
+MAX_AMBUSH_MOBS = 2
 # The sampling step along a leg when looking for the cells it enters.
 STEP = 0.02
 
@@ -485,7 +486,7 @@ class Encounters:
         room = self.rooms.get(key)
         # What combat.RoomCombat.corpse_gone reads: none of this comes back.
         room.ambush = band.camp
-        for nest in nests(loc):
+        for nest in nests(loc)[:MAX_AMBUSH_MOBS]:
             room.npcs[self.rooms.ids.npc()] = rooms.NPC(nest, RNG.choice(band.types),
                                                          world.MOB)
         side = entered_over(leg[3], leg[4]) if leg else travel.W
