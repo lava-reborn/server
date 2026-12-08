@@ -17,6 +17,21 @@ def manifest():
 
 
 @lru_cache(maxsize=1)
+def coastal_templates():
+    return frozenset(map(int, manifest()['locations']))
+
+
+def is_coastal_cell(gx, gy):
+    """Native coasts and installed copies retain the same encounter policy."""
+    import boundary_world
+    import world
+    record = boundary_world.cell_row(gx, gy)
+    if record is not None:
+        return bool(record.get('crocodile')) or record.get('template') in coastal_templates()
+    return world.location_at(gx, gy) in coastal_templates()
+
+
+@lru_cache(maxsize=1)
 def profiles():
     doc = manifest()
     result = {}

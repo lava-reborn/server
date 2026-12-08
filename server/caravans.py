@@ -16,6 +16,7 @@ import weakref
 
 import caravan_placement as placement
 import encounters
+import coasts
 import mobs
 import rooms as room_api
 import storage
@@ -138,7 +139,7 @@ class Caravans:
         rolled = self.rolled.setdefault(sess, {})
         queue = []
         for index, (entered, cell) in enumerate(crossed):
-            if cell not in self.marks:
+            if cell not in self.marks or coasts.is_coastal_cell(*cell):
                 continue
             if cell not in rolled:
                 rolled[cell] = self.rng.random() < CHANCE
@@ -259,7 +260,8 @@ class Caravans:
 
     def start(self, sess, cell, leg=None):
         """After a successful roll: create or join this cell's normal room."""
-        if not self._allowed(sess) or cell not in self.marks:
+        if (not self._allowed(sess) or cell not in self.marks
+                or coasts.is_coastal_cell(*cell)):
             return None
         if leg is not None and (not self._valid_leg(sess, leg)
                 or tuple(map(math.floor, sess.current_pos())) != cell):
