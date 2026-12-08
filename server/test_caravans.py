@@ -95,8 +95,6 @@ class Caravans(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         for sess in list(self.manager.armed):
             self.manager.disarm(sess)
-        for _generation, handle in self.manager.expiry.values():
-            handle.cancel()
         self.store.db.close()
 
     def start(self, cell=CELL, char_id=1):
@@ -351,7 +349,7 @@ class Caravans(unittest.IsolatedAsyncioTestCase):
         self.manager.restore_room(room)
         self.assertNotIn(eid, room.npcs)
         reopened = rooms.Rooms(world.mob_types())
-        manager = caravans.Caravans(reopened, self.store, marks=MARKS, clock=lambda:self.now)
+        manager = caravans.Caravans(reopened, self.store, marks=MARKS)
         restored = reopened.get(room.key)
         self.assertFalse(manager.astroblema_available(restored))
         self.assertFalse(any(n.type_id == caravans.ASTROBLEMA for n in restored.npcs.values()))
@@ -390,7 +388,7 @@ class Caravans(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.manager.astroblema_available(room))
         self.assertTrue(any(m.alive for m in rc.mobs.values() if m is not chief))
         reopened = rooms.Rooms(world.mob_types())
-        manager = caravans.Caravans(reopened, self.store, marks=MARKS, clock=lambda:self.now)
+        manager = caravans.Caravans(reopened, self.store, marks=MARKS)
         restored = reopened.get(room.key)
         self.assertTrue(manager.astroblema_available(restored))
         self.assertEqual(sum(n.type_id == caravans.ASTROBLEMA for n in restored.npcs.values()), 1)
@@ -732,7 +730,7 @@ class Caravans(unittest.IsolatedAsyncioTestCase):
         sess,room,rc=self.start()
         chief=next(m for m in rc.mobs.values() if m.type_id in caravans.placement.BASHI_TYPES)
         other_rooms=rooms.Rooms(world.mob_types())
-        other=caravans.Caravans(other_rooms,self.store,marks=MARKS,clock=lambda:self.now)
+        other=caravans.Caravans(other_rooms,self.store,marks=MARKS)
         stale_room=other.start(Session(other),CELL)
         stale_rc=combat.room_combat(stale_room,self.store)
         stale=next(m for m in stale_rc.mobs.values() if m.type_id==chief.type_id)
@@ -741,7 +739,7 @@ class Caravans(unittest.IsolatedAsyncioTestCase):
         chief.hp-=1
         self.assertTrue(self.manager.save_room(rc))
         fresh_rooms=rooms.Rooms(world.mob_types())
-        fresh=caravans.Caravans(fresh_rooms,self.store,marks=MARKS,clock=lambda:self.now)
+        fresh=caravans.Caravans(fresh_rooms,self.store,marks=MARKS)
         fresh_room=fresh.start(Session(fresh),CELL)
         fresh_rc=combat.room_combat(fresh_room,self.store)
         restored=next(m for m in fresh_rc.mobs.values() if m.type_id==chief.type_id)
@@ -760,7 +758,7 @@ class Caravans(unittest.IsolatedAsyncioTestCase):
         sess,room,rc=self.start()
         chief=next(m for m in rc.mobs.values() if m.type_id in caravans.placement.BASHI_TYPES)
         other_rooms=rooms.Rooms(world.mob_types())
-        other=caravans.Caravans(other_rooms,self.store,marks=MARKS,clock=lambda:self.now)
+        other=caravans.Caravans(other_rooms,self.store,marks=MARKS)
         other_room=other.start(Session(other),CELL)
         other_rc=combat.room_combat(other_room,self.store)
         other_chief=next(m for m in other_rc.mobs.values() if m.type_id==chief.type_id)

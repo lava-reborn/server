@@ -4038,10 +4038,6 @@ class RoomCombat:
         """A faHit or a caHit has just gone out: the exit timer restarts for
         each player at either end of it, as the client's countdown does
         (Location.faHit/caHit -> startExitTimer)."""
-        if target is not None and not target.is_player and (hp_damage > 0 or sp_damage > 0):
-            manager = getattr(self.room, 'caravans', None)
-            if manager is not None:
-                manager.damage_landed(self, target)
         if (attacker is not None and target is not None and attacker.is_player
                 and not target.is_player and (hp_damage > 0 or sp_damage > 0)):
             import camel_spit
