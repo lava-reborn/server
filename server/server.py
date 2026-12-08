@@ -1498,6 +1498,12 @@ class Session:
         for a character made before starts were drawn -- never whatever an
         earlier newPers on this socket left in the session.
         """
+        if self.char_id:
+            saved_home = travel.repair_nubian_home(
+                STORE, self.char_id, (START_LOC, GLOBAL_X, GLOBAL_Y), self.skill_level())
+            if saved_home is not None:
+                c = dict(c)
+                c.update((key, saved_home[key]) for key in ('home_loc', 'home_gx', 'home_gy'))
         map_point = None
         if c['on_map']:
             try:
@@ -1991,7 +1997,9 @@ class Session:
         no chWorld since the last lenter, and the one that took the player
         to the map counts (Master.playerIntercepted).
         """
-        row = STORE.character(self.char_id) if self.char_id else None
+        row = (travel.repair_nubian_home(
+            STORE, self.char_id, (START_LOC, GLOBAL_X, GLOBAL_Y), self.skill_level())
+            if self.char_id else None)
         loc_id, gx, gy = travel.home(row, (START_LOC, GLOBAL_X, GLOBAL_Y))
         # A failed resurrection arrival must not put the revived character
         # back at the previous life's combat checkpoint.

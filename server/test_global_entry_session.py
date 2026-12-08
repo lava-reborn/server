@@ -597,6 +597,66 @@ class GlobalEntrySessionTests(unittest.IsolatedAsyncioTestCase):
         self.s.go_home()
         self.assertEqual((self.s.loc.id, self.s.gx, self.s.gy), expected)
 
+    async def test_legacy_nubian_home_repaired_on_death_for_all_payment_methods(self):
+        for res_type in (0, 1, 2):
+            with self.subTest(res_type=res_type):
+                self.store.set_home(self.s.char_id, 181, *world.cell_of(181))
+                self.store.finish_quest(0, self.s.char_id, 43)
+                self.s.char.set_skill(progression.SHOOTING, 8)
+                self.s.char.gold = 100
+                self.s.combat.dead = True
+                self.s.combat.resurrect({'res_type': res_type})
+                target = (41, *world.cell_of(41))
+                self.assertEqual(self.home(), target)
+                self.assertEqual((self.s.loc.id, self.s.gx, self.s.gy), target)
+                self.s.cmd_lenter({'accept': 1})
+
+    async def test_legacy_home_repair_preserves_newbies_returns_and_manual_city_homes(self):
+        start = (181, *world.cell_of(181))
+        for level, receipts, registered, expected in (
+            (8, (), start, start),
+            (2, (43,), start, start),
+            (8, (43, 44), start, start),
+            (8, (43,), (49, *world.cell_of(49)), (49, *world.cell_of(49))),
+            (8, (43, 273), start, (187, *world.cell_of(187))),
+        ):
+            with self.subTest(level=level, receipts=receipts, registered=registered):
+                self.store.db.execute('DELETE FROM char_quests_done WHERE char_id=?', (self.s.char_id,))
+                self.store.set_home(self.s.char_id, *registered)
+                for qtype in receipts:
+                    self.store.finish_quest(0, self.s.char_id, qtype)
+                self.s.char.set_skill(progression.SHOOTING, level)
+                travel.repair_nubian_home(self.store, self.s.char_id, start, level)
+                self.assertEqual(self.home(), expected)
+
+    async def test_legacy_home_repair_on_restore_and_home_command(self):
+        start = (183, *world.cell_of(183))
+        target = (41, *world.cell_of(41))
+        self.store.finish_quest(0, self.s.char_id, 43)
+        for reconnect in (False, True):
+            with self.subTest(reconnect=reconnect):
+                self.store.set_home(self.s.char_id, *start)
+                if reconnect:
+                    self.s.restore(self.store.character(self.s.char_id))
+                else:
+                    self.s.go_home()
+                    self.assertEqual((self.s.loc.id, self.s.gx, self.s.gy), target)
+                    self.s.cmd_lenter({'accept': 1})
+                self.assertEqual(self.home(), target)
+
+    async def test_legacy_home_repair_failure_preserves_previous_home(self):
+        start = (181, *world.cell_of(181))
+        self.store.set_home(self.s.char_id, *start)
+        self.store.finish_quest(0, self.s.char_id, 43)
+        write = self.store.set_home
+        def fail(*args):
+            write(*args)
+            raise RuntimeError('injected legacy home failure')
+        with patch.object(self.store, 'set_home', side_effect=fail):
+            with self.assertRaisesRegex(RuntimeError, 'legacy home failure'):
+                travel.repair_nubian_home(self.store, self.s.char_id, start, 8)
+        self.assertEqual(self.home(), start)
+
 
 if __name__ == '__main__':
     run_cases(GlobalEntrySessionTests)

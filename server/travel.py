@@ -909,6 +909,41 @@ def home(row, start):
     return loc_id, start[1], start[2]
 
 
+def repair_nubian_home(store, char_id, start, level):
+    """Repair legacy starter homes only after a recorded outward city ride.
+
+    The level cap on the return carrier must also hold for resurrection and
+    /home. Never evict a character who has not left the tutorial, or replace
+    an ordinary manually registered home. The newest carrier receipt wins,
+    including a legitimate low-level return to Nubia.
+    """
+    import storage
+    row = store.character(char_id)
+    if row is None or level < 3 or not world.in_noob_valley(*home(row, start)[1:]):
+        return row
+    routes = {int(rec['quest']): int(rec['target_loc_id'])
+              for records in (_passages().get('quest') or {}).values()
+              for rec in records if rec.get('set_home')}
+    if not routes:
+        return row
+    with storage.atomic(store.db):
+        store.lock_quest_character(char_id)
+        row = store.character(char_id)
+        if not world.in_noob_valley(*home(row, start)[1:]):
+            return row
+        receipt = store.db.execute(
+            'SELECT type FROM char_quests_done WHERE char_id=? AND type IN (%s)'
+            ' ORDER BY done_at DESC, id DESC LIMIT 1' % ','.join('?' for _ in routes),
+            (char_id, *routes)).fetchone()
+        if receipt is not None:
+            loc_id = routes[receipt['type']]
+            cell = world.cell_of(loc_id)
+            if cell is not None and not world.in_noob_valley(*cell):
+                store.set_home(char_id, loc_id, *cell)
+                row = store.character(char_id)
+    return row
+
+
 # --- map marks -------------------------------------------------------------
 def mark_cell(gx, gy, dx, dy):
     """The absolute cell of a mark placed dx,dy from the player.
