@@ -2313,7 +2313,7 @@ class Fighter:
             if target.is_player and Fighter.same_clan(self, target):
                 fields['no_war'] = 1
             rc.room.broadcast(("caHit", fields))
-            rc.hit_landed(self, target)
+            rc.hit_landed(self, target, h, s)
             eden_harvest.before_native_damage(rc, target)
             killed = target.apply_damage(h, s)
             rc.push_vitals(target)
@@ -2950,6 +2950,23 @@ class Fighter:
             self.ack(RES_TOO_FAR)
             return
         Fighter.stop_movement(self)
+        if bag is not None:
+            try:
+                deadlines = self.store.extend_ground(rc.place, cell, time.time(), LOOT_LIFETIME)
+            except storage.CommitError:
+                self.sess.inv.close_after_uncertain_commit()
+                return
+            except Exception:
+                log.exception('Could not refresh ground at %s/%s', rc.place, cell)
+                self.ack(inventory.RES_REFUSED)
+                return
+            for uniq in bag.uniqs:
+                if uniq in deadlines:
+                    bag.until[uniq] = deadlines[uniq]
+            rc.expire_bag(cell)
+            if cell not in rc.loot and cell != self.cell:
+                self.ack(inventory.RES_NOT_FOUND)
+                return
         self.loot = cell
         self.ran_out = []           # a new window, listed afresh (ss_get)
         self.ack(inventory.RES_OK)
@@ -3864,7 +3881,7 @@ class RoomCombat:
                     result = (h, s, hits, killed)
                 elif others is not None:
                     others.append((body, h, s, killed, pool))
-                self.hit_landed(shooter, body)
+                self.hit_landed(shooter, body, h, s)
                 self.push_vitals(body)
         except Exception:
             log.exception("  !!    applying the burst of %s at hex %d of %s failed after"
@@ -4034,10 +4051,18 @@ class RoomCombat:
             pairs.append((None, fates))
         return pairs, struck
 
-    def hit_landed(self, attacker, target):
+    def hit_landed(self, attacker, target, hp_damage=0, sp_damage=0):
         """A faHit or a caHit has just gone out: the exit timer restarts for
         each player at either end of it, as the client's countdown does
         (Location.faHit/caHit -> startExitTimer)."""
+        if target is not None and not target.is_player and (hp_damage > 0 or sp_damage > 0):
+            manager = getattr(self.room, 'caravans', None)
+            if manager is not None:
+                manager.damage_landed(self, target)
+        if (attacker is not None and target is not None and attacker.is_player
+                and not target.is_player and (hp_damage > 0 or sp_damage > 0)):
+            import camel_spit
+            camel_spit.provoke(self, target, attacker)
         if attacker is not None and target is not None and attacker.is_player and target.is_player:
             if Fighter.same_clan(attacker, target) or Fighter.allied(attacker, target):
                 return
@@ -4615,16 +4640,12 @@ class RoomCombat:
                     or items.acquisition_blocked(type_id)):
                 continue            # Restored P rewards are never ordinary corpse loot.
             if (not (type_id in mob.quest_wants and mobs.personal_quest_item(type_id))
+                    and not (mob.type_id == items.personal_loot.MVAMBA
+                             and type_id in items.personal_loot.POUCHES)
                     and not mob_equipment_loot.random_drop_allowed(type_id)):
                 continue            # Final guard for new ordinary loot/event tables too.
             if type_id in items.GOLD_INGOTS and not gold_ok:
                 continue            # gold off the hours' bosses only, above
-            if thing and type_id == mobs.FALLBACK_LOOT:
-                # A box, a target or a stone (world.STANDING_OBJECTS) holds
-                # what its table rolls and what a quest wants of it -- and an
-                # ammunition box its rounds -- not the cigarette that keeps a
-                # creature's bag from being empty: nothing found, no bag.
-                continue
             limit = (items.params_of(type_id) or {}).get('max_count', 1) if items.heapable(type_id) else 1
             while count > 0:
                 amount = min(count, limit)
@@ -4677,6 +4698,8 @@ class RoomCombat:
         bag = self.loot.get(cell)
         if bag is None:
             return
+        if bag.expiry is not None:
+            bag.expiry.cancel()
         bag.expiry = None
         t = time.time()
         gone = [u for u in bag.uniqs if bag.until.get(u, 0.0) <= t]

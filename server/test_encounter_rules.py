@@ -189,7 +189,7 @@ class EncounterRules(unittest.IsolatedAsyncioTestCase):
         camels[0].hp -= 17
         self.assertTrue(self.manager.save_room(rc))
         reopened = rooms.Rooms(world.mob_types())
-        manager = caravans.Caravans(reopened, self.store, marks=MARKS)
+        manager = caravans.Caravans(reopened, self.store, marks=MARKS, clock=lambda:self.now)
         restored = reopened.get(room.key)
         new_rc = combat.room_combat(restored, self.store)
         self.assertEqual({m.caravan_slot: m.cell for m in new_rc.mobs.values() if m.caravan_camel}, anchors)

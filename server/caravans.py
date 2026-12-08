@@ -16,6 +16,7 @@ import weakref
 
 import caravan_placement as placement
 import encounters
+import coasts
 import mobs
 import rooms as room_api
 import storage
@@ -25,6 +26,7 @@ import world
 log = logging.getLogger('lava')
 CHANCE = .03
 COOLDOWN = 1800
+IDLE_TIMEOUT = 15 * 60
 CHIEF_CHANCE = .35
 ASTROBLEMA = 2457
 DATA = Path(__file__).resolve().parents[1] / 'data' / 'caravan_locations.json'
@@ -92,6 +94,7 @@ class Caravans:
         self.loop = loop
         self.armed = weakref.WeakKeyDictionary()
         self.rolled = weakref.WeakKeyDictionary()
+        self.expiry = weakref.WeakKeyDictionary()
         rooms.caravans = self
 
     @staticmethod
@@ -136,7 +139,7 @@ class Caravans:
         rolled = self.rolled.setdefault(sess, {})
         queue = []
         for index, (entered, cell) in enumerate(crossed):
-            if cell not in self.marks:
+            if cell not in self.marks or coasts.is_coastal_cell(*cell):
                 continue
             if cell not in rolled:
                 rolled[cell] = self.rng.random() < CHANCE
@@ -206,8 +209,10 @@ class Caravans:
 
     @staticmethod
     def _active(row, state=None):
-        return row is not None and any(not s['dead'] for s in
-                                       (state if state is not None else _state(row))['slots'])
+        if row is None:
+            return False
+        state = state if state is not None else _state(row)
+        return not state.get('expired', False) and any(not s['dead'] for s in state['slots'])
 
     @staticmethod
     def _occupied(room, *, previous=False):
@@ -255,7 +260,8 @@ class Caravans:
 
     def start(self, sess, cell, leg=None):
         """After a successful roll: create or join this cell's normal room."""
-        if not self._allowed(sess) or cell not in self.marks:
+        if (not self._allowed(sess) or cell not in self.marks
+                or coasts.is_coastal_cell(*cell)):
             return None
         if leg is not None and (not self._valid_leg(sess, leg)
                 or tuple(map(math.floor, sess.current_pos())) != cell):
@@ -282,14 +288,15 @@ class Caravans:
                 current = self._read(key, lock=True)
                 if current is None:
                     self.store.db.execute(
-                        'INSERT INTO caravan_encounters(cell,generation,kind,state_json,ready_at) '
-                        'VALUES(?,?,?,?,0) ON CONFLICT(cell) DO NOTHING',
-                        (key, generation, kind, raw))
+                        'INSERT INTO caravan_encounters(cell,generation,kind,state_json,ready_at,idle_until) '
+                        'VALUES(?,?,?,?,0,?) ON CONFLICT(cell) DO NOTHING',
+                        (key, generation, kind, raw, self.clock() + IDLE_TIMEOUT))
                 elif not self._active(current) and current['ready_at'] <= self.clock():
                     self.store.db.execute(
-                        'UPDATE caravan_encounters SET generation=?,kind=?,state_json=?,ready_at=0 '
+                        'UPDATE caravan_encounters SET generation=?,kind=?,state_json=?,ready_at=0,idle_until=? '
                         'WHERE cell=? AND generation=? AND state_json=?',
-                        (generation, kind, raw, key, current['generation'], current['state_json']))
+                        (generation, kind, raw, self.clock() + IDLE_TIMEOUT,
+                         key, current['generation'], current['state_json']))
             # Never publish actors before commit was confirmed.
             row, state = self.restore_room(room)
         if not self._active(row, state):
@@ -319,9 +326,25 @@ class Caravans:
         row = self._read(_key(cell))
         if row is None:
             return None, None
+        if not row['idle_until']:
+            # Existing encounters get one initial grace period on upgrade.
+            # CAS prevents another restoration/restart from renewing it.
+            self.store.db.execute(
+                'UPDATE caravan_encounters SET idle_until=? WHERE cell=? AND generation=? AND idle_until=0',
+                (self.clock() + IDLE_TIMEOUT, row['cell'], row['generation']))
+            self.store.db.commit()
+            row = self._read(row['cell'])
         state = _state(row)
         room.caravans = self
         room.caravan_cell = _key(cell)
+        if not state.get('expired') and row['idle_until'] <= self.clock():
+            self.expire_room(room, row['generation'])
+            row = self._read(row['cell'])
+            state = _state(row)
+        if state.get('expired'):
+            self._clear_expired(room, row, state)
+            return row, state
+        self._arm_expiry(room, row)
         if getattr(room, 'caravan_generation', None) == row['generation']:
             room.caravan_snapshot = row['state_json']
             room.caravan_state = state
@@ -354,6 +377,124 @@ class Caravans:
                 room_api.send_npc_info_to(sess, eid)
         self._restore_astroblema(room, state)
         return row, state
+
+    def _arm_expiry(self, room, row, *, delay=None):
+        previous = self.expiry.get(room)
+        if previous is not None:
+            if previous[0] == row['generation']:
+                return
+            previous[1].cancel()
+        wait = max(0, row['idle_until'] - self.clock()) if delay is None else delay
+        if delay is None and wait == 0 and room.players:
+            return  # The last departure will recheck the overdue encounter.
+        handle = self._loop().call_later(wait, self.expire_room, room, row['generation'])
+        self.expiry[room] = row['generation'], handle
+
+    def damage_landed(self, combat, mob):
+        """One indexed deadline write per actual hit; no slot JSON rewrite.
+
+        Both groups share the generation's deadline. The original timer is
+        retained and consults the durable deadline when it wakes up.
+        """
+        if self._group_slot(combat, mob) is None:
+            return False
+        until = self.clock() + IDLE_TIMEOUT
+        # A failed housekeeping write must neither interrupt damage nor let
+        # this loaded encounter expire during a fight. The same timer retries
+        # the pending deadline under the encounter lock.
+        try:
+            with storage.atomic(self.store.db):
+                changed = self.store.db.execute(
+                    'UPDATE caravan_encounters SET idle_until=CASE WHEN idle_until<? THEN ? ELSE idle_until END'
+                    ' WHERE cell=? AND generation=? AND ready_at=0',
+                    (until, until, mob.caravan_cell, mob.caravan_generation))
+        except Exception:
+            combat.room.caravan_pending_deadline = (mob.caravan_generation, until)
+            log.exception('Could not checkpoint caravan damage in %s', mob.caravan_cell)
+            return False
+        return changed.rowcount == 1
+
+    def room_left(self, room):
+        """The last player's departure releases an overdue idle encounter."""
+        generation = getattr(room, 'caravan_generation', None)
+        if not room.players and generation is not None:
+            self.expire_room(room, generation)
+
+    def expire_room(self, room, generation):
+        """End this generation atomically, then remove only its own figures."""
+        previous = self.expiry.get(room)
+        if previous is not None and previous[0] == generation:
+            self.expiry.pop(room, None)
+            previous[1].cancel()
+        try:
+            with storage.atomic(self.store.db):
+                row = self._read(_key(world.unpack(room.key)), lock=True)
+                if row is None or row['generation'] != generation:
+                    return
+                state = _state(row)
+                if not state.get('expired'):
+                    pending = getattr(room, 'caravan_pending_deadline', None)
+                    if pending is not None and pending[0] == generation and pending[1] > row['idle_until']:
+                        self.store.db.execute(
+                            'UPDATE caravan_encounters SET idle_until=? WHERE cell=? AND generation=?',
+                            (pending[1], row['cell'], generation))
+                        row = dict(row, idle_until=pending[1])
+                    if row['idle_until'] > self.clock():
+                        self._arm_expiry(room, row)
+                        return
+                    if room.players:
+                        return  # Presence blocks cleanup without resetting the damage clock.
+                    rc = room.combat
+                    if (rc is not None and getattr(room, 'caravan_generation', None) == generation
+                            and self._live_state(row, rc, strict=True) is None):
+                        # A real death must finish its existing loot transaction;
+                        # expiry never consumes an uncommitted kill's loot right.
+                        self._arm_expiry(room, row, delay=30)
+                        return
+                    state['expired'] = True
+                    if state.get('astroblema'):
+                        state['astroblema']['claimed'] = True
+                    ready = row['ready_at'] or self.clock() + COOLDOWN
+                    self.store.db.execute(
+                        'UPDATE caravan_encounters SET state_json=?,ready_at=? WHERE cell=? AND generation=?',
+                        (_dump(state), ready, row['cell'], generation))
+            # Publication follows confirmed commit; retries also reconcile an
+            # unknown commit without generating loot or a replacement caravan.
+            self._clear_expired(room, row, state)
+        except Exception:
+            log.exception('Could not expire caravan %s in %s', generation, room.key)
+            if getattr(room, 'caravan_generation', generation) == generation:
+                self._arm_expiry(room, {'generation': generation}, delay=30)
+
+    def _clear_expired(self, room, row, state):
+        previous = self.expiry.pop(room, None)
+        if previous is not None:
+            previous[1].cancel()
+        corpses = {}
+        removed = False
+        for eid, index in getattr(room, 'caravan_slots', {}).items():
+            mob = room.combat.mobs.get(eid) if room.combat is not None else None
+            if mob is not None and not mob.alive:
+                corpses[eid] = index
+                continue  # Let the normal corpse/loot callback finish.
+            room.npcs.pop(eid, None)
+            if mob is not None:
+                self._stop(room, mob)
+                room.combat.mobs.pop(eid, None)
+            room.broadcast(('lch', dict(lostUser=eid)))
+            removed = True
+        site = getattr(room, 'caravan_astroblema', None)
+        if site is not None:
+            room.npcs.pop(site, None)
+            room.broadcast(('lch', dict(lostUser=site)))
+            removed = True
+        room.caravan_astroblema = None
+        room.caravan_generation = row['generation']
+        room.caravan_snapshot = _dump(state)
+        room.caravan_state = state
+        room.caravan_slots = corpses
+        if removed and room.combat is not None:
+            room.combat.calm()
 
     @staticmethod
     def _astroblema_unlocked(state):
@@ -389,6 +530,8 @@ class Caravans:
             return False
         row = self._read(room.caravan_cell)
         if row is None or row['generation'] != room.caravan_generation:
+            return False
+        if row['idle_until'] <= self.clock() and not room.players:
             return False
         state = _state(row)
         site = state.get('astroblema')
@@ -461,7 +604,7 @@ class Caravans:
         index = getattr(mob, 'caravan_slot', None)
         state = getattr(room, 'caravan_state', None)
         if (getattr(room, 'caravans', None) is not self
-                or type(index) is not int or not isinstance(state, dict)
+                or type(index) is not int or not isinstance(state, dict) or state.get('expired')
                 or combat.mobs.get(getattr(mob, 'eid', None)) is not mob
                 or getattr(mob, 'caravan_generation', None) != getattr(room, 'caravan_generation', None)
                 or getattr(mob, 'caravan_cell', None) != getattr(room, 'caravan_cell', None)
@@ -500,8 +643,9 @@ class Caravans:
         provoked = 0
         for member in self.group_members(combat, mob):
             if member.caravan_camel:
-                # Camels stay anchored; the separate spit action owns this target.
-                member.spit_target = attacker
+                # Escort retaliation does not provoke the camel. Only direct
+                # damage or a player within one hex activates its own defence.
+                continue
             elif member.stats.can_attack and member.target is not attacker:
                 combat.aggro(member, attacker, t, retaliation=True)
                 provoked += int(member.target is attacker)
@@ -561,6 +705,8 @@ class Caravans:
         if row is None or row['generation'] != mob.caravan_generation:
             return False
         state = _state(row)
+        if state.get('expired'):
+            return False
         index = mob.caravan_slot
         if not 0 <= index < len(state['slots']):
             return False

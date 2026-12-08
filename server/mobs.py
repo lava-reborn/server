@@ -362,13 +362,13 @@ class MobStats:
 # series itself, TrashLoot_LvL_0 to _24 (Консервная банка, Алюминиевая
 # ложка ... Лунный сахар, 20 to 500 afro at a trader), and it is what the
 # wiki's loot lists of the camps are made of. That piece took the place of
-# the cigarette (41) the unarmed used to carry so that a bag was never empty;
-# the cigarette is left to a creature that is neither.
+# the legacy cigarette (41) the unarmed used to carry. Creatures without
+# another carried drop now leave the native cigarette pack (6930).
 #
 # Then what the kind drops by the wiki, rolled row by row: loot_table.
 ANIMAL_LOOT = [("dog", [216, 217, 218]), ("rat", [3216]), ("antilope", [224, 225]),
                ("crocodile", [1752]), ("hyena", [3923])]
-FALLBACK_LOOT = 41
+FALLBACK_LOOT = 6930  # Native «Пачка сигарет»; legacy cigarette (41) no longer drops.
 # Who carries the junk: the fighting kinds of data/mob_types.json, not the
 # animals, and not the "object" boxes and ore, which never stand in a room.
 HUMAN_ROLES = ("mob", "boss")
@@ -726,7 +726,8 @@ def one_of_droppable(type_id):
     litter, though no trader pays afro for them."""
     si = items.params_of(type_id)
     return bool(si) and not items.out_of_game(type_id) and not items.acquisition_blocked(type_id) \
-        and not si.get("quest") and mob_equipment_loot.random_drop_allowed(type_id)
+        and not si.get("quest") and (mob_equipment_loot.random_drop_allowed(type_id)
+                                   or type_id in items.personal_loot.POUCHES)
 
 
 def one_of_groups(type_id):
@@ -841,7 +842,8 @@ def carried(st, rng, multiplier=1):
         piece = junk(st.level, rng)
         if piece is not None:
             out.append((piece, 1))
-    return standard_ammunition(out) if out else [(FALLBACK_LOOT, 1)]
+    # Objects keep their ammunition/table/quest drops, without fallback junk.
+    return standard_ammunition(out) if out else ([] if st.role == "object" else [(FALLBACK_LOOT, 1)])
 
 
 def loot_level_factor(gap):
@@ -898,6 +900,9 @@ def loot_for(st, rng, wanted=(), *, loc_id=None, ambush_camp=None,
                          guarantee_ingots=st.role == 'boss')
     ordinary = [(t, math.floor(n * items.scanner_quantity_multiplier(t, scanner)))
                 for t, n in ordinary]
+    packs = sum(n for t, n in ordinary if t == FALLBACK_LOOT)
+    if packs:
+        ordinary = [(t, n) for t, n in ordinary if t != FALLBACK_LOOT] + [(FALLBACK_LOOT, packs)]
     if st.role == 'object':
         import camp_box_loot
         ordinary = camp_box_loot.replace(ordinary, st, rng, loc_id=loc_id,

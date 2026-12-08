@@ -470,7 +470,7 @@
   ],
   "1406": [
    {
-    "type": 3604,
+    "type": 60056,
     "_name": "Подсумки пистолетные (G)",
     "one_of": "belt",
     "weight": 3,
@@ -478,7 +478,7 @@
     "_designed": "one of the two on every kill (mobs.ONE_OF): the pistol belt three times in four, the hunter's (shotguns) once. Neither can be sold or exchanged (exchang 0), so it is one each for a party that kills him in turn, as the quest says, and nothing for the market."
    },
    {
-    "type": 3603,
+    "type": 60057,
     "_name": "Подсумки охотника (G)",
     "one_of": "belt",
     "weight": 1,

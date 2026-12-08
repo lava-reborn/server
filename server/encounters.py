@@ -55,6 +55,7 @@ The day's count and the rest live in this process: a restart forgets them,
 and whoever walks the ring again that day may meet up to PER_DAY more.
 """
 import asyncio
+import coasts
 import json
 import logging
 import math
@@ -127,6 +128,7 @@ PER_DAY = int(os.environ.get("LAVA_ENCOUNTERS_PER_DAY", "12"))
 # How far into the cell, in cells, the figure is stopped: inside the square
 # the client draws, not on its border.
 INSIDE = 0.3
+MAX_AMBUSH_MOBS = 2
 # The sampling step along a leg when looking for the cells it enters.
 STEP = 0.02
 
@@ -196,7 +198,8 @@ def patrol_at(gx, gy):
     """The existing shared Magrib patrol on this global cell, if any."""
     x, y = math.floor(gx), math.floor(gy)
     if (not world.in_map(x, y) or not world.passable(x, y)
-            or world.in_noob_valley(x, y) or eden_map.inside_cell(x, y)):
+            or world.in_noob_valley(x, y) or eden_map.inside_cell(x, y)
+            or coasts.is_coastal_cell(x, y)):
         return None
     import boundary_world
     loc_id = world.location_at(x, y)
@@ -224,7 +227,7 @@ def band_at(gx, gy):
     record = patrol_at(x, y)
     if record:
         return Band(record['id'], (x, y), 19, 19, (98,))
-    if world.location_at(x, y) != world.pack(x, y) or near_town(x, y):
+    if not random_cell_open(x, y) or near_town(x, y):
         return None
     best, best_d = None, None
     for band, reach in bands():
@@ -232,6 +235,16 @@ def band_at(gx, gy):
         if d <= reach and (best_d is None or d < best_d):
             best, best_d = band, d
     return best
+
+
+def random_cell_open(gx, gy):
+    """Never layer a random camp pack over an already populated map scene."""
+    import boundary_world
+    x, y = math.floor(gx), math.floor(gy)
+    if coasts.is_coastal_cell(x, y) or world.location_at(x, y) != world.pack(x, y):
+        return False
+    record = boundary_world.cell_row(x, y)
+    return not record or not (record.get('spawns') or record.get('scheduled_spawns'))
 
 
 _NESTS = {}
@@ -459,9 +472,13 @@ class Encounters:
         """Waylay the player on a map cell: the pack's room, the pack on its
         nests, and the player into it over the edge he came in by."""
         import boundary_world
+        if coasts.is_coastal_cell(*cell):
+            return None
         record = patrol_at(*cell)
         if record and band.types == (98,):
             return self.start_patrol(sess, cell, record, leg)
+        if not random_cell_open(*cell):
+            return None
         loc_id = world.pack(*cell)
         loc = world.location(loc_id)
         self.serial += 1
@@ -469,7 +486,7 @@ class Encounters:
         room = self.rooms.get(key)
         # What combat.RoomCombat.corpse_gone reads: none of this comes back.
         room.ambush = band.camp
-        for nest in nests(loc):
+        for nest in nests(loc)[:MAX_AMBUSH_MOBS]:
             room.npcs[self.rooms.ids.npc()] = rooms.NPC(nest, RNG.choice(band.types),
                                                          world.MOB)
         side = entered_over(leg[3], leg[4]) if leg else travel.W
@@ -488,6 +505,8 @@ class Encounters:
 
     def start_patrol(self, sess, cell, record, leg=None):
         """Enter the existing shared patrol, without spawning another pack."""
+        if coasts.is_coastal_cell(*cell):
+            return None
         loc = world.location(record['id'])
         key = travel.room_key(loc, *cell)
         room = self.rooms.get(key)

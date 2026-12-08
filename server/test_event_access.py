@@ -78,7 +78,7 @@ class EventAccess(unittest.TestCase):
         self.assertIsNone(event_access.denied(self.store, 80, 6, room=private, now=at(20, 5)))
 
     def test_distribution_admits_only_current_owner_at_every_level(self):
-        for loc in (111, 113, 128):
+        for loc in (111, 113):
             site = holdings.site_at(loc)
             # Rights/tenure are deliberately not entry requirements: they
             # are rechecked atomically by the separate reward transaction.
@@ -104,6 +104,36 @@ class EventAccess(unittest.TestCase):
             with patch.object(holdings, 'holder', return_value=None):
                 self.assertIsNotNone(event_access.denied(self.store, loc, 17,
                                                          char_id=1, now=at(19, 5)))
+
+    def test_abu_distribution_is_public_without_level_or_membership_gate(self):
+        for moment in (at(19), at(19, 5), at(19, 14) + 59.999):
+            # A stale overtime battle/reward deadline must not restore the gate.
+            boss = NS(type_id=7454, away=False, alive=True, target=object(), aim=None)
+            room = NS(loc=world.location(128), key=128, combat=NS(mobs={1:boss}))
+            self.store.protect_event_rewards(128, moment + 900)
+            with patch.object(holdings, 'holder', side_effect=AssertionError('no entry ownership check')):
+                for level in (0, 7, 17, 20, 21):
+                    self.assertIsNone(event_access.denied(self.store, 128, level,
+                                                         char_id=1, room=room, now=moment))
+                self.assertIsNone(event_access.active(self.store, 128, room=room, now=moment))
+                visitor = NS(char_id=1, skill_level=lambda:21, leave_restricted_event=Mock())
+                room.players = [visitor]
+                with patch.object(bosses, 'clock', return_value=moment):
+                    event_access.evict(NS(room=room, store=self.store))
+                visitor.leave_restricted_event.assert_not_called()
+
+    def test_abu_distribution_allows_interception_but_battle_still_protects(self):
+        with patch.object(world, 'location_at', return_value=128):
+            for moment in (at(18, 59), at(19), at(19, 14) + 59.999, at(19, 15)):
+                with patch.object(bosses, 'clock', return_value=moment):
+                    self.assertFalse(event_access.interception_blocked(self.store, 1, 2, NS(rooms={})))
+            with patch.object(bosses, 'clock', return_value=at(20, 5)):
+                self.assertTrue(event_access.interception_blocked(self.store, 1, 2, NS(rooms={})))
+                self.assertIsNotNone(event_access.denied(self.store, 128, 21))
+        for loc in (111, 113):
+            with patch.object(world, 'location_at', return_value=loc), \
+                 patch.object(bosses, 'clock', return_value=at(19, 5)):
+                self.assertTrue(event_access.interception_blocked(self.store, 1, 2, NS(rooms={})))
 
     def test_overtime_combat_remains_protected(self):
         boss = NS(type_id=269, away=False, alive=True, target=object(), aim=None)

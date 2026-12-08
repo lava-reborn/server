@@ -695,7 +695,9 @@ try:
         check("gold item %d cannot enter an existing shared bag" % row["type_id"],
               (res, drawn, row["uniq"] in ground()),
               ([0, inventory.RES_REFUSED], [], False))
+    t_throw0 = time.time()
     opened, inside = in_window(h, pos)
+    t_throw = time.time()
     check("the shared bag contains only the ordinary dropped item",
           (opened, inside), ([0], [inventory.oid_of(to_throw)]))
     h.send("ss_upd;s_status=0;obj=x0;param=1;")
@@ -765,10 +767,9 @@ try:
           (sorted([bum_cell, thrown_cell]), [(None, None)], True, [victim_cell]))
     put = {u: ((t_throw0, t_throw) if u == to_throw["uniq"] else
                (t_death0, t_death) if u in dropped else (t_bum0, t_bum)) for u in rows}
-    check("each fifteen minutes from the moment it was put down, not two",
+    check("each fifteen minutes from creation or the most recent opening",
           sorted({round((r["expires_at"] - put[u][1]) / 60.0) for u, r in rows.items()}), [15])
-    check("  ..to the second: between fifteen minutes past the moment before what put it"
-          " down and fifteen past the moment after",
+    check("  ..to the second: fifteen minutes after the creation/opening request",
           [u for u, r in rows.items()
            if not put[u][0] + QUARTER <= r["expires_at"] <= put[u][1] + QUARTER], [])
 
@@ -884,8 +885,8 @@ try:
     check("  ..and walks into the dump: the two bags of run 1, still lying",
           bags(arrival), [(1, sorted([bum_cell, thrown_cell]))])
 
-    # He stays there, with a bag of two things on his cell, its window open
-    # while the first of them runs out.
+    # Opening refreshes every live item to one shared deadline. Keeping
+    # the window open afterwards does not refresh it again.
     hc = pos_of(arrival)
     early = given(h, H, SAND)
     res, drawn = throw(h, early, hc)
@@ -898,8 +899,15 @@ try:
     due_late = ground()[late["uniq"]]["expires_at"]
     check("  ..and %d s later another into the same bag, on a clock of its own" % GAP,
           (res, drawn, due_late - due_early >= GAP), ([0, 0], [], True))
+    opened_at = time.time()
     check("  ..opens its window: both in it",
           in_window(h, hc), ([0], sorted([inventory.oid_of(early), inventory.oid_of(late)])))
+    refreshed = ground()
+    due_early = refreshed[early["uniq"]]["expires_at"]
+    due_late = refreshed[late["uniq"]]["expires_at"]
+    check("opening refreshes both items to the same deadline",
+          (due_early == due_late, opened_at + LIFE <= due_early <= time.time() + LIFE),
+          (True, True))
     mark = len(h.seen)
 
     sg = come_back("stranger")    # in the dump, where run 2 left him
@@ -907,39 +915,37 @@ try:
     arrival = goto(sg, DESERT)
     check("with a third of its time to run, the desert empty all the while, a newcomer is"
           " shown the bag", (bags(arrival), pos_of(arrival)), ([(1, [here])], here))
+    opened_at = time.time()
     opened, inside = in_window(sg, here)
     t_in = time.time()
     check("  ..and finds the thing in it (%.1f s before its time)" % (due - t_in),
           (opened, inside, t_in < due), ([0], [inventory.oid_of(thrown)], True))
+    renewed_due = ground()[thrown["uniq"]]["expires_at"]
+    check("opening refreshes the desert bag beyond its original deadline",
+          (renewed_due > due, opened_at + LIFE <= renewed_due <= t_in + LIFE), (True, True))
     sg.send("ss_upd;s_status=0;obj=x0;param=1;")
-    goto(sg, DUMP)                # out: nobody in the desert when its time comes
-    row, on, after = swept(thrown["uniq"], due)
-    check("its time out, nobody there: the thing is gone from the database and the ground"
-          " table (seen %.1f s after its time)" % after, (row, on), (None, False))
-    arrival = goto(sg, DESERT)
-    check("  ..and a newcomer to the desert is shown no bag", bags(arrival), [])
+    goto(sg, DUMP)                # Leaving does not reset either bag's timer.
 
     row, on, after = swept(early["uniq"], due_early)
     h.frames(0.2)
     s = store()
-    kept = s.item(late["uniq"])
+    check("both items expire together despite the window remaining open",
+          (row, on, s.item(late["uniq"]), late["uniq"] in ground(), bags(h.seen[mark:])),
+          (None, False, None, False, [(0, [hc])]))
     s.close()
-    check("in the dump the first of the hunter's two runs out under his open window (seen %.1f"
-          " s after its time): gone from the database, the second still lying, the bag"
-          " still drawn -- nothing sent" % after,
-          (row, on, kept and kept["char_id"], late["uniq"] in ground(), bags(h.seen[mark:])),
-          (None, False, combat.LOOT_OWNER, True, []))
     h.send("ss_upd;s_status=3;obj=x0;param=1;")
-    got = h.until(lambda f: f[0] == "ss_loot", 3.0) + h.frames(0.3)
+    got = h.until(lambda f: f[0] == "cmdAck", 3.0) + h.frames(0.3)
     s = store()
-    check("  ..his take-all: the ack, on which the client moves the whole window into his"
-          " bag; the one that ran out taken back out of it (ss_obj_status 0) right behind;"
-          " the bag gone; the second is his",
-          ([n for n, _p in got if n in ("cmdAck", "ss_obj_status", "ss_loot")], acks(got),
-           removed(got), bags(got), s.item(late["uniq"])["char_id"], s.item(early["uniq"])),
-          (["cmdAck", "ss_obj_status", "ss_loot"], [0], [inventory.oid_of(early)],
-           [(0, [hc])], H, None))
+    check("take-all from an expired window cannot recover either item",
+          (acks(got), s.item(early["uniq"]), s.item(late["uniq"])),
+          ([inventory.RES_NOT_FOUND], None, None))
     s.close()
+
+    row, on, after = swept(thrown["uniq"], renewed_due)
+    check("the empty desert's bag expires at the renewed deadline",
+          (row, on), (None, False))
+    arrival = goto(sg, DESERT)
+    check("a newcomer sees no expired bag", bags(arrival), [])
     leave(h)
     arrival = goto(sg, DUMP)
     check("  ..while the dump's, put down under the owner's number, lie on",

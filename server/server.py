@@ -1070,6 +1070,8 @@ class Session:
                         combat.RoomCombat.materialize_loot(rc, mob)
                 manager.save_room(rc)
             self.room.leave(self)
+            if manager is not None:
+                manager.room_left(self.room)
             self.room = None
         ENCOUNTERS.left(self)
         if self.on_map:

@@ -43,6 +43,7 @@ import item_templates
 import npcs
 import orig_texts
 import own_items
+import personal_loot
 import production
 import prototype
 import residence_gear
@@ -554,7 +555,7 @@ PLAYER_GEAR_MAX_LEVEL = 17
 # random loot. This is not retirement or an ownership/equipping restriction.
 ZUBERI_EQUIPMENT = frozenset(range(35836, 35841))
 # Jay's Ess ICE-2X NARO and the native Zuberi quest set.
-REWARD_ONLY_EQUIPMENT = frozenset((2185,)) | ZUBERI_EQUIPMENT
+REWARD_ONLY_EQUIPMENT = frozenset((2185,)) | ZUBERI_EQUIPMENT | frozenset(personal_loot.POUCHES)
 
 # Owner 2026-12-04: Joe's token rewards may change hands and be auctioned,
 # but no NPC buys them. Preserve catalogue and repair valuations.
@@ -1193,7 +1194,8 @@ PERSONAL_EMITTERS = frozenset((EMITTER_KNIFE, 1569, 1570, 1571, EMITTER_HEALER))
 # The explicit overlay takes precedence over inconsistent historical wiki flags.
 TRANSMUTATION_FIGURES = frozenset((4167, 4302, 4790, 4791, 4792))
 PERSONAL_EQUIPMENT = PERSONAL_EMITTERS | frozenset((prototype.WEAPON,)) | ZUBERI_EQUIPMENT
-PERSONAL_QUEST_REWARDS = frozenset({3941, 5736, quests.LABORANT_PART}) | PERSONAL_EQUIPMENT
+PERSONAL_QUEST_REWARDS = (frozenset({3941, 5736, quests.LABORANT_PART})
+                          | PERSONAL_EQUIPMENT | frozenset(personal_loot.POUCHES))
 QUEST_GIFTS_UNSOLD = frozenset({3914, quests.LABORANT_PART})
 
 # Things a quest asks for that fall only for it (mobs.QUEST_TIER) and that the
@@ -1337,6 +1339,12 @@ def static_info(type_id):
             if effects.definition(type_id) is not None:
                 info[1]['heal_time'] = 0
         return info
+    if type_id in personal_loot.POUCHES:
+        from copy import deepcopy
+        command, params = static_info(personal_loot.POUCHES[type_id])
+        params = deepcopy(params)
+        params.update(type=type_id, exchang=0, sell_mod=0, gold_trade_restricted=1)
+        return command, params
     info = designed_info(type_id)
     if info:
         rec = wiki().get(type_id)
