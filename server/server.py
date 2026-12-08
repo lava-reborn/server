@@ -1071,6 +1071,8 @@ class Session:
                         combat.RoomCombat.materialize_loot(rc, mob)
                 manager.save_room(rc)
             self.room.leave(self)
+            if manager is not None:
+                manager.room_left(self.room)
             self.room = None
         ENCOUNTERS.left(self)
         if self.on_map:
@@ -4011,7 +4013,7 @@ class Session:
             if loc is None or holdings.rent_refusal(STORE, base, self.char_id, loc.id, check_funds=False):
                 return False
         if (quests.acquisition_blocked(quest) or quest.over_cap(self.skill_level())
-                or quest.level > self.skill_level()):
+                or not quest.base_level_ready(self.skill_level())):
             return False
         if quest.type in quests.LABORANT_QUESTS:
             loc = getattr(self, "loc", None)
@@ -4065,7 +4067,7 @@ class Session:
         if not setcraft.offered(quest, self.inv.bag_pieces):
             return False
         if not self.char_id:
-            return not (quest.need_all or quest.need_any or quest.requires_spec)
+            return not (quest.need_all or quest.need_any or quest.need_account or quest.requires_spec)
         if any(self.character().spec[i][0] < 0 for i in quest.requires_spec):
             return False
         if quest.maxed(self.character().skill, self.character().spec):
@@ -4753,7 +4755,7 @@ class Session:
             self.answer(why)
             return
         if quests.acquisition_blocked(quest) or quest.over_cap(self.skill_level()) \
-                or quest.level > self.skill_level() \
+                or not quest.base_level_ready(self.skill_level()) \
                 or not events.quest_open(quest.type, True):
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             if quest.type in quests.DISABLED_ACADEMY_LESSONS:

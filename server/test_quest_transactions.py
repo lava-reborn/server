@@ -518,6 +518,70 @@ class BertExchanges(unittest.TestCase):
         self.frames.clear()
         return certificate, qid
 
+    def shooting(self, base, bonus=0):
+        for skill in self.s.char.skill:
+            skill[0] = 0
+        self.s.char.set_skill(progression.SHOOTING, base)
+        self.s.char.bonus_skills[progression.SHOOTING] = bonus
+
+    def test_all_thresholds_accept_effective_shooting_above_base_character_level(self):
+        for kind, spec in quests.BERT_EXCHANGE_SPECS.items():
+            with self.subTest(kind=kind):
+                self.prepare(kind)
+                minimum = progression.SPEC_MIN_SKILL[spec]
+                self.shooting(minimum - 1, bonus=1)
+                self.assertEqual(self.s.skill_level(), minimum - 1)
+                self.assertEqual(self.q.level, minimum)  # displayed threshold stays intact
+                self.assertTrue(self.s.quest_available(self.q))
+
+    def test_equipment_bonus_allows_real_take_and_hand_in_below_base_level(self):
+        certificate, old = self.prepare(366)
+        self.store.drop_quest(old)
+        self.shooting(9)
+        self.assertFalse(self.s.quest_available(self.q))
+        self.s.char.bonus_skills[progression.SHOOTING] = 1
+        self.assertTrue(self.s.quest_available(self.q))
+        with patch.object(quests, 'given_by', return_value=[366]):
+            self.s.cmd_q_st(dict(mob=1, q_idx=0))
+        active = self.store.quests(self.cid)
+        self.assertEqual(len(active), 1)
+        self.assertEqual(active[0]['type'], 366)
+        self.frames.clear()
+        self.hand_in(active[0]['q_id'])
+        self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'], [0])
+        self.assertTrue(self.store.quest_done(self.cid, 366))
+        self.assertIsNone(self.store.item(certificate['uniq']))
+        self.assertEqual(self.s.inv.bag_pieces().get(self.q.rew_obj[0]), 1)
+        self.assertEqual(self.s.inv.bag_pieces().get(46652), 1)
+
+    def test_low_level_stale_exchange_explains_refusal_and_keeps_inputs(self):
+        certificate, qid = self.prepare(366)
+        self.shooting(6)
+        before = self.s.inv.bag_pieces(), self.store.money(self.cid)
+        self.hand_in(qid)
+        self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'],
+                         [server.RES_NOT_AVAILABLE])
+        self.assertIn('Недостаточный уровень навыка для обучения. Задание и предметы сохранены.',
+                      [p['entry'] for c, p in self.frames if c == 'userMsg'])
+        self.assertEqual((self.s.inv.bag_pieces(), self.store.money(self.cid)), before)
+        self.assertIsNotNone(self.store.item(certificate['uniq']))
+        self.assertIsNotNone(self.store.quest(qid))
+        self.assertFalse(self.store.quest_done(self.cid, 366))
+        self.assertFalse(self.store.account_quest_claimed(self.cid, quests.BERT_EXCHANGES))
+
+    def test_ordinary_quest_retains_base_character_level_gate(self):
+        self.q.level = 10
+        self.shooting(9, bonus=1)
+        self.assertFalse(self.s.quest_available(self.q))
+        before = self.s.inv.bag_pieces(), self.store.money(self.cid)
+        self.give(6043)
+        qid = self.store.take_quest(self.cid, self.q.type, {'obj_num': [1]}, True)
+        self.hand_in(qid)
+        self.assertIsNotNone(self.store.quest(qid))
+        self.assertEqual(self.s.inv.bag_pieces().get(6043), 1)
+        self.assertEqual(self.store.money(self.cid), before[1])
+        self.assertNotIn(6106, self.s.inv.bag_pieces())
+
     def test_all_class_thresholds_and_stale_instances_keep_certificate_on_refusal(self):
         for kind, spec in quests.BERT_EXCHANGE_SPECS.items():
             with self.subTest(kind=kind):
@@ -593,6 +657,16 @@ class DouglasRewards(unittest.TestCase):
     setUp = QuestTransactions.setUp
     give = QuestTransactions.give
     hand_in = QuestTransactions.hand_in
+
+    def test_account_predecessor_refuses_missing_character_without_querying_store(self):
+        exchange = quests.get(18410)
+        for char_id in (None, 0):
+            with self.subTest(char_id=char_id), patch.object(
+                    self.store, 'account_quest_claimed', side_effect=AssertionError('unexpected query')):
+                self.assertFalse(exchange.account_prerequisites_met(self.store, char_id))
+                self.assertTrue(quests.get(9).account_prerequisites_met(self.store, char_id))
+                self.s.char_id = char_id
+                self.assertFalse(self.s.quest_available(exchange))
 
     def prepare(self):
         self.q = quests.get(10)

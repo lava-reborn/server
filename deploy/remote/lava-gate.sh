@@ -1263,6 +1263,12 @@ report() {
   say "=== end"
 }
 
+archive_container_logs() {
+  local bin=${ARCHIVE_LOGS_BIN:-/usr/local/sbin/lava-archive-logs.sh}
+  [ -x "$bin" ] || return 0
+  quiet timeout 30 "$bin" "$GAME" "$HTTP" || true
+}
+
 rollback() {
   local had_image=$1
   PHASE=rollback
@@ -1271,6 +1277,7 @@ rollback() {
     add "rollback: FAILED to restore the tree from $BACKUP_DIR/lava.bak-$ID"
     return 1
   fi
+  archive_container_logs
   if [ "$had_image" = 1 ]; then
     quiet docker tag "$IMAGE:pre-$ID" "$IMAGE:latest" \
       || { add "rollback: FAILED to retag $IMAGE:pre-$ID"; return 1; }
@@ -1460,6 +1467,7 @@ cmd_deploy() {
   PHASE=warn
   stop_warn || fail "$WHY"
   PHASE=build
+  archive_container_logs
   T0_EPOCH=$(date +%s)
   T0=$(date -u -d "@$T0_EPOCH" +%FT%TZ)
   (cd "$APP_DIR" && quiet timeout 600 docker compose up -d --no-build) \

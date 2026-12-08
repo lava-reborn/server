@@ -276,7 +276,7 @@ try:
                                           + ["classes/ColdArm/eden_banana_cleaver/ico.swf"]
                                           + [own_items.icon_path(*own_items.rows(own_items.table(here))[t])
                                              for t in list(range(60011, 60028)) + list(range(60040, 60048))
-                                             + list(range(60050, 60056))],
+                                             + list(range(60050, 60058))],
                                           True))
     else:
         print("  --  no quest pieces' icons in %s; the check of ours is skipped" % world.RES)

@@ -98,6 +98,7 @@ own_desc = {t: items.DESC_ID_OFFSET + setcraft.base_of(t) for t in crafted}
 # what the admin's overrides set (items.ADMIN_OVERRIDES).
 unlinked = sorted(t for t in cat if t not in wiki and t not in manual and t not in sets.ITEMS
                   and t not in residence_gear.PERSONAL_REWARDS
+                  and t not in items.personal_loot.POUCHES
                   and t not in cold and t not in loot and t not in crafted
                   and not craft.derived(t) and t not in items.MINER_WEAR
                   and t not in items.ADMIN_OVERRIDES)

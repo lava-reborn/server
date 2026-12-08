@@ -962,6 +962,10 @@ class Quest:
 
     def account_prerequisites_met(self, store, char_id):
         """Account-wide predecessors use the same persistent reward history."""
+        if not self.need_account:
+            return True
+        if not char_id:
+            return False
         return all(store.account_quest_claimed(char_id, (t,)) for t in self.need_account)
 
     def training_skill_ready(self, character):
@@ -987,6 +991,14 @@ class Quest:
         «Друзья», the box's tools for Ибрахим's."""
         paid = set(self.rew_obj) | {t for t, _n in self.rew_also}
         return any(t in paid for t, _n in other.wants())
+
+    def base_level_ready(self, level):
+        """Bert's displayed level is an effective Shooting threshold.
+
+        Those exchanges defer to training_skill_ready; ordinary quests
+        retain their independent base character-level requirement.
+        """
+        return self.type in BERT_EXCHANGES or self.level <= level
 
     def over_cap(self, level):
         """Past max_level: the quest is no longer this player's."""

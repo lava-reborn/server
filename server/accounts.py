@@ -426,8 +426,8 @@ CREATE TABLE IF NOT EXISTS ground (
     -- items row of nobody's (combat.LOOT_OWNER) that a bag holds (combat.
     -- RoomCombat.loot) -- a creature's loot, what fell off a dead player,
     -- a thing thrown down, a trophy. Each lies combat.LOOT_LIFETIME from
-    -- the moment it was put down, whoever is in the place or nobody (the
-    -- owner's rule, 2026-09-28), and a restart must not cut that short: a
+    -- the moment it was put down or its bag was last opened, whoever is in
+    -- the place or nobody, and a restart must not cut that short: a
     -- dead player's gear lying there is his one way back to it. So the
     -- game server writes a row as it puts a thing down, takes it away as
     -- the thing is picked up or runs out, and at its start puts back into
@@ -476,7 +476,8 @@ CREATE TABLE IF NOT EXISTS caravan_encounters (
     generation TEXT NOT NULL,
     kind TEXT NOT NULL,
     state_json TEXT NOT NULL,
-    ready_at REAL NOT NULL DEFAULT 0
+    ready_at REAL NOT NULL DEFAULT 0,
+    idle_until REAL NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS boss_kills (
     -- A boss that keeps the hours (server/bosses.py), killed in its window,
@@ -885,6 +886,7 @@ def migrate(db):
                           ("accounts", ACCOUNT_COLUMNS),
                           ("clan_holdings", [("paid_until", "REAL NOT NULL DEFAULT 0")]),
                           ("ground", [("dropped_by", "INTEGER")]),
+                          ("caravan_encounters", [("idle_until", "REAL NOT NULL DEFAULT 0")]),
                           ("char_effects", [("checkpoint_at", "REAL")])):
         have = db.columns(table)
         for col, decl in wanted:
@@ -2608,6 +2610,20 @@ class Store:
             "SELECT g.uniq, g.loc, g.gx, g.gy, g.cell, g.expires_at, g.dropped_by FROM ground g"
             " JOIN items i ON i.uniq = g.uniq WHERE i.char_id = ? ORDER BY g.uniq",
             (int(loot_owner),)).fetchall()]
+
+    def extend_ground(self, place, cell, now, lifetime):
+        """Refresh an opened bag; expired items are never revived."""
+        key = self.bag_key(place, cell)
+        until = now + lifetime
+        where = ('loc=? AND COALESCE(gx,-1)=? AND COALESCE(gy,-1)=? AND cell=?'
+                 ' AND expires_at>? AND EXISTS'
+                 ' (SELECT 1 FROM items i WHERE i.uniq=ground.uniq AND i.char_id=0)')
+        with storage.atomic(self.db):
+            self.db.execute(
+                'UPDATE ground SET expires_at=CASE WHEN expires_at<? THEN ? ELSE expires_at END WHERE ' + where,
+                (until, until, *key, now))
+            return {r['uniq']:r['expires_at'] for r in self.db.execute(
+                'SELECT uniq,expires_at FROM ground WHERE ' + where, (*key, now)).fetchall()}
 
     def pick_up(self, uniqs, char_id, slot):
         """Things off the ground into char_id's slot, in one transaction: each

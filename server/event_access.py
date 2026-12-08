@@ -69,6 +69,14 @@ def distribution(policy, now):
     return events.quest_open(site.gold_quest, carried=True, now=now)
 
 
+def _distribution_policy(policy):
+    # Abu's distribution is public. Gold ownership/rights are enforced by
+    # the separate reward transaction, not by room access.
+    if policy.anchor == holdings.site('wh_ah_center').loc:
+        return None
+    return replace(policy, owner_only=True)
+
+
 def active(store, loc_id, *, rooms=None, room=None, now=None):
     """The active policy, including overtime and durable post-kill protection.
 
@@ -86,7 +94,7 @@ def active(store, loc_id, *, rooms=None, room=None, now=None):
     if site is not None and site.kind == 'base':
         return policy if holdings.capture_active(store, site, now) else None
     if distribution(policy, now):
-        return replace(policy, owner_only=True)
+        return _distribution_policy(policy)
     if any(bosses.keeps_hours(t, policy.anchor)
            and bosses.slot_of(t, now, policy.anchor) is not None for t in policy.bosses):
         return policy
@@ -111,10 +119,13 @@ def denied(store, loc_id, level, *, char_id=None, **context):
         room = context.get('room')
         if (distribution(configured_policy, now)
                 and (room is None or getattr(room, 'key', loc_id) == loc_id)):
+            policy = _distribution_policy(configured_policy)
+            if policy is None:
+                return None
             site = holdings.site_at(loc_id)
             held = holdings.holder(store, site, now)
             return (None if char_id and holdings.member_of(store, held, char_id)
-                    else replace(configured_policy, owner_only=True))
+                    else policy)
     # Most AI candidates are eligible. Their presence cannot depend on the
     # clock, ownership or loot checkpoints: avoid those reads per mob/target.
     if (configured_policy.max_level is None

@@ -12,6 +12,8 @@
   "60052": {"name": "armor_Bs_U_LVL_12_P_mod00", "like": 11723, "_what": "Броня Чёрного Ловеласа[12][P]"},
   "60053": {"name": "pants_Bs_U_LVL_12_P_mod00", "like": 11724, "_what": "Штанишки Чёрного Ловеласа[12][P]"},
   "60054": {"name": "boots_Bs_U_LVL_12_P_mod00", "like": 11725, "_what": "Ботинки Чёрного Ловеласа[12][P]"},
+  "60056": {"name": "belt_pistols_g_personal", "like": 3604},
+  "60057": {"name": "belt_shotguns_g_personal", "like": 3603},
   "60000": {"name": "helm_Bs_U_LVL_12_G_mod00", "like": 11721, "_what": "Шлем Чёрного Ловеласа (G)"},
   "60001": {"name": "shirt_Bs_U_LVL_12_G_mod00", "like": 11722, "_what": "Жилет Чёрного Ловеласа (G)"},
   "60002": {"name": "armor_Bs_U_LVL_12_G_mod00", "like": 11723, "_what": "Броня Чёрного Ловеласа (G)"},

@@ -289,17 +289,27 @@ class BattleFixes(unittest.IsolatedAsyncioTestCase):
 
     async def test_loot_open_stops_running_and_transfer_rechecks_reach(self):
         a = self.players[0]
-        self.rc.loot[3] = NS(uniqs=[])
+        row = self.store.create_item(combat.LOOT_OWNER, 2258, items.root_of(2258), count=1)
+        until = {row['uniq']: combat.time.time() + 60}
+        self.store.lay_down(until, self.rc.place, 3)
+        self.rc.add_to_bag(3, [row], until)
+        bag = self.rc.loot[3]
+        self.addCleanup(lambda: bag.expiry.cancel() if bag.expiry is not None else None)
         self.move(a, list(range(10)))
         with self.at(100.45):
             a.combat.open_loot(dict(target=3))
         self.assertIsNone(a.walk)
         self.assertEqual(a.pos, 2)
+        self.assertEqual(a.combat.loot, 3)
+        self.assertGreater(bag.until[row['uniq']], until[row['uniq']])
+        self.assertEqual(self.store.on_ground(combat.LOOT_OWNER)[0]['expires_at'],
+                         bag.until[row['uniq']])
         a.pos = 30
         a.writer.frames.clear()
         self.assertTrue(a.combat.ss_upd(dict(s_status=3)))
         self.assertNotEqual(a.writer.frames[-1][1]['res'], 0)
         self.assertIsNone(a.combat.loot)
+        self.assertEqual(self.store.item(row['uniq'])['char_id'], combat.LOOT_OWNER)
 
     async def test_room_uses_one_step_timer_and_departure_releases_claim(self):
         a,b,_=self.players
