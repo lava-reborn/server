@@ -489,7 +489,8 @@ for trader, who in sorted(LISTS.items()):
         residence_gear.market_stock(expected))
     check("  ..none twice", len(set(wire)), len(wire))
     check("  ..only explicitly released premium gear",
-          [t for t in wire if items.premium(t) and t not in residence_gear.COUNTERPARTS], [])
+          [t for t in wire if items.premium(t) and t not in residence_gear.COUNTERPARTS
+           and t not in residence_gear.MEDICINES], [])
     check("  ..every one servable",
           {t: w for t, w in ((t, unservable(t)) for t in wire) if w}, {})
 # What this change chose itself, beyond the owner's own lists, is priced in

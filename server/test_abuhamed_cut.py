@@ -102,7 +102,7 @@ ZEON = (309, 310, 318, 926, 930, 947, 1186)
 OFF_CELL = (449,) + SMERSH + VES + ZEON
 CUT = tuple(CELLS) + OFF_CELL
 # The cells with a name or a square and no place, wasteland as before.
-LABEL_ONLY = [(6184, 1974), (6184, 1976), (6126, 1981), (6174, 1946), (6175, 1946), (6081, 1975),
+LABEL_ONLY = [(6184, 1974), (6126, 1981), (6174, 1946), (6175, 1946), (6081, 1975),
               (6082, 1975), (6219, 1947), (6220, 1947), (6111, 2002), (6112, 2002), (6137, 1879),
               (6272, 1942), (6140, 1869)]
 # The red square beside the outpost (6211,1985), the mark of a chief's place
@@ -305,7 +305,6 @@ try:
               (6183, 1974, "Торговцы одеждой"),
               (6184, 1974, "Улучшение сетов 17-20[G]<BR>Казначеи ремесленников"),
               (6185, 1977, "Аэроплощадка ФСЦ"),
-              (6184, 1976, "Мясники, скупка трофеев"),
               (6126, 1980, "Собственность клана СМЕРШ:<br>ПОСТОРОННИМ ВХОД ВОСПРЕЩЁН! "),
               (6175, 1946, "Собственность клана ВЭС:<br>ПОСТОРОННИМ ВХОД ВОСПРЕЩЁН!"),
               (6082, 1975, "Собственность клана ZEON:<br>ПОСТОРОННИМ ВХОД ВОСПРЕЩЁН!"),
@@ -316,7 +315,7 @@ try:
     hidden = {(e["x"], e["y"], e["was"]) for e in LABELS if e.get("hide")
               and e.get("why", "").startswith(mine)}
     check("the names Абу-Хамед's order hides are exactly the cut's, the clan bases' (the abandoned one's"
-          " duplicate row), the butchers', Delta Force's warehouse and Инсар's stop", sorted(hidden), sorted(HIDDEN))
+          " duplicate row), Delta Force's warehouse and Инсар's stop", sorted(hidden), sorted(HIDDEN))
     check("  ..each of them the file's own text on its cell, so each is hidden on the map",
           sorted(c for c in HIDDEN if c not in rows_in(raw, BOX) or c in rows_in(out, BOX)), [])
     TEXTS = {(6183, 1975): "Жилой квартал Абу-Хамеда: <BR> Мастера: улучшение оружия (G)<br>Аукцион<br>"
@@ -349,11 +348,11 @@ try:
                     or (e["x"], e["y"]) in ((6083, 1957), (6210, 1950), (6212, 1950)))}
     check("every other name over Абу-Хамед is the file's own, row for row (the places of ours aside)",
           [r for r in rows_in(out, BOX) if r not in added], want)
-    check("  ..twenty-seven original labels remain after relocating the base and both trail markers", len(want), 27)
+    check("  ..twenty-eight original labels remain after restoring the butchers and relocating markers", len(want), 28)
     painted = map_cells.load()
     check("the squares of the hidden names with no place under them, and of the places the client has no"
           " file for, are painted over or bare, each decided (data/map_cells.json): the set upgrade's, the"
-          " butchers', the clan bases' (СМЕРШ's block post, ВЭС, ZEON, Доктор «Д», the nameless pair), the"
+          " clan bases' (СМЕРШ's block post, ВЭС, ZEON, Доктор «Д», the nameless pair), the"
           " green mark's; the warehouse's and Инсар's stop have none",
           (sorted(c for c in LABEL_ONLY if "%d,%d" % c in CELLS_DOC["cells"]),
            sorted(c for c in LABEL_ONLY if "%d,%d" % c in CELLS_DOC["bare"])),

@@ -220,11 +220,20 @@ class RepairPolicy(unittest.TestCase):
             p['need_skills'] = [level]
             self.assertEqual(repair_policy.valuation(pair[0], p), 32500 * factor)
 
-    def test_pouches_use_their_separate_rate(self):
-        for gold in items.GOLD_POUCHES.values():
+    def test_all_gold_pouches_use_their_separate_rate(self):
+        pouches = [t for t, (root, name) in items.catalogue().items()
+                   if root == items.WEAR and name.startswith('belt_')
+                   and items.params_of(t).get('g_cost') and not items.params_of(t).get('cost')]
+        self.assertIn(3738, pouches)  # 70 G MOD A1 machine-gunner pouch.
+        self.assertGreater(len(pouches), len(items.GOLD_POUCHES))
+        for gold in pouches:
             p = items.static_info(gold)[1]
             self.assertEqual(p['repair_cost'], p['g_cost'] * 100)
             self.assertEqual(p['repair_mod'], 1.25)
+        top = items.params_of(3738)
+        self.assertEqual((top['g_cost'], top['repair_cost']), (7000, 700000))
+        self.assertEqual(inventory.repair_prices(top, 0, top['max_break_abs'])[:2],
+                         (262500, 525))  # Full repair: 5.25 G, not 26.25 G.
 
     def test_shop_and_alternate_modification_names_are_covered(self):
         import shop_bands

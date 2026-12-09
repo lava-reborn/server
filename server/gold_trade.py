@@ -64,7 +64,7 @@ def blueprint_reference(type_id):
 def protected(type_id, params):
     return (params.get('quest') or params.get('gold_trade_restricted')
             or type_id in items.PERSONAL_QUEST_REWARDS
-            or type_id in items.ADMIN_OVERRIDES or items.out_of_game(type_id))
+            or type_id in items.ADMIN_OVERRIDES or items.retired(type_id))
 
 
 def gold_priced(type_id, params):

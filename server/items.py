@@ -542,9 +542,10 @@ def residence_gear_use_error(type_id, character):
 
 
 def out_of_game(type_id):
-    """Retired models and the unreleased P catalogue, across issuance/transfers.
+    """Retired models and the unreleased P catalogue, for ordinary issuance.
 
-    Only declared P shop models and personal rewards are released.
+    Transfer policy is separate: historical P items may change hands like G
+    items unless personally bound; explicitly retired models never may.
     """
     return retired(type_id) or premium_out_of_game(type_id)
 

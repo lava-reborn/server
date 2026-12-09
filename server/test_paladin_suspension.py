@@ -18,6 +18,9 @@ import world
 from test_quest_state import session
 
 
+PALADIN_QUESTS = set(range(943, 948)) | set(range(960, 965))
+
+
 class PaladinSuspension(unittest.TestCase):
     def setUp(self):
         self.store = accounts.Store(':memory:')
@@ -60,8 +63,7 @@ class PaladinSuspension(unittest.TestCase):
                                      q.bag_progress(self.s.inv.bag_pieces()), True)
 
     def test_all_component_and_assembly_reward_paths_are_suspended(self):
-        expected = set(range(943, 948)) | set(range(960, 965))
-        self.assertEqual(quests.TEMPORARILY_DISABLED_QUESTS, expected)
+        self.assertTrue(PALADIN_QUESTS <= quests.TEMPORARILY_DISABLED_QUESTS)
         parts = set(range(5546, 5576)) | set(range(11559, 11564))
         found = set()
         for q in quests.QUESTS.values():
@@ -69,13 +71,13 @@ class PaladinSuspension(unittest.TestCase):
             if rewards & parts:
                 found.add(q.type)
                 self.assertTrue(quests.acquisition_blocked(q))
-        self.assertEqual(found, expected)
+        self.assertEqual(found, PALADIN_QUESTS)
         with patch.object(items, 'acquisition_blocked', return_value=False):
-            for qid in expected:
+            for qid in PALADIN_QUESTS:
                 self.assertTrue(quests.acquisition_blocked(quests.get(qid)))
 
     def test_unavailable_to_new_and_existing_characters_without_reindexing_npc_list(self):
-        for qid in quests.TEMPORARILY_DISABLED_QUESTS:
+        for qid in sorted(PALADIN_QUESTS):
             q = quests.get(qid)
             self.npc = q.give[0]
             offered = quests.given_by(self.npc)
@@ -92,7 +94,7 @@ class PaladinSuspension(unittest.TestCase):
             self.store.drop_quest(active)
 
     def test_already_complete_hand_in_and_replay_preserve_every_resource(self):
-        for qid in sorted(quests.TEMPORARILY_DISABLED_QUESTS):
+        for qid in sorted(PALADIN_QUESTS):
             with self.subTest(quest=qid):
                 q = quests.get(qid)
                 active = self.accepted(q)

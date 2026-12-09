@@ -329,9 +329,9 @@ try:
           (items.premium(MASK_P), items.params_of(MASK_P)["exchang"],
            items.params_of(MASK_P)["cost"] > 0, bool(items.params_of(MASK_P).get("quest"))),
           (True, 1, True, False))
-    check("  ..goes into no letter and no barter; a Беретта does",
+    check("  ..changes hands by letter and barter like a Беретта; personal rewards stay bound",
           [(mail.postable(t), barter.tradable(t)) for t in (MASK_P, BERETTA)],
-          [(False, False), (True, True)])
+          [(True, True), (True, True)])
 
     class _Inv:
         def __init__(self, row):

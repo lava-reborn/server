@@ -169,10 +169,12 @@ def valuation(type_id, params):
         return afro_cost(reference) or None
     if not params.get('g_cost') or not params.get('max_break_abs'):
         return None
-    # Pouches have no item level. The owner's separate rule retains their
-    # gold valuation, converted at 10,000 afro/G for repair only.
-    if type_id in items.GOLD_POUCHES.values():
-        return params['g_cost'] * 10000 / 100
+    # Pouches have no item level. Every gold-priced belt line, including
+    # MOD/Jons/event variants, retains its gold valuation converted at
+    # 10,000 afro/G for repair only; sale and restoration stay unchanged.
+    root, name = items.catalogue().get(type_id, (None, ''))
+    if root == items.WEAR and name.startswith('belt_'):
+        return params['g_cost'] * 100
     # Skills carry the public item level, unlike several internal set names.
     level = max(params.get('need_skills') or [0])
     if level < 1:

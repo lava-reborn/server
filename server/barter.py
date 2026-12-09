@@ -153,11 +153,11 @@ def _sum(value):
 def tradable(type_id):
     """Whether a thing may change hands at all: the client's own test is the
     static exchang flag (BarterInterface.checkSellItem), and a modified
-    client would not make it. Quest things stay with the quest, as they do
-    in the post and at the auction, and what is out of the game -- premium
-    things and those the owner took out by name -- does not change hands
-    (items.out_of_game). Purchased G versions may be traded unless an
-    individual quest, personal or administrative restriction applies."""
+    client would not make it. Quest things and personal quest rewards stay
+    with their owner, as they do in the post and at the auction; models the
+    owner retired by name do not change hands either. Otherwise P versions
+    may be traded exactly like G versions, including historical P items no
+    longer issued by the game."""
     import gold_trade
     return gold_trade.transferable(type_id)
 

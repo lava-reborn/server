@@ -119,6 +119,25 @@ SCALARS = ("weight", "cost", "g_cost", "exchang", "premium", "quest", "clip_size
            "reload_cost", "max_break_abs", "weapon_type", "armor_class", "slot_type",
            "min_h_rest", "max_h_rest", "use_count", "heal_cost", "strike_cost",
            "max_count", "range_mod", "acc_mod", "dam_mod", "st_mod")
+
+
+def expected_modification(t):
+    """The released P base with the declared effect and modification identity."""
+    modification = residence_gear.MODIFICATIONS.get(t)
+    if modification is None:
+        return None
+    from copy import deepcopy
+    import repair_policy
+    command, params = items.static_info(modification['base'])
+    params = deepcopy(params)
+    craft._apply(params, modification['effect'])
+    params.update(type=t, name=items.STRING_ID_OFFSET + t,
+                  repair_cost=repair_policy.residence_valuation(modification['gold']))
+    if t in items._orig_described():
+        params['desc'] = items.DESC_ID_OFFSET + t
+    return command, params
+
+
 with open(os.path.join(HERE, '..', 'data', 'combat_balance.json'), encoding='utf-8') as fh:
     release_changes = json.load(fh)['equipment']
 # Static catalogue checking is cheap once cached. Check every linked item,
@@ -191,6 +210,15 @@ for t in linked:
         ours["max_break_abs"] = craft.DURABILITY_CORRECTIONS[t]
     if rec.get('max_count') == 50:
         ours['max_count'] = 100
+    modified = expected_modification(t)
+    if modified is not None:
+        # Released P modifications derive from their finished P base and the
+        # declared recipe effect, not from the old wiki placeholder frame.
+        # Recipe arithmetic and the P base remain independently checked.
+        _, expected = modified
+        for key in (*SCALARS, 'h_damage_min', 'h_damage_max', 'fire_costs', 'opt_range'):
+            if key in rec and key in expected:
+                ours[key] = expected[key]
     for key in SCALARS:
         if key in rec and key in p and key not in ours:
             want = rec[key]
@@ -236,7 +264,7 @@ check("  ..explicit retail overrides: city goods and the stronger released buff 
       ({t: items.params_of(t)["cost"] for t in items.OWN_ARTICLE_PRICE if t != 1307},
        {t: (items.params_of(t)["cost"], items.params_of(t)["g_cost"])
         for t in items.ARTICLE_GOLD_PRICE}),
-      (dict([(4934, 84000), (6544, 100), (6545, 150), (6546, 100), (6547, 110), (2646, 1000), (2647, 1700),
+      (dict([(5268, 50000), (4934, 84000), (6544, 100), (6545, 150), (6546, 100), (6547, 110), (2646, 1000), (2647, 1700),
              (2648, 2400), (2652, 3000), (2653, 3700), (3574, 4730),
              (5740, 50), (5741, 50), (5742, 50)]
             + [(t, 100) for t in (7025, 7026, 7027, 7028, 7029, 7036, 7037, 7038, 7039, 7040,
@@ -259,6 +287,9 @@ def deliberate(t):
     (production.item_numbers), a price of the server's (GOLD_PRICE_ONLY,
     ARTICLE_GOLD_PRICE, OWN_ARTICLE_PRICE, GOLD_INGOTS), a trophy's exchange, and the quest flag
     of a thing a quest lends or a place keeps (quests.lent, events.kept)."""
+    modified = expected_modification(t)
+    if modified is not None:
+        return modified
     cmd, p = items.designed_info(t)
     p = dict(p)
     root = cat[t][0]
