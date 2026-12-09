@@ -258,7 +258,7 @@ for _type, _title in caravan_cargo.TITLES.items():
 ALL[items.STRING_ID_OFFSET + 2186] = 'Вексель ЦСЦ'
 ALL[items.DESC_ID_OFFSET + 2186] = (
     'Бармен Чакки в баре «Пьяный Ослик» в Донголе выплатит 10 G '
-    'при действующей прописке или ВНЖ с 12-го уровня. Один раз на персонажа.')
+    'при действующей прописке или ВНЖ с 12-го уровня. Один раз на аккаунт.')
 
 # These four original gifts are hand items (COLD_ARM), not the MOD A0 belts.
 for _type_id, (_attribute, _amount) in items.HAND_VALENTINES.items():
