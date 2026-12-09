@@ -352,6 +352,27 @@ CREATE TABLE IF NOT EXISTS money_ledger (
 );
 CREATE INDEX IF NOT EXISTS money_ledger_by_at ON money_ledger (at);
 CREATE INDEX IF NOT EXISTS money_ledger_by_char ON money_ledger (char_id);
+CREATE TABLE IF NOT EXISTS transfer_log (
+    -- Permanent player-to-player custody history. No foreign keys: these rows
+    -- deliberately outlive characters, letters, auction lots and ground bags.
+    id           INTEGER PRIMARY KEY,
+    at           INTEGER NOT NULL,
+    channel      TEXT    NOT NULL,
+    from_char    INTEGER NOT NULL DEFAULT 0,
+    to_char      INTEGER NOT NULL DEFAULT 0,
+    from_account INTEGER NOT NULL DEFAULT 0,
+    to_account   INTEGER NOT NULL DEFAULT 0,
+    afro         INTEGER NOT NULL DEFAULT 0,
+    gold         INTEGER NOT NULL DEFAULT 0,
+    items_json   TEXT    NOT NULL DEFAULT '[]',
+    ref          INTEGER NOT NULL DEFAULT 0,
+    meta_json    TEXT    NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS transfer_log_by_at ON transfer_log (at);
+CREATE INDEX IF NOT EXISTS transfer_log_by_from_char ON transfer_log (from_char, at);
+CREATE INDEX IF NOT EXISTS transfer_log_by_to_char ON transfer_log (to_char, at);
+CREATE INDEX IF NOT EXISTS transfer_log_by_from_account ON transfer_log (from_account, at);
+CREATE INDEX IF NOT EXISTS transfer_log_by_to_account ON transfer_log (to_account, at);
 CREATE TABLE IF NOT EXISTS char_lent (
     -- When a quest last lent a character things used up by their use --
     -- rounds, medicine (quests.lends_consumables) -- so that it lends them
@@ -442,7 +463,9 @@ CREATE TABLE IF NOT EXISTS ground (
     gy         INTEGER,
     cell       INTEGER NOT NULL,      -- the hex the bag lies on
     expires_at REAL    NOT NULL,      -- the epoch second it goes
-    dropped_by INTEGER               -- death-bag highlight; never grants pickup rights
+    dropped_by INTEGER,              -- PvP finisher highlight; never grants pickup rights
+    drop_owner INTEGER,              -- the character who lost the item, if a player did
+    drop_reason TEXT                 -- manual | pvp_death | pve_death
 );
 CREATE INDEX IF NOT EXISTS ground_by_place_cell ON ground (loc, cell);
 CREATE TABLE IF NOT EXISTS ground_bag_marks (
@@ -885,7 +908,9 @@ def migrate(db):
                           ("trophies", TROPHY_COLUMNS),
                           ("accounts", ACCOUNT_COLUMNS),
                           ("clan_holdings", [("paid_until", "REAL NOT NULL DEFAULT 0")]),
-                          ("ground", [("dropped_by", "INTEGER")]),
+                          ("ground", [("dropped_by", "INTEGER"),
+                                      ("drop_owner", "INTEGER"),
+                                      ("drop_reason", "TEXT")]),
                           ("caravan_encounters", [("idle_until", "REAL NOT NULL DEFAULT 0")]),
                           ("char_effects", [("checkpoint_at", "REAL")])):
         have = db.columns(table)
@@ -1987,6 +2012,41 @@ class Store:
             source, ref = self.money_source or (LEDGER_OTHER, 0)
         return book(self.db, char_id, afro, gold, source, ref, level)
 
+    @staticmethod
+    def transfer_items(items):
+        """Compact, stable item snapshots for transfer_log."""
+        if isinstance(items, str):
+            items = json.loads(items)
+        if isinstance(items, dict):
+            items = [items]
+        return [{"uniq": int(row["uniq"]), "type_id": int(row["type_id"]),
+                 "count": int(row.get("count", 1)),
+                 "dur": int(row.get("dur", row.get("brk", 0)) or 0)}
+                for row in (items or ())]
+
+    def log_transfer(self, channel, from_char, to_char, *, afro=0, gold=0,
+                     items=(), ref=0, meta=None, at=None):
+        """Append a custody event inside the caller's ownership transaction."""
+        snapshots = self.transfer_items(items)
+        afro, gold = int(afro or 0), int(gold or 0)
+        from_char, to_char = int(from_char or 0), int(to_char or 0)
+        if not snapshots and not afro and not gold:
+            return
+        ids = {cid: 0 for cid in (from_char, to_char) if cid}
+        for cid in ids:
+            row = self.db.execute("SELECT account_id FROM characters WHERE id = ?",
+                                  (cid,)).fetchone()
+            ids[cid] = int(row["account_id"]) if row is not None else 0
+        self.db.execute(
+            "INSERT INTO transfer_log (at, channel, from_char, to_char,"
+            " from_account, to_account, afro, gold, items_json, ref, meta_json)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (int(time.time() if at is None else at), str(channel), from_char, to_char,
+             ids.get(from_char, 0), ids.get(to_char, 0), afro, gold,
+             json.dumps(snapshots, ensure_ascii=False, separators=(",", ":")),
+             int(ref or 0), json.dumps(meta or {}, ensure_ascii=False,
+                                      separators=(",", ":"))))
+
     # --- accounts --------------------------------------------------------
     def register(self, login, password):
         """Create an account. Returns (account_id, error); error is a message."""
@@ -2543,7 +2603,8 @@ class Store:
         return max(0, n or 0)
 
     # --- the ground (the ground table, combat.RoomCombat.loot) -------------------
-    GROUND_COLUMNS = ("uniq", "loc", "gx", "gy", "cell", "expires_at", "dropped_by")
+    GROUND_COLUMNS = ("uniq", "loc", "gx", "gy", "cell", "expires_at", "dropped_by",
+                      "drop_owner", "drop_reason")
 
     @staticmethod
     def bag_key(place, cell):
@@ -2561,7 +2622,8 @@ class Store:
                         self.bag_key(place, cell))
         self.db.commit()
 
-    def lay_down(self, things, place, cell, *, dropped_by=None):
+    def lay_down(self, things, place, cell, *, dropped_by=None,
+                 drop_owner=None, drop_reason=None):
         """Write down where things put on the ground lie and until when:
         things is {uniq: the epoch second it goes}, place the room's (loc,
         gx, gy) -- gx and gy None for a place that is one room -- and cell
@@ -2582,7 +2644,8 @@ class Store:
                 self.clear_bag_marks(place, cell)
             self.db.replace("ground", self.GROUND_COLUMNS,
                             [(int(u), int(loc), None if gx is None else int(gx),
-                              None if gy is None else int(gy), int(cell), float(t), dropped_by)
+                              None if gy is None else int(gy), int(cell), float(t), dropped_by,
+                              drop_owner, drop_reason)
                              for u, t in things.items()], conflict=("uniq",))
             if dropped_by:
                 self.db.execute('INSERT INTO ground_bag_marks (loc,gx,gy,cell,killer_id)'
@@ -2594,7 +2657,8 @@ class Store:
         server puts back into the rooms as it starts (combat.restore_ground),
         after clear_ground has taken away what has nowhere to lie."""
         return [dict(r) for r in self.db.execute(
-            "SELECT g.uniq, g.loc, g.gx, g.gy, g.cell, g.expires_at, g.dropped_by FROM ground g"
+            "SELECT g.uniq, g.loc, g.gx, g.gy, g.cell, g.expires_at, g.dropped_by,"
+            " g.drop_owner, g.drop_reason FROM ground g"
             " JOIN items i ON i.uniq = g.uniq WHERE i.char_id = ? ORDER BY g.uniq",
             (int(loot_owner),)).fetchall()]
 
@@ -2619,8 +2683,22 @@ class Store:
         serials = sorted(int(u) for u in uniqs)
         if int(char_id) <= 0 or len(serials) != len(set(serials)):
             raise ValueError("invalid ground pickup")
+        if not serials:
+            return
         with storage.atomic(self.db):
             now = time.time()
+            ground_rows = {int(r["uniq"]): dict(r) for r in self.db.execute(
+                "SELECT uniq, loc AS ground_loc, gx AS ground_gx, gy AS ground_gy,"
+                " cell AS ground_cell, drop_owner, drop_reason FROM ground"
+                " WHERE uniq IN (%s)" % ", ".join("?" * len(serials)), serials).fetchall()}
+            # Mob farming needs only this small metadata read. Item snapshots
+            # are loaded solely when a different player's drop will be audited.
+            owned = [u for u in serials
+                     if int(ground_rows.get(u, {}).get("drop_owner") or 0)
+                     and int(ground_rows[u]["drop_owner"]) != int(char_id)]
+            saved = {int(r["uniq"]): dict(r) for r in self.db.execute(
+                "SELECT * FROM items WHERE uniq IN (%s)"
+                % ", ".join("?" * len(owned)), owned).fetchall()} if owned else {}
             for u in serials:
                 hit = self.db.execute(
                     "UPDATE items SET char_id = ?, slot = ? WHERE uniq = ? AND char_id = 0"
@@ -2636,6 +2714,15 @@ class Store:
                 self.db.execute("UPDATE trophies SET pickup_until = 0 WHERE uniq = ?"
                                 " AND pickup_until <> 0", (u,))
                 self.db.execute("DELETE FROM ground WHERE uniq = ?", (u,))
+                ground = ground_rows.get(u)
+                owner = int(ground.get("drop_owner") or 0) if ground else 0
+                if ground is not None and u in saved:
+                    reason = ground.get("drop_reason") or "manual"
+                    self.log_transfer(
+                        "pvp_loot" if reason == "pvp_death" else "ground_pickup",
+                        owner, char_id, items=[saved[u]], ref=ground["ground_loc"],
+                        meta={"reason": reason, "cell": ground["ground_cell"],
+                              "gx": ground["ground_gx"], "gy": ground["ground_gy"]})
 
     def sweep_ground(self, uniqs, loot_owner):
         """Things on the ground whose time has run out (combat.RoomCombat.
@@ -3223,13 +3310,22 @@ class Store:
     def _mail_insert(self, to_char, from_char, kind, subject, body, afro,
                      gold, items_json, when=None):
         """INSERT one letter without committing; returns its id."""
-        return self.db.insert(
+        sent_at = int(when or time.time())
+        mail_id = self.db.insert(
             "INSERT INTO mail (to_char, from_char, type, subject, body,"
             " sent_at, afro, gold, items_json)"
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (to_char, from_char, int(kind), subject, body,
-             int(when or time.time()), int(afro), int(gold), items_json),
+             sent_at, int(afro), int(gold), items_json),
             returning="id")
+        # Trade/COD letters name an asking price; it is not sent money.
+        asking_price = int(kind) in (4, 5)
+        self.log_transfer("mail_send", from_char, to_char,
+                          afro=0 if asking_price else afro,
+                          gold=0 if asking_price else gold,
+                          items=items_json, ref=mail_id, at=sent_at,
+                          meta={"type": int(kind), "cod": asking_price})
+        return mail_id
 
     def mail_send(self, to_char, from_char, kind, subject, body, afro, gold,
                   items_json, when=None):
@@ -3373,19 +3469,32 @@ class Store:
             self._purse(purse, "auction", lot_id)
         return [self.mail_letter(i) for i in ids]
 
-    def auction_close(self, lot_id, letters=(), purse=None, was=None):
+    def auction_close(self, lot_id, letters=(), purse=None, was=None, sale=None):
         """The lot is over: gone from the table, its letters filed. None
         when somebody closed it first, so nothing is settled twice, or --
         with `was`, as for auction_rebid -- when the bid the letters settle
-        is no longer the one on it."""
+        is no longer the one on it. sale is (buyer, gross final price)."""
         extra, args = self._standing(was)
         with self.db:
+            lot = self.auction_lot(lot_id) if sale is not None else None
             hit = self.db.execute("DELETE FROM auction_lots WHERE id = ?" + extra,
                                   (lot_id,) + args).rowcount
             if hit != 1:
                 return None
             ids = self._letters(letters)
             self._purse(purse, "auction", lot_id)
+            if sale is not None:
+                if lot is None:
+                    raise ValueError("cannot audit a missing auction lot")
+                buyer, price = sale
+                currency = int(lot["currency"])
+                self.log_transfer(
+                    "auction_sale", lot["seller"], buyer,
+                    afro=int(price) if currency == 0 else 0,
+                    gold=int(price) if currency == 1 else 0,
+                    items=lot["item_json"], ref=lot_id,
+                    meta={"currency": currency, "type_id": int(lot["type_id"]),
+                          "item_uniq": int(lot["item_uniq"]), "fee": int(lot["fee"])})
         return [self.mail_letter(i) for i in ids]
 
     # --- barter ------------------------------------------------------------
@@ -3399,15 +3508,16 @@ class Store:
     BARTER_GUARD = ("slot", "type_id", "root", "count", "brk", "max_break_cur",
                     "ammo_count", "ammo_type", "cur_mode", "use_count")
 
-    def barter_swap(self, moves, purses):
+    def barter_swap(self, moves, purses, transfers=None):
         """moves: (row as offered, new owner) per item; purses: (char_id,
-        afro, gold), each side's whole new purse. None when all of it is
-        written; otherwise the serial of the first item no longer as offered,
-        and nothing at all was written."""
+        afro, gold), each side's whole new purse. transfers optionally gives
+        exact (from_char, to_char, afro, gold) gross amounts for the audit.
+        None when all of it is written; otherwise the first stale serial."""
         sql = ("UPDATE items SET char_id = ? WHERE uniq = ? AND char_id = ?"
                + "".join(" AND %s = ?" % c for c in self.BARTER_GUARD))
         try:
             with storage.atomic(self.db):
+                before = {int(p[0]): self.money(int(p[0])) for p in purses}
                 for row, to_char in moves:
                     hit = self.db.execute(
                         sql, [int(to_char), int(row["uniq"]), int(row["char_id"])]
@@ -3421,6 +3531,21 @@ class Store:
                     # ref: the other side of the barter
                     other = [c for c in sides if c != int(purse[0])]
                     self._purse(purse, "barter", other[0] if other else 0)
+                if transfers is None:
+                    transfers = []
+                    for purse in purses:
+                        cid = int(purse[0])
+                        other = next((c for c in sides if c != cid), 0)
+                        old_afro, old_gold = before[cid]
+                        transfers.append((cid, other,
+                                          max(0, old_afro - int(purse[1])),
+                                          max(0, old_gold - int(purse[2]))))
+                for from_char, to_char, afro, gold in transfers:
+                    moved = [row for row, target in moves
+                             if int(row["char_id"]) == int(from_char)
+                             and int(target) == int(to_char)]
+                    self.log_transfer("barter", from_char, to_char,
+                                      afro=afro, gold=gold, items=moved, ref=to_char)
         except _Stale as stale:
             return stale.uniq
         return None

@@ -1,0 +1,237 @@
+"""Persistent player-transfer audit on the active database dialect.
+
+Runs on SQLite in the ordinary shards and on Postgres through pg_suites.sh.
+Covers exact item/money snapshots, rollback, deletion-independent history,
+ordinary mob-loot exclusion and the RMT report's grouping rules.
+"""
+import json
+import os
+import sys
+import tempfile
+from types import SimpleNamespace
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "tools"))
+
+import accounts  # noqa: E402
+import auction  # noqa: E402
+import inventory  # noqa: E402
+import items  # noqa: E402
+import mail  # noqa: E402
+import storage  # noqa: E402
+import transfer_report  # noqa: E402
+import testkit  # noqa: E402
+from testkit import check, fails  # noqa: E402
+
+if not storage.using_postgres():
+    accounts.DB_PATH = os.path.join(tempfile.mkdtemp(), "transfer-log.db")
+st = accounts.Store()
+now = 1_800_000_000
+
+
+def character(login, nick):
+    account, _ = st.register(login, "secret")
+    char, _ = st.create_character(account, nick, 0, "1")
+    return account, char
+
+
+def thing(owner, type_id=7620, count=1, brk=0):
+    fields = inventory.new_fields(type_id, count)
+    root = fields.pop("root")
+    fields["brk"] = brk
+    return st.create_item(owner, type_id, root, **fields)
+
+
+def events(channel=None):
+    sql = "SELECT * FROM transfer_log"
+    args = ()
+    if channel:
+        sql += " WHERE channel = ?"
+        args = (channel,)
+    return [dict(r) for r in st.db.execute(sql + " ORDER BY id", args)]
+
+
+aa, a = character("audit_alice", "AuditAlice")
+ba, b = character("audit_bob", "AuditBob")
+ca, c = character("audit_carol", "AuditCarol")
+
+# Barter: a gold ingot with no money still leaves an exact directional row.
+ingot = thing(a, brk=7)
+check("item-only barter is audited with both account ids and item fields",
+      st.barter_swap([(ingot, b)], [(a, 0, 0), (b, 0, 0)],
+                     transfers=[(a, b, 0, 0), (b, a, 0, 0)]), None)
+row = events("barter")[-1]
+check("barter audit payload",
+      (row["from_char"], row["to_char"], row["from_account"], row["to_account"],
+       row["afro"], row["gold"], json.loads(row["items_json"])),
+      (a, b, aa, ba, 0, 0,
+       [{"uniq": ingot["uniq"], "type_id": 7620, "count": 1, "dur": 7}]))
+
+first, second = thing(a), thing(a)
+st.update_item(second["uniq"], count=2)
+offered_second = dict(st.item(second["uniq"]), count=1)
+before = len(events("barter"))
+stale = st.barter_swap([(first, b), (offered_second, b)],
+                       [(a, 0, 0), (b, 0, 0)],
+                       transfers=[(a, b, 0, 0)])
+check("stale barter rolls its audit back with earlier item moves",
+      (stale, st.item(first["uniq"])["char_id"], len(events("barter"))),
+      (second["uniq"], a, before))
+
+# Mail send and actual unpack survive clearing and deleting the letter.
+parcel = thing(a, 4796)
+snap = mail.snapshot(parcel)
+st.delete_item(parcel["uniq"])
+letter = st.mail_send(b, a, mail.LETTER, "audit", "audit", 25, 0,
+                      json.dumps([snap]))
+check("mail send records parcel and money",
+      [(r["from_char"], r["to_char"], r["afro"], json.loads(r["items_json"]))
+       for r in events("mail_send")],
+      [(a, b, 25, [{"uniq": parcel["uniq"], "type_id": 4796, "count": 1, "dur": 0}])])
+
+
+class Session:
+    char_id = b
+    nick = "AuditBob"
+
+    def __init__(self):
+        self.ch = SimpleNamespace(afro=0, gold=0)
+        self.inv = SimpleNamespace()
+        self.sent = []
+
+    def character(self):
+        return self.ch
+
+    def send(self, cmd, **params):
+        self.sent.append((cmd, params))
+
+    def answer(self, text):
+        pass
+
+    def say(self, text):
+        pass
+
+    def push_money(self):
+        pass
+
+
+sess = Session()
+mailbox = mail.Mail(sess, st, SimpleNamespace(by_pid=lambda _pid: None))
+mailbox.uldml({"id": str(letter["id"])})
+takes = events("mail_take")
+check("mail take records original snapshot after mail was zeroed",
+      (len(takes), takes[-1]["from_char"], takes[-1]["to_char"], takes[-1]["afro"],
+       json.loads(takes[-1]["items_json"]), st.mail_letter(letter["id"])["items_json"]),
+      (1, a, b, 25,
+       [{"uniq": parcel["uniq"], "type_id": 4796, "count": 1, "dur": 0}], "[]"))
+st.mail_delete(letter["id"])
+check("deleting mail does not erase transfer history", len(events("mail_take")), 1)
+
+cod_item = thing(a)
+cod_letter = st.mail_send(b, a, mail.TRADE, "cod", "cod", 50, 0,
+                          json.dumps([mail.snapshot(cod_item)]))
+st.delete_item(cod_item["uniq"])
+check("COD asking price is not recorded as money sent",
+      (events("mail_send")[-1]["afro"],
+       json.loads(events("mail_send")[-1]["meta_json"])["cod"]), (0, True))
+before = len(events("mail_take"))
+mailbox.uldml({"id": str(cod_letter["id"])})
+check("insufficient COD funds leave no take event or cleared parcel",
+      (len(events("mail_take")), st.mail_letter(cod_letter["id"])["afro"],
+       st.mail_letter(cod_letter["id"])["items_json"] != "[]"), (before, 50, True))
+
+# Auction close stores seller, buyer, gross final price and the sold item.
+sale_item = thing(a, 25586)
+sale_snap = mail.snapshot(sale_item)
+lot = st.auction_list(sale_item["uniq"], a, dict(
+    type_id=25586, root=sale_snap["root"], item_json=json.dumps(sale_snap),
+    seller=a, seller_name="AuditAlice", currency=auction.AFRO,
+    start_bid=100, buyout=500, fee=0, hours=24, created_at=now, ends_at=now + 60))
+sent = st.auction_close(lot["id"], auction.settle(lot, b, 500, "AuditBob"),
+                        sale=(b, 500))
+sales = events("auction_sale")
+check("completed auction survives lot deletion",
+      (sent is not None, st.auction_lot(lot["id"]), len(sales),
+       sales[-1]["from_char"], sales[-1]["to_char"], sales[-1]["afro"],
+       sales[-1]["ref"], json.loads(sales[-1]["items_json"])),
+      (True, None, 1, a, b, 500, lot["id"],
+       [{"uniq": sale_item["uniq"], "type_id": 25586, "count": 1, "dur": 0}]))
+check("a lost auction close race writes no duplicate audit",
+      (st.auction_close(lot["id"], sale=(b, 500)), len(events("auction_sale"))),
+      (None, 1))
+
+# Ordinary PvE loot is silent; manual and PvP player transfers are not.
+mob = thing(0)
+st.lay_down({mob["uniq"]: now + 100}, (100, None, None), 10)
+st.pick_up([mob["uniq"]], b, inventory.BAG)
+check("ordinary mob loot writes no transfer", events("ground_pickup"), [])
+
+manual = thing(a)
+st.update_item(manual["uniq"], char_id=0, slot=inventory.BAG)
+st.lay_down({manual["uniq"]: now + 100}, (100, None, None), 11,
+            drop_owner=a, drop_reason="manual")
+st.pick_up([manual["uniq"]], b, inventory.BAG)
+check("another character picking up a manual drop is audited",
+      [(r["from_char"], r["to_char"], r["ref"], json.loads(r["items_json"]))
+       for r in events("ground_pickup")],
+      [(a, b, 100, [{"uniq": manual["uniq"], "type_id": 7620, "count": 1, "dur": 0}])])
+
+pvp = thing(a)
+st.update_item(pvp["uniq"], char_id=0, slot=inventory.BAG)
+st.lay_down({pvp["uniq"]: now + 100}, (100, None, None), 12,
+            drop_owner=a, drop_reason="pvp_death")
+st.pick_up([pvp["uniq"]], b, inventory.BAG)
+check("PvP death loot has its own channel",
+      [(r["from_char"], r["to_char"], json.loads(r["meta_json"])["reason"])
+       for r in events("pvp_loot")], [(a, b, "pvp_death")])
+
+rollback = thing(a)
+st.update_item(rollback["uniq"], char_id=0, slot=inventory.BAG)
+st.lay_down({rollback["uniq"]: now + 100}, (100, None, None), 13,
+            drop_owner=a, drop_reason="manual")
+before = len(events())
+try:
+    st.pick_up([rollback["uniq"], rollback["uniq"] + 9999], b, inventory.BAG)
+except ValueError:
+    pass
+else:
+    fails.append("invalid second ground item unexpectedly succeeded")
+check("ground failure rolls back the first item and its audit",
+      (st.item(rollback["uniq"])["char_id"], len(events()),
+       len(st.on_ground(0))), (0, before, 1))
+
+# Report: one-way valuables, price anomalies and 3+ non-clan fan-out.
+def event(event_id, source, target, channel="mail_take", afro=0, gold=0,
+          type_id=7620, count=1):
+    return {"id": event_id, "at": now, "channel": channel,
+            "from_char": source, "to_char": target,
+            "from_account": source, "to_account": target,
+            "afro": afro, "gold": gold, "ref": 0,
+            "items": [{"uniq": event_id, "type_id": type_id, "count": count, "dur": 0}],
+            "meta": {}}
+
+
+report_rows = [event(1, 1, 2), event(2, 1, 3), event(3, 1, 4),
+               event(4, 2, 1), event(5, 5, 6, "auction_sale", afro=1),
+               event(6, 7, 8, "auction_sale", afro=10**9, type_id=25586),
+               event(7, 1, 5)]
+report = transfer_report.analyse(report_rows)
+check("report finds only non-reciprocal valuable directions",
+      [(r["from_account"], r["to_account"]) for r in report["one_way_valuable_transfers"]],
+      [(1, 3), (1, 4), (1, 5), (5, 6)])
+check("report flags underpriced valuables and overpriced cheap items",
+      [r["reason"] for r in report["auction_anomalies"]],
+      ["valuable_underpriced", "cheap_item_overpriced"])
+check("report groups one-way fan-out",
+      [(r["from_account"], len(r["recipients"])) for r in report["one_way_fanout"]],
+      [(1, 3)])
+
+st.close()
+print()
+if fails:
+    print("FAILED %d:" % len(fails))
+    for failure in fails:
+        print(" -", failure)
+    sys.exit(1)
+print("transfer log OK (%s)" % ("Postgres" if storage.using_postgres() else "SQLite"))

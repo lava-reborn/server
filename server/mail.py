@@ -673,6 +673,17 @@ class Mail:
                 new_gold = owner["gold"] + direction * gold
                 with self.store.booked_as("mail_take", row["id"]):
                     self.store.set_money(self.char_id, new_afro, new_gold)
+                audit_meta = {"type": row["type"], "cod": offer,
+                              "returned": bool(row["returned"])}
+                if not row["returned"]:
+                    self.store.log_transfer(
+                        "mail_take", row["from_char"], self.char_id,
+                        afro=0 if offer else afro, gold=0 if offer else gold,
+                        items=snaps, ref=row["id"], meta=audit_meta)
+                    if offer and (afro or gold):
+                        self.store.log_transfer(
+                            "mail_take", self.char_id, row["from_char"],
+                            afro=afro, gold=gold, ref=row["id"], meta=audit_meta)
                 self.store.mail_update(row["id"], items_json="[]", afro=0, gold=0)
                 payment = None
                 if offer and (afro or gold):
@@ -752,12 +763,19 @@ class Mail:
                     # An offer's afro/gold were the asking price, and
                     # nothing to hand back.
                     offer = row["type"] in (TRADE, TRADE_EXPRESS)
-                    self.store.mail_update(
-                        row["id"], to_char=row["from_char"], returned=1,
-                        read=0, to_deleted=0, from_deleted=1,
-                        sent_at=int(time.time()),
-                        afro=0 if offer else row["afro"],
-                        gold=0 if offer else row["gold"])
+                    with storage.atomic(self.store.db):
+                        self.store.log_transfer(
+                            "mail_send", self.char_id, row["from_char"],
+                            afro=0 if offer else row["afro"],
+                            gold=0 if offer else row["gold"],
+                            items=json.loads(row["items_json"]), ref=row["id"],
+                            meta={"type": row["type"], "returned": True})
+                        self.store.mail_update(
+                            row["id"], to_char=row["from_char"], returned=1,
+                            read=0, to_deleted=0, from_deleted=1,
+                            sent_at=int(time.time()),
+                            afro=0 if offer else row["afro"],
+                            gold=0 if offer else row["gold"])
                     log.info("  ..    letter #%d returned to its sender", row["id"])
                     self.deliver(self.store.mail_letter(row["id"]))
                     continue

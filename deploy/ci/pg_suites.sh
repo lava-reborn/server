@@ -64,6 +64,8 @@ SUITES+=(eden_ticket_storage)
 SUITES+=(hand_gift_storage)
 # Event-bound prison armbands use durable expiry and transactional quarantine.
 SUITES+=(prison_armband_storage)
+# Cross-channel RMT audit and transactional rollback use the production dialect too.
+SUITES+=(transfer_log)
 # Filtered inventory and registered-trophy DI use native production SQL.
 SUITES+=(inventory_piece_reads trophy_di_reads)
 mkdir -p "$OUT"
