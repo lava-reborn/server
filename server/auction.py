@@ -305,7 +305,9 @@ def sweep(store, directory, now=None):
         else:
             letters = give_back(lot, "Аукцион: «%s» не продан" % name,
                                 "Срок торгов истёк, предмет возвращается.")
-        sent = store.auction_close(lot["id"], letters, was=standing(lot), sale=sale)
+        # Keep the legacy call shape for refunds and other non-sale closes.
+        closing = {"sale": sale} if sale is not None else {}
+        sent = store.auction_close(lot["id"], letters, was=standing(lot), **closing)
         if sent is not None:
             log.info("  ..    lot %d (%s) ran out: %s", lot["id"], name,
                      "sold to %s" % lot["bidder_name"] if lot["bidder"] else "unsold")
