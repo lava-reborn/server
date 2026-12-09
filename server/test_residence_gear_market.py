@@ -17,6 +17,17 @@ import progression
 import shop_bands
 
 
+def assert_discounted_repair(case, residence, gold):
+    case.assertEqual(residence['repair_cost'], gold['repair_cost'] * 0.65)
+    case.assertEqual(residence.get('repair_mod', 1), gold.get('repair_mod', 1))
+    expected = dict(gold, repair_cost=gold['repair_cost'] * 0.65)
+    for brk in (0, 1, 50, 99, 100):
+        for rate in (inventory.RMOD, inventory.RMOD * 0.5, inventory.RMOD * 0.7):
+            case.assertEqual(inventory.repair_prices(residence, brk, 100, rate)[:2],
+                             inventory.repair_prices(expected, brk, 100, rate)[:2],
+                             (brk, rate))
+
+
 class ResidenceMarket(unittest.TestCase):
     def test_p_medicines_keep_gold_prices_doses_descriptions_and_death_retention(self):
         character = progression.Character()
@@ -98,7 +109,7 @@ class ResidenceMarket(unittest.TestCase):
         self.assertIn(6099, p['comp_array'])
         self.assertNotIn(6092, p['comp_array'])
         self.assertEqual(p['cost'], 32500)
-        self.assertEqual((p['repair_cost'], p['repair_mod']), (g['repair_cost'], g['repair_mod']))
+        assert_discounted_repair(self, p, g)
         for mode in (0, 1, 2):
             self.assertEqual(battle_balance.weapon_hit_cap(25673, mode),
                              battle_balance.weapon_hit_cap(25672, mode))
@@ -122,13 +133,7 @@ class ResidenceMarket(unittest.TestCase):
                 self.assertFalse(items.out_of_game(p))
                 self.assertFalse(items.acquisition_blocked(p))
                 self.assertIn(items.root_of(p), (items.FIRE_ARM, items.WEAR))
-                self.assertEqual(pp['repair_cost'], gp['repair_cost'])
-                self.assertEqual(pp.get('repair_mod', 1), gp.get('repair_mod', 1))
-                # Equal fractional wear: ordinary repair quotes must match,
-                # independent of the two models' factory durability.
-                for breakage in (0, 25, 99):
-                    self.assertEqual(inventory.repair_prices(pp, breakage, 100)[:2],
-                                     inventory.repair_prices(gp, breakage, 100)[:2])
+                assert_discounted_repair(self, pp, gp)
         with open(sets.PATH, encoding='utf-8') as source:
             members = gear.with_sets(json.load(source))['sets']['11003']['members']
         total = sum(items.params_of(m['type'])['cost'] for m in members.values())
@@ -193,6 +198,15 @@ class ResidenceMarket(unittest.TestCase):
                                  ('afro', restore_policy.price(dict(params, cost=client_base),
                                                               ceiling, currency='afro')))
             self.assertIsNone(restore_policy.quote(p, params, factory + 1)[1])
+
+    def test_personal_rewards_inherit_the_discounted_repair(self):
+        for personal, public in gear.PERSONAL_REWARDS.items():
+            with self.subTest(personal=personal):
+                params, source = items.params_of(personal), items.params_of(public)
+                gold = items.params_of(gear.counterpart(personal))
+                self.assertEqual((params['repair_cost'], params.get('repair_mod', 1)),
+                                 (source['repair_cost'], source.get('repair_mod', 1)))
+                assert_discounted_repair(self, params, gold)
 
     def test_personal_reward_clones_finished_stats_once(self):
         public = items.static_info(25423)
@@ -294,7 +308,7 @@ class PWeaponCraft(unittest.TestCase):
             self.assertEqual(self.f.acks(), [0])
             self.assertEqual(self.s.inv.bag_pieces(), {c['mod']: 1})
 
-    def test_modifications_apply_to_p_stats_and_keep_status_death_and_g_repair(self):
+    def test_modifications_apply_to_p_stats_and_keep_status_death_and_discounted_repair(self):
         import craft
         for t, r in gear.MODIFICATIONS.items():
             base, modified, gold = (items.params_of(k) for k in (r['base'], t, r['gold']))
@@ -306,9 +320,7 @@ class PWeaponCraft(unittest.TestCase):
             self.assertEqual(items.residence_gear_use_error(t, self.s.char), gear.STATUS_REQUIRED)
             self.s.char.premium = 1
             self.assertEqual(modified['comp_array'], base['comp_array'])
-            for brk in (0, 25, 99):
-                self.assertEqual(inventory.repair_prices(modified, brk, 100)[:2],
-                                 inventory.repair_prices(gold, brk, 100)[:2])
+            assert_discounted_repair(self, modified, gold)
             if r['effect'] in ('damage', 'damage_clipsize'):
                 self.assertEqual(modified['h_damage_max'],
                                  [int(v * 1.1 + .5) if v else 0 for v in base['h_damage_max']])

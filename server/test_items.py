@@ -346,7 +346,7 @@ def deliberate(t):
         gp = items.params_of(gold)
         p.update(cost=gp['g_cost'] * progression.GOLD_TO_AFRO_RATE // progression.GOLD_OUNCE,
                  g_cost=0, premium=1, exchang=1,
-                 repair_cost=gp['repair_cost'], repair_mod=gp.get('repair_mod', 1))
+                 repair_cost=gp['repair_cost'] * 0.65, repair_mod=gp.get('repair_mod', 1))
     return cmd, p
 
 
@@ -439,7 +439,7 @@ for t in linked + sorted(manual) + pieces + sorted(set(cold) - set(linked)) + so
                     or p.get('repair_factory_scale') != 1):
                 why.append("invalid scarce weapon repair valuation")
         elif residence_gear.counterpart(t) is not None:
-            if p['repair_cost'] != items.params_of(residence_gear.counterpart(t))['repair_cost']:
+            if p['repair_cost'] != items.params_of(residence_gear.counterpart(t))['repair_cost'] * 0.65:
                 why.append('invalid P repair valuation')
         elif (root not in (items.FIRE_ARM, items.COLD_ARM, items.WEAR)
               or not p.get("g_cost") or p["repair_cost"] <= 0):

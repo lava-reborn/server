@@ -33,6 +33,8 @@ REPAIR_VALUATION = FULL_REPAIR_COST * 10 // 3
 REPAIR_VALUATIONS = {1547: 150000 * 10 // 3}
 FULL_RESTORE_COST = FULL_REPAIR_COST * 2
 GOLD_REPAIR_MULTIPLIER = 1.25
+# Registration-gated weapons and armour use 65% of their G repair valuation.
+RESIDENCE_REPAIR_MULTIPLIER = 0.65
 
 
 LEVEL_MULTIPLIERS = {
@@ -194,5 +196,7 @@ def valuation(type_id, params):
 
 @lru_cache(maxsize=None)
 def residence_valuation(gold_type):
+    """P repair valuation only; purchase and restoration stay independent."""
     import items
-    return valuation(gold_type, items.static_info(gold_type)[1])
+    gold_valuation = valuation(gold_type, items.static_info(gold_type)[1])
+    return gold_valuation * RESIDENCE_REPAIR_MULTIPLIER if gold_valuation is not None else None

@@ -15,8 +15,6 @@ from testkit import check, fails  # noqa: E402
 RES = os.environ.get("LAVA_RES", "/mnt/c/Users/gmkrt/OneDrive/Desktop/LAVA/res")
 raw = open(os.path.join(RES, "database", "locations.xml"), "rb").read()
 edits = M.load()
-RESTORED_ADDS = {(5881, 2005, "Мясники, скупка трофеев"),
-                 (6184, 1976, "Мясники, скупка трофеев")}
 EDEN_PRIOR = {
     (5857, 1928): 'Плантация Эдем<br>Сортировщик гнилых бананов',
     (5857, 1930): 'Плантация Эдем<br>Сортировщик зрелых бананов',
@@ -100,11 +98,8 @@ for x, y, was, new in edits:
               rows_at(raw, x, y, was), [])
         continue
     if was is None:
-        # A genuinely new place has no such row yet. A restored native place
-        # reuses its original row; apply() must not duplicate it.
-        present = rows_at(raw, x, y, new)
-        check("(%d, %d) adds %r: new, or an approved native restoration" % (x, y, new),
-              bool(present), (x, y, new) in RESTORED_ADDS)
+        check("(%d, %d) adds %r: genuinely new" % (x, y, new),
+              rows_at(raw, x, y, new), [])
         continue
     check("(%d, %d) %r: exactly one row" % (x, y, was), len(rows_at(raw, x, y, was)), 1)
 
@@ -120,7 +115,7 @@ check("only the Eden town needs a historical retext/add fallback",
       sorted((x, y) for x, y, _text in fallbacks),
       [(5858, 1929)])
 check("every original edit applied once; matching recovery fallbacks add no duplicate",
-      changed, len(edits) - len(fallbacks) - len(COMPATIBILITY) - len(RESTORED_ADDS))
+      changed, len(edits) - len(fallbacks) - len(COMPATIBILITY))
 tree = rows_at(raw, 6266, 1822, "Новогодняя Елка")
 check("the farm's New Year label is gone", rows_at(out, 6266, 1822, "Новогодняя Елка"), [])
 check("the farm's own name is still there, and is now the cell's only one",

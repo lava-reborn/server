@@ -2015,20 +2015,6 @@
    "text": "Лагерь Живодёров<br>В 00:00, 02:00, 04:00, 06:00, 08:00, 10:00, 12:00, 14:00, 16:00, 18:00, 20:00 и 22:00 часто кто-то приезжает с золотом.<br>Внимание!!! Необходимо прибывать за 15 минут до встречи с главарем.<br>Во время события вход до 13-го уровня; перехват невозможен.",
    "event_access_compatibility": true,
    "why": "Update the released boss-entry limit caption without duplicate map rows."
-  },
-  {
-   "x": 5881,
-   "y": 2005,
-   "add": true,
-   "text": "Мясники, скупка трофеев",
-   "why": "RECOVERED archived location 164 layout and staff; all three archived butcher pages use E55b4c582cd6.png. DESIGNED distinct location IDs, owner approved 2026-12-08; Abu-Hamed moved one cell east because archived 6183,1976 is occupied by city centre 128."
-  },
-  {
-   "x": 6184,
-   "y": 1976,
-   "add": true,
-   "text": "Мясники, скупка трофеев",
-   "why": "RECOVERED archived location 164 layout and staff; all three archived butcher pages use E55b4c582cd6.png. DESIGNED distinct location IDs, owner approved 2026-12-08; Abu-Hamed moved one cell east because archived 6183,1976 is occupied by city centre 128."
   }
  ]
 }
