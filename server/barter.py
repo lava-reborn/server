@@ -802,7 +802,9 @@ def settle(deal, me, them):
         store = a.sess.barter.store
         try:
             stale = store.barter_swap(
-                moves, [(a.sess.char_id,) + purse_a, (b.sess.char_id,) + purse_b])
+                moves, [(a.sess.char_id,) + purse_a, (b.sess.char_id,) + purse_b],
+                transfers=[(a.sess.char_id, b.sess.char_id, a.afro, a.gold),
+                           (b.sess.char_id, a.sess.char_id, b.afro, b.gold)])
         except storage.CommitError:
             # COMMIT may already have succeeded. Neither stale Character may
             # save its old purse on logout, and the exchange must not retry.
@@ -840,10 +842,14 @@ def settle(deal, me, them):
     # it.
     cha.afro, cha.gold = purse_a
     chb.afro, chb.gold = purse_b
-    log.info("  ..    barter done: %s gives %d item(s), %d afro, %d gold;"
-             " %s gives %d item(s), %d afro, %d gold",
-             a.sess.nick, len(a.items), a.afro, a.gold,
-             b.sess.nick, len(b.items), b.afro, b.gold)
+    log.info("  ..    barter done: %s gives %d item(s) [%s], %d afro, %d gold;"
+             " %s gives %d item(s) [%s], %d afro, %d gold",
+             a.sess.nick, len(a.items),
+             ", ".join("%d x %d" % (r["type_id"], r["count"])
+                       for r in a.items.values()), a.afro, a.gold,
+             b.sess.nick, len(b.items),
+             ", ".join("%d x %d" % (r["type_id"], r["count"])
+                       for r in b.items.values()), b.afro, b.gold)
     for side in deal.sides():
         side.sess.barter.deal = None
         side.sess.inv.locked.difference_update(side.items)

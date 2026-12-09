@@ -2849,7 +2849,9 @@ class Fighter:
                     if killer is not None and killer.is_player else None)
         if finisher == self.sess.char_id:
             finisher = None
-        rc.add_to_bag(self.sess.pos, ground, dropped_by=finisher)
+        rc.add_to_bag(self.sess.pos, ground, dropped_by=finisher,
+                      drop_owner=self.sess.char_id,
+                      drop_reason="pvp_death" if finisher else "pve_death")
         if off_body:
             inv.refresh_gear()
         self.sess.say(lost_line(plan))
@@ -3094,7 +3096,8 @@ class Fighter:
                         self.ack(inventory.RES_NOT_FOUND)
                         return True
                     self.store.update_item(row["uniq"], char_id=LOOT_OWNER, slot=inventory.BAG)
-                    self.store.lay_down(until, ground.place, self.loot)
+                    self.store.lay_down(until, ground.place, self.loot,
+                                        drop_owner=self.sess.char_id, drop_reason="manual")
             except storage.CommitError:
                 inv.close_after_uncertain_commit()
                 return True
@@ -4398,7 +4401,8 @@ class RoomCombat:
                 where.append('g.%s=?' % column)
                 args.append(value)
         rows = [dict(r) for r in self.store.db.execute(
-            'SELECT i.*,g.expires_at,g.dropped_by FROM ground g JOIN items i ON i.uniq=g.uniq '
+            'SELECT i.*,g.expires_at,g.dropped_by '
+            'FROM ground g JOIN items i ON i.uniq=g.uniq '
             'WHERE ' + ' AND '.join(where), args)]
         if rows:
             self.add_to_bag(cell, rows, {r['uniq']: r['expires_at'] for r in rows})
@@ -4468,7 +4472,8 @@ class RoomCombat:
             delay = OBJECT_RESPAWN_DELAY if mob.stats.role == "object" else RESPAWN_DELAY
             asyncio.get_running_loop().call_later(delay, self.respawn, mob)
 
-    def add_to_bag(self, cell, rows, until=None, *, dropped_by=None):
+    def add_to_bag(self, cell, rows, until=None, *, dropped_by=None,
+                   drop_owner=None, drop_reason=None):
         """Put item rows into the bag on a cell, opening one where there is
         none. ss_loot;s_status=1 is what draws it (Location.ss_loot). Shared
         by a mob's loot, what a player drops where they died, a thing thrown
@@ -4485,15 +4490,18 @@ class RoomCombat:
         if not rows:
             return
         if self.heir is not None:
-            self.heir.add_to_bag(cell, rows, until, dropped_by=dropped_by)
+            self.heir.add_to_bag(cell, rows, until, dropped_by=dropped_by,
+                                 drop_owner=drop_owner, drop_reason=drop_reason)
             return
         if until is None:
             t = time.time() + LOOT_LIFETIME
             until = {r["uniq"]: t for r in rows}
-            if dropped_by is None:
-                self.store.lay_down(until, self.place, cell)
-            else:
-                self.store.lay_down(until, self.place, cell, dropped_by=dropped_by)
+            kwargs = {}
+            if dropped_by is not None:
+                kwargs["dropped_by"] = dropped_by
+            if drop_owner is not None:
+                kwargs.update(drop_owner=drop_owner, drop_reason=drop_reason)
+            self.store.lay_down(until, self.place, cell, **kwargs)
         bag = self.loot.get(cell)
         created = bag is None
         if created:

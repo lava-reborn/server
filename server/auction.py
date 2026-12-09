@@ -287,6 +287,7 @@ def sweep(store, directory, now=None):
     now = time.time() if now is None else now
     for lot in store.auction_due(now):
         name = meta(lot["type_id"])[3]
+        sale = None
         if (lot["type_id"] in items.PERSONAL_EQUIPMENT
                 or lot["type_id"] in items.TRANSMUTATION_FIGURES):
             letters = refund(lot, "Предмет стал персональным.") + give_back(
@@ -300,10 +301,13 @@ def sweep(store, directory, now=None):
                 reason + " Предмет сохранён во вложении.")
         elif lot["bidder"]:
             letters = settle(lot, lot["bidder"], lot["bid"], lot["bidder_name"])
+            sale = (lot["bidder"], lot["bid"])
         else:
             letters = give_back(lot, "Аукцион: «%s» не продан" % name,
                                 "Срок торгов истёк, предмет возвращается.")
-        sent = store.auction_close(lot["id"], letters, was=standing(lot))
+        # Keep the legacy call shape for refunds and other non-sale closes.
+        closing = {"sale": sale} if sale is not None else {}
+        sent = store.auction_close(lot["id"], letters, was=standing(lot), **closing)
         if sent is not None:
             log.info("  ..    lot %d (%s) ran out: %s", lot["id"], name,
                      "sold to %s" % lot["bidder_name"] if lot["bidder"] else "unsold")
@@ -602,7 +606,7 @@ class Auction:
                     letters = (settle(lot, me, amount, self.sess.nick)
                                + refund(lot, "Лот выкуплен:"))
                     sent = self.store.auction_close(
-                        lot["id"], letters, purse, was=standing(lot))
+                        lot["id"], letters, purse, was=standing(lot), sale=(me, amount))
                 else:
                     sent = self.store.auction_rebid(
                         lot["id"], amount, me, self.sess.nick,
@@ -668,7 +672,8 @@ class Auction:
         if not lot["bidder"]:
             return self.refuse("На этот лот ещё никто не ставил")
         letters = settle(lot, lot["bidder"], lot["bid"], lot["bidder_name"])
-        sent = self.store.auction_close(lot["id"], letters, was=standing(lot))
+        sent = self.store.auction_close(
+            lot["id"], letters, was=standing(lot), sale=(lot["bidder"], lot["bid"]))
         if sent is None:
             return RES_NO_LOT, None
         return RES_OK, (lambda: notify(self.directory, sent))
