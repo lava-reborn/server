@@ -2019,10 +2019,15 @@ class Store:
             items = json.loads(items)
         if isinstance(items, dict):
             items = [items]
-        return [{"uniq": int(row["uniq"]), "type_id": int(row["type_id"]),
-                 "count": int(row.get("count", 1)),
-                 "dur": int(row.get("dur", row.get("brk", 0)) or 0)}
-                for row in (items or ())]
+        snapshots = []
+        for row in items or ():
+            snap = {"uniq": int(row["uniq"]), "type_id": int(row["type_id"]),
+                    "count": int(row.get("count", 1)),
+                    "dur": int(row.get("dur", row.get("brk", 0)) or 0)}
+            if row.get("new_uniq") is not None:
+                snap["new_uniq"] = int(row["new_uniq"])
+            snapshots.append(snap)
+        return snapshots
 
     def log_transfer(self, channel, from_char, to_char, *, afro=0, gold=0,
                      items=(), ref=0, meta=None, at=None):
@@ -2030,7 +2035,7 @@ class Store:
         snapshots = self.transfer_items(items)
         afro, gold = int(afro or 0), int(gold or 0)
         from_char, to_char = int(from_char or 0), int(to_char or 0)
-        if not snapshots and not afro and not gold:
+        if not from_char or not to_char or not snapshots and not afro and not gold:
             return
         ids = {cid: 0 for cid in (from_char, to_char) if cid}
         for cid in ids:
@@ -3308,7 +3313,7 @@ class Store:
         return dict(row) if row else None
 
     def _mail_insert(self, to_char, from_char, kind, subject, body, afro,
-                     gold, items_json, when=None):
+                     gold, items_json, when=None, audit_meta=None):
         """INSERT one letter without committing; returns its id."""
         sent_at = int(when or time.time())
         mail_id = self.db.insert(
@@ -3320,18 +3325,21 @@ class Store:
             returning="id")
         # Trade/COD letters name an asking price; it is not sent money.
         asking_price = int(kind) in (4, 5)
+        transfer_meta = {"type": int(kind), "cod": asking_price}
+        transfer_meta.update(audit_meta or {})
         self.log_transfer("mail_send", from_char, to_char,
                           afro=0 if asking_price else afro,
                           gold=0 if asking_price else gold,
                           items=items_json, ref=mail_id, at=sent_at,
-                          meta={"type": int(kind), "cod": asking_price})
+                          meta=transfer_meta)
         return mail_id
 
     def mail_send(self, to_char, from_char, kind, subject, body, afro, gold,
-                  items_json, when=None):
+                  items_json, when=None, audit_meta=None):
         """File a letter; returns its row."""
         mail_id = self._mail_insert(to_char, from_char, kind, subject, body,
-                                    afro, gold, items_json, when)
+                                    afro, gold, items_json, when,
+                                    audit_meta=audit_meta)
         self.db.commit()
         return self.mail_letter(mail_id)
 
@@ -3494,7 +3502,8 @@ class Store:
                     gold=int(price) if currency == 1 else 0,
                     items=lot["item_json"], ref=lot_id,
                     meta={"currency": currency, "type_id": int(lot["type_id"]),
-                          "item_uniq": int(lot["item_uniq"]), "fee": int(lot["fee"])})
+                          "item_uniq": int(lot["item_uniq"]),
+                          "listing_fee": int(lot["fee"])})
         return [self.mail_letter(i) for i in ids]
 
     # --- barter ------------------------------------------------------------

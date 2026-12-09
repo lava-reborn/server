@@ -2,14 +2,15 @@
 """Report suspicious player-to-player transfers from transfer_log.
 
 Examples:
-    python3 tools/transfer_report.py --days 7
-    python3 tools/transfer_report.py --days 30 --char 42 --limit 200
-    python3 tools/transfer_report.py --db data/lava.db --undercut 0.2 --overprice 20
+    python3 tools/transfer_report.py --res /path/to/client/res --days 7
+    python3 tools/transfer_report.py --res /path/to/client/res --days 30 --char 42 --limit 200
+    python3 tools/transfer_report.py --res /path/to/client/res --db data/lava.db --undercut 0.2 --overprice 20
 
-LAVA_DB_URL selects Postgres, as for the game server. Output is JSON so an
-admin can save it, filter it with jq, or feed it into another investigation.
-Prices are compared with the auction's current nominal afro valuation; an
-anomaly is a lead for review, not proof of RMT.
+LAVA_DB_URL selects Postgres, as for the game server. LAVA_RES can supply the
+client resource directory instead of --res; it is required for item prices.
+Output is JSON so an admin can save it, filter it with jq, or feed it into
+another investigation. Prices are compared with the auction's current nominal
+afro valuation; an anomaly is a lead for review, not proof of RMT.
 """
 import argparse
 import collections
@@ -22,13 +23,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "server"))
 
-import accounts  # noqa: E402
-import gold_trade  # noqa: E402
-import items  # noqa: E402
-import mail  # noqa: E402
-import progression  # noqa: E402
-
 DAY = 86400
+COMPLETED_CHANNELS = frozenset(("barter", "mail_take", "ground_pickup", "pvp_loot"))
+
+
+def load_dependencies():
+    """Import resource-dependent modules only after LAVA_RES is configured."""
+    global accounts, gold_trade, items, mail, progression
+    if "accounts" in globals():
+        return
+    import accounts
+    import gold_trade
+    import items
+    import mail
+    import progression
 
 
 def valuable(row):
@@ -73,18 +81,24 @@ def clan_accounts(db):
 
 
 def analyse(rows, *, undercut=0.2, overprice=20.0, min_fanout=3, same_clan=()):
+    load_dependencies()
     pairs = collections.defaultdict(list)
     for row in rows:
+        if row["channel"] not in COMPLETED_CHANNELS or row["meta"].get("returned"):
+            continue
         if row["from_account"] and row["to_account"] \
                 and row["from_account"] != row["to_account"]:
             pairs[(row["from_account"], row["to_account"])].append(row)
 
+    def valuable_events(source, target):
+        return [r for r in pairs.get((source, target), ()) if is_valuable_transfer(r)]
+
     one_way = []
-    for (source, target), events in sorted(pairs.items()):
-        valuable_events = [r for r in events if is_valuable_transfer(r)]
-        if valuable_events and not pairs.get((target, source)):
+    for source, target in sorted(pairs):
+        events = valuable_events(source, target)
+        if events and not valuable_events(target, source):
             one_way.append({"from_account": source, "to_account": target,
-                            "events": valuable_events})
+                            "events": events})
 
     anomalies = []
     for row in rows:
@@ -107,9 +121,13 @@ def analyse(rows, *, undercut=0.2, overprice=20.0, min_fanout=3, same_clan=()):
     shared = set(same_clan)
     fanout = []
     for source in sorted({source for source, _target in pairs}):
-        recipients = {target: events for (a, target), events in pairs.items()
-                      if a == source and not pairs.get((target, a))
-                      and (a, target) not in shared}
+        recipients = {}
+        for a, target in pairs:
+            if a != source or (a, target) in shared:
+                continue
+            events = valuable_events(a, target)
+            if events and not valuable_events(target, a):
+                recipients[target] = events
         if len(recipients) >= min_fanout:
             fanout.append({"from_account": source,
                            "recipients": [{"to_account": target, "events": target_events}
@@ -124,7 +142,9 @@ def main(argv=None):
     parser.add_argument("--days", type=float, default=7.0,
                         help="window in days; 0 means all history (default: 7)")
     parser.add_argument("--db", help="SQLite path; ignored when LAVA_DB_URL is set")
-    parser.add_argument("--char", type=int, help="only events involving this character")
+    parser.add_argument("--res", help="client resource directory; defaults to LAVA_RES")
+    parser.add_argument("--char", type=int,
+                        help="report the account-wide transfer graph involving this character")
     parser.add_argument("--limit", type=int, default=100, help="maximum rows per report section")
     parser.add_argument("--undercut", type=float, default=0.2,
                         help="valuable sale below this fraction of nominal price")
@@ -133,13 +153,22 @@ def main(argv=None):
     parser.add_argument("--min-fanout", type=int, default=3,
                         help="minimum non-reciprocal, non-clan recipients")
     args = parser.parse_args(argv)
+    if args.res:
+        os.environ["LAVA_RES"] = os.path.abspath(args.res)
+    if not os.environ.get("LAVA_RES"):
+        parser.error("item prices require --res or LAVA_RES")
+    load_dependencies()
     since = 0 if args.days <= 0 else int(time.time() - args.days * DAY)
     store = accounts.Store(args.db) if args.db else accounts.Store()
     try:
         where, params = "at >= ?", [since]
         if args.char is not None:
-            where += " AND (from_char = ? OR to_char = ?)"
-            params.extend([args.char, args.char])
+            account = store.db.execute(
+                "SELECT account_id FROM characters WHERE id = ?", (args.char,)).fetchone()
+            if account is None:
+                parser.error("character %d does not exist" % args.char)
+            where += " AND (from_account = ? OR to_account = ?)"
+            params.extend([account["account_id"], account["account_id"]])
         rows = [decoded(r) for r in store.db.execute(
             "SELECT * FROM transfer_log WHERE " + where + " ORDER BY at, id", params)]
         report = analyse(rows, undercut=args.undercut, overprice=args.overprice,

@@ -675,15 +675,18 @@ class Mail:
                     self.store.set_money(self.char_id, new_afro, new_gold)
                 audit_meta = {"type": row["type"], "cod": offer,
                               "returned": bool(row["returned"])}
+                sent = self.store.db.execute(
+                    "SELECT meta_json FROM transfer_log WHERE channel = 'mail_send'"
+                    " AND ref = ? ORDER BY id DESC LIMIT 1", (row["id"],)).fetchone()
+                if sent is not None:
+                    audit_meta.update(json.loads(sent["meta_json"]))
                 if not row["returned"]:
+                    audit_items = [dict(snap, new_uniq=created[i]["uniq"])
+                                   for i, snap in enumerate(snaps)]
                     self.store.log_transfer(
                         "mail_take", row["from_char"], self.char_id,
                         afro=0 if offer else afro, gold=0 if offer else gold,
-                        items=snaps, ref=row["id"], meta=audit_meta)
-                    if offer and (afro or gold):
-                        self.store.log_transfer(
-                            "mail_take", self.char_id, row["from_char"],
-                            afro=afro, gold=gold, ref=row["id"], meta=audit_meta)
+                        items=audit_items, ref=row["id"], meta=audit_meta)
                 self.store.mail_update(row["id"], items_json="[]", afro=0, gold=0)
                 payment = None
                 if offer and (afro or gold):
@@ -691,7 +694,8 @@ class Mail:
                         row["from_char"], self.char_id, LETTER,
                         ("Оплата: " + row["subject"])[:SUBJECT_MAX],
                         "%s забрал предложенные предметы." % self.sess.nick,
-                        afro, gold, "[]")
+                        afro, gold, "[]",
+                        audit_meta={"cod_payment": True, "orig_mail": row["id"]})
         except storage.CommitError:
             self.sess.inv.close_after_uncertain_commit()
             return

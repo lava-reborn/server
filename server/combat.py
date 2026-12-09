@@ -4401,7 +4401,7 @@ class RoomCombat:
                 where.append('g.%s=?' % column)
                 args.append(value)
         rows = [dict(r) for r in self.store.db.execute(
-            'SELECT i.*,g.expires_at,g.dropped_by,g.drop_owner,g.drop_reason '
+            'SELECT i.*,g.expires_at,g.dropped_by '
             'FROM ground g JOIN items i ON i.uniq=g.uniq '
             'WHERE ' + ' AND '.join(where), args)]
         if rows:
