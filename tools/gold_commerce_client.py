@@ -205,7 +205,7 @@ def __gcShowCost(item, align):
         n = 1
         if this.showHeapCount and item.getProp("size"):
             n = item.getProp("size")
-        value = Math.floor(item.getProp("eden_sale_unit") * n * _global.__gcSaleQuality(item))
+        value = Math.floor(item.getProp("eden_sale_unit") * n)
         this.price_mc._visible = value > 0
         if value <= 0:
             return
@@ -249,7 +249,7 @@ def __gcCheckSell(item):
     if item.getProp("mortimer_only") and not _global.__moActive():
         return "Ценности принимает только Мортимер"
     if _global.__esNominal(item):
-        if not item.getProp("eden_sale_unit") or _global.__gcSaleQuality(item) <= 0:
+        if not item.getProp("eden_sale_unit"):
             return "Скупщик не принимает этот предмет"
         return
     if not _global.__moActive() and item.getProp("bp_sell"):
@@ -271,7 +271,7 @@ def __gcExchange(item, title, mode, showGold, selling):
         return pan
     if selling and _global.__esNominal(item):
         pan.cost_num = item.getProp("eden_sale_unit")
-        pan.cost_mod = _global.__gcSaleQuality(item)
+        pan.cost_mod = 1
         pan.showCostInGold = not not item.getProp("eden_sale_gold")
         return pan
     unit = _global.__gcSaleUnit(item)

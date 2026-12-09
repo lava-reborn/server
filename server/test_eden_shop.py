@@ -1,5 +1,4 @@
 """The Eden counter uses real shop handlers and isolated SQLite money rows."""
-from fractions import Fraction
 from contextlib import contextmanager
 from types import SimpleNamespace as NS
 from unittest.mock import patch
@@ -69,7 +68,7 @@ class EdenShopTests(unittest.TestCase):
         self.assertEqual(self.store.db.execute(
             "SELECT COUNT(*) FROM money_ledger WHERE char_id=? AND source='eden_sale'", (self.cid,)).fetchone()[0], 0)
 
-    def test_nominal_gear_uses_native_currency_factory_wear_and_single_payment(self):
+    def test_nominal_gear_uses_native_currency_full_price_and_single_payment(self):
         for type_id, gold in ((25636, False), (26075, True)):
             row = self.give(type_id)
             factory = items.params_of(type_id)['max_break_abs']
@@ -78,7 +77,7 @@ class EdenShopTests(unittest.TestCase):
             before = self.store.money(self.cid)
             p, q = self.quote(row)
             nominal = items.params_of(type_id)['g_cost' if gold else 'cost']
-            expected = int(Fraction(nominal * row['brk'], factory))
+            expected = nominal
             self.assertEqual((q['res'], q['price'], q['currency'], q['eden_sale']),
                              (0, expected, int(gold), 1))
             self.s.char.afro, self.s.char.gold = 999999, 999999
@@ -90,9 +89,9 @@ class EdenShopTests(unittest.TestCase):
             self.assertNotEqual(self.confirm(p, q), [0])
             self.assertEqual(self.store.money(self.cid), after)
 
-    def test_missing_current_and_maximum_durability_use_factory_basis_in_quote_and_payment(self):
-        # A/G firearms, A/G armour and a G blade. A fully repaired reduced
-        # ceiling still pays only its remaining share of the factory resource.
+    def test_current_and_maximum_durability_do_not_reduce_quote_or_payment(self):
+        # A/G firearms, A/G armour and a G blade all pay their full nominal,
+        # including broken items and items with a reduced repair ceiling.
         for type_id in (25636, 26075, 11721, 10649, 6241):
             si = items.params_of(type_id)
             factory = si['max_break_abs']
@@ -109,13 +108,8 @@ class EdenShopTests(unittest.TestCase):
                     self.store.update_item(row['uniq'], brk=brk, max_break_cur=ceiling)
                     row = self.store.item(row['uniq'])
                     before = self.state()
-                    expected = int(nominal * Fraction(min(brk, ceiling, factory), factory))
+                    expected = int(nominal)
                     request, quote = self.quote(row)
-                    if not expected:
-                        self.assertNotEqual(quote['res'], 0)
-                        self.assertEqual(self.state(), before)
-                        self.store.delete_item(row['uniq'])
-                        continue
                     self.assertEqual((quote['res'], quote['price'], quote['currency']),
                                      (0, expected, int(gold)))
                     self.assertEqual(self.confirm(request, quote), [0])
@@ -127,14 +121,16 @@ class EdenShopTests(unittest.TestCase):
                     self.assertNotEqual(self.confirm(request, quote), [0])
                     self.assertEqual(self.state(), paid)
 
-    def test_zero_quality_or_sub_currency_nominal_never_mints_a_minimum_payout(self):
-        row = self.give(25637)
+    def test_sub_gold_nominal_is_paid_in_hundredths_without_wear_discount(self):
         for brk, ceiling in ((0, 500), (1, 500), (1, 0)):
+            row = self.give(25637)
             self.store.update_item(row['uniq'], brk=brk, max_break_cur=ceiling)
+            row = self.store.item(row['uniq'])
             before = self.state()
-            _, q = self.quote(self.store.item(row['uniq']))
-            self.assertNotEqual(q['res'], 0)
-            self.assertEqual(self.state(), before)
+            request, quote = self.quote(row)
+            self.assertEqual((quote['res'], quote['price'], quote['currency']), (0, 13, 1))
+            self.assertEqual(self.confirm(request, quote), [0])
+            self.assertEqual(self.store.money(self.cid), (before[0][0], before[0][1] + 13))
 
     def test_local_items_and_forged_stock_are_refused_without_any_mutation(self):
         for type_id in sorted(eden.LOCAL_ITEMS):
