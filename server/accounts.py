@@ -1097,14 +1097,14 @@ def preserve_bar_vouchers(db):
 
 
 def preserve_equipment_rewards(db):
-    """Freeze existing one-off P/G prizes before character history is removed.
+    """Freeze the reserved 269 prize before character history is removed.
 
     Deliberately fixed IDs: opening storage must not load item/quest catalogues.
     """
     db.execute(
         'INSERT INTO account_quest_claims (account_id,type)'
         ' SELECT DISTINCT c.account_id,d.type FROM characters c'
-        ' JOIN char_quests_done d ON d.char_id=c.id WHERE d.type IN (20,32,40,269,18441)'
+        ' JOIN char_quests_done d ON d.char_id=c.id WHERE d.type=269'
         ' ON CONFLICT (account_id,type) DO NOTHING')
 
 

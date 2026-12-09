@@ -875,12 +875,13 @@ class Quest:
 
     @property
     def account_equipment_rewards(self):
-        """One-off P/G equipment prizes; story completion stays per character.
+        """Reserved quest 269's equipment stays once per account.
 
-        Repeatable production, exchanges and event rewards keep their own
-        rules. Consumables and other prizes in the same quest are unchanged.
+        Other story prizes are per character; repeatable production,
+        exchanges and event rewards keep their own rules. Consumables and
+        other prizes in the same quest are unchanged.
         """
-        if self.repeatable:
+        if self.repeatable or self.type != 269:
             return frozenset()
         import items
         candidates = set(self.rew_obj) | {t for t, _n in self.rew_also} | {

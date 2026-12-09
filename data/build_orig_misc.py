@@ -1283,7 +1283,7 @@ CINEMA_FINISH_REPLACEMENT = (
     'Его нельзя отремонтировать или восстановить.')
 
 ACCOUNT_EQUIPMENT_NOTE = '<Br><Br>Снаряжение за это задание выдаётся один раз на аккаунт.'
-ACCOUNT_EQUIPMENT_QUESTS = frozenset((20, 32, 40, 269))
+ACCOUNT_EQUIPMENT_QUESTS = frozenset((269,))
 
 
 # Live prison rewards differ from the archive only in these reviewed phrases.

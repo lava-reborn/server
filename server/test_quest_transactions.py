@@ -851,7 +851,9 @@ class AccountEquipmentRewards(unittest.TestCase):
     hand_in = QuestTransactions.hand_in
     take_ready = QuestTransactions.take_ready
 
-    def prepare(self):
+    def prepare(self, kind=269):
+        self.q.type = kind
+        self.enterContext(patch.dict(quests.QUESTS, {kind: self.q}))
         self.q.repeatable = 0
         self.q.rew_obj = [60055]
         self.q.num_rew_obj = [1]
@@ -859,12 +861,18 @@ class AccountEquipmentRewards(unittest.TestCase):
         self.q.rew_afro = 17
         return self.take_ready()
 
-    def test_current_catalogue_is_covered_by_the_historical_migration(self):
+    def test_only_reserved_quest_keeps_account_equipment_limit(self):
         self.assertEqual({q.type for q in quests.QUESTS.values() if q.account_equipment_rewards},
-                         {20, 32, 40, 269, 18441})
+                         {269})
+        self.assertEqual(quests.get(269).account_equipment_rewards, frozenset({7085}))
+        note = 'Снаряжение за это задание выдаётся один раз на аккаунт.'
         for kind in (20, 32, 40, 269, 18441):
-            self.assertIn('Снаряжение за это задание выдаётся один раз на аккаунт.',
-                          quests.get(kind).texts[quests.START])
+            q = quests.get(kind)
+            self.assertFalse(q.repeatable)
+            if kind == 269:
+                self.assertIn(note, q.texts[quests.START])
+            else:
+                self.assertNotIn(note, q.texts[quests.START])
 
     def test_first_reward_pays_equipment_and_other_prizes(self):
         qid = self.prepare()
@@ -888,6 +896,27 @@ class AccountEquipmentRewards(unittest.TestCase):
         self.assertEqual(self.s.inv.bag_pieces().get(6106), 3)
         self.assertEqual(self.store.money(self.cid), (before[0] + 17, before[1]))
         self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'], [0])
+
+    def test_peer_history_does_not_remove_story_equipment(self):
+        aid = self.store.character(self.cid)['account_id']
+        peer, slot = self.store.create_character(aid, 'EquipmentPeer', 0, '1')
+        self.assertEqual(slot, 1)
+        for kind in (20, 32, 40, 18441):
+            with self.subTest(quest=kind):
+                catalogue = quests.get(kind)
+                self.assertFalse(catalogue.account_equipment_rewards)
+                qid = self.prepare(kind)
+                self.q.rew_obj = list(catalogue.rew_obj)
+                self.q.num_rew_obj = list(catalogue.num_rew_obj)
+                self.store.finish_quest(0, peer, kind)
+                self.hand_in(qid)
+                self.assertTrue(self.store.quest_done(peer, kind))
+                self.assertTrue(self.store.quest_done(self.cid, kind))
+                for obj, num in zip(self.q.rew_obj, self.q.num_rew_obj):
+                    self.assertEqual(self.s.inv.bag_pieces().get(obj), num)
+                self.assertEqual(self.store.db.execute(
+                    'SELECT COUNT(*) AS n FROM account_quest_claims WHERE type=?',
+                    (kind,)).fetchone()['n'], 0)
 
     def test_reward_failure_rolls_back_quota_input_and_history(self):
         qid = self.prepare()
@@ -926,14 +955,15 @@ class AccountEquipmentRewards(unittest.TestCase):
             'SELECT COUNT(*) AS n FROM account_quest_claims WHERE type=?',
             (self.q.type,)).fetchone()['n'], 0)
 
-    def test_migration_preserves_historical_rewards_after_history_deletion(self):
+    def test_migration_preserves_only_reserved_reward_after_history_deletion(self):
         for kind in (20, 32, 40, 269, 18441):
             self.store.finish_quest(0, self.cid, kind)
         accounts.preserve_equipment_rewards(self.store.db)
         self.store.db.execute('DELETE FROM char_quests_done WHERE char_id=?', (self.cid,))
         self.store.db.commit()
-        for kind in (20, 32, 40, 269, 18441):
-            self.assertTrue(self.store.account_quest_claimed(self.cid, (kind,)))
+        self.assertTrue(self.store.account_quest_claimed(self.cid, (269,)))
+        for kind in (20, 32, 40, 18441):
+            self.assertFalse(self.store.account_quest_claimed(self.cid, (kind,)))
 
 
 if __name__ == "__main__":
