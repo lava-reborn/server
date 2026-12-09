@@ -110,8 +110,11 @@ xa, _ = xs.create_character(xs.register("xalpha", "secret")[0], "Xa", 0, "1")
 xb, _ = xs.create_character(xs.register("xbeta", "secret")[0], "Xb", 0, "1")
 gun = xs.create_item(xa, BERETTA, items.root_of(BERETTA), brk=90, max_break_cur=100)
 ammo = xs.create_item(xb, ROUNDS, items.root_of(ROUNDS), count=20)
+xs.set_money(xa, 0, 7)
+xs.set_money(xb, 15, 0)
 check("both halves at once: None, and every row the other's",
-      xs.barter_swap([(gun, xb), (ammo, xa)], [(xa, 10, 0), (xb, 5, 7)]), None)
+      xs.barter_swap([(gun, xb), (ammo, xa)], [(xa, 10, 0), (xb, 5, 7)],
+                     transfers=[(xa, xb, 0, 7), (xb, xa, 5, 0)]), None)
 check("the gun is Xb's, the rounds Xa's",
       (xs.item(gun["uniq"])["char_id"], xs.item(ammo["uniq"])["char_id"]), (xb, xa))
 check("and both purses are as written", (xs.money(xa), xs.money(xb)), ((10, 0), (5, 7)))

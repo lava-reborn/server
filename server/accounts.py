@@ -3519,14 +3519,16 @@ class Store:
 
     def barter_swap(self, moves, purses, transfers=None):
         """moves: (row as offered, new owner) per item; purses: (char_id,
-        afro, gold), each side's whole new purse. transfers optionally gives
-        exact (from_char, to_char, afro, gold) gross amounts for the audit.
-        None when all of it is written; otherwise the first stale serial."""
+        afro, gold), each side's whole new purse. transfers gives exact
+        (from_char, to_char, afro, gold) gross amounts for the audit. It may
+        be omitted only when the purses do not change: net purse deltas cannot
+        reconstruct two gross money offers. None on success, else stale serial."""
         sql = ("UPDATE items SET char_id = ? WHERE uniq = ? AND char_id = ?"
                + "".join(" AND %s = ?" % c for c in self.BARTER_GUARD))
         try:
             with storage.atomic(self.db):
-                before = {int(p[0]): self.money(int(p[0])) for p in purses}
+                before = ({int(p[0]): self.money(int(p[0])) for p in purses}
+                          if transfers is None else {})
                 for row, to_char in moves:
                     hit = self.db.execute(
                         sql, [int(to_char), int(row["uniq"]), int(row["char_id"])]
@@ -3541,14 +3543,12 @@ class Store:
                     other = [c for c in sides if c != int(purse[0])]
                     self._purse(purse, "barter", other[0] if other else 0)
                 if transfers is None:
-                    transfers = []
-                    for purse in purses:
-                        cid = int(purse[0])
-                        other = next((c for c in sides if c != cid), 0)
-                        old_afro, old_gold = before[cid]
-                        transfers.append((cid, other,
-                                          max(0, old_afro - int(purse[1])),
-                                          max(0, old_gold - int(purse[2]))))
+                    if any(before[int(p[0])] != (int(p[1]), int(p[2]))
+                           for p in purses):
+                        raise ValueError("gross transfers required when barter changes money")
+                    transfers = list(dict.fromkeys(
+                        (int(row["char_id"]), int(target), 0, 0)
+                        for row, target in moves))
                 for from_char, to_char, afro, gold in transfers:
                     moved = [row for row, target in moves
                              if int(row["char_id"]) == int(from_char)

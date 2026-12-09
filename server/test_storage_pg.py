@@ -377,7 +377,9 @@ yours = store.create_item(other, 6188, 3, count=20)
 store.save_character_state(char_id, afro=100, gold=0)
 store.save_character_state(other, afro=0, gold=40)
 ok(store.barter_swap([(mine, other), (yours, char_id)],
-                     [(char_id, 70, 15), (other, 30, 25)]) is None,
+                     [(char_id, 70, 15), (other, 30, 25)],
+                     transfers=[(char_id, other, 30, 0),
+                                (other, char_id, 0, 15)]) is None,
    "бартер прошёл: None")
 ok((store.item(mine["uniq"])["char_id"], store.item(yours["uniq"])["char_id"])
    == (other, char_id), "вещи поменялись хозяевами")

@@ -79,6 +79,19 @@ check("stale barter rolls its audit back with earlier item moves",
       (stale, st.item(first["uniq"])["char_id"], len(events("barter"))),
       (second["uniq"], a, before))
 
+ungrossed = thing(a)
+st.set_money(a, 100, 0)
+c_money = st.money(c)
+try:
+    st.barter_swap([(ungrossed, c)], [(a, 90, 0), (c, 10, 0)])
+except ValueError:
+    pass
+else:
+    fails.append("money barter without gross transfers unexpectedly succeeded")
+check("money barter without gross transfers rolls back instead of logging net",
+      (st.item(ungrossed["uniq"])["char_id"], st.money(a), st.money(c),
+       len(events("barter"))), (a, (100, 0), c_money, before))
+
 # Mail send and actual unpack survive clearing and deleting the letter.
 parcel = thing(a, 4796)
 snap = mail.snapshot(parcel)
