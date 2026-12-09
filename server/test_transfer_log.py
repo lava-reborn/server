@@ -56,6 +56,16 @@ aa, a = character("audit_alice", "AuditAlice")
 ba, b = character("audit_bob", "AuditBob")
 ca, c = character("audit_carol", "AuditCarol")
 
+if storage.using_postgres():
+    audit_index = st.db.execute(
+        "SELECT indexname FROM pg_indexes WHERE tablename = 'transfer_log'"
+        " AND indexname = 'transfer_log_by_channel_ref'").fetchone()
+else:
+    audit_index = st.db.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'index'"
+        " AND name = 'transfer_log_by_channel_ref'").fetchone()
+check("mail audit metadata lookup has its composite index", audit_index is not None, True)
+
 # Barter: a gold ingot with no money still leaves an exact directional row.
 ingot = thing(a, brk=7)
 check("item-only barter is audited with both account ids and item fields",

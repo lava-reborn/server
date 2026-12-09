@@ -369,6 +369,7 @@ CREATE TABLE IF NOT EXISTS transfer_log (
     meta_json    TEXT    NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS transfer_log_by_at ON transfer_log (at);
+CREATE INDEX IF NOT EXISTS transfer_log_by_channel_ref ON transfer_log (channel, ref);
 CREATE INDEX IF NOT EXISTS transfer_log_by_from_char ON transfer_log (from_char, at);
 CREATE INDEX IF NOT EXISTS transfer_log_by_to_char ON transfer_log (to_char, at);
 CREATE INDEX IF NOT EXISTS transfer_log_by_from_account ON transfer_log (from_account, at);

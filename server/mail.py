@@ -675,11 +675,12 @@ class Mail:
                     self.store.set_money(self.char_id, new_afro, new_gold)
                 audit_meta = {"type": row["type"], "cod": offer,
                               "returned": bool(row["returned"])}
-                sent = self.store.db.execute(
-                    "SELECT meta_json FROM transfer_log WHERE channel = 'mail_send'"
-                    " AND ref = ? ORDER BY id DESC LIMIT 1", (row["id"],)).fetchone()
-                if sent is not None:
-                    audit_meta.update(json.loads(sent["meta_json"]))
+                if not row["returned"] and row["from_char"]:
+                    sent = self.store.db.execute(
+                        "SELECT meta_json FROM transfer_log WHERE channel = 'mail_send'"
+                        " AND ref = ? ORDER BY id DESC LIMIT 1", (row["id"],)).fetchone()
+                    if sent is not None:
+                        audit_meta.update(json.loads(sent["meta_json"]))
                 if not row["returned"]:
                     audit_items = [dict(snap, new_uniq=created[i]["uniq"])
                                    for i, snap in enumerate(snaps)]
