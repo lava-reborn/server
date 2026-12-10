@@ -13,13 +13,25 @@ PENDING = {}
 
 
 def event_boss(room, target):
-    loc_id = room.loc.id
-    if getattr(room, 'key', loc_id) != loc_id:
+    # Mode scenes need only geometry, not a public-world location or room key.
+    # Only an explicitly keyed public room can own this world-event policy.
+    loc_id = getattr(getattr(room, 'loc', None), 'id', None)
+    if loc_id is None or getattr(room, 'key', None) != loc_id:
         return False
     policy = event_access.configured(loc_id)
     return bool(policy is not None and policy.anchor == loc_id
                 and policy.kind in ('camp', 'warehouse', 'base')
                 and getattr(target, 'type_id', None) in policy.bosses)
+
+
+def tracks_damage(fighter, room, target):
+    """Keep world/account requirements outside the generic damage contract."""
+    sess = getattr(fighter, 'sess', None)
+    return bool(getattr(fighter, 'is_player', False) and not target.is_player
+                and getattr(sess, 'account', None) is not None
+                and getattr(sess, 'char_id', None)
+                and getattr(sess, 'training_ground', None) is None
+                and event_boss(room, target))
 
 
 def state(store, owner, *, at=None):
@@ -49,16 +61,13 @@ def blocked(store, owner, char_id, *, at=None):
 
 def damaged(fighter, target, dealt):
     """Called immediately after actual HP/SP loss, including a lethal hit."""
-    if dealt <= 0 or not event_boss(fighter.rc.room, target):
+    if dealt <= 0:
         return
-    sess = getattr(fighter, 'sess', None)
-    account = getattr(sess, 'account', None)
-    # Ownership comes from the authenticated session, never a character-ID
-    # lookup for an actor without an account.
-    if (account is None or not getattr(sess, 'char_id', None)
-            or getattr(sess, 'training_ground', None) is not None):
+    room = getattr(getattr(fighter, 'rc', None), 'room', None)
+    if not tracks_damage(fighter, room, target):
         return
-    owner = account['id']
+    sess = fighter.sess
+    owner = sess.account['id']
     at = time.time()
     desired = dict(char_id=sess.char_id, deadline=at + DURATION)
     pending = PENDING.get(owner)

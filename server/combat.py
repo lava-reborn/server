@@ -4073,8 +4073,7 @@ class RoomCombat:
     def apply_damage(self, attacker, target, hp_damage, sp_damage):
         # Record actual loss immediately, before equipment writes or client
         # notifications can fail. The XP ledger is not the switch-lock gate.
-        tracked = (attacker.is_player and not target.is_player
-                   and boss_switch.event_boss(self.room, target))
+        tracked = boss_switch.tracks_damage(attacker, self.room, target)
         before = (target.hp, target.sp_now()) if tracked else None
         killed = target.apply_damage(hp_damage, sp_damage)
         if before is not None:

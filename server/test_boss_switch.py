@@ -150,6 +150,90 @@ class BossSwitch(unittest.IsolatedAsyncioTestCase):
                 boss_switch.damaged(self.s.combat, target, 10)
                 self.assertEqual(self.lock(), before)
 
+    async def test_damage_tracking_matrix_preserves_generic_actor_room_and_target_contracts(self):
+        class UntrackedTarget:
+            def __init__(self, kind, forbid_metadata):
+                self.is_player = kind == 'player'
+                self.kind = 1 if kind == 'ordinary' else 2103
+                self.forbid_metadata = forbid_metadata
+                self.pools = [5, 3]
+                self.apply_damage = Mock(wraps=self.take_damage)
+
+            @property
+            def hp(self):
+                raise AssertionError('untracked HP snapshot')
+
+            @property
+            def type_id(self):
+                if self.forbid_metadata:
+                    raise AssertionError('untracked target metadata')
+                return self.kind
+
+            def sp_now(self):
+                raise AssertionError('untracked SP snapshot')
+
+            def take_damage(self, hp, sp):
+                self.pools = [max(0, self.pools[0]-hp), max(0, self.pools[1]-sp)]
+                return self.pools[0] == 0
+
+        actor_kinds = ('npc', 'detached_player', 'unauthenticated', 'training', 'authenticated')
+        room_kinds = ('none', 'no_loc', 'geometry_only', 'native_loc_no_key', 'private', 'public')
+        cases = 0
+        for actor_kind in actor_kinds:
+            for room_kind in room_kinds:
+                for target_kind in ('ordinary', 'boss', 'player'):
+                    with self.subTest(actor=actor_kind, room=room_kind, target=target_kind):
+                        room = {
+                            'none': None,
+                            'no_loc': NS(),
+                            'geometry_only': NS(loc=NS(width=20, height=20)),
+                            'native_loc_no_key': NS(loc=NS(id=34)),
+                            'private': NS(loc=NS(id=34), key='private-camp'),
+                            'public': NS(loc=NS(id=34), key=34),
+                        }[room_kind]
+                        rc = combat.RoomCombat.__new__(combat.RoomCombat)
+                        rc.room = room
+                        if room is not None:
+                            room.combat = rc
+                        self.s.room = room
+                        if actor_kind == 'authenticated':
+                            actor = self.s.combat
+                        else:
+                            actor = NS(is_player=actor_kind != 'npc', rc=rc, store=self.store)
+                            if actor_kind in ('unauthenticated', 'training'):
+                                actor.sess = NS(char_id=self.first,
+                                                account=None if actor_kind == 'unauthenticated' else dict(id=self.owner),
+                                                training_ground=object() if actor_kind == 'training' else None)
+                        eligible = (actor_kind == 'authenticated' and room_kind == 'public'
+                                    and target_kind == 'boss')
+                        policy_needed = (actor_kind == 'authenticated' and room_kind == 'public'
+                                         and target_kind != 'player')
+                        if eligible:
+                            target = self.target()
+                            target.hp, target.sp = 5, 3
+                            with patch.object(target, 'apply_damage', wraps=target.apply_damage) as native_damage:
+                                self.assertTrue(rc.apply_damage(actor, target, 5, 3))
+                            native_damage.assert_called_once_with(5, 3)
+                            self.assertEqual((target.hp, target.sp), (0, 0))
+                            self.assertEqual(self.lock(), dict(char_id=self.first, deadline=self.epoch+180))
+                        else:
+                            target = UntrackedTarget(target_kind, forbid_metadata=not policy_needed)
+                            sql = []
+                            self.store.db._db.set_trace_callback(sql.append)
+                            try:
+                                with patch.object(event_access, 'configured', wraps=event_access.configured) as policy:
+                                    self.assertTrue(rc.apply_damage(actor, target, 5, 3))
+                                    boss_switch.damaged(actor, target, 8)
+                                    if not policy_needed:
+                                        policy.assert_not_called()
+                            finally:
+                                self.store.db._db.set_trace_callback(None)
+                            target.apply_damage.assert_called_once_with(5, 3)
+                            self.assertEqual(target.pools, [0, 0])
+                            self.assertEqual(sql, [])
+                        cases += 1
+        self.assertEqual(cases, 90)
+
     async def test_hp_sp_and_combined_damage_extend_from_last_actual_loss(self):
         for elapsed, hp, sp in ((0, 7, 0), (40, 0, 9), (100, 4, 6)):
             self.epoch = 1700000000. + elapsed
