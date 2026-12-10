@@ -34,6 +34,7 @@ SCALARS = ('hp', 'sp', 'od', 'cp', 'ce', 'armor')
 EXPERIENCE_UP = (3112, 3113, 3114, 3561)
 EXPERIENCE_DOWN = (3201, 3202, 3203, 3205, 3206, 3207)
 SCANNERS = (3789, 3826)
+ONLINE_ONLY = EXPERIENCE_UP + SCANNERS
 MAX_EXPERIENCE_MULTIPLIER = 1.7
 MAX_TOTAL_EXPERIENCE_MULTIPLIER = 2.5
 
@@ -90,7 +91,8 @@ def multiplier(session, name, *, bonus=0):
     if manager is not None:
         clock = manager.clock()
         values = [definitions()[active.source].get('modifiers', {}).get(name, 1)
-                  for active in manager.active.values() if active.deadline > clock]
+                  for active in manager.active.values() if active.deadline > clock
+                  and not (manager._paused_at is not None and active.source in ONLINE_ONLY)]
     if name in ('mob_exp', 'pl_exp'):
         # INTUX is capped independently; additive weekend/residence bonuses
         # follow it under the server-wide cap, then reductions apply.
@@ -146,9 +148,12 @@ class Effects:
         self._paused_at = None
 
     def clock(self):
-        if self._paused_at is not None:
-            return self._paused_at
         return time.time() if self.persistent else asyncio.get_running_loop().time()
+
+    def active_clock(self, source):
+        if self._paused_at is not None and source in ONLINE_ONLY:
+            return self._paused_at
+        return self.clock()
 
     def load(self):
         self._paused_at = None
@@ -159,15 +164,15 @@ class Effects:
             with storage.atomic(store.db):
                 for row in store.effects_for(char_id):
                     value = definitions().get(row['source'])
-                    # Legacy rows have no checkpoint: preserve only their
-                    # remaining real-time interval at the first new login.
-                    anchor = row['checkpoint_at'] if row['checkpoint_at'] is not None else clock
+                    anchor = (row['checkpoint_at'] if row['source'] in ONLINE_ONLY
+                              and row['checkpoint_at'] is not None else clock)
                     if value and row['deadline'] > anchor:
-                        shift = clock - anchor
+                        shift = max(0, clock - anchor)
                         current = Active(row['source'], row['started'] + shift, row['deadline'] + shift)
                         active[value['family']] = current
-                        store.put_effect(char_id, value['family'], current.source,
-                                         current.started, current.deadline, checkpoint_at=clock)
+                        if shift:
+                            store.put_effect(char_id, value['family'], current.source,
+                                             current.started, current.deadline, checkpoint_at=clock)
                     else:
                         store.db.execute('DELETE FROM char_effects WHERE char_id=? AND family=?',
                                          (char_id, row['family']))
@@ -175,16 +180,13 @@ class Effects:
         self.refresh(notify=False)
 
     def pause(self):
-        """Stop at socket loss, including a body awaiting combat logout."""
+        """Freeze development boosters; a lingering body's other buffs expire."""
         if self.status_timer is not None:
             self.status_timer.cancel()
             self.status_timer = None
         if not self.persistent or self._paused_at is not None:
             return
         self._paused_at = self.clock()
-        if self.timer is not None:
-            self.timer.cancel()
-            self.timer = None
         # A failed expiry write may leave rows after the last in-memory
         # effect is gone. Flush those too, before this player leaves heartbeat.
         try:
@@ -193,19 +195,23 @@ class Effects:
             # The heartbeat checkpoint remains usable after a failed
             # disconnect write; never prevent room/socket cleanup.
             log.exception('Saving paused effects failed for character %s', self.char_id)
+        if self.timer is not None and all(row.source in ONLINE_ONLY for row in self.active.values()):
+            self.timer.cancel()
+            self.timer = None
 
     def resume(self):
         if self._paused_at is None:
             return
-        clock = time.time()
-        shift = clock - self._paused_at
+        clock = self.clock()
+        shift = max(0, clock - self._paused_at)
         active = {family: Active(row.source, row.started + shift, row.deadline + shift)
-                  for family, row in self.active.items()}
+                  if row.source in ONLINE_ONLY else row for family, row in self.active.items()}
         store = self.session.combat.store
         with storage.atomic(store.db):
             for family, row in active.items():
-                store.put_effect(self.char_id, family, row.source, row.started,
-                                 row.deadline, checkpoint_at=clock)
+                if row.source in ONLINE_ONLY:
+                    store.put_effect(self.char_id, family, row.source, row.started,
+                                     row.deadline, checkpoint_at=clock)
         self.active = active
         self._paused_at = None
         self.refresh(notify=False)
@@ -223,8 +229,8 @@ class Effects:
 
     def check(self, source):
         value = definitions()[source]
-        clock = self.clock()
-        self.active = {key: active for key, active in self.active.items() if active.deadline > clock}
+        self.active = {key: active for key, active in self.active.items()
+                       if active.deadline > self.active_clock(active.source)}
         current = self.active.get(value['family'])
         if current:
             old = definitions()[current.source]
@@ -251,18 +257,23 @@ class Effects:
             self.timer.cancel()
             self.timer = None
         clock = self.clock()
-        if self.persistent and self.active and self._paused_at is None:
+        if self.persistent and self.active:
             try:
-                self.session.combat.store.checkpoint_effects([self.char_id], clock)
+                self.session.combat.store.checkpoint_effects(
+                    [self.char_id], clock,
+                    frozen_sources=ONLINE_ONLY if self._paused_at is not None else ())
             except Exception:
                 # The online heartbeat retries this checkpoint every second.
                 # Persistence must not prevent expiry or the next effect timer.
                 log.exception('Saving online effects failed for character %s', self.char_id)
-        self.active = {key: active for key, active in self.active.items() if active.deadline > clock}
+        self.active = {key: active for key, active in self.active.items()
+                       if active.deadline > self.active_clock(active.source)}
         total = zero()
         next_event = None
         for active in self.active.values():
             value = definitions()[active.source]
+            if self._paused_at is not None and active.source in ONLINE_ONLY:
+                continue
             interval = value['interval']
             pulses = min(value['duration'] // interval, int((clock - active.started) // interval)) if interval else 1
             for key in ARRAYS:
@@ -295,7 +306,9 @@ class Effects:
             # Keep the native room's equipment ceiling, adjusting only this effect.
             fighter.amax_sent += total['od'] - previous_od
         fighter.ap = min(fighter.ap, character.ap_ceiling, fighter.ap_max)
-        if next_event is not None and self._paused_at is None:
+        # A disconnected body remains in combat. Keep its absolute expiry
+        # timer until close() removes the body; only development boosters pause.
+        if next_event is not None:
             self.timer = asyncio.get_running_loop().call_later(max(0.01, next_event - clock), self.refresh)
         if notify:
             self.session.push_stats()
@@ -365,7 +378,7 @@ class Effects:
         if source not in definitions():
             return False
         active = next((value for value in self.active.values() if value.source == source), None)
-        elapsed = int((self.clock() - active.started) * 1000) if active else 0
+        elapsed = int((self.active_clock(source) - active.started) * 1000) if active else 0
         self.session.send('e_di', mobi_id=0, type=effect_type, time=max(0, elapsed), immob=0, stun=0)
         return True
 

@@ -138,8 +138,7 @@ ALL.update(SET_STRINGS)
 ALL.update(effects.strings())
 import residence_gear
 for _personal, _public in residence_gear.PERSONAL_REWARDS.items():
-    _title, _separator, _kind = ALL[items.STRING_ID_OFFSET + _public].partition('$')
-    ALL[items.STRING_ID_OFFSET + _personal] = _title + ' (Личный)' + _separator + _kind
+    ALL[items.STRING_ID_OFFSET + _personal] = ALL[items.STRING_ID_OFFSET + _public]
 import personal_loot
 for _personal, _public in personal_loot.POUCHES.items():
     ALL[items.STRING_ID_OFFSET + _personal] = ALL[items.STRING_ID_OFFSET + _public]

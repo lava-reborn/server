@@ -25,7 +25,7 @@ What the cut is, each part held here:
      twelve recipes of Донгола's sub-machine gun masters Басам (347) and
      Фахад (387) are gone from data/questgen_weaponcraft.json, their types
      kept in its registry so that no other recipe takes them, and the
-     masters offer 76 recipes each after the approved A/G/P completion, UMP's
+     masters offer 76/67 recipes after the approved A/G/P completion, UMP's
      and Бизон's among them; no bench takes one apart;
   5. no hands: no letter, lot or barter takes one;
   6. the admin: no gift, in the game or out of it, with a line that says why;
@@ -306,7 +306,7 @@ check("the weapon craft: no recipe takes or gives one; the twelve of Донго�
        [t for t in RECIPES if quests.get(t) is not None],
        sorted(t for t in CRAFT["types"].values() if t in RECIPES)),
       ([], [], sorted(RECIPES)))
-check("  ..Басам's and Фахад's recipes: 76 each after approved A/G/P completion; retired types stay out,"
+check("  ..Басам has 76 recipes, Фахад 67 after P uses the A double blueprints; retired types stay out,"
       " UMP's and Бизон ПП-19's three"
       " among them, none taking or giving one of the two",
       {npc: (len(quests.given_by(npc)), len(craft.upgrader_lists(npc)["in_types"]),
@@ -314,7 +314,7 @@ check("  ..Басам's and Фахад's recipes: 76 each after approved A/G/P c
              sorted(set(craft.upgrader_lists(npc)["in_types"]
                         + craft.upgrader_lists(npc)["out_types"]) & set(GONE)))
        for npc, guns in ((BASAM, (UMP, BIZON)), (FAHAD, (UMP_G, BIZON_G)))},
-      {BASAM: (76, 76, [3, 3], []), FAHAD: (76, 76, [3, 3], [])})
+      {BASAM: (76, 76, [3, 3], []), FAHAD: (67, 67, [3, 3], [])})
 check("  ..no bench takes one apart (craft.salvageable), as it takes UMP",
       ([t for t in GONE if craft.salvageable(t)], craft.salvageable(UMP)), ([], ("smg", 13)))
 

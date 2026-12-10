@@ -308,7 +308,7 @@ class UpgradeOperations(unittest.TestCase):
         return qid
 
     def test_all_recipes_use_real_hand_in_and_preserve_wear(self):
-        self.assertEqual(len(RECIPES), 904)
+        self.assertEqual(len(RECIPES), 874)
         for recipe in RECIPES:
             with self.subTest(quest=recipe["type"]):
                 c = recipe["craft"]
@@ -406,8 +406,8 @@ class UpgradeOperations(unittest.TestCase):
                     and r["craft"].get("effect") == "damage_clipsize")
         g, a = gold["craft"], afro["craft"]
         self.assertNotEqual(g["blueprint"], a["blueprint"])
-        # A/G double blueprints of the same tier are now interchangeable;
-        # a different weapon or a blueprint of another tier still is not.
+        # A/G double blueprints keep their weapon line; a different weapon
+        # or a blueprint of another tier is refused as well.
         wrong_tier = next(t for t, (_root, name) in items.catalogue().items()
                           if name == "bpg_damage_25_afro_lvl17")
         for gun, bp in ((a["gun"], g["blueprint"]), (g["gun"], wrong_tier)):

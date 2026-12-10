@@ -106,6 +106,41 @@ class WeaponcraftCompletion(unittest.TestCase):
         self.assertEqual(rows, self.doc['quests'])
         self.assertEqual(types, self.doc['types'])
 
+    def test_residence_pair_filter_keeps_standalone_gold_and_shared_blueprints(self):
+        gear = SimpleNamespace(COUNTERPARTS={3: 2}, PERSONAL_REWARDS={},
+                               MODIFICATIONS={4: dict(base=3, effect='damage_clipsize')},
+                               market_afro_counterparts=lambda: {2: 1})
+        items = SimpleNamespace(FIRE_ARM=1, STRING_ID_OFFSET=100,
+                                root_of=lambda t: 1)
+        craft = SimpleNamespace(blueprint_line=lambda t: {11: 'A', 12: 'G'}.get(t))
+        names = SimpleNamespace(text=lambda t: str(t))
+        def row(gun, line, bp):
+            return dict(give=[347], take=[347],
+                        craft=dict(gun=gun, line=line, blueprint=bp, family='upgrade',
+                                   effect='damage_clipsize', key=line))
+        a, g = row(1, 'A', 11), row(2, 'G', 12)
+        with patch.dict(sys.modules, {'craft': craft, 'items': items,
+                                     'names': names, 'residence_gear': gear}):
+            pairs = completion.residence_additions([a, g])
+            self.assertEqual([r['craft']['blueprint'] for r in pairs], [11])
+            single = completion.residence_additions([g])
+            self.assertEqual([r['craft']['blueprint'] for r in single], [12])
+            shared = completion.residence_additions([row(1, 'A', 13), row(2, 'G', 13)])
+            self.assertEqual([r['craft']['blueprint'] for r in shared], [13])
+
+    def test_residence_regeneration_preserves_every_retained_row_and_reserved_id(self):
+        # The canonical P stage consumes already generated A/G rows. It does
+        # not need to reinterpret legacy source text or touch their drop slots.
+        base = [r for r in self.rows if r['craft'].get('line') != 'P']
+        expected = [r for r in self.rows if r['craft'].get('line') == 'P']
+        generated = completion.residence_additions(base)
+        self.assertEqual(len(generated), 360)
+        keyed = {r['craft']['key']: r for r in expected}
+        for r in generated:
+            old = dict(keyed[r['craft']['key']])
+            old.pop('type')
+            self.assertEqual(r, old)
+
     def test_blueprints_are_on_sale_at_relevant_stalls(self):
         stocks = load('npcs.json')['stock']
         classes = {t: {'pistols': 'pistol', 'assault_rifle': 'assault', 'shotgun': 'shotgun', 'sub_machine_guns': 'smg', 'machine_gun': 'mg'}.get(f['cls']) for f in self.families.values() for t in f['members'].values()}

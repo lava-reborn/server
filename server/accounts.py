@@ -4177,7 +4177,7 @@ class Store:
                        [(char_id, family, source, started, deadline, checkpoint_at)],
                        conflict=('char_id', 'family'))
 
-    def checkpoint_effects(self, char_ids, when=None):
+    def checkpoint_effects(self, char_ids, when=None, *, frozen_sources=()):
         """One heartbeat batch; an offline row keeps its last online instant."""
         ids = sorted(set(int(cid) for cid in char_ids))
         if not ids:
@@ -4187,7 +4187,10 @@ class Store:
             for offset in range(0, len(ids), 200):
                 batch = ids[offset:offset + 200]
                 where = 'char_id IN (' + ','.join('?' for _ in batch) + ')'
+                if frozen_sources:
+                    where += ' AND source NOT IN (' + ','.join('?' for _ in frozen_sources) + ')'
+                params = (*batch, *frozen_sources)
                 self.db.execute('DELETE FROM char_effects WHERE ' + where + ' AND deadline<=?',
-                                (*batch, when))
+                                (*params, when))
                 self.db.execute('UPDATE char_effects SET checkpoint_at=? WHERE ' + where,
-                                (when, *batch))
+                                (when, *params))

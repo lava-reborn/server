@@ -482,19 +482,19 @@
    "why": "RECOVERED: texts.xml 8138-8139; the words line (quality and part) for the name, DESIGNED."
   },
   "60058": {
-   "name": "Узи (P) (Личный)$Пистолет-пулемёт",
+   "name": "Узи (P)$Пистолет-пулемёт",
    "why": "DESIGNED: the base gun's name; the original names a modification as its gun."
   },
   "60059": {
-   "name": "Узи (P) (Личный)$Пистолет-пулемёт",
+   "name": "Узи (P)$Пистолет-пулемёт",
    "why": "DESIGNED: the base gun's name; the original names a modification as its gun."
   },
   "60060": {
-   "name": "Узи (P) (Личный)$Пистолет-пулемёт",
+   "name": "Узи (P)$Пистолет-пулемёт",
    "why": "DESIGNED: the base gun's name; the original names a modification as its gun."
   },
   "60061": {
-   "name": "Узи (P) (Личный)$Пистолет-пулемёт",
+   "name": "Узи (P)$Пистолет-пулемёт",
    "why": "DESIGNED: the base gun's name; the original names a modification as its gun."
   },
   "719": {
@@ -36462,51 +36462,6 @@
   },
   {
    "craft": {
-    "blueprint": 37665,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 25888,
-    "key": "upgrade:halfa:59047:residence-25888",
-    "level": 5,
-    "line": "P",
-    "mod": 25897
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    378
-   ],
-   "kind": "bring_l_obj",
-   "level": 2,
-   "max_level": 20,
-   "name": "Scattergun patrol (P): Урон и размер обоймы (5у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 25888
-    },
-    {
-     "num": 1,
-     "obj": 37665
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    25897
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Scattergun patrol (P) и чертёж «Урон и размер обоймы (5у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    378
-   ],
-   "type": 10979,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
     "blueprint": 774,
     "effect": "agility",
     "family": "upgrade",
@@ -36593,51 +36548,6 @@
     378
    ],
    "type": 10981,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
-    "blueprint": 37666,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 25901,
-    "key": "upgrade:halfa:59053:residence-25901",
-    "level": 6,
-    "line": "P",
-    "mod": 25910
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    378
-   ],
-   "kind": "bring_l_obj",
-   "level": 3,
-   "max_level": 20,
-   "name": "Сайга-12 (P): Урон и размер обоймы (6у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 25901
-    },
-    {
-     "num": 1,
-     "obj": 37666
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    25910
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Сайга-12 (P) и чертёж «Урон и размер обоймы (6у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    378
-   ],
-   "type": 10982,
    "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
   },
   {
@@ -36732,51 +36642,6 @@
   },
   {
    "craft": {
-    "blueprint": 37666,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 25914,
-    "key": "upgrade:halfa:59059:residence-25914",
-    "level": 6,
-    "line": "P",
-    "mod": 25923
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    378
-   ],
-   "kind": "bring_l_obj",
-   "level": 3,
-   "max_level": 20,
-   "name": "Mossberg 590 (P): Урон и размер обоймы (6у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 25914
-    },
-    {
-     "num": 1,
-     "obj": 37666
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    25923
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Mossberg 590 (P) и чертёж «Урон и размер обоймы (6у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    378
-   ],
-   "type": 10985,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
     "blueprint": 2429,
     "effect": "damage",
     "family": "upgrade",
@@ -36867,51 +36732,6 @@
   },
   {
    "craft": {
-    "blueprint": 37667,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 25927,
-    "key": "upgrade:halfa:59065:residence-25927",
-    "level": 7,
-    "line": "P",
-    "mod": 25936
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    378
-   ],
-   "kind": "bring_l_obj",
-   "level": 4,
-   "max_level": 20,
-   "name": "SPAS-12 (P): Урон и размер обоймы (7у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 25927
-    },
-    {
-     "num": 1,
-     "obj": 37667
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    25936
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести SPAS-12 (P) и чертёж «Урон и размер обоймы (7у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    378
-   ],
-   "type": 10988,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
     "blueprint": 2429,
     "effect": "damage",
     "family": "upgrade",
@@ -36998,51 +36818,6 @@
     378
    ],
    "type": 10990,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
-    "blueprint": 37667,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 25940,
-    "key": "upgrade:halfa:59071:residence-25940",
-    "level": 7,
-    "line": "P",
-    "mod": 25949
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    378
-   ],
-   "kind": "bring_l_obj",
-   "level": 4,
-   "max_level": 20,
-   "name": "Benelli M4 (P): Урон и размер обоймы (7у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 25940
-    },
-    {
-     "num": 1,
-     "obj": 37667
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    25949
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Benelli M4 (P) и чертёж «Урон и размер обоймы (7у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    378
-   ],
-   "type": 10991,
    "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
   },
   {
@@ -37182,51 +36957,6 @@
   },
   {
    "craft": {
-    "blueprint": 37668,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 25953,
-    "key": "upgrade:halfa:59079:residence-25953",
-    "level": 8,
-    "line": "P",
-    "mod": 25962
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    378
-   ],
-   "kind": "bring_l_obj",
-   "level": 5,
-   "max_level": 20,
-   "name": "Jackhammer (P): Урон и размер обоймы (8у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 25953
-    },
-    {
-     "num": 1,
-     "obj": 37668
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    25962
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Jackhammer (P) и чертёж «Урон и размер обоймы (8у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    378
-   ],
-   "type": 10995,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
     "blueprint": 780,
     "effect": "damage",
     "family": "upgrade",
@@ -37358,51 +37088,6 @@
     378
    ],
    "type": 10998,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
-    "blueprint": 37668,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 25969,
-    "key": "upgrade:halfa:59087:residence-25969",
-    "level": 8,
-    "line": "P",
-    "mod": 25978
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    378
-   ],
-   "kind": "bring_l_obj",
-   "level": 5,
-   "max_level": 20,
-   "name": "USAS-12 (P): Урон и размер обоймы (8у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 25969
-    },
-    {
-     "num": 1,
-     "obj": 37668
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    25978
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести USAS-12 (P) и чертёж «Урон и размер обоймы (8у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    378
-   ],
-   "type": 10999,
    "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
   },
   {
@@ -42582,51 +42267,6 @@
   },
   {
    "craft": {
-    "blueprint": 37671,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 25725,
-    "key": "upgrade:dongola:51945:residence-25725",
-    "level": 11,
-    "line": "P",
-    "mod": 25737
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    386
-   ],
-   "kind": "bring_l_obj",
-   "level": 8,
-   "max_level": 20,
-   "name": "M14 (P): Урон и размер обоймы (11у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 25725
-    },
-    {
-     "num": 1,
-     "obj": 37671
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    25737
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести M14 (P) и чертёж «Урон и размер обоймы (11у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    386
-   ],
-   "type": 19115,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
     "blueprint": 2397,
     "effect": "attrition_x2",
     "family": "upgrade",
@@ -42758,51 +42398,6 @@
     386
    ],
    "type": 19118,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
-    "blueprint": 37672,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 25741,
-    "key": "upgrade:dongola:51953:residence-25741",
-    "level": 12,
-    "line": "P",
-    "mod": 25753
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    386
-   ],
-   "kind": "bring_l_obj",
-   "level": 9,
-   "max_level": 20,
-   "name": "Steyr Scout Tactical (P): Урон и размер обоймы (12у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 25741
-    },
-    {
-     "num": 1,
-     "obj": 37672
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    25753
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Steyr Scout Tactical (P) и чертёж «Урон и размер обоймы (12у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    386
-   ],
-   "type": 19119,
    "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
   },
   {
@@ -42942,51 +42537,6 @@
   },
   {
    "craft": {
-    "blueprint": 37673,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 25757,
-    "key": "upgrade:dongola:51961:residence-25757",
-    "level": 13,
-    "line": "P",
-    "mod": 25769
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    386
-   ],
-   "kind": "bring_l_obj",
-   "level": 10,
-   "max_level": 20,
-   "name": "Armalite AR-10(t) (P): Урон и размер обоймы (13у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 25757
-    },
-    {
-     "num": 1,
-     "obj": 37673
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    25769
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Armalite AR-10(t) (P) и чертёж «Урон и размер обоймы (13у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    386
-   ],
-   "type": 19123,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
     "blueprint": 849,
     "effect": "precision",
     "family": "upgrade",
@@ -43077,51 +42627,6 @@
   },
   {
    "craft": {
-    "blueprint": 37674,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 25773,
-    "key": "upgrade:dongola:51967:residence-25773",
-    "level": 14,
-    "line": "P",
-    "mod": 25782
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    386
-   ],
-   "kind": "bring_l_obj",
-   "level": 11,
-   "max_level": 20,
-   "name": "SIG-Sauer SSG 2000 (P): Урон и размер обоймы (14у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 25773
-    },
-    {
-     "num": 1,
-     "obj": 37674
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    25782
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести SIG-Sauer SSG 2000 (P) и чертёж «Урон и размер обоймы (14у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    386
-   ],
-   "type": 19126,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
     "blueprint": 2450,
     "effect": "shotspeed",
     "family": "upgrade",
@@ -43208,51 +42713,6 @@
     386
    ],
    "type": 19128,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
-    "blueprint": 37675,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 25786,
-    "key": "upgrade:dongola:51973:residence-25786",
-    "level": 15,
-    "line": "P",
-    "mod": 25798
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    386
-   ],
-   "kind": "bring_l_obj",
-   "level": 12,
-   "max_level": 20,
-   "name": "СВД (P): Урон и размер обоймы (15у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 25786
-    },
-    {
-     "num": 1,
-     "obj": 37675
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    25798
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести СВД (P) и чертёж «Урон и размер обоймы (15у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    386
-   ],
-   "type": 19129,
    "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
   },
   {
@@ -43392,51 +42852,6 @@
   },
   {
    "craft": {
-    "blueprint": 37676,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 25805,
-    "key": "upgrade:dongola:51981:residence-25805",
-    "level": 16,
-    "line": "P",
-    "mod": 25817
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    386
-   ],
-   "kind": "bring_l_obj",
-   "level": 13,
-   "max_level": 20,
-   "name": "US Army M24 (P): Урон и размер обоймы (16у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 25805
-    },
-    {
-     "num": 1,
-     "obj": 37676
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    25817
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести US Army M24 (P) и чертёж «Урон и размер обоймы (16у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    386
-   ],
-   "type": 19133,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
     "blueprint": 881,
     "effect": "attrition_x2",
     "family": "upgrade",
@@ -43543,7 +42958,7 @@
    "kind": "bring_l_obj",
    "level": 7,
    "max_level": 20,
-   "name": "Узи (P) (Личный): Размер обоймы (10у)",
+   "name": "Узи (P): Размер обоймы (10у)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
     1
@@ -43563,7 +42978,7 @@
     60058
    ],
    "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Узи (P) (Личный) и чертёж «Размер обоймы (10у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Узи (P) и чертёж «Размер обоймы (10у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
    "take": [
     347
    ],
@@ -43633,7 +43048,7 @@
    "kind": "bring_l_obj",
    "level": 7,
    "max_level": 20,
-   "name": "Узи (P) (Личный): Скорострельность (10у)",
+   "name": "Узи (P): Скорострельность (10у)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
     1
@@ -43653,7 +43068,7 @@
     60059
    ],
    "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Узи (P) (Личный) и чертёж «Скорострельность (10у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Узи (P) и чертёж «Скорострельность (10у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
    "take": [
     347
    ],
@@ -43723,7 +43138,7 @@
    "kind": "bring_l_obj",
    "level": 7,
    "max_level": 20,
-   "name": "Узи (P) (Личный): Урон и размер обоймы (10у) (A)",
+   "name": "Узи (P): Урон и размер обоймы (10у) (A)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
     1
@@ -43743,7 +43158,7 @@
     60061
    ],
    "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Узи (P) (Личный) и чертёж «Урон и размер обоймы (10у) (A)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Узи (P) и чертёж «Урон и размер обоймы (10у) (A)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
    "take": [
     347
    ],
@@ -43813,7 +43228,7 @@
    "kind": "bring_l_obj",
    "level": 7,
    "max_level": 20,
-   "name": "Узи (P) (Личный): Прочность (10у)",
+   "name": "Узи (P): Прочность (10у)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
     1
@@ -43833,7 +43248,7 @@
     60060
    ],
    "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Узи (P) (Личный) и чертёж «Прочность (10у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Узи (P) и чертёж «Прочность (10у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
    "take": [
     347
    ],
@@ -44893,7 +44308,7 @@
    "kind": "bring_l_obj",
    "level": 7,
    "max_level": 20,
-   "name": "Узи (P) (Личный): Размер обоймы (10у)",
+   "name": "Узи (P): Размер обоймы (10у)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
     1
@@ -44913,7 +44328,7 @@
     60058
    ],
    "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Узи (P) (Личный) и чертёж «Размер обоймы (10у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Узи (P) и чертёж «Размер обоймы (10у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
    "take": [
     387
    ],
@@ -44983,7 +44398,7 @@
    "kind": "bring_l_obj",
    "level": 7,
    "max_level": 20,
-   "name": "Узи (P) (Личный): Скорострельность (10у)",
+   "name": "Узи (P): Скорострельность (10у)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
     1
@@ -45003,101 +44418,11 @@
     60059
    ],
    "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Узи (P) (Личный) и чертёж «Скорострельность (10у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Узи (P) и чертёж «Скорострельность (10у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
    "take": [
     387
    ],
    "type": 19168,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
-    "blueprint": 37670,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 25423,
-    "key": "upgrade:dongola:59395:residence-25423",
-    "level": 10,
-    "line": "P",
-    "mod": 25435
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    387
-   ],
-   "kind": "bring_l_obj",
-   "level": 7,
-   "max_level": 20,
-   "name": "Узи (P): Урон и размер обоймы (10у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 25423
-    },
-    {
-     "num": 1,
-     "obj": 37670
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    25435
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Узи (P) и чертёж «Урон и размер обоймы (10у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    387
-   ],
-   "type": 19169,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
-    "blueprint": 37670,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 60055,
-    "key": "upgrade:dongola:59395:residence-60055",
-    "level": 10,
-    "line": "P",
-    "mod": 60061
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    387
-   ],
-   "kind": "bring_l_obj",
-   "level": 7,
-   "max_level": 20,
-   "name": "Узи (P) (Личный): Урон и размер обоймы (10у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 60055
-    },
-    {
-     "num": 1,
-     "obj": 37670
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    60061
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Узи (P) (Личный) и чертёж «Урон и размер обоймы (10у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    387
-   ],
-   "type": 19170,
    "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
   },
   {
@@ -45163,7 +44488,7 @@
    "kind": "bring_l_obj",
    "level": 7,
    "max_level": 20,
-   "name": "Узи (P) (Личный): Прочность (10у)",
+   "name": "Узи (P): Прочность (10у)",
    "notfinish": "Само собой ничего не сделается.",
    "num_rew_obj": [
     1
@@ -45183,7 +44508,7 @@
     60060
    ],
    "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Узи (P) (Личный) и чертёж «Прочность (10у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Узи (P) и чертёж «Прочность (10у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
    "take": [
     387
    ],
@@ -45278,51 +44603,6 @@
     387
    ],
    "type": 19174,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
-    "blueprint": 37671,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 25439,
-    "key": "upgrade:dongola:59403:residence-25439",
-    "level": 11,
-    "line": "P",
-    "mod": 25451
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    387
-   ],
-   "kind": "bring_l_obj",
-   "level": 8,
-   "max_level": 20,
-   "name": "Ingram MAC 10 (P): Урон и размер обоймы (11у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 25439
-    },
-    {
-     "num": 1,
-     "obj": 37671
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    25451
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Ingram MAC 10 (P) и чертёж «Урон и размер обоймы (11у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    387
-   ],
-   "type": 19175,
    "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
   },
   {
@@ -45462,51 +44742,6 @@
   },
   {
    "craft": {
-    "blueprint": 37671,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 25455,
-    "key": "upgrade:dongola:59411:residence-25455",
-    "level": 11,
-    "line": "P",
-    "mod": 25467
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    387
-   ],
-   "kind": "bring_l_obj",
-   "level": 8,
-   "max_level": 20,
-   "name": "Thompson (P): Урон и размер обоймы (11у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 25455
-    },
-    {
-     "num": 1,
-     "obj": 37671
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    25467
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Thompson (P) и чертёж «Урон и размер обоймы (11у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    387
-   ],
-   "type": 19179,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
     "blueprint": 2397,
     "effect": "attrition_x2",
     "family": "upgrade",
@@ -45638,51 +44873,6 @@
     387
    ],
    "type": 19182,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
-    "blueprint": 37672,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 25471,
-    "key": "upgrade:dongola:59419:residence-25471",
-    "level": 12,
-    "line": "P",
-    "mod": 25483
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    387
-   ],
-   "kind": "bring_l_obj",
-   "level": 9,
-   "max_level": 20,
-   "name": "MP5 (P): Урон и размер обоймы (12у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 25471
-    },
-    {
-     "num": 1,
-     "obj": 37672
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    25483
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести MP5 (P) и чертёж «Урон и размер обоймы (12у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    387
-   ],
-   "type": 19183,
    "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
   },
   {
@@ -45822,51 +45012,6 @@
   },
   {
    "craft": {
-    "blueprint": 37672,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 25487,
-    "key": "upgrade:dongola:59427:residence-25487",
-    "level": 12,
-    "line": "P",
-    "mod": 25499
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    387
-   ],
-   "kind": "bring_l_obj",
-   "level": 9,
-   "max_level": 20,
-   "name": "P90 (P): Урон и размер обоймы (12у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 25487
-    },
-    {
-     "num": 1,
-     "obj": 37672
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    25499
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести P90 (P) и чертёж «Урон и размер обоймы (12у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    387
-   ],
-   "type": 19187,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
     "blueprint": 839,
     "effect": "attrition_x2",
     "family": "upgrade",
@@ -46002,51 +45147,6 @@
   },
   {
    "craft": {
-    "blueprint": 37673,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 25516,
-    "key": "upgrade:dongola:59441:residence-25516",
-    "level": 13,
-    "line": "P",
-    "mod": 25525
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    387
-   ],
-   "kind": "bring_l_obj",
-   "level": 10,
-   "max_level": 20,
-   "name": "UMP (P): Урон и размер обоймы (13у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 25516
-    },
-    {
-     "num": 1,
-     "obj": 37673
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    25525
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести UMP (P) и чертёж «Урон и размер обоймы (13у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    387
-   ],
-   "type": 19191,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
     "blueprint": 844,
     "effect": "clipsize",
     "family": "upgrade",
@@ -46133,51 +45233,6 @@
     387
    ],
    "type": 19193,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
-    "blueprint": 37674,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 26178,
-    "key": "upgrade:dongola:59453:residence-26178",
-    "level": 14,
-    "line": "P",
-    "mod": 26187
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    387
-   ],
-   "kind": "bring_l_obj",
-   "level": 11,
-   "max_level": 20,
-   "name": "Бизон ПП-19 (P): Урон и размер обоймы (14у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 26178
-    },
-    {
-     "num": 1,
-     "obj": 37674
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    26187
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Бизон ПП-19 (P) и чертёж «Урон и размер обоймы (14у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    387
-   ],
-   "type": 19194,
    "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
   },
   {
@@ -46947,51 +46002,6 @@
   },
   {
    "craft": {
-    "blueprint": 37670,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 26011,
-    "key": "upgrade:halfa:completion-26010-damage_clipsize:residence-26011",
-    "level": 10,
-    "line": "P",
-    "mod": 26020
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    378
-   ],
-   "kind": "bring_l_obj",
-   "level": 7,
-   "max_level": 20,
-   "name": "Valtro PM-5 (P): Урон и размер обоймы (10у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 26011
-    },
-    {
-     "num": 1,
-     "obj": 37670
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    26020
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Valtro PM-5 (P) и чертёж «Урон и размер обоймы (10у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    378
-   ],
-   "type": 19212,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
     "blueprint": 3434,
     "effect": "damage",
     "family": "upgrade",
@@ -47123,51 +46133,6 @@
     378
    ],
    "type": 19215,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
-    "blueprint": 37671,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 26037,
-    "key": "upgrade:halfa:completion-26036-damage_clipsize:residence-26037",
-    "level": 11,
-    "line": "P",
-    "mod": 26046
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    378
-   ],
-   "kind": "bring_l_obj",
-   "level": 8,
-   "max_level": 20,
-   "name": "Stoeger SP 312 (P): Урон и размер обоймы (11у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 26037
-    },
-    {
-     "num": 1,
-     "obj": 37671
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    26046
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Stoeger SP 312 (P) и чертёж «Урон и размер обоймы (11у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    378
-   ],
-   "type": 19216,
    "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
   },
   {
@@ -47348,51 +46313,6 @@
     378
    ],
    "type": 19220,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
-    "blueprint": 37672,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 26063,
-    "key": "upgrade:halfa:completion-26062-damage_clipsize:residence-26063",
-    "level": 12,
-    "line": "P",
-    "mod": 26072
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    378
-   ],
-   "kind": "bring_l_obj",
-   "level": 9,
-   "max_level": 20,
-   "name": "Remington 1100 (P): Урон и размер обоймы (12у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 26063
-    },
-    {
-     "num": 1,
-     "obj": 37672
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    26072
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Remington 1100 (P) и чертёж «Урон и размер обоймы (12у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    378
-   ],
-   "type": 19221,
    "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
   },
   {
@@ -47622,51 +46542,6 @@
   },
   {
    "craft": {
-    "blueprint": 37669,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 25985,
-    "key": "upgrade:halfa:completion-25984-damage_clipsize:residence-25985",
-    "level": 9,
-    "line": "P",
-    "mod": 25994
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    378
-   ],
-   "kind": "bring_l_obj",
-   "level": 6,
-   "max_level": 20,
-   "name": "Вепрь-12 (P): Урон и размер обоймы (9у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 25985
-    },
-    {
-     "num": 1,
-     "obj": 37669
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    25994
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Вепрь-12 (P) и чертёж «Урон и размер обоймы (9у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    378
-   ],
-   "type": 19227,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
     "blueprint": 801,
     "effect": "damage",
     "family": "upgrade",
@@ -47798,51 +46673,6 @@
     378
    ],
    "type": 19230,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
-    "blueprint": 37670,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 26024,
-    "key": "upgrade:halfa:completion-26023-damage_clipsize:residence-26024",
-    "level": 10,
-    "line": "P",
-    "mod": 26033
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    378
-   ],
-   "kind": "bring_l_obj",
-   "level": 7,
-   "max_level": 20,
-   "name": "Franchi SPAS-15 (P): Урон и размер обоймы (10у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 26024
-    },
-    {
-     "num": 1,
-     "obj": 37670
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    26033
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Franchi SPAS-15 (P) и чертёж «Урон и размер обоймы (10у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    378
-   ],
-   "type": 19231,
    "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
   },
   {
@@ -48027,51 +46857,6 @@
   },
   {
    "craft": {
-    "blueprint": 37671,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 26050,
-    "key": "upgrade:halfa:completion-26049-damage_clipsize:residence-26050",
-    "level": 11,
-    "line": "P",
-    "mod": 26059
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    378
-   ],
-   "kind": "bring_l_obj",
-   "level": 8,
-   "max_level": 20,
-   "name": "Stoeger P 350 (P): Урон и размер обоймы (11у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 26050
-    },
-    {
-     "num": 1,
-     "obj": 37671
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    26059
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Stoeger P 350 (P) и чертёж «Урон и размер обоймы (11у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    378
-   ],
-   "type": 19236,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
     "blueprint": 2437,
     "effect": "shotrange",
     "family": "upgrade",
@@ -48248,51 +47033,6 @@
     378
    ],
    "type": 19240,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
-    "blueprint": 37672,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 26076,
-    "key": "upgrade:halfa:completion-26075-damage_clipsize:residence-26076",
-    "level": 12,
-    "line": "P",
-    "mod": 26085
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    378
-   ],
-   "kind": "bring_l_obj",
-   "level": 9,
-   "max_level": 20,
-   "name": "Remington 11-87 (P): Урон и размер обоймы (12у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 26076
-    },
-    {
-     "num": 1,
-     "obj": 37672
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    26085
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Remington 11-87 (P) и чертёж «Урон и размер обоймы (12у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    378
-   ],
-   "type": 19241,
    "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
   },
   {
@@ -48518,51 +47258,6 @@
     378
    ],
    "type": 19246,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
-    "blueprint": 37669,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 25998,
-    "key": "upgrade:halfa:completion-25997-damage_clipsize:residence-25998",
-    "level": 9,
-    "line": "P",
-    "mod": 26007
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    378
-   ],
-   "kind": "bring_l_obj",
-   "level": 6,
-   "max_level": 20,
-   "name": "Striker (P): Урон и размер обоймы (9у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 25998
-    },
-    {
-     "num": 1,
-     "obj": 37669
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    26007
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Striker (P) и чертёж «Урон и размер обоймы (9у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    378
-   ],
-   "type": 19247,
    "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
   },
   {
@@ -48833,51 +47528,6 @@
     387
    ],
    "type": 19253,
-   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
-  },
-  {
-   "craft": {
-    "blueprint": 37670,
-    "effect": "damage_clipsize",
-    "family": "upgrade",
-    "gun": 25407,
-    "key": "upgrade:dongola:completion-25406-damage_clipsize:residence-25407",
-    "level": 10,
-    "line": "P",
-    "mod": 25419
-   },
-   "finish": "Готово, пользуйся.",
-   "give": [
-    387
-   ],
-   "kind": "bring_l_obj",
-   "level": 7,
-   "max_level": 20,
-   "name": "Беретта M12 (P): Урон и размер обоймы (10у) (G)",
-   "notfinish": "Само собой ничего не сделается.",
-   "num_rew_obj": [
-    1
-   ],
-   "objs": [
-    {
-     "num": 1,
-     "obj": 25407
-    },
-    {
-     "num": 1,
-     "obj": 37670
-    }
-   ],
-   "repeatable": 1,
-   "rew_obj": [
-    25419
-   ],
-   "service": true,
-   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Беретта M12 (P) и чертёж «Урон и размер обоймы (10у) (G)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
-   "take": [
-    387
-   ],
-   "type": 19254,
    "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
   },
   {

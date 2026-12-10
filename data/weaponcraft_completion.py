@@ -17,15 +17,21 @@ DATA = Path(__file__).resolve().parent
 def residence_additions(existing):
     """P recipes inherit the exact A/G masters, thresholds and blueprint.
 
-    Distinct A/G blueprints remain distinct choices. No extra blueprint loot
+    For a distinct A/G pair only the A blueprint applies to P; shared and
+    single blueprints keep their existing lines. No extra blueprint loot
     slots, currencies, experience or repeat upgrades are introduced.
     """
+    import craft
     import items
     import names
     import residence_gear as gear
     afro = gear.market_afro_counterparts()
     public = {source: p for p, gold in gear.COUNTERPARTS.items()
               if items.root_of(p) == items.FIRE_ARM for source in (gold, afro[gold])}
+    paired_afro = {(public[c['gun']], c['effect'])
+                   for row in existing for c in (row['craft'],)
+                   if c.get('family') == 'upgrade' and c.get('gun') in public
+                   and c.get('line') == 'A' and craft.blueprint_line(c['blueprint']) == 'A'}
     outputs = {(r['base'], r['effect']): t for t, r in gear.MODIFICATIONS.items()}
     personal = {public_type: own for own, public_type in gear.PERSONAL_REWARDS.items()}
     made, seen = [], set()
@@ -33,6 +39,9 @@ def residence_additions(existing):
         c = row['craft']
         gun = public.get(c.get('gun'))
         if c.get('family') != 'upgrade' or gun is None:
+            continue
+        if (c.get('line') == 'G' and craft.blueprint_line(c['blueprint']) == 'G'
+                and (gun, c['effect']) in paired_afro):
             continue
         result = outputs[gun, c['effect']]
         variants = [(gun, result)]
