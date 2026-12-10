@@ -49,7 +49,7 @@ class ChatRender(unittest.TestCase):
         settings = dict(NUMBER_OF_MESSAGE=1, SHOW_TIME_IN_CHAT=2,
                         getSetting=lambda key: limit if key == 1 else True)
         env = dict(lol=dict(gpui=dict(UserSettings=settings), core=dict(Chat=dict(
-            CHAT_TRADE_CHANNEL=3, CHAT_HELP_CHANNEL=4, CHAT_WORLD_CHANNEL=5, CHAT_PRIVATE_CHANNEL=-1))))
+            CHAT_TRADE_CHANNEL=4, CHAT_HELP_CHANNEL=5, CHAT_WORLD_CHANNEL=6, CHAT_PRIVATE_CHANNEL=-1))))
         _path, _method, _keep, args, body = patches(w.Asm, w.UNDEF)['wraps'][0]
         output = Output()
         ui = dict(chatOutput=output, master=dict(playerRegister=dict(gamer=dict(playerInfo=dict(name='Me'))),
@@ -76,25 +76,48 @@ class ChatRender(unittest.TestCase):
         self.assertIn('asfunction:goToMailInterface', output['htmlText'])
         self.assertIn('12:01 movement blocked', output['htmlText'])
         self.assertNotIn('[events]', output['htmlText'])
+        parsed = StyledText()
+        parsed.feed(output['htmlText'])
+        self.assertEqual(parsed.stack, [])
+        self.assertIn(('secret', True, False), parsed.fragments)
+        plain = ''.join(text for text, bold, italic in parsed.fragments if not bold and not italic)
+        self.assertIn('movement blocked', plain)
+        self.assertIn('Персонаж находится в офлайне.', plain)
 
-    def test_private_headers_do_not_style_bodies_timestamps_or_following_rows(self):
+    def test_only_private_bodies_are_bold_without_italic_timestamps_or_cross_row_styles(self):
         rows = Arr([
             dict(mess=Message('incoming-body'), name='Other', fromID=1, group=-1, time='21:17'),
             dict(mess=Message('outgoing-body'), name='Me', fromID=2, group=-1, to_name='Other', time='21:18'),
             dict(mess=Message('public-body'), name='Other', fromID=1, group=0, time='21:19'),
             dict(mess=Message('to Me: addressed-body'), name='Other', fromID=1, group=0, time='21:20'),
-            dict(mess=Message('last-body'), name='Other', fromID=1, group=-1, withID=2, time='21:21'),
+            dict(mess=Message('clan-body'), name='Other', fromID=1, group=2, time='21:21'),
+            dict(mess=Message('trade-body'), fromID='server', group=4, time='21:22'),
+            dict(mess=Message('help-body'), fromID='server', group=5, time='21:23'),
+            dict(mess=Message('world-body'), fromID='server', group=6, time='21:24'),
+            dict(mess=Message('event-body'), fromID='events', time='21:25'),
+            dict(mess=Message('<b>native-event-body</b>'), fromID='events', time='21:26'),
+            dict(mess=Message('last-body'), name='Other', fromID=1, group=-1, withID=2, time='21:27'),
         ])
         output = self.render(rows)
         parsed = StyledText()
         parsed.feed(output['htmlText'])
         self.assertEqual(parsed.stack, [])
         self.assertEqual(output.writes, 1)
+        self.assertEqual(output['htmlText'].count('\r'), len(rows))
         plain = ''.join(text for text, bold, italic in parsed.fragments if not bold and not italic)
-        for token in ('incoming-body', 'outgoing-body', 'public-body', 'addressed-body', 'last-body',
-                      '21:17', '21:18', '21:19', '21:20', '21:21'):
+        body = ''.join(text for text, bold, italic in parsed.fragments if bold and not italic)
+        for token in ('incoming-body', 'outgoing-body', 'last-body'):
+            self.assertIn(token, body)
+            self.assertNotIn(token, plain)
+        for token in ('public-body', 'addressed-body', 'clan-body', 'trade-body', 'help-body', 'world-body'):
             self.assertIn(token, plain)
+            self.assertNotIn(token, body)
+        for row in rows:
+            self.assertIn(row['time'], plain)
+        self.assertIn('event-body', plain)
+        self.assertIn(('native-event-body', True, False), parsed.fragments)
         self.assertIn(('to Me:', True, True), parsed.fragments)
+        self.assertEqual([text for text, bold, italic in parsed.fragments if italic], ['to Me:'])
         headers = [text for text, bold, italic in parsed.fragments if bold and not italic]
         self.assertIn('[Other] private [Me]:', headers)
         self.assertIn('[Me] private [Other]', headers)

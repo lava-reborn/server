@@ -48,9 +48,9 @@ def __chatRender(rows, group):
                     # A single assignment needs properly nested tags so private
                     # header formatting cannot escape into the message/history.
                     if recipient:
-                        parts.push(stamp + ' <font color="#343f15"><A HREF="asfunction:selectPrivateUserNick,' + recipient + '"><b>[' + name + '] private [' + recipient + ']</b>:</A></font> ' + message + "\\r")
+                        parts.push(stamp + ' <font color="#343f15"><A HREF="asfunction:selectPrivateUserNick,' + recipient + '"><b>[' + name + '] private [' + recipient + ']</b>:</A></font> <b>' + message + "</b>\\r")
                     else:
-                        parts.push(stamp + ' <font color="#343f15"><A HREF="asfunction:selectPrivateUserNick,' + name + '"><b>[' + name + '] private [' + own + ']:</b></A></font> ' + message + "\\r")
+                        parts.push(stamp + ' <font color="#343f15"><A HREF="asfunction:selectPrivateUserNick,' + name + '"><b>[' + name + '] private [' + own + ']:</b></A></font> <b>' + message + "</b>\\r")
                 else:
                     parts.push(stamp + ' <A HREF="asfunction:selectUserNick,' + name + '"><b>[' + name + ']:</b></A> ' + message + "\\r")
         i = i + 1
