@@ -558,7 +558,8 @@ class PWeaponCraft(unittest.TestCase):
                 self.assertEqual(self.f.acks(), [0])
                 restored = self.store.item(row['uniq'])
                 self.assertEqual((restored['brk'], restored['max_break_cur'],
-                                  restored['ammo_type'], restored['ammo_count']), (top, top, ammo, 3))
+                                  restored['ammo_type'], restored['ammo_count']),
+                                 (repaired['brk'], top, ammo, 3))
                 results.append(self.store.money(self.f.cid))
                 self.f.frames.clear()
                 self.s.inv.use_delete(dict(obj=inventory.oid_of(restored)))

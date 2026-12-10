@@ -224,15 +224,15 @@ class ArchivedBuffs(unittest.IsolatedAsyncioTestCase):
         effects.activate(f, weaker['uniq'], f, 0)
         self.assertIsNotNone(self.store.item(weaker['uniq']))
         manager.close()
-        remaining = deadline - manager.clock()
-        resumed_at = deadline + 86400
-        with patch.object(manager, 'clock', return_value=resumed_at):
+        # Ordinary combat buffs retain their absolute expiry across a relog.
+        with patch.object(manager, 'clock', return_value=deadline - 1):
             manager.load()
-        self.assertEqual(self.s.char.attr(p.STRENGTH), base + 5)
-        deadline = manager.active['Репарин'].deadline
-        self.assertAlmostEqual(deadline - resumed_at, remaining)
-        with patch.object(manager, 'clock', return_value=deadline + 1):
-            manager.refresh()
+            self.assertEqual(self.s.char.attr(p.STRENGTH), base + 5)
+            self.assertEqual(manager.active['Репарин'].deadline, deadline)
+            manager.close()
+        with patch.object(manager, 'clock', return_value=deadline + 86400):
+            manager.load()
+        self.assertNotIn('Репарин', manager.active)
         self.assertEqual(self.s.char.attr(p.STRENGTH), base)
         self.assertEqual((self.s.char.hp_max, self.s.char.max_weight()), limits)
         self.assertEqual(self.s.char.attrib, before[0])

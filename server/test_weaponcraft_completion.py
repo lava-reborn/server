@@ -128,6 +128,29 @@ class WeaponcraftCompletion(unittest.TestCase):
             shared = completion.residence_additions([row(1, 'A', 13), row(2, 'G', 13)])
             self.assertEqual([r['craft']['blueprint'] for r in shared], [13])
 
+    def test_assembly_completion_regenerates_without_changing_native_rows_or_ids(self):
+        rows = [r for r in self.doc['quests'] if r['craft']['family'] == 'assembly']
+        salvage = [r for r in self.doc['quests'] if r['craft']['family'] == 'salvage']
+        prior = []
+        generated = []
+        for city in self.rules['CITIES']:
+            native = [dict(r) for r in rows if r['craft']['key'].split(':')[1] == city['name']
+                      and ':completion-' not in r['craft']['key']]
+            for row in native:
+                row.pop('type')
+            added = completion.assembly_additions(city, native, salvage,
+                                                 service=self.rules['service'], native=prior)
+            generated += added
+            prior += native + added
+        expected = {r['craft']['key']: r for r in rows if ':completion-' in r['craft']['key']}
+        self.assertEqual(len(generated), len(expected))
+        self.assertEqual({r['craft']['gun'] for r in generated},
+                         {t for guns in completion.ASSEMBLY_GUNS.values() for t in guns})
+        for row in generated:
+            wanted = dict(expected[row['craft']['key']])
+            wanted.pop('type')
+            self.assertEqual(row, wanted)
+
     def test_residence_regeneration_preserves_every_retained_row_and_reserved_id(self):
         # The canonical P stage consumes already generated A/G rows. It does
         # not need to reinterpret legacy source text or touch their drop slots.

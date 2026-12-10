@@ -90,7 +90,7 @@ NATIVE_Q_GUNS = frozenset((25145,))
 # Existing native recipes (including their parts, fees and XP) keep precedence.
 # Halfa's shotgun bench also serves 9-12: the later towns have no such bench.
 ASSEMBLY_GUNS = {
-    'halfa': (25566, 25576, 25671, 25691, 25856, 25866,
+    'halfa': (25562, 25566, 25576, 25671, 25691, 25856, 25866,
               25983, 25996, 26009, 26022, 26035, 26048, 26061, 26074),
     'dongola': (25006, 25185, 25373, 25389, 25469, 25514, 25540, 25755, 25771),
     'abu_hamed': (25319,),
@@ -145,7 +145,7 @@ def assembly_additions(city, existing, salvage, *, service, native=()):
         part_names = ', '.join(names.text(items.STRING_ID_OFFSET + r['obj']).split('$', 1)[0]
                                for r in parts)
         row = dict(
-            kind='bring_l_obj', name='Сборка: ' + title,
+            kind='bring_l_obj', name=title,
             start=('Для сборки модели «%s» нужны детали.<Br><Br><b>Задача:</b> '
                    'принести по одной детали: %s.' % (title, part_names)),
             notfinish='Жду от тебя деталей.', finish='Готово, пользуйся.',

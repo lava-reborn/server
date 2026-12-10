@@ -187,13 +187,15 @@ class EdenShopTests(unittest.TestCase):
                                  (before[0]-(restore if currency=='afro' else 0),
                                   before[1]-(restore if currency=='gold' else 0)))
                 restored = self.store.item(row['uniq'])
-                self.assertEqual((restored['brk'], restored['max_break_cur']), (factory, factory))
+                self.assertEqual((restored['brk'], restored['max_break_cur']),
+                                 (repaired['brk'], factory))
                 request, quote = self.quote(restored)
-                self.assertEqual((quote['price'], quote['currency']), (int(nominal), int(gold)))
+                sale = int(nominal * Fraction(repaired['brk'], factory))
+                self.assertEqual((quote['price'], quote['currency']), (sale, int(gold)))
                 before = self.store.money(self.cid)
                 self.assertEqual(self.confirm(request, quote), [0])
-                paid = (before[0]+(0 if gold else int(nominal)),
-                        before[1]+(int(nominal) if gold else 0))
+                paid = (before[0]+(0 if gold else sale),
+                        before[1]+(sale if gold else 0))
                 self.assertEqual(self.store.money(self.cid), paid)
                 self.assertNotEqual(self.confirm(request, quote), [0])
                 self.assertEqual(self.store.money(self.cid), paid)
@@ -349,7 +351,7 @@ class EdenShopTests(unittest.TestCase):
         self.assertEqual(self.frames[0], ('cmdAck', dict(res=0)))
         self.assertEqual(self.store.money(self.cid), (12345, 100000 - expected))
         current = self.store.item(row['uniq'])
-        self.assertEqual((current['brk'], current['max_break_cur']), (factory, factory))
+        self.assertEqual((current['brk'], current['max_break_cur']), (factory // 4, factory))
 
     def test_repair_uses_existing_rates_in_each_currency_and_rejects_stale_context(self):
         for code, gold in ((inventory.UPD_REPAIR, False), (inventory.UPD_REPAIR_GOLD, True)):

@@ -547,8 +547,8 @@ def recover_lost_intermediates(store, char_id, consumer=None):
             + ','.join('?' for _q in relevant) + ')', (char_id, *relevant)).fetchall()}
         eligible = [(p, cs, t) for p, cs, t in steps
                     if p in done and not done.intersection(cs)
-                    and not (t == BERT_CERTIFICATE and
-                             store.account_quest_claimed(char_id, BERT_EXCHANGES))]
+                    and not (t in (2186, BERT_CERTIFICATE) and
+                             store.account_quest_claimed(char_id, cs))]
         owned = recovery_owned_counts(store, char_id, [t for _p, _cs, t in eligible])
         if owned is None:
             return []
@@ -1279,7 +1279,7 @@ TEMPORARILY_DISABLED_QUESTS = (frozenset(range(943, 948)) | frozenset(range(960,
 # Reopen native weapon salvage and assembly on the mountain trails.
 # Other master services stay closed; reward acquisition caps still apply.
 MOUNTAIN_SALVAGE_QUESTS = frozenset(range(10500, 10528))
-MOUNTAIN_ASSEMBLY_QUESTS = frozenset(range(10600, 10672))
+MOUNTAIN_ASSEMBLY_QUESTS = frozenset(range(10600, 10673))
 DISABLED_MOUNTAIN_TRAIL_NPCS = frozenset((238, 239, 242, 243, 244, 246,
                                          247, 249, 730, 732, 733))
 # Preserve lesson definitions and journal ids, but close all paid academy XP.

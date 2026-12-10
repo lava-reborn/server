@@ -178,6 +178,43 @@ class RestoredServices(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(peer.quest_available(quests.get(kind)))
         self.assertEqual(self.store.money(first.char_id), before)
 
+    async def test_lost_legacy_voucher_recovers_before_payout_but_not_after_peer_cashout(self):
+        first, peer = self.s, self.voucher_peer()
+        for player in (first, peer):
+            self.store.finish_quest(0, player.char_id, quests.BAR_VOUCHER_ISSUE)
+            self.assertEqual(quests.recover_lost_intermediates(
+                self.store, player.char_id, quests.BAR_VOUCHER_PAYOUT), [2186])
+            self.assertEqual(quests.recover_lost_intermediates(
+                self.store, player.char_id, quests.BAR_VOUCHER_PAYOUT), [])
+            self.assertEqual(player.inv.bag_pieces().get(2186), 1)
+        self.voucher_player(first)
+        before = self.store.money(first.char_id)
+        self.assertEqual(self.finish(self.take(quests.BAR_VOUCHER_PAYOUT)), [0])
+        self.assertEqual(self.store.money(first.char_id), (before[0], before[1]+1000))
+        # Already owned old copies stay intact; deleting one cannot reissue it.
+        voucher = next(r for r in peer.inv.rows() if r['type_id'] == 2186)
+        self.assertEqual(quests.recover_lost_intermediates(self.store, peer.char_id), [])
+        self.assertEqual(self.store.item(voucher['uniq']), voucher)
+        self.store.delete_item(voucher['uniq'])
+        purse = self.store.money(peer.char_id)
+        for consumer in (None, quests.BAR_VOUCHER_PAYOUT):
+            self.assertEqual(quests.recover_lost_intermediates(self.store, peer.char_id, consumer), [])
+            self.assertNotIn(2186, peer.inv.bag_pieces())
+            self.assertEqual(self.store.money(peer.char_id), purse)
+
+    async def test_voucher_recovery_respects_historical_payout_and_retained_account_receipt(self):
+        first, peer = self.s, self.voucher_peer()
+        self.store.finish_quest(0, peer.char_id, quests.BAR_VOUCHER_ISSUE)
+        self.store.finish_quest(0, first.char_id, quests.BAR_VOUCHER_PAYOUT)
+        self.assertEqual(quests.recover_lost_intermediates(self.store, peer.char_id), [])
+        accounts.preserve_bar_vouchers(self.store.db)
+        self.store.db.execute('DELETE FROM char_quests_done WHERE char_id=?', (first.char_id,))
+        self.store.db.commit()
+        self.assertTrue(self.store.account_quest_claimed(peer.char_id, (quests.BAR_VOUCHER_PAYOUT,)))
+        for consumer in (None, quests.BAR_VOUCHER_PAYOUT):
+            self.assertEqual(quests.recover_lost_intermediates(self.store, peer.char_id, consumer), [])
+            self.assertNotIn(2186, peer.inv.bag_pieces())
+
     async def test_failed_voucher_payout_rolls_back_item_money_and_account_receipt(self):
         self.voucher_player(self.s)
         self.s.inv.give_pieces(2186, 1)

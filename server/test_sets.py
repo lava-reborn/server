@@ -1002,7 +1002,7 @@ check("pieces counts per set", sets.pieces(nal8[:3] + kol2[:2] + [4380]),
 # owner's rule of 2026-10-05, PR #41; the patched window prints the same):
 # the 3 G vest broken is 3 * 50 000 * rmod 0.3 = 45 000 afro or 0.90 G. It
 # comes back to nine tenths of the ceiling it had (inventory.REPAIR_KEEPS),
-# and is restored as new for its gold price.
+# and its lost ceiling is restored for the proportional gold price.
 print()
 print("repair")
 import inventory  # noqa: E402
@@ -1066,14 +1066,11 @@ check("  ..with 50 000 afro: mended for 22 500, to nine"
 rstore.update_item(row["uniq"], brk=0)
 check("  ..broken again, for gold: 0.45 G, a tenth off the ceiling it had",
       mend(inventory.UPD_REPAIR_GOLD), ([0], twice, twice, 27500, 955))
-check("  ..restored for 19% lost ceiling (0.57 G), as new",
-      mend(inventory.UPD_RESTORE), ([0], top, top, 27500, 898))
-# The window offers "Восстановить" for anything with a g_cost, so this is a
-# press a player can make: a 3 would put up "Сервер не отвечает"
-# (ErrorReport); a press with nothing to do is answered 0 and charged
-# nothing (Inventory.repair).
-check("  ..and as new, a restore has nothing to buy back: 0, nothing paid",
-      mend(inventory.UPD_RESTORE), ([0], top, top, 27500, 898))
+check("  ..restored for 19% lost ceiling (0.57 G), current wear unchanged",
+      mend(inventory.UPD_RESTORE), ([0], twice, top, 27500, 898))
+# Replayed requests at a full ceiling cannot fill current wear or charge again.
+check("  ..with full ceiling, restore refuses without charging or healing",
+      mend(inventory.UPD_RESTORE), ([inventory.RES_REFUSED], twice, top, 27500, 898))
 rstore.close()
 
 # --- a table that is wrong stops the server ------------------------------------

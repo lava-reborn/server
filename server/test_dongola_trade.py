@@ -442,7 +442,9 @@ check("each A/G recipe at the master of its gun's class and line; native Q is ch
        [r["type"] for r in ups if not 9 <= r["craft"]["level"] <= 16
         or r["craft"]["gun"] not in items.wiki()
         or level_of_bp(r["craft"]["blueprint"]) != r["craft"]["level"]]),
-      ([], ["A", "G", "P", "Q"], [19136, 19138, 19140, 19142, 19166, 19168, 19170, 19172]))
+      # 19170 was the separate G blueprint for personal Uzi P; paired A/G
+      # modifications now expose only the A recipe for P weapons.
+      ([], ["A", "G", "P", "Q"], [19136, 19138, 19140, 19142, 19166, 19168, 19172]))
 check("  ..every master with recipes (no shotgun master: Halfa serves the shotguns of 9-12)",
       sorted({r["give"][0] for r in ups}), sorted(MASTERS))
 worse = []
