@@ -304,6 +304,49 @@ class PWeaponCraft(unittest.TestCase):
         self.store.db.commit()
         self.f.frames.clear()
 
+    def test_no_p_firearm_is_salvageable(self):
+        import craft
+        checked = 0
+        for type_id, (root, _name) in items.catalogue().items():
+            if root == items.FIRE_ARM and items.premium(type_id):
+                self.assertIsNone(craft.salvageable(type_id), type_id)
+                checked += 1
+        self.assertGreaterEqual(checked, 64)
+        self.assertEqual(craft.salvageable(25421), ('smg', 10))
+        self.assertEqual(craft.salvageable(25514), ('smg', 13))
+
+    def test_salvage_refuses_p_without_loss_and_consumes_only_broken_a(self):
+        import craft, quests
+        self.s.char.set_spec(11, 1)
+        rows = quests.table_rows()
+        for p_type, a_type, level in ((25423, 25421, 10), (25516, 25514, 13),
+                                     (60055, 25421, 10)):
+            with self.subTest(type_id=p_type):
+                self.clear()
+                self.s.char.afro, self.s.char.gold = 10**8, 10**7
+                self.s.char.save(self.store)
+                recipe = next(r for r in rows if isinstance(r.get('craft'), dict)
+                              and r['craft'].get('family') == 'salvage'
+                              and r['craft']['weapon'] == 'smg'
+                              and r['craft']['levels'][0] <= level <= r['craft']['levels'][1])
+                ammo = items.params_of(p_type)['comp_array'][0]
+                p = self.f.give(p_type, brk=0, ammo_count=3, ammo_type=ammo)
+                qid = self.f.take(recipe)
+                before = self.store.money(self.f.cid), list(self.s.inv.rows())
+                finish = lambda: self.s.cmd_q_co(dict(mob=1, q_id=qid, obj_idx=0))
+                finish()
+                self.assertNotEqual(self.f.acks(), [0])
+                self.assertEqual((self.store.money(self.f.cid), self.s.inv.rows()), before)
+                self.assertIsNotNone(self.store.quest(qid))
+                self.assertFalse(self.store.quest_done(self.f.cid, recipe['type']))
+                a = self.f.give(a_type, brk=0)
+                self.f.frames.clear()
+                finish()
+                self.assertEqual(self.f.acks(), [0])
+                self.assertIsNone(self.store.item(a['uniq']))
+                self.assertEqual(self.store.item(p['uniq']), before[1][0])
+                self.assertTrue(self.store.quest_done(self.f.cid, recipe['type']))
+
     def test_p_recipes_use_afro_pairs_and_keep_single_blueprints_without_new_drop_slots(self):
         import craft, quests
         self.assertEqual(len(self.recipes()), 360)

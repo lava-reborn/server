@@ -278,7 +278,7 @@ def salvageable(type_id):
     import items
     import quests
     t = int(type_id)
-    if t not in items.wiki() or items.out_of_game(t) or combat.gold_item(t) \
+    if items.premium(t) or t not in items.wiki() or items.out_of_game(t) or combat.gold_item(t) \
             or mod_of(t) or quests.lent(t):
         return None
     cls, level = weapon_of(t), gun_level(t)
