@@ -45,6 +45,7 @@ import battle_medicine
 import accounts
 import battle_balance
 import bosses
+import boss_switch
 import coasts
 import mob_equipment_loot
 import eden
@@ -4072,10 +4073,11 @@ class RoomCombat:
     def apply_damage(self, attacker, target, hp_damage, sp_damage):
         # Record actual loss immediately, before equipment writes or client
         # notifications can fail. The XP ledger is not the switch-lock gate.
-        before = (target.hp, target.sp_now()) if not target.is_player else None
+        tracked = (attacker.is_player and not target.is_player
+                   and boss_switch.event_boss(self.room, target))
+        before = (target.hp, target.sp_now()) if tracked else None
         killed = target.apply_damage(hp_damage, sp_damage)
-        if before is not None and attacker.is_player:
-            import boss_switch
+        if before is not None:
             dealt = max(0, before[0] - target.hp) + max(0, before[1] - target.sp_now())
             boss_switch.damaged(attacker, target, dealt)
         return killed

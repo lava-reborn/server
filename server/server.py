@@ -752,6 +752,11 @@ class Session:
         is nothing else to check it against: the digest identifies the account
         by itself. res=1 is what the client words as a wrong login, 2 as a ban.
         """
+        # A selected Fighter must keep the account it was authenticated for.
+        # Re-login on the same socket cannot rebind its future boss damage.
+        if self.char_id is not None or self.char is not None:
+            self.send("cmdAck", res=1)
+            return
         self.hash = p.get("hash") or ""
         row = STORE.by_credential(self.hash)
         if not row:
@@ -822,10 +827,11 @@ class Session:
     def cmd_logout(self, p):
         self.close()
 
-    def refuse_boss_switch(self, char_id=None, *, with_ack=False):
+    def refuse_boss_switch(self, char_id=None, *, with_ack=False, lock=None):
         if not self.account:
             return False
-        lock = boss_switch.blocked(STORE, self.account['id'], char_id)
+        if lock is None:
+            lock = boss_switch.blocked(STORE, self.account['id'], char_id)
         if lock is None:
             return False
         seconds = max(1, math.ceil(lock['deadline'] - time.time()))
@@ -843,14 +849,20 @@ class Session:
     def boss_switch_updated(self, owner, lock):
         # A second window may have selected an alternate before the first hit.
         # Do not let that loaded session enter or continue after the lock.
-        sessions = set(SESSIONS) | set(ONLINE) | {self}
+        # While our lock is live, login/activation already refuses alternates.
+        # Only a new lock needs the global sweep for windows loaded beforehand.
+        renewing = (lock['char_id'] == self.char_id
+                    and self.boss_switch_until > time.time())
+        sessions = {self} if renewing else set(SESSIONS) | set(ONLINE) | {self}
         for sess in sessions:
             if (not sess.char_id or sess.closed
                     or not sess.account or sess.account['id'] != owner):
                 continue
             try:
                 if sess.char_id != lock['char_id']:
-                    sess.refuse_boss_switch(sess.char_id)
+                    # The damage callback already resolved this account lock.
+                    # Do not retry an uncertain DB write for each recipient.
+                    sess.refuse_boss_switch(sess.char_id, lock=lock)
                 else:
                     sess.boss_switch_until = lock['deadline']
                     manager = getattr(sess, 'effects', None)

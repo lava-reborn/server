@@ -22,17 +22,6 @@ def event_boss(room, target):
                 and getattr(target, 'type_id', None) in policy.bosses)
 
 
-def account_id(session):
-    account = getattr(session, 'account', None)
-    if account is not None:
-        return account['id']
-    char_id = getattr(session, 'char_id', None)
-    if char_id:
-        row = session.combat.store.character(char_id)
-        if row is not None:
-            return row['account_id']
-
-
 def state(store, owner, *, at=None):
     at = time.time() if at is None else at
     pending = PENDING.get(owner)
@@ -60,22 +49,27 @@ def blocked(store, owner, char_id, *, at=None):
 
 def damaged(fighter, target, dealt):
     """Called immediately after actual HP/SP loss, including a lethal hit."""
-    sess = fighter.sess
-    if (dealt <= 0 or not getattr(sess, 'char_id', None)
-            or getattr(sess, 'training_ground', None) is not None
-            or not event_boss(fighter.rc.room, target)):
+    if dealt <= 0 or not event_boss(fighter.rc.room, target):
         return
-    owner = account_id(sess)
-    if owner is None:
+    sess = getattr(fighter, 'sess', None)
+    account = getattr(sess, 'account', None)
+    # Ownership comes from the authenticated session, never a character-ID
+    # lookup for an actor without an account.
+    if (account is None or not getattr(sess, 'char_id', None)
+            or getattr(sess, 'training_ground', None) is not None):
         return
+    owner = account['id']
     at = time.time()
     desired = dict(char_id=sess.char_id, deadline=at + DURATION)
+    pending = PENDING.get(owner)
+    if pending is not None and pending['deadline'] > at:
+        # A fresh hit resolves a previous uncertain write in the same UPSERT.
+        # Retrying the old deadline first would wait/commit twice per attack.
+        desired = dict(char_id=pending.get('retry_char_id', pending['char_id']),
+                       deadline=max(desired['deadline'], pending['deadline']))
     try:
-        # A previous uncertain write is resolved before this extension.
-        if owner in PENDING:
-            state(fighter.store, owner, at=at)
         lock = fighter.store.extend_boss_switch_lock(
-            owner, sess.char_id, desired['deadline'], at)
+            owner, desired['char_id'], desired['deadline'], at)
     except Exception:
         log.exception('Saving boss switch deadline failed for account %s', owner)
         previous = PENDING.get(owner)
@@ -89,7 +83,7 @@ def damaged(fighter, target, dealt):
         lock = dict(previous if previous and previous['deadline'] > at else desired)
         lock['deadline'] = max(lock['deadline'], desired['deadline'])
         if lock['char_id'] is None:
-            lock['retry_char_id'] = sess.char_id
+            lock['retry_char_id'] = desired['char_id']
         PENDING[owner] = lock
     else:
         PENDING.pop(owner, None)

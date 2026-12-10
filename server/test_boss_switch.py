@@ -44,6 +44,16 @@ class Writer:
         self.closed = True
 
 
+class Audience:
+    def __init__(self, sessions):
+        self.sessions = sessions
+        self.scans = 0
+
+    def __iter__(self):
+        self.scans += 1
+        return iter(self.sessions)
+
+
 class BossSwitch(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.enterContext(patch.object(logging.getLogger('lava'), 'disabled', True))
@@ -174,6 +184,29 @@ class BossSwitch(unittest.IsolatedAsyncioTestCase):
         self.s.combat.award_xp(progression.SHOOTING, None, 10, target)
         self.assertEqual(self.lock(), before)
 
+    async def test_selected_session_relogin_cannot_rebind_identity_or_future_boss_damage(self):
+        self.s.hash = accounts.credential('boss-owner', 'local-test')
+        identity = (self.s.account, self.s.hash, self.s.char_id, self.s.char,
+                    self.s.active, self.s.characters, self.s.combat)
+        for supplied_hash in (accounts.credential('boss-peer', 'local-test'),
+                              'invalid-relogin-credential'):
+            with self.subTest(supplied_hash=supplied_hash), \
+                    patch.object(self.store, 'by_credential',
+                                 side_effect=AssertionError('selected session must not authenticate again')) as lookup:
+                self.s.cmd_login(dict(hash=supplied_hash))
+                lookup.assert_not_called()
+                self.assertEqual(self.s.writer.frames[-1], ('cmdAck', dict(res=1)))
+                self.assertIs(self.s.account, identity[0])
+                self.assertEqual(self.s.hash, identity[1])
+                self.assertEqual(self.s.char_id, identity[2])
+                self.assertIs(self.s.char, identity[3])
+                self.assertIs(self.s.active, identity[4])
+                self.assertIs(self.s.characters, identity[5])
+                self.assertIs(self.s.combat, identity[6])
+        self.hit()
+        self.assertEqual(self.lock(), dict(char_id=self.first, deadline=self.epoch+180))
+        self.assertIsNone(self.lock(self.other_owner))
+
     async def test_only_actual_pool_loss_is_reported_and_lethal_return_survives_db_failure(self):
         self.room()
         target = self.target()
@@ -223,6 +256,23 @@ class BossSwitch(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((target.hp,target.sp), (8,7))
         self.assertEqual(self.lock(), dict(char_id=self.first, deadline=self.epoch+180))
 
+    async def test_ordinary_native_burst_accepts_detached_shooter_without_extra_sp_snapshots(self):
+        target = self.target(1)
+        target.hp, target.sp = 10, 10
+        rc = self.damage_room(target)
+        rc.resolve = Mock(return_value=([(None, [(target,2,3,False)])], {target:[2,3,1,10]}))
+        detached = NS(is_player=True, eid=12345, cell=0)  # Deliberately no sess.
+        with patch.object(target, 'sp_now', side_effect=AssertionError('ordinary SP snapshot')) as snapshot, \
+                patch.object(self.store, 'character', side_effect=AssertionError('owner lookup')) as lookup, \
+                patch.object(self.store, 'extend_boss_switch_lock', side_effect=AssertionError('ordinary lock')) as extend:
+            result = rc.burst(detached, target, target.cell, NS(num_shots=1), 1)
+        self.assertEqual(result, (2,3,1,False))
+        self.assertEqual((target.hp,target.sp), (8,7))
+        snapshot.assert_not_called()
+        lookup.assert_not_called()
+        extend.assert_not_called()
+        self.assertIsNone(self.lock())
+
     async def test_native_melee_locks_before_xp_failure_and_still_finalizes_lethal_hit(self):
         target = self.target()
         target.hp = 5
@@ -252,11 +302,83 @@ class BossSwitch(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.lock(self.other_owner), dict(char_id=self.peer, deadline=1700000197.))
         self.assertFalse(peer.closed)
 
-    async def test_character_lookup_fallback_uses_its_persisted_account(self):
+    async def test_unauthenticated_actor_damages_eligible_boss_without_owner_lookup_or_lock(self):
         self.s.account = None
-        self.hit()
-        self.assertEqual(self.lock()['char_id'], self.first)
+        target = self.target()
+        before = target.hp
+        with patch.object(self.store, 'character', side_effect=AssertionError('unauthenticated owner lookup')) as lookup, \
+                patch.object(self.store, 'extend_boss_switch_lock', side_effect=AssertionError('unauthenticated lock')) as extend:
+            self.hit(target=target)
+            # Existing warehouse fixtures carry a lightweight sess with no combat.
+            detached = NS(is_player=True, sess=NS(char_id=self.first), store=self.store,
+                          rc=NS(room=self.s.room))
+            boss_switch.damaged(detached, target, 1)
+        lookup.assert_not_called()
+        extend.assert_not_called()
+        self.assertEqual(target.hp, before-1)
+        self.assertIsNone(self.lock())
         self.assertIsNone(self.lock(self.other_owner))
+
+    async def test_zero_loss_on_eligible_boss_does_not_create_lock(self):
+        with patch.object(self.store, 'extend_boss_switch_lock', side_effect=AssertionError('zero-loss lock')) as extend:
+            self.hit(hp=0,sp=0)
+        extend.assert_not_called()
+        self.assertIsNone(self.lock())
+        self.assertEqual(self.s.boss_switch_until, 0)
+
+    async def test_active_extensions_skip_foreign_audience_scans_and_extra_sql_queries(self):
+        self.hit()
+        peer = self.session(self.other_owner, self.peer)
+        audience = Audience((self.s,peer))
+        sql = []
+        self.store.db._db.set_trace_callback(sql.append)
+        try:
+            with patch.object(server,'SESSIONS',audience), patch.object(server,'ONLINE',audience), \
+                    patch.object(self.store,'character',side_effect=AssertionError('extra owner query')) as lookup, \
+                    patch.object(self.store,'boss_switch_lock',side_effect=AssertionError('extra lock query')) as read:
+                for _ in range(10):
+                    self.epoch += 1
+                    self.hit()
+        finally:
+            self.store.db._db.set_trace_callback(None)
+        self.assertEqual(audience.scans, 0)
+        lookup.assert_not_called()
+        read.assert_not_called()
+        self.assertEqual(sum(s.lstrip().upper().startswith('INSERT INTO ACCOUNT_BOSS_SWITCH_LOCKS') for s in sql),10)
+        self.assertEqual(sum(s.strip().upper()=='COMMIT' for s in sql),10)
+        self.assertFalse([s for s in sql if s.lstrip().upper().startswith('SELECT')])
+        self.assertEqual(self.lock()['deadline'],self.epoch+180)
+        self.assertFalse(peer.closed)
+
+    async def test_expired_boundary_zero_hit_does_not_relock_but_real_hit_rescans_loaded_alt(self):
+        self.hit()
+        self.epoch = self.s.boss_switch_until
+        alternate = self.session(self.owner,self.alt)
+        audience = Audience((self.s,alternate))
+        with patch.object(server,'SESSIONS',audience), patch.object(server,'ONLINE',audience):
+            self.hit(hp=0,sp=0)
+            self.assertEqual(audience.scans,0)
+            self.assertFalse(alternate.closed)
+            self.assertIsNone(boss_switch.blocked(self.store,self.owner,self.alt))
+            self.hit()
+        self.assertGreater(audience.scans,0)
+        self.assertTrue(alternate.closed)
+        self.assertFalse(self.s.closed)
+        self.assertEqual(self.lock()['deadline'],self.epoch+180)
+
+    async def test_alternate_preloaded_during_active_fastpath_still_cannot_enter(self):
+        self.hit()
+        alternate = self.session(self.owner,self.alt)
+        self.sessions.add(alternate)
+        self.epoch += 1
+        self.hit()
+        alternate.evict_other_account_sessions = Mock()
+        alternate.enter_location = Mock()
+        alternate.cmd_actPlayer({})
+        alternate.evict_other_account_sessions.assert_not_called()
+        alternate.enter_location.assert_not_called()
+        self.assertTrue(alternate.closed)
+        self.assertFalse(self.s.closed)
 
     async def test_alternate_selection_is_refused_before_owner_eviction_or_loading(self):
         self.hit()
@@ -374,12 +496,35 @@ class BossSwitch(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.lock(), lock)
 
     async def test_new_damage_while_backend_is_down_extends_pending_to_that_hit(self):
-        with patch.object(self.store, 'extend_boss_switch_lock', side_effect=storage.CommitError('down')):
+        with patch.object(self.store, 'extend_boss_switch_lock', side_effect=storage.CommitError('down')) as write:
             self.hit()
+            self.assertEqual(write.call_count, 1)
             self.epoch += 50
             self.hit(sp=1, hp=0)
+            self.assertEqual(write.call_count, 2)
             self.assertEqual(boss_switch.PENDING[self.owner]['deadline'], self.epoch+180)
         self.assertEqual(boss_switch.state(self.store, self.owner)['deadline'], 1700000230.)
+
+    async def test_pending_holder_without_db_row_survives_alternate_hit_with_one_write_per_hit(self):
+        alternate = self.session(self.owner, self.alt)
+        with patch.object(self.store, 'extend_boss_switch_lock', side_effect=storage.CommitError('down')) as write:
+            self.hit()
+            write.assert_called_once_with(self.owner, self.first, self.epoch+180, self.epoch)
+            self.assertIsNone(self.lock())
+            self.epoch += 10
+            self.hit(alternate)
+            self.assertEqual(write.call_count, 2)
+            write.assert_called_with(self.owner, self.first, self.epoch+180, self.epoch)
+            self.assertEqual(boss_switch.PENDING[self.owner],
+                             dict(char_id=self.first, deadline=self.epoch+180))
+            self.assertIsNone(self.lock())
+        self.epoch += 10
+        with patch.object(self.store, 'extend_boss_switch_lock',
+                          wraps=self.store.extend_boss_switch_lock) as recovered:
+            self.hit()
+        recovered.assert_called_once_with(self.owner, self.first, self.epoch+180, self.epoch)
+        self.assertNotIn(self.owner, boss_switch.PENDING)
+        self.assertEqual(self.lock(), dict(char_id=self.first, deadline=self.epoch+180))
 
     async def test_uncertain_commit_that_reached_sqlite_is_idempotent_on_retry(self):
         write = self.store.extend_boss_switch_lock
@@ -423,6 +568,23 @@ class BossSwitch(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(lock, dict(char_id=self.first, deadline=1700000180.))
         self.assertNotIn(self.owner, boss_switch.PENDING)
         self.assertIsNone(boss_switch.blocked(self.store, self.owner, self.first))
+
+    async def test_total_outage_alternate_hit_preserves_original_uncertain_retry_holder(self):
+        alternate = self.session(self.owner, self.alt)
+        with patch.object(self.store, 'extend_boss_switch_lock', side_effect=storage.CommitError('down')) as write, \
+                patch.object(self.store, 'boss_switch_lock', side_effect=RuntimeError('unreadable')):
+            self.hit()
+            self.epoch += 10
+            self.hit(alternate)
+            self.assertEqual(write.call_count, 2)
+            write.assert_called_with(self.owner, self.first, self.epoch+180, self.epoch)
+            self.assertEqual(boss_switch.PENDING[self.owner],
+                             dict(char_id=None, retry_char_id=self.first, deadline=self.epoch+180))
+        with patch.object(self.store, 'extend_boss_switch_lock',
+                          wraps=self.store.extend_boss_switch_lock) as recovered:
+            self.hit()
+        recovered.assert_called_once_with(self.owner, self.first, self.epoch+180, self.epoch)
+        self.assertEqual(self.lock(), dict(char_id=self.first, deadline=self.epoch+180))
 
     async def test_broken_status_writer_or_alternate_writer_does_not_abort_account_fanout(self):
         other_window = self.session(self.owner, self.first)
