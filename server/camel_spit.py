@@ -22,7 +22,7 @@ def _present(rc, target):
 
 
 def engaged(rc, camel):
-    """A stationary camel keeps war only while it can actually spit."""
+    """Damage retains an attacker; proximity alone needs reachable spit."""
     return (getattr(camel, 'caravan_camel', False)
             and target_for(rc, camel) is not None)
 
@@ -34,6 +34,9 @@ def target_for(rc, camel):
     members = manager.group_members(rc, camel)
     if camel not in members:
         return None
+    attacker = getattr(camel, 'target', None)
+    if _present(rc, attacker):
+        return attacker
     direct = getattr(camel, 'spit_target', None)
     if _present(rc, direct) and in_reach(rc, camel, direct):
         return direct
@@ -48,7 +51,12 @@ def provoke(rc, camel, attacker):
     manager = getattr(rc.room, 'caravans', None)
     if (getattr(camel, 'caravan_camel', False) and manager is not None
             and _present(rc, attacker) and camel in manager.group_members(rc, camel)):
-        camel.spit_target = attacker
+        # Use native retaliation, including war/enemy frames and departure
+        # cleanup. Spit range limits attacks, not remembering real damage.
+        if camel.target is not attacker:
+            rc.aggro(camel, attacker, retaliation=True)
+        if camel.target is attacker:
+            camel.spit_target = attacker
 
 
 def in_reach(rc, camel, target):
@@ -85,11 +93,12 @@ def immobilize(target, duration, t):
 def think(rc, camel, t):
     """One immediate native animal attack; camels never acquire or chase."""
     import combat
+    if camel.target is not None and not _present(rc, camel.target):
+        rc.mob_release(camel)
     target = target_for(rc, camel)
     if target is None:
-        # Unlike a pursuing guard, a stationary camel cannot reach a player
-        # outside its range/line of fire. Do not retain an endless war there.
-        if getattr(camel, 'spit_target', None) is not None:
+        # An untouched camel's proximity response ends outside spit reach.
+        if camel.target is not None or getattr(camel, 'spit_target', None) is not None:
             rc.mob_release(camel)
         return
     camel.spit_target = target

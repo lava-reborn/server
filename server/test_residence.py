@@ -155,7 +155,7 @@ class Residence(unittest.TestCase):
                         self.ch.set_spec(2, 0)
                         self.status(level)
                         active = {source: NS(source=source, deadline=stamp + 60)} if source else {}
-                        self.s.effects = NS(active=active, clock=lambda: stamp)
+                        self.s.effects = NS(active=active, clock=lambda: stamp, _paused_at=None)
                         with patch.object(effects, 'multiplier', side_effect=AssertionError('quest multiplier')):
                             self.s.pay_xp(((progression.INDUSTRY, 100),), ((2, 100),))
                         self.assertEqual(self.ch.skill[progression.INDUSTRY], [1, 0, 200])

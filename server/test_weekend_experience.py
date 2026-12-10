@@ -16,7 +16,7 @@ SATURDAY = datetime(2026, 11, 28, 12, tzinfo=p.COMBAT_XP_ZONE).timestamp()
 
 def session(source=None, reduction=None):
     active = {key: NS(source=key, deadline=10) for key in (source, reduction) if key is not None}
-    return NS(effects=NS(active=active, clock=lambda: 0))
+    return NS(effects=NS(active=active, clock=lambda: 0, _paused_at=None))
 
 
 class WeekendExperience(unittest.TestCase):

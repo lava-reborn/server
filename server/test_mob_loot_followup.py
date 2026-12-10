@@ -65,7 +65,8 @@ class MobLootFollowup(unittest.TestCase):
         killer = Fighter()
         target = NS(stats=NS(role='mob', level=11), xp_ledger={killer: [100]}, loot_level=10)
         for source in effects.SCANNERS:
-            killer.sess = NS(effects=NS(active={'mob_drop': NS(source=source, deadline=10)}, clock=lambda: 0))
+            killer.sess = NS(effects=NS(active={'mob_drop': NS(source=source, deadline=10)},
+                                       clock=lambda: 0, _paused_at=None))
             factor = combat.RoomCombat.loot_multiplier(None, target, killer)
             self.assertEqual(factor, 3)
             self.assertEqual(combat.RoomCombat.loot_multiplier(None, target, killer, include_scanner=False), 1)

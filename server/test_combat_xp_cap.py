@@ -116,7 +116,7 @@ class CombatXpCap(unittest.TestCase):
                             active = {type_id: NS(source=type_id, deadline=10)}
                             if reduction:
                                 active[reduction] = NS(source=reduction, deadline=10)
-                            f.sess.effects = NS(active=active, clock=lambda: 0)
+                            f.sess.effects = NS(active=active, clock=lambda: 0, _paused_at=None)
                             expected_multiplier = multiplier * factor
                             self.assertAlmostEqual(effects.multiplier(f.sess, 'mob_exp',
                                 bonus=p.PREMIUM_XP_BONUS[premium]), expected_multiplier)
@@ -129,8 +129,9 @@ class CombatXpCap(unittest.TestCase):
 
     def test_no_active_intux_preserves_residence_with_or_without_effect_manager(self):
         for premium, expected in ((0, 1), (1, 1.15), (2, 1.3)):
-            for manager in (None, NS(active={}, clock=lambda: 0),
-                            NS(active={3561: NS(source=3561, deadline=0)}, clock=lambda: 1)):
+            for manager in (None, NS(active={}, clock=lambda: 0, _paused_at=None),
+                            NS(active={3561: NS(source=3561, deadline=0)}, clock=lambda: 1,
+                               _paused_at=None)):
                 f, ch, spec = self.fighter(12, premium)
                 f.sess.effects = manager
                 self.assertAlmostEqual(effects.multiplier(f.sess, 'mob_exp',

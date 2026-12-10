@@ -3523,8 +3523,11 @@ class RoomCombat:
         """
         import camel_spit
         for mob in self.mobs.values():
-            if mob.alive and (mob.target is not None or mob.aim is not None
-                              or camel_spit.engaged(self, mob)):
+            if not mob.alive:
+                continue
+            engaged = (camel_spit.engaged(self, mob) if getattr(mob, 'caravan_camel', False)
+                       else mob.target is not None)
+            if engaged or mob.aim is not None:
                 return True
         fighters = self.fighters()
         living = {f for f in fighters if not f.dead}
