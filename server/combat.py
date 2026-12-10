@@ -2315,7 +2315,7 @@ class Fighter:
             rc.room.broadcast(("caHit", fields))
             rc.hit_landed(self, target, h, s)
             eden_harvest.before_native_damage(rc, target)
-            killed = target.apply_damage(h, s)
+            killed = RoomCombat.apply_damage(rc, self, target, h, s)
             rc.push_vitals(target)
         else:
             # Not adjacent, or the roll failed: the wiki makes no roll for a
@@ -3894,7 +3894,7 @@ class RoomCombat:
             for body, (h, s, hits, _sp) in struck.items():
                 pool = 0 if body.is_player else body.hp
                 eden_harvest.before_native_damage(self, body)
-                killed = body.apply_damage(h, s)
+                killed = RoomCombat.apply_damage(self, shooter, body, h, s)
                 if body is target:
                     result = (h, s, hits, killed)
                 elif others is not None:
@@ -4068,6 +4068,17 @@ class RoomCombat:
                 fates.append((body, h, s, crit))
             pairs.append((None, fates))
         return pairs, struck
+
+    def apply_damage(self, attacker, target, hp_damage, sp_damage):
+        # Record actual loss immediately, before equipment writes or client
+        # notifications can fail. The XP ledger is not the switch-lock gate.
+        before = (target.hp, target.sp_now()) if not target.is_player else None
+        killed = target.apply_damage(hp_damage, sp_damage)
+        if before is not None and attacker.is_player:
+            import boss_switch
+            dealt = max(0, before[0] - target.hp) + max(0, before[1] - target.sp_now())
+            boss_switch.damaged(attacker, target, dealt)
+        return killed
 
     def hit_landed(self, attacker, target, hp_damage=0, sp_damage=0):
         """A faHit or a caHit has just gone out: the exit timer restarts for

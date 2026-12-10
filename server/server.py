@@ -43,6 +43,7 @@ import clans
 import combat
 import craft
 import disconnected
+import boss_switch
 import encounters
 import caravans
 import transmutation
@@ -530,6 +531,7 @@ class Session:
         # characters table: Character.save does not carry these two columns,
         # so nothing overwrites a rental on the way out.
         self.transport = None
+        self.boss_switch_until = 0.0
         self.residence_timer = None
         self.loc = world.location(START_LOC)
         self.pos = self.loc.entry_cell()
@@ -819,6 +821,43 @@ class Session:
 
     def cmd_logout(self, p):
         self.close()
+
+    def refuse_boss_switch(self, char_id=None, *, with_ack=False):
+        if not self.account:
+            return False
+        lock = boss_switch.blocked(STORE, self.account['id'], char_id)
+        if lock is None:
+            return False
+        seconds = max(1, math.ceil(lock['deadline'] - time.time()))
+        reason = ('После нанесения урона событийным боссам смена персонажа недоступна ещё %d:%02d. '
+                  'Вы можете вернуться к прежнему персонажу.') % divmod(seconds, 60)
+        try:
+            if with_ack:
+                self.send('cmdAck', res=4)
+            self.send('sessionBlocked', reason=Str('boss_switch_lock'))
+            self.send('kickban', admin=Str('Сервер'), seconds=0, reason=Str(reason))
+        finally:
+            self.close()
+        return True
+
+    def boss_switch_updated(self, owner, lock):
+        # A second window may have selected an alternate before the first hit.
+        # Do not let that loaded session enter or continue after the lock.
+        sessions = set(SESSIONS) | set(ONLINE) | {self}
+        for sess in sessions:
+            if (not sess.char_id or sess.closed
+                    or not sess.account or sess.account['id'] != owner):
+                continue
+            try:
+                if sess.char_id != lock['char_id']:
+                    sess.refuse_boss_switch(sess.char_id)
+                else:
+                    sess.boss_switch_until = lock['deadline']
+                    manager = getattr(sess, 'effects', None)
+                    if manager is not None:
+                        manager.send_list()
+            except Exception:
+                log.exception('Could not publish boss switch status to character %s', sess.char_id)
 
     def refuse_device_in_use(self, nick, conflict, *, with_ack=False):
         """Refuse entry when another account already holds this device or IP.
@@ -1117,6 +1156,8 @@ class Session:
         # The rental rides in the same row and is read in the same breath.
         row = STORE.character(char_id)
         self.combat.restore(row)
+        lock = boss_switch.state(STORE, row['account_id'])
+        self.boss_switch_until = (lock['deadline'] if lock and lock['char_id'] == char_id else 0)
         import effects
         previous = getattr(self, 'effects', None)
         if previous is not None:
@@ -1366,6 +1407,8 @@ class Session:
         if self.char_id is not None or self.char is not None:
             self.send("cmdAck", res=1)
             return
+        if self.refuse_boss_switch(with_ack=True):
+            return
         name = (p.get("name") or "").strip()
         if not name:
             self.send("cmdAck", res=5)          # invalid characters in name
@@ -1415,6 +1458,8 @@ class Session:
         slot = int(p.get("num", 0))
         for c in self.characters:
             if c["slot"] == slot:
+                if self.refuse_boss_switch(c['id']):
+                    return
                 conflict = DEVICE_GUARD.conflict(self, ONLINE, STORE)
                 if conflict is not None:
                     self.refuse_device_in_use(c["name"], conflict)
@@ -1603,6 +1648,8 @@ class Session:
     def cmd_actPlayer(self, p):
         if not self.char_id:
             self.send("cmdAck", res=1)
+            return
+        if self.refuse_boss_switch(self.char_id, with_ack=True):
             return
         conflict = DEVICE_GUARD.conflict(self, ONLINE, STORE)
         if conflict is not None:

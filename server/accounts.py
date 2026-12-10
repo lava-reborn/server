@@ -523,6 +523,11 @@ CREATE TABLE IF NOT EXISTS event_reward_protection (
     loc_id INTEGER PRIMARY KEY,
     protected_until REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS account_boss_switch_locks (
+    account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    char_id INTEGER NOT NULL,
+    deadline REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS holding_battles (
     site TEXT PRIMARY KEY,
     slot REAL NOT NULL,
@@ -1984,6 +1989,27 @@ class Store:
         self.money_source = None
         self.quest_revisions = {}
         self._combat_clans = {}
+
+    def boss_switch_lock(self, account_id):
+        row = self.db.execute(
+            'SELECT char_id, deadline FROM account_boss_switch_locks WHERE account_id=?',
+            (account_id,)).fetchone()
+        return dict(row) if row is not None else None
+
+    def extend_boss_switch_lock(self, account_id, char_id, deadline, now):
+        """Keep the active owner; an alternate cannot steal a live lock."""
+        row = self.db.execute('''
+            INSERT INTO account_boss_switch_locks(account_id, char_id, deadline)
+            VALUES (?, ?, ?)
+            ON CONFLICT(account_id) DO UPDATE SET
+                char_id=CASE WHEN account_boss_switch_locks.deadline > ?
+                             THEN account_boss_switch_locks.char_id ELSE excluded.char_id END,
+                deadline=CASE WHEN account_boss_switch_locks.deadline > excluded.deadline
+                              THEN account_boss_switch_locks.deadline ELSE excluded.deadline END
+            RETURNING char_id, deadline
+        ''', (account_id, char_id, deadline, now)).fetchone()
+        self.db.commit()
+        return dict(row)
 
     @classmethod
     def temporary(cls):

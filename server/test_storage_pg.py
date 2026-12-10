@@ -42,7 +42,7 @@ import progression  # noqa: E402
 import storage  # noqa: E402
 
 checks = 0
-TABLES = ("ground_bag_marks", "eden_ground", "eden_palm_state", "char_eden", "char_eden_visits",
+TABLES = ("account_boss_switch_locks", "ground_bag_marks", "eden_ground", "eden_palm_state", "char_eden", "char_eden_visits",
           "char_training_profiles", "mail", "map_marks", "items", "char_quests_done", "char_quests",
           "char_spec_access", "char_stats", "online", "heartbeat", "admin_actions", "auction_lots",
           "migrations", "trophies", "clan_ledger", "clan_relations", "clan_members",
@@ -1719,6 +1719,36 @@ except RuntimeError as exc:
 else:
     raise AssertionError('gift repair unexpectedly completed')
 ok(store.items_of(cid) == legacy, 'failed gift repair rolls back all gift rows')
+store.close()
+
+# Account-wide boss locks use the same UPSERT/RETURNING on the production DB.
+store = fresh_store()
+aid, _ = store.register('boss-switch-pg', 'local-test')
+first, _ = store.create_character(aid, 'SwitchFirstPG', 0, '1')
+alt, _ = store.create_character(aid, 'SwitchAltPG', 0, '1')
+at = 1700000000.
+ok(store.boss_switch_lock(aid) is None, 'old accounts start without a boss switch lock')
+expected = dict(char_id=first, deadline=at+180)
+ok(store.extend_boss_switch_lock(aid, first, at+180, at) == expected,
+   'boss lock inserts and returns its owner/deadline')
+ok(store.extend_boss_switch_lock(aid, alt, at+100, at+10) == expected,
+   'an alternate cannot steal or shorten a live boss lock')
+expected['deadline'] = at+210
+ok(store.extend_boss_switch_lock(aid, first, at+210, at+30) == expected,
+   'new real damage extends the original owner deadline')
+
+def rollback_boss_switch_lock():
+    with storage.atomic(store.db):
+        store.extend_boss_switch_lock(aid, first, at+300, at+120)
+        raise ValueError('injected boss lock rollback')
+
+ok(raises(rollback_boss_switch_lock, ValueError), 'boss lock participates in caller transaction')
+ok(store.boss_switch_lock(aid) == expected, 'rolled-back boss deadline does not leak')
+store.close()
+store = accounts.Store()
+ok(store.boss_switch_lock(aid) == expected, 'boss lock survives a production DB reopen')
+ok(store.extend_boss_switch_lock(aid, alt, at+390, at+210)
+   == dict(char_id=alt, deadline=at+390), 'expiry boundary permits the next character')
 store.close()
 
 print("storage(pg): %d проверок, все зелёные" % checks)

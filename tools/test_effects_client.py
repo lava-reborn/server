@@ -17,6 +17,8 @@ class EffectScene(unittest.TestCase):
         self.wrapper = Function(params, body.assemble(), self.env)
         _, _, _, panel_params, panel_body = patches(w.Asm, w.UNDEF)['wraps'][1]
         self.panel_update = Function(panel_params, panel_body.assemble(), self.env)
+        _, _, _, buff_params, buff_body = patches(w.Asm, w.UNDEF)['wraps'][2]
+        self.is_buff = Function(buff_params, buff_body.assemble(), self.env)
 
     def manager(self, own=True, mob=0):
         manager = dict(isGamer=own, mobID=mob, live={}, calls=0)
@@ -113,10 +115,49 @@ class EffectScene(unittest.TestCase):
         self.panel_update.invoke(ui, [])
         self.assertFalse(self.panel(saved)['effectsPan']['open'])
 
+    def effect(self, kind, native_result, **metadata):
+        effect = dict(typeID=kind, native_calls=0, **metadata)
+        def native():
+            effect['native_calls'] += 1
+            return native_result
+        effect['__effectIsBuffOrig'] = native
+        return effect
+
+    def test_account_switch_cooldown_is_a_debuff_without_fake_penalties(self):
+        effect = self.effect(200002, True, max_hp=0, max_sp=0, max_od=0,
+                             armor=0, critical_probability=0, critical_evade=0,
+                             mob_exp=1, pl_exp=1, mob_drop=1, pl_drop=1,
+                             immob=0, stun=0)
+        before = dict(effect)
+        self.assertIs(self.is_buff.invoke(effect, []), False)
+        self.assertEqual(effect, before)
+        self.assertEqual(effect['native_calls'], 0)
+
+    def test_other_neutral_positive_and_negative_effects_keep_native_classification(self):
+        for kind, native_result, metadata in (
+                (200003, True, dict(max_hp=0, max_od=0, mob_exp=1, immob=0, stun=0)),
+                (93897, True, dict(max_od=20, mob_exp=1, immob=0, stun=0)),
+                (93201, False, dict(max_od=0, mob_exp=.8, immob=0, stun=0)),
+                (200001, False, dict(max_od=0, mob_exp=1, immob=1, stun=0))):
+            with self.subTest(kind=kind):
+                effect = self.effect(kind, native_result, **metadata)
+                self.assertIs(self.is_buff.invoke(effect, []), native_result)
+                self.assertEqual(effect['native_calls'], 1)
+                self.assertEqual({key: effect[key] for key in metadata}, metadata)
+
+    def test_is_buff_wrapper_is_appended_after_existing_scene_and_panel_wrappers(self):
+        wraps = patches(w.Asm, w.UNDEF)['wraps']
+        self.assertEqual([(row[0], row[1], row[2]) for row in wraps], [
+            (('core', 'effects', 'EffectManager'), 'e_list', '__effectSceneListOrig'),
+            (('gpui', 'LocationInterface'), 'effectsUpdate', '__effectPanelUpdateOrig'),
+            (('core', 'effects', 'Effect'), 'isBuff', '__effectIsBuffOrig'),
+        ])
+
     def test_wrapper_is_in_the_shipped_injection(self):
         payload = w.injected()
         self.assertIn(b'__effectSceneListOrig', payload)
         self.assertIn(b'__effectPanelUpdateOrig', payload)
+        self.assertIn(b'__effectIsBuffOrig', payload)
 
 
 if __name__ == '__main__':

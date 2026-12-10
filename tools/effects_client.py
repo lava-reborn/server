@@ -19,6 +19,12 @@ def __effectPanelUpdate():
     # EffectsPan already restores FX_PAN_OPEN and its manual button saves it.
     # NEED_OPEN_FXPAN must not undo the player's choice on scene entry.
     return
+
+def __effectIsBuff():
+    # Account-switch cooldown is a debuff with no combat-stat penalties.
+    if this.typeID == 200002:
+        return False
+    return this.__effectIsBuffOrig()
 '''
 
 
@@ -26,9 +32,12 @@ def patches(Asm, undef):
     functions = Compiler(Asm, undef).functions(SOURCE)
     _name, params, body = functions[0]
     _panel_name, panel_params, panel_body = functions[1]
+    _buff_name, buff_params, buff_body = functions[2]
     return dict(globals=(), wraps=(
         (('core', 'effects', 'EffectManager'), 'e_list',
          '__effectSceneListOrig', params, body),
         (('gpui', 'LocationInterface'), 'effectsUpdate',
          '__effectPanelUpdateOrig', panel_params, panel_body),
+        (('core', 'effects', 'Effect'), 'isBuff',
+         '__effectIsBuffOrig', buff_params, buff_body),
     ))

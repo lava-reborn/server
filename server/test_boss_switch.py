@@ -1,0 +1,511 @@
+"""Account boss-damage locks: SQLite persistence, session gates and neutral HUD.
+
+No sockets or server process: real Store/Session/Fighter methods run in process.
+Only transport, scene loading and unrelated warehouse bookkeeping are stubbed.
+"""
+import asyncio
+import copy
+import logging
+import os
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace as NS
+import unittest
+from unittest.mock import Mock, patch
+
+os.environ.pop('LAVA_DB_URL', None)
+os.environ['LAVA_DB'] = ':memory:'
+
+from testkit import run_cases
+import accounts
+import boss_switch
+import combat
+import effects
+import event_access
+import holdings
+import mobs
+import names
+from protocol import decode
+import progression
+import rooms
+import server
+import storage
+
+
+class Writer:
+    def __init__(self):
+        self.frames = []
+        self.closed = False
+
+    def write(self, data):
+        self.frames.append(decode(data[:-1]))
+
+    def close(self):
+        self.closed = True
+
+
+class BossSwitch(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.enterContext(patch.object(logging.getLogger('lava'), 'disabled', True))
+        self.store = accounts.Store.temporary()
+        self.addCleanup(self.store.close)
+        self.enterContext(patch.object(server, 'STORE', self.store))
+        self.online = rooms.Directory()
+        self.sessions = set()
+        self.enterContext(patch.object(server, 'ONLINE', self.online))
+        self.enterContext(patch.object(server, 'SESSIONS', self.sessions))
+        self.enterContext(patch.dict(boss_switch.PENDING, clear=True))
+        self.epoch = 1700000000.
+        self.enterContext(patch.object(boss_switch.time, 'time', side_effect=lambda: self.epoch))
+        self.owner, _ = self.store.register('boss-owner', 'local-test')
+        self.other_owner, _ = self.store.register('boss-peer', 'local-test')
+        self.first, _ = self.store.create_character(self.owner, 'BossFirst', 0, '1')
+        self.alt, _ = self.store.create_character(self.owner, 'BossAlt', 0, '1')
+        self.peer, _ = self.store.create_character(self.other_owner, 'BossPeer', 0, '1')
+        for cid in (self.first, self.alt, self.peer):
+            self.store.save_character_state(cid, kit=1)
+        self.created = []
+        self.s = self.session(self.owner, self.first)
+
+    async def asyncTearDown(self):
+        for session in self.created:
+            manager = getattr(session, 'effects', None)
+            if manager is not None:
+                manager.close()
+            session.combat.cancel_timers()
+
+    def session(self, owner, char_id=None):
+        session = server.Session(Writer(), 'local-test')
+        session.account = dict(id=owner)
+        session.characters = [dict(row) for row in self.store.characters(owner)]
+        if char_id is not None:
+            session.char_id = char_id
+            session.active = dict(self.store.character(char_id))
+            session.char = progression.Character.load(self.store, char_id)
+            session.combat.amax_sent = session.character().ap_ceiling
+            session.combat.ap = 20
+            session.effects = effects.Effects(session)
+        # Refusal ordering is tested without starting presence/room teardown.
+        def closed(*args, **kwargs):
+            session.closed = True
+            session.writer.close()
+        session.close = Mock(side_effect=closed)
+        self.created.append(session)
+        return session
+
+    def room(self, session=None, loc_id=34, key=None):
+        session = session or self.s
+        room = NS(loc=NS(id=loc_id), key=loc_id if key is None else key)
+        room.combat = NS(room=room)
+        session.loc, session.room = room.loc, room
+        return room
+
+    def target(self, type_id=2103):
+        return mobs.Mob(500, type_id, 0)
+
+    def hit(self, session=None, target=None, hp=1, sp=0):
+        session = session or self.s
+        self.room(session)
+        target = target or self.target()
+        combat.RoomCombat.apply_damage(session.combat.rc, session.combat, target, hp, sp)
+        return target
+
+    def shown(self, session=None):
+        session = session or self.s
+        return [p['effects'] for name, p in session.writer.frames if name == 'e_list'][-1]
+
+    def lock(self, owner=None):
+        return self.store.boss_switch_lock(self.owner if owner is None else owner)
+
+    async def test_real_configured_camp_warehouse_and_base_bosses_only(self):
+        camp = event_access.configured(34)
+        warehouse = next(site for site in holdings.sites().values() if site.kind == 'warehouse')
+        base = next(site for site in holdings.sites().values() if site.kind == 'base')
+        for loc, kind in ((camp.anchor, next(iter(camp.bosses))),
+                          (warehouse.loc, warehouse.boss), (base.loc, base.boss)):
+            with self.subTest(loc=loc):
+                room = self.room(loc_id=loc)
+                self.assertTrue(boss_switch.event_boss(room, self.target(kind)))
+                boss_switch.damaged(self.s.combat, self.target(kind), 1)
+                self.assertEqual(self.lock()['deadline'], self.epoch + 180)
+                self.epoch += 10
+        for room, target in ((self.room(loc_id=34), self.target(1)),
+                             (self.room(loc_id=1), self.target(2103)),
+                             (self.room(loc_id=34, key='private-camp'), self.target()),
+                             (self.room(loc_id=warehouse.loc), self.target(1040)),
+                             (self.room(loc_id=base.loc), self.target(918))):
+            with self.subTest(room=room.loc.id, target=target.type_id):
+                before = self.lock()
+                self.assertFalse(boss_switch.event_boss(room, target))
+                boss_switch.damaged(self.s.combat, target, 10)
+                self.assertEqual(self.lock(), before)
+
+    async def test_hp_sp_and_combined_damage_extend_from_last_actual_loss(self):
+        for elapsed, hp, sp in ((0, 7, 0), (40, 0, 9), (100, 4, 6)):
+            self.epoch = 1700000000. + elapsed
+            self.hit(hp=hp, sp=sp)
+            self.assertEqual(self.lock(), dict(char_id=self.first, deadline=self.epoch + 180))
+            self.assertEqual(self.s.boss_switch_until, self.epoch + 180)
+        self.assertTrue(boss_switch.blocked(self.store, self.owner, self.alt, at=self.epoch+179.999))
+        self.assertIsNone(boss_switch.blocked(self.store, self.owner, self.alt, at=self.epoch+180))
+
+    async def test_zero_negative_depleted_target_and_training_clone_do_not_extend(self):
+        self.hit()
+        before = self.lock()
+        self.epoch += 50
+        self.hit(hp=0)
+        self.hit(hp=-1)
+        target = self.target()
+        target.hp = target.sp = 0
+        self.hit(target=target)
+        self.s.training_ground = object()
+        self.hit(hp=100)
+        self.s.training_ground = None
+        self.assertEqual(self.lock(), before)
+
+    async def test_xp_accounting_alone_does_not_create_or_refresh_a_lock(self):
+        self.room()
+        target = self.target()
+        self.s.combat.award_xp(progression.SHOOTING, None, 10, target)
+        self.assertIsNone(self.lock())
+        self.hit()
+        before = self.lock()
+        self.epoch += 30
+        self.s.combat.award_xp(progression.SHOOTING, None, 10, target)
+        self.assertEqual(self.lock(), before)
+
+    async def test_only_actual_pool_loss_is_reported_and_lethal_return_survives_db_failure(self):
+        self.room()
+        target = self.target()
+        target.hp, target.sp = 5, 2
+        with patch.object(boss_switch, 'damaged', wraps=boss_switch.damaged) as damaged, \
+                patch.object(self.store, 'extend_boss_switch_lock', side_effect=storage.CommitError('down')):
+            killed = combat.RoomCombat.apply_damage(self.s.combat.rc, self.s.combat, target, 999, 999)
+        self.assertTrue(killed)
+        self.assertEqual((target.hp,target.sp), (0,0))
+        damaged.assert_called_once_with(self.s.combat, target, 7)
+        self.assertEqual(boss_switch.PENDING[self.owner]['deadline'], self.epoch+180)
+
+    async def test_landed_damage_and_lethal_return_survive_status_notification_failure(self):
+        self.room()
+        target = self.target()
+        target.hp = 5
+        with patch.object(self.s, 'boss_switch_updated', side_effect=OSError('writer failed')):
+            killed = combat.RoomCombat.apply_damage(self.s.combat.rc, self.s.combat, target, 5, 0)
+        self.assertTrue(killed)
+        self.assertEqual(target.hp, 0)
+        self.assertEqual(self.lock(), dict(char_id=self.first, deadline=self.epoch+180))
+
+    def damage_room(self, target):
+        room = self.room()
+        room.loc.width, room.loc.height, room.loc.title = 20, 20, 'Damage fixture'
+        room.loc.war, room.loc.obstacles = True, set()
+        room.ws = False
+        room.broadcast = Mock()
+        rc = combat.RoomCombat.__new__(combat.RoomCombat)
+        rc.room, rc.store, rc.mobs = room, self.store, {target.eid:target}
+        room.combat = rc
+        self.s.pos, target.cell = 0, 1
+        rc.hit_landed = Mock()
+        rc.push_vitals = Mock()
+        rc.after_hostile = Mock()
+        rc.kill = Mock()
+        return rc
+
+    async def test_native_ranged_burst_locks_before_vital_notification_failure(self):
+        target = self.target()
+        target.hp, target.sp = 10, 10
+        rc = self.damage_room(target)
+        rc.resolve = Mock(return_value=([(None, [(target,2,3,False)])], {target:[2,3,1,10]}))
+        rc.push_vitals.side_effect = OSError('notification failed')
+        result = rc.burst(self.s.combat, target, target.cell, NS(num_shots=1), 1)
+        self.assertEqual(result, (2,3,1,False))
+        self.assertEqual((target.hp,target.sp), (8,7))
+        self.assertEqual(self.lock(), dict(char_id=self.first, deadline=self.epoch+180))
+
+    async def test_native_melee_locks_before_xp_failure_and_still_finalizes_lethal_hit(self):
+        target = self.target()
+        target.hp = 5
+        rc = self.damage_room(target)
+        rc.melee_critical = Mock(return_value=False)
+        rc.melee_damage = Mock(return_value=(5,0))
+        self.s.combat.c_ap = Mock()
+        with patch.object(combat.Fighter, 'reject_event_action', return_value=False), \
+                patch.object(combat.Fighter, 'commit_animation', return_value=0), \
+                patch.object(combat, 'roll', return_value=True), \
+                patch.object(holdings, 'contribution_member', return_value=holdings.CONTRIBUTION_UNSET), \
+                patch.object(self.s.combat, 'award_xp', side_effect=RuntimeError('XP failed')):
+            with self.assertRaisesRegex(RuntimeError, 'XP failed'):
+                self.s.combat.strike_now(target, target.cell, (5,5), None, 5)
+        self.assertEqual(target.hp, 0)
+        self.assertEqual(self.lock(), dict(char_id=self.first, deadline=self.epoch+180))
+        rc.kill.assert_called_once()
+        self.assertIs(rc.kill.call_args.args[0], target)
+        self.assertIsNone(self.s.combat.held_stats)
+
+    async def test_each_damaging_account_gets_its_own_deadline(self):
+        self.hit()
+        peer = self.session(self.other_owner, self.peer)
+        self.epoch += 17
+        self.hit(peer, sp=5, hp=0)
+        self.assertEqual(self.lock()['deadline'], 1700000180.)
+        self.assertEqual(self.lock(self.other_owner), dict(char_id=self.peer, deadline=1700000197.))
+        self.assertFalse(peer.closed)
+
+    async def test_character_lookup_fallback_uses_its_persisted_account(self):
+        self.s.account = None
+        self.hit()
+        self.assertEqual(self.lock()['char_id'], self.first)
+        self.assertIsNone(self.lock(self.other_owner))
+
+    async def test_alternate_selection_is_refused_before_owner_eviction_or_loading(self):
+        self.hit()
+        newcomer = self.session(self.owner)
+        self.online.by_char[self.first] = self.s
+        self.s.evict_replaced = Mock()
+        newcomer.evict_other_account_sessions = Mock()
+        newcomer.load_character = Mock()
+        newcomer.enter_location = Mock()
+        slot = next(row['slot'] for row in newcomer.characters if row['id'] == self.alt)
+        newcomer.cmd_selPers(dict(num=slot))
+        self.assertTrue(newcomer.closed)
+        newcomer.evict_other_account_sessions.assert_not_called()
+        newcomer.load_character.assert_not_called()
+        newcomer.enter_location.assert_not_called()
+        self.s.evict_replaced.assert_not_called()
+        self.assertFalse(self.s.closed)
+        frames = dict(newcomer.writer.frames)
+        self.assertEqual(frames['sessionBlocked']['reason'], 'boss_switch_lock')
+        self.assertIn('3:00', frames['kickban']['reason'])
+
+    async def test_same_character_selection_retains_the_normal_login_path(self):
+        self.hit()
+        newcomer = self.session(self.owner)
+        newcomer.evict_other_account_sessions = Mock()
+        newcomer.load_character = Mock()
+        newcomer.restore = Mock(return_value=None)
+        newcomer.enter_location = Mock()
+        slot = next(row['slot'] for row in newcomer.characters if row['id'] == self.first)
+        with patch.object(server.DEVICE_GUARD, 'conflict', return_value=None):
+            newcomer.cmd_selPers(dict(num=slot))
+        self.assertFalse(newcomer.closed)
+        self.assertEqual(newcomer.char_id, self.first)
+        newcomer.load_character.assert_called_once_with(self.first)
+        newcomer.evict_other_account_sessions.assert_called_once_with(keep_char_id=self.first)
+        newcomer.enter_location.assert_called_once()
+
+    async def test_new_character_creation_cannot_bypass_an_active_account_lock(self):
+        self.hit()
+        newcomer = self.session(self.owner)
+        before = [dict(row) for row in self.store.characters(self.owner)]
+        with patch.object(self.store, 'create_character', wraps=self.store.create_character) as create:
+            newcomer.cmd_newPers(dict(name='BypassAttempt', res='1', sex=0))
+        create.assert_not_called()
+        self.assertEqual([dict(row) for row in self.store.characters(self.owner)], before)
+        self.assertTrue(newcomer.closed)
+        self.assertIn(('cmdAck', dict(res=4)), newcomer.writer.frames)
+
+    async def test_preloaded_alternate_cannot_enter_and_same_holder_can(self):
+        self.hit()
+        alt = self.session(self.owner, self.alt)
+        alt.evict_other_account_sessions = Mock()
+        alt.enter_location = Mock()
+        alt.cmd_actPlayer({})
+        alt.evict_other_account_sessions.assert_not_called()
+        alt.enter_location.assert_not_called()
+        self.assertTrue(alt.closed)
+        self.s.evict_other_account_sessions = Mock()
+        self.s.enter_location = Mock()
+        with patch.object(server.DEVICE_GUARD, 'conflict', return_value=None):
+            self.s.cmd_actPlayer({})
+        self.s.enter_location.assert_called_once()
+        self.assertFalse(self.s.closed)
+
+    async def test_hit_ejects_already_loaded_alternate_without_evicting_holder_or_peer(self):
+        alt = self.session(self.owner, self.alt)
+        peer = self.session(self.other_owner, self.peer)
+        self.sessions.update((self.s, alt, peer))
+        self.hit()
+        self.assertTrue(alt.closed)
+        self.assertFalse(self.s.closed)
+        self.assertFalse(peer.closed)
+        self.assertEqual(self.s.boss_switch_until, self.epoch+180)
+
+    async def test_store_preserves_live_holder_and_never_shortens_deadline(self):
+        self.store.extend_boss_switch_lock(self.owner, self.first, self.epoch+180, self.epoch)
+        self.store.extend_boss_switch_lock(self.owner, self.alt, self.epoch+100, self.epoch+10)
+        self.assertEqual(self.lock(), dict(char_id=self.first, deadline=self.epoch+180))
+        self.store.extend_boss_switch_lock(self.owner, self.alt, self.epoch+200, self.epoch+20)
+        self.assertEqual(self.lock(), dict(char_id=self.first, deadline=self.epoch+200))
+        self.assertIsNone(boss_switch.blocked(self.store, self.owner, self.first))
+        self.assertIsNotNone(boss_switch.blocked(self.store, self.owner, self.alt))
+        self.store.extend_boss_switch_lock(self.owner, self.alt, self.epoch+380, self.epoch+200)
+        self.assertEqual(self.lock(), dict(char_id=self.alt, deadline=self.epoch+380))
+
+    async def test_file_backed_sqlite_reopen_preserves_absolute_deadline(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder)/'boss-switch.db')
+            store = accounts.Store(path)
+            try:
+                aid, _ = store.register('persist-boss', 'local-test')
+                cid, _ = store.create_character(aid, 'PersistBoss', 0, '1')
+                other, _ = store.create_character(aid, 'PersistAlt', 0, '1')
+                store.extend_boss_switch_lock(aid, cid, self.epoch+180, self.epoch)
+            finally:
+                store.close()
+            reopened = accounts.Store(path)
+            try:
+                self.assertEqual(reopened.boss_switch_lock(aid), dict(char_id=cid, deadline=self.epoch+180))
+                self.assertIsNotNone(boss_switch.blocked(reopened, aid, other, at=self.epoch+179.999))
+                self.assertIsNone(boss_switch.blocked(reopened, aid, other, at=self.epoch+180))
+            finally:
+                reopened.close()
+
+    async def test_failed_write_stays_closed_and_retry_keeps_original_deadline(self):
+        with patch.object(self.store, 'extend_boss_switch_lock', side_effect=storage.CommitError('uncertain')):
+            self.hit()
+            self.assertEqual(boss_switch.PENDING[self.owner], dict(char_id=self.first, deadline=self.epoch+180))
+            self.epoch += 60
+            self.assertIsNotNone(boss_switch.blocked(self.store, self.owner, self.alt))
+            self.assertIsNone(boss_switch.blocked(self.store, self.owner, self.first))
+        lock = boss_switch.state(self.store, self.owner)
+        self.assertEqual(lock, dict(char_id=self.first, deadline=1700000180.))
+        self.assertNotIn(self.owner, boss_switch.PENDING)
+        self.assertEqual(self.lock(), lock)
+
+    async def test_new_damage_while_backend_is_down_extends_pending_to_that_hit(self):
+        with patch.object(self.store, 'extend_boss_switch_lock', side_effect=storage.CommitError('down')):
+            self.hit()
+            self.epoch += 50
+            self.hit(sp=1, hp=0)
+            self.assertEqual(boss_switch.PENDING[self.owner]['deadline'], self.epoch+180)
+        self.assertEqual(boss_switch.state(self.store, self.owner)['deadline'], 1700000230.)
+
+    async def test_uncertain_commit_that_reached_sqlite_is_idempotent_on_retry(self):
+        write = self.store.extend_boss_switch_lock
+        def uncertain(*args):
+            write(*args)
+            raise storage.CommitError('acknowledgement lost')
+        with patch.object(self.store, 'extend_boss_switch_lock', side_effect=uncertain):
+            self.hit()
+        before = self.lock()
+        self.epoch += 20
+        self.assertEqual(boss_switch.state(self.store, self.owner), before)
+        self.assertNotIn(self.owner, boss_switch.PENDING)
+
+    async def test_pending_failure_cannot_replace_the_existing_live_holder(self):
+        self.store.extend_boss_switch_lock(self.owner, self.first, self.epoch+180, self.epoch)
+        alternate = self.session(self.owner, self.alt)
+        self.epoch += 10
+        with patch.object(self.store, 'extend_boss_switch_lock', side_effect=storage.CommitError('down')):
+            self.hit(alternate)
+            self.assertIsNotNone(boss_switch.blocked(self.store, self.owner, self.alt))
+            self.assertIsNone(boss_switch.blocked(self.store, self.owner, self.first))
+            self.assertEqual(boss_switch.PENDING[self.owner]['char_id'], self.first)
+
+    async def test_total_backend_outage_refuses_every_character_and_creation_until_exact_retry(self):
+        with patch.object(self.store, 'extend_boss_switch_lock', side_effect=storage.CommitError('down')), \
+                patch.object(self.store, 'boss_switch_lock', side_effect=RuntimeError('unreadable')):
+            self.hit()
+            pending = boss_switch.PENDING[self.owner]
+            self.assertIsNone(pending['char_id'])
+            self.assertEqual(pending['retry_char_id'], self.first)
+            self.epoch += 60
+            for candidate in (self.first, self.alt, None):
+                with self.subTest(candidate=candidate):
+                    self.assertIsNotNone(boss_switch.blocked(self.store, self.owner, candidate))
+            newcomer = self.session(self.owner)
+            with patch.object(self.store, 'create_character', side_effect=AssertionError('creation bypass')) as create:
+                newcomer.cmd_newPers(dict(name='OutageBypass', res='1', sex=0))
+            create.assert_not_called()
+            self.assertTrue(newcomer.closed)
+        lock = boss_switch.state(self.store, self.owner)
+        self.assertEqual(lock, dict(char_id=self.first, deadline=1700000180.))
+        self.assertNotIn(self.owner, boss_switch.PENDING)
+        self.assertIsNone(boss_switch.blocked(self.store, self.owner, self.first))
+
+    async def test_broken_status_writer_or_alternate_writer_does_not_abort_account_fanout(self):
+        other_window = self.session(self.owner, self.first)
+        alternate = self.session(self.owner, self.alt)
+        peer = self.session(self.other_owner, self.peer)
+        self.sessions.update((self.s, other_window, alternate, peer))
+        with patch.object(self.s.effects, 'send_list', side_effect=OSError('holder writer failed')), \
+                patch.object(alternate, 'send', side_effect=OSError('alternate writer failed')):
+            self.hit()
+        self.assertEqual(other_window.boss_switch_until, self.epoch+180)
+        self.assertIn(effects.BOSS_SWITCH_EFFECT, self.shown(other_window))
+        self.assertTrue(alternate.closed)
+        alternate.close.assert_called_once()
+        self.assertFalse(other_window.closed)
+        self.assertFalse(peer.closed)
+        self.assertEqual(peer.boss_switch_until, 0)
+
+    async def test_backend_read_failure_never_reaches_eviction_or_character_load(self):
+        newcomer = self.session(self.owner)
+        newcomer.evict_other_account_sessions = Mock()
+        newcomer.load_character = Mock()
+        with patch.object(self.store, 'boss_switch_lock', side_effect=RuntimeError('backend unavailable')):
+            with self.assertRaises(RuntimeError):
+                newcomer.cmd_selPers(dict(num=0))
+        newcomer.evict_other_account_sessions.assert_not_called()
+        newcomer.load_character.assert_not_called()
+
+    async def test_status_is_neutral_coexists_with_buff_and_camel_and_survives_death(self):
+        manager = self.s.effects
+        definition = effects.definitions()[3115]
+        manager.active[definition['family']] = effects.Active(3115, self.epoch, self.epoch+600)
+        manager.refresh(notify=False)
+        baseline = (self.s.character().hp_max, self.s.character().sp_max,
+                    self.s.character().ap_ceiling, copy.deepcopy(manager.bonus), self.s.combat.ap)
+        camel_until = asyncio.get_running_loop().time()+5
+        self.s.combat.immobile_until = camel_until
+        self.hit()
+        self.assertEqual(self.shown(), [effects.FIRST+3115, effects.CAMEL_SPIT_EFFECT, effects.BOSS_SWITCH_EFFECT])
+        self.s.combat.e_get_si(dict(type=effects.BOSS_SWITCH_EFFECT))
+        static = [p for n,p in self.s.writer.frames if n == 'e_si'][-1]
+        self.assertEqual((static['work_time'], static['immob'], static['stun'], static['res_icon']), (180000,0,0,1))
+        self.assertTrue(names.known(static['name']))
+        self.assertTrue(all(static[k] == 0 for k in ('max_hp','max_sp','max_od','critical_probability','critical_evade','armor')))
+        self.assertTrue(all(static[k] == 1 for k in ('mob_exp','pl_exp','mob_drop','pl_drop')))
+        self.assertEqual([(static[k+'_mask'], static[k]) for k in ('attribs','skills','specs')], [(0,[])]*3)
+        self.epoch += 61.25
+        self.s.combat.e_get_di(dict(type=effects.BOSS_SWITCH_EFFECT, mobi_id=0))
+        dynamic = [p for n,p in self.s.writer.frames if n == 'e_di'][-1]
+        self.assertEqual((dynamic['time'],dynamic['immob'],dynamic['stun']), (61250,0,0))
+        self.assertEqual(self.s.combat.immobile_until, camel_until)
+        self.s.combat.dead = True
+        manager.send_list()
+        self.assertEqual(self.shown(), [effects.FIRST+3115, effects.BOSS_SWITCH_EFFECT])
+        self.assertEqual((self.s.character().hp_max,self.s.character().sp_max,
+                          self.s.character().ap_ceiling,manager.bonus,self.s.combat.ap), baseline)
+        self.assertEqual(self.store.effects_for(self.first), [])
+
+    async def test_pause_resume_reconnect_and_exact_expiry_do_not_restart_status(self):
+        self.hit()
+        manager = self.s.effects
+        timer = manager.status_timer
+        manager.pause()
+        self.assertTrue(timer.cancelled())
+        self.epoch += 70
+        manager.resume()
+        manager.send_list()
+        manager.dynamic(effects.BOSS_SWITCH_EFFECT)
+        dynamic = [p for n,p in self.s.writer.frames if n == 'e_di'][-1]
+        self.assertEqual(dynamic['time'], 70000)
+        fresh = self.session(self.owner, self.first)
+        fresh.load_character(self.first)
+        fresh.effects.send_list()
+        self.assertEqual(fresh.boss_switch_until, 1700000180.)
+        self.assertIn(effects.BOSS_SWITCH_EFFECT, self.shown(fresh))
+        self.epoch = 1700000180.
+        expiry = fresh.effects.status_timer
+        expiry._callback(*expiry._args)
+        self.assertNotIn(effects.BOSS_SWITCH_EFFECT, self.shown(fresh))
+        self.assertIsNone(fresh.effects.status_timer)
+        fresh.effects.dynamic(effects.BOSS_SWITCH_EFFECT)
+        dynamic = [p for n,p in fresh.writer.frames if n == 'e_di'][-1]
+        self.assertEqual((dynamic['time'],dynamic['immob'],dynamic['stun']), (180000,0,0))
+
+
+if __name__ == '__main__':
+    run_cases(BossSwitch)
