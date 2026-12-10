@@ -136,6 +136,9 @@ ALL.update(QUEST_STRINGS)
 ALL.update(TRANSPORT_STRINGS)
 ALL.update(SET_STRINGS)
 ALL.update(effects.strings())
+import residence_gear
+for _personal, _public in residence_gear.PERSONAL_REWARDS.items():
+    ALL[items.STRING_ID_OFFSET + _personal] = ALL[items.STRING_ID_OFFSET + _public]
 import personal_loot
 for _personal, _public in personal_loot.POUCHES.items():
     ALL[items.STRING_ID_OFFSET + _personal] = ALL[items.STRING_ID_OFFSET + _public]
@@ -197,13 +200,15 @@ for _t in SAFES - set(ORIG_PERSON_NAMES):
 # A/G double-blueprint pairs are restricted; shared recipes keep both lines.
 _blueprint_lines = {}
 for _recipe in craft.rows().values():
-    if _recipe.get("family") == "upgrade" and _recipe.get("line") in ("A", "G"):
+    if _recipe.get("family") == "upgrade" and _recipe.get("line") in ("A", "P", "G"):
         _blueprint_lines.setdefault(_recipe["blueprint"], set()).add(_recipe["line"])
     elif _recipe.get("family") == "knife":
         _blueprint_lines.setdefault(_recipe["blueprint"], set()).add("G")
 for _type in items.catalogue():
     _line = craft.blueprint_line(_type)
     _lines = {_line} if _line else _blueprint_lines.get(_type)
+    if _lines and 'P' in _blueprint_lines.get(_type, ()):
+        _lines = _lines | {'P'}
     if not _lines:
         continue
     _sid = items.STRING_ID_OFFSET + _type
@@ -211,8 +216,9 @@ for _type in items.catalogue():
         _label, _sep, _suffix = ALL[_sid].partition("$")
         ALL[_sid] = _label + " (" + _line + ")" + _sep + _suffix
     _did = items.DESC_ID_OFFSET + _type
-    _note = ("Только для (A) и (G) оружия." if _lines == {"A", "G"}
-             else "Только для (" + next(iter(_lines)) + ") оружия.")
+    _labels = ['(' + _v + ')' for _v in ('A', 'P', 'G') if _v in _lines]
+    _note = 'Только для ' + (' и '.join(_labels) if len(_labels) < 3
+                            else ', '.join(_labels[:-1]) + ' и ' + _labels[-1]) + ' оружия.'
     ALL[_did] = (ALL[_did] + "<br>" if ALL.get(_did) else "") + _note
 
 # Keep original/wiki ammunition prose. Missing descriptions use the original
@@ -251,7 +257,7 @@ for _type, _title in caravan_cargo.TITLES.items():
 ALL[items.STRING_ID_OFFSET + 2186] = 'Вексель ЦСЦ'
 ALL[items.DESC_ID_OFFSET + 2186] = (
     'Бармен Чакки в баре «Пьяный Ослик» в Донголе выплатит 10 G '
-    'при действующей прописке или ВНЖ с 12-го уровня. Один раз на персонажа.')
+    'при действующей прописке или ВНЖ с 12-го уровня. Один раз на аккаунт.')
 
 # These four original gifts are hand items (COLD_ARM), not the MOD A0 belts.
 for _type_id, (_attribute, _amount) in items.HAND_VALENTINES.items():

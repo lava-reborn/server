@@ -98,7 +98,7 @@ class BlueprintCompatibility(unittest.TestCase):
 
     def test_magazine_capacities_match_current_release(self):
         expected = {26070: 10, 26071: 7, 26083: 10, 26084: 7,
-                    26185: 100, 26186: 100, 26187: 100, 25992: 16, 26005: 24,
+                    26185: 100, 26186: 100, 26187: 128, 25992: 16, 26005: 24,
                     26018: 14, 26031: 12, 26044: 12, 26057: 8, 25417: 64}
         for t, capacity in expected.items():
             self.assertEqual(items.params_of(t)['clip_size'], capacity, t)
@@ -127,7 +127,7 @@ class BlueprintCompatibility(unittest.TestCase):
             self.assertTrue(names.text(items.STRING_ID_OFFSET + t).endswith('(' + line + ')$BP'))
             desc = names.text(items.DESC_ID_OFFSET + t)
             self.assertIn('Урон +10%', desc)
-            self.assertIn('Только для (' + line + ') оружия.', desc)
+            self.assertIn('Только для ' + ('(A) и (P)' if line == 'A' else '(G)') + ' оружия.', desc)
 
     def test_all_advertised_blueprint_descriptions_are_preloaded(self):
         blueprints = {r['blueprint'] for r in craft.rows().values()
@@ -149,7 +149,7 @@ class BlueprintCompatibility(unittest.TestCase):
             q = next(quests.get(t) for t, r in craft.rows().items()
                      if r.get('gun') == gun and r.get('effect') == 'damage')
             self.assertTrue(q.is_complete(q.bag_progress({gun: 1, 822: 1})))
-        self.assertIn('Только для (A) и (G) оружия.',
+        self.assertIn('Только для (A), (P) и (G) оружия.',
                       names.text(items.DESC_ID_OFFSET + 822))
         self.assertEqual(items.params_of(822)['desc'], items.DESC_ID_OFFSET + 822)
 
@@ -164,6 +164,42 @@ class BlueprintCompatibility(unittest.TestCase):
             self.assertEqual(craft.blueprint_variants(t), (t,))
             checked += 1
         self.assertEqual(checked, 17)
+
+    def test_complete_paired_blueprint_matrix_matches_recipes_and_descriptions(self):
+        import residence_gear as gear
+        by_name = {name: t for t, (_, name) in items.catalogue().items()}
+        pairs = [(t, by_name[name.replace('_afro_', '_gold_')])
+                 for t, (_, name) in items.catalogue().items()
+                 if craft.blueprint_line(t) == 'A']
+        self.assertEqual(len(pairs), 17)
+        afro = gear.market_afro_counterparts()
+        p_by_source = {source: p for p, g in gear.COUNTERPARTS.items()
+                       if items.root_of(p) == items.FIRE_ARM for source in (afro[g], g)}
+        rows = list(craft.rows().items())
+        checked = 0
+        for a, g in pairs:
+            self.assertNotIn('(P)', names.text(items.DESC_ID_OFFSET + g))
+            for qid, r in rows:
+                if r.get('family') != 'upgrade' or r['blueprint'] not in (a, g):
+                    continue
+                q = quests.get(qid)
+                self.assertTrue(q.is_complete(q.bag_progress({r['gun']: 1, r['blueprint']: 1})))
+                wrong = g if r['blueprint'] == a else a
+                self.assertFalse(q.is_complete(q.bag_progress({r['gun']: 1, wrong: 1})))
+                if r['line'] != 'A' or r['gun'] not in p_by_source:
+                    continue
+                p = p_by_source[r['gun']]
+                variants = [(t, c) for t, c in craft.rows().items()
+                            if c.get('gun') == p and c.get('effect') == r['effect']]
+                self.assertEqual({c['blueprint'] for _, c in variants}, {a})
+                for t, c in variants:
+                    pq = quests.get(t)
+                    self.assertTrue(pq.is_complete(pq.bag_progress({p: 1, a: 1})))
+                    self.assertFalse(pq.is_complete(pq.bag_progress({p: 1, g: 1})))
+                    self.assertEqual((pq.give, pq.take), (q.give, q.take))
+                self.assertIn('Только для (A) и (P) оружия.', names.text(items.DESC_ID_OFFSET + a))
+                checked += 1
+        self.assertGreater(checked, 20)
 
     def test_non_upgrade_quests_do_not_accept_aliases(self):
         q = quests.Quest(dict(type=987654321, kind='bring_l_obj', name='Exact input',

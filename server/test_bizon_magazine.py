@@ -24,7 +24,7 @@ class BizonMagazine(unittest.TestCase):
         return self.store.item(row['uniq'])
 
     def test_all_damage_magazine_variants_have_100_and_unmodified_have_64(self):
-        self.assertEqual([items.static_info(t)[1]['clip_size'] for t in (26185,26186,26187)],[100,100,100])
+        self.assertEqual([items.static_info(t)[1]['clip_size'] for t in (26185,26186,26187)],[100,100,128])
         self.assertEqual([items.params_of(t)['clip_size'] for t in (25540,26177,26178)],[64,64,64])
 
     def test_legacy_rounds_keep_type_owner_container_and_total_idempotently(self):

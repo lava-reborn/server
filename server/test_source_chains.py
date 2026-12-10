@@ -154,7 +154,7 @@ class SourceChains(unittest.IsolatedAsyncioTestCase):
         # uses the original source scenes, not an invented extra carrier.
         self.source(48113626 if boundary_world.manifest() else 136,{800},{2187})
         self.enter_bar();self.finish(debt,807)
-        self.assertEqual(self.s.inv.bag_pieces().get(25423),1)
+        self.assertEqual(self.s.inv.bag_pieces().get(60055),1)
         start=self.take(18442,808)
         self.visit(36);self.finish(start,49)
         parcel=self.take(18443,49)
@@ -201,8 +201,8 @@ class SourceChains(unittest.IsolatedAsyncioTestCase):
                 # day boundaries are controlled, never completion history.
                 with patch.object(self.s,'day_start',return_value=self.s.day_start()+86400*attempt):
                     again=self.take(888,1757)
-                self.source(615,{930,931},set(range(4189,4193)))
-                self.visit(127);self.finish_choice(again,1757,index)
+                    self.source(615,{930,931},set(range(4189,4193)))
+                    self.visit(127);self.finish_choice(again,1757,index)
             self.visit(oasis)
             rock=1753+index;archive_step=889+index
             qid=self.take(archive_step,rock);self.finish(qid,rock)

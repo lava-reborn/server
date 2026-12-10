@@ -1,4 +1,4 @@
-"""Thirty-day character statuses; quest fees are committed by quest_write."""
+"""Timed character statuses; quest fees are committed by quest_write."""
 import time
 import math
 from datetime import datetime, timezone, timedelta
@@ -9,7 +9,8 @@ class StaleState(ValueError):
 
 REGISTRATION = 1
 PERMIT = 2
-QUESTS = {2129: REGISTRATION, 2130: PERMIT}
+WEEKLY_REGISTRATION = 18487
+QUESTS = {2129: REGISTRATION, 2130: PERMIT, WEEKLY_REGISTRATION: REGISTRATION}
 DAYS = 30
 SECONDS = DAYS * 86400
 WEIGHT = {0: 0, REGISTRATION: 25000, PERMIT: 50000}
@@ -75,7 +76,8 @@ def grant(store, character, quest_type, now=None):
     level = QUESTS[quest_type]
     if not allowed(character, level):
         raise ValueError("residence already active")
-    until = int(time.time() if now is None else now) + SECONDS
+    duration = 7 * 86400 if quest_type == WEEKLY_REGISTRATION else SECONDS
+    until = int(time.time() if now is None else now) + duration
     changed = store.db.execute(
         "UPDATE characters SET premium=?, premium_until=? WHERE id=? AND premium=?"
         " AND COALESCE(premium_until,0)=? AND gold=? AND afro=?",

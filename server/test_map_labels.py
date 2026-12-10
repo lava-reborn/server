@@ -98,9 +98,7 @@ for x, y, was, new in edits:
               rows_at(raw, x, y, was), [])
         continue
     if was is None:
-        # An added row (a place of ours put on the map) names a cell that
-        # has no row of its text yet.
-        check("(%d, %d) adds %r: the cell has no row of that text" % (x, y, new),
+        check("(%d, %d) adds %r: genuinely new" % (x, y, new),
               rows_at(raw, x, y, new), [])
         continue
     check("(%d, %d) %r: exactly one row" % (x, y, was), len(rows_at(raw, x, y, was)), 1)

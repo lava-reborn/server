@@ -7,8 +7,10 @@ from unittest.mock import patch
 
 import bosses
 import holdings
+import items
 import map_labels
 import mobs
+import names
 import quests
 from testkit import run_cases
 
@@ -91,6 +93,15 @@ class ReleaseConsistency(unittest.TestCase):
             self.assertIn(phrase, text)
             self.assertIn('больше урона', text)
             self.assertEqual(times(text), (1200, 1260, 1140, 1155))
+
+    def test_voucher_description_matches_account_limit(self):
+        text = names.ALL[items.DESC_ID_OFFSET + quests.BAR_VOUCHER]
+        self.assertIn('Один раз на аккаунт.', text)
+        self.assertNotIn('Один раз на персонажа.', text)
+        self.assertEqual(quests.QUESTS[quests.BAR_VOUCHER_ISSUE].account_once_group,
+                         (quests.BAR_VOUCHER_ISSUE, quests.BAR_VOUCHER_PAYOUT))
+        self.assertEqual(quests.QUESTS[quests.BAR_VOUCHER_PAYOUT].account_once_group,
+                         (quests.BAR_VOUCHER_PAYOUT,))
 
     def test_leader_hint_and_first_repeat_exchange_match_actual_ingots(self):
         first = quests.QUESTS[10]

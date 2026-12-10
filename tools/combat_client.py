@@ -588,14 +588,19 @@ def __bfApplyFire(event):
     if not event.__bfOrigin:
         return this.__bfApplyFireOrig(event)
     point = None
-    while len(event.hits) > 0:
-        hit = event.hits.shift()
+    # Consume the shared array once, retaining impact order without shifting
+    # every remaining element for each wall/target of a penetrating shot.
+    hits = event.hits.splice(0, len(event.hits))
+    i = 0
+    while i < len(hits):
+        hit = hits[i]
         if hit.type == "point":
             point = this.hitPoint(hit)
         elif hit.type == "wall":
             point = this.hitWall(hit)
         elif hit.type == "target":
             point = this.hitTarget(hit)
+        i = i + 1
     if event.shot and point:
         this.traceShot(event.gunnerID, point, event.__bfOrigin)
 

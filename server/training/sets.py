@@ -19,9 +19,11 @@ def records():
         if base['variant'] != 'A':
             continue
         for line in ('A', 'P', 'G'):
+            # The range's frozen P membership/ids predate public P sets;
+            # keep deriving them below rather than adding new shop copies.
             corresponding = next((record for record in sets.SETS.values()
                                   if record['family'] == base['family'] and record['level'] == base['level']
-                                  and record['variant'] == line), None)
+                                  and record['variant'] == line and line != 'P'), None)
             if corresponding is not None:
                 members = corresponding['members']
             else:
@@ -59,7 +61,7 @@ def records():
     for key, original in tuple(result.items()):
         source = next((s for s, r in sets.SETS.items()
                        if r['family'] == original['family'] and r['level'] == original['level']
-                       and r['variant'] == original['variant']), None)
+                       and r['variant'] == original['variant'] and original['variant'] != 'P'), None)
         if str(source) not in source_bonuses:
             continue
         record = copy.deepcopy(original)

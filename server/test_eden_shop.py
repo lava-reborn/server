@@ -70,7 +70,7 @@ class EdenShopTests(unittest.TestCase):
             "SELECT COUNT(*) FROM money_ledger WHERE char_id=? AND source='eden_sale'", (self.cid,)).fetchone()[0], 0)
 
     def test_nominal_gear_uses_native_currency_factory_wear_and_single_payment(self):
-        for type_id, gold in ((25636, False), (26075, True)):
+        for type_id, gold in ((25423, False), (25636, False), (26075, True)):
             row = self.give(type_id)
             factory = items.params_of(type_id)['max_break_abs']
             self.store.update_item(row['uniq'], brk=factory // 4, max_break_cur=factory // 2)
@@ -91,9 +91,9 @@ class EdenShopTests(unittest.TestCase):
             self.assertEqual(self.store.money(self.cid), after)
 
     def test_missing_current_and_maximum_durability_use_factory_basis_in_quote_and_payment(self):
-        # A/G firearms, A/G armour and a G blade. A fully repaired reduced
+        # P/A/G firearms, P/A/G armour and a G blade. A fully repaired reduced
         # ceiling still pays only its remaining share of the factory resource.
-        for type_id in (25636, 26075, 11721, 10649, 6241):
+        for type_id in (25423, 25636, 26075, 11301, 11721, 10649, 6241):
             si = items.params_of(type_id)
             factory = si['max_break_abs']
             nominal, gold = eden_shop.unit_price(type_id)
@@ -135,6 +135,70 @@ class EdenShopTests(unittest.TestCase):
             _, q = self.quote(self.store.item(row['uniq']))
             self.assertNotEqual(q['res'], 0)
             self.assertEqual(self.state(), before)
+
+    def test_all_residence_and_gold_counterparts_use_full_nominal_and_factory_wear(self):
+        import residence_gear
+        afro = residence_gear.market_afro_counterparts()
+        types = {t for p, g in residence_gear.COUNTERPARTS.items()
+                 for t in (p, g, afro[g])}
+        for type_id in sorted(types):
+            si = items.params_of(type_id)
+            gold = gold_trade.gold_priced(type_id, si)
+            nominal = Fraction(str(si['g_cost' if gold else 'cost']))
+            factory = si['max_break_abs']
+            row = dict(type_id=type_id, root=items.root_of(type_id), count=1)
+            for brk, ceiling in ((factory, factory), (factory//2, factory),
+                                 (factory//2, factory//2), (0, factory)):
+                with self.subTest(type_id=type_id, brk=brk, ceiling=ceiling):
+                    row.update(brk=brk, max_break_cur=ceiling)
+                    expected = int(nominal * Fraction(brk, factory))
+                    self.assertEqual(eden_shop.sale_price(row, 1), (expected, gold))
+        for bound in residence_gear.PERSONAL_REWARDS:
+            self.assertEqual(eden_shop.unit_price(bound)[0], 0)
+
+    def test_a_p_g_repair_restore_and_nominal_sale_keep_exact_money_and_condition(self):
+        import restore_policy
+        for type_id in (25636, 25423, 26075):
+            with self.subTest(type_id=type_id):
+                si = items.params_of(type_id)
+                factory = si['max_break_abs']
+                self.store.set_money(self.cid, 10**9, 10**7)
+                self.s.char.afro, self.s.char.gold = 10**9, 10**7
+                row = self.give(type_id)
+                self.store.update_item(row['uniq'], brk=factory//2)
+                request = dict(obj=inventory.oid_of(row))
+                price = inventory.repair_prices(si, factory//2, factory)[0]
+                self.frames.clear()
+                self.inv.ss_upd(dict(request, s_status=inventory.UPD_REPAIR))
+                self.assertEqual(self.frames[0], ('cmdAck', dict(res=0)))
+                self.assertEqual(self.store.money(self.cid), (10**9-price, 10**7))
+                repaired = self.store.item(row['uniq'])
+                self.assertEqual((repaired['brk'], repaired['max_break_cur']),
+                                 (int(factory*.9), int(factory*.9)))
+                nominal, gold = eden_shop.unit_price(type_id)
+                _, quote = self.quote(repaired)
+                self.assertEqual(quote['price'], int(nominal * Fraction(repaired['brk'], factory)))
+                currency, restore = restore_policy.quote(type_id, si, repaired['max_break_cur'])
+                before = self.store.money(self.cid)
+                self.frames.clear()
+                self.inv.ss_upd(dict(request, s_status=inventory.UPD_RESTORE))
+                self.assertEqual(self.frames[0], ('cmdAck', dict(res=0)))
+                self.assertEqual(self.store.money(self.cid),
+                                 (before[0]-(restore if currency=='afro' else 0),
+                                  before[1]-(restore if currency=='gold' else 0)))
+                restored = self.store.item(row['uniq'])
+                self.assertEqual((restored['brk'], restored['max_break_cur']),
+                                 (repaired['brk'], factory))
+                request, quote = self.quote(restored)
+                sale = int(nominal * Fraction(repaired['brk'], factory))
+                self.assertEqual((quote['price'], quote['currency']), (sale, int(gold)))
+                before = self.store.money(self.cid)
+                self.assertEqual(self.confirm(request, quote), [0])
+                paid = (before[0]+(0 if gold else sale),
+                        before[1]+(sale if gold else 0))
+                self.assertEqual(self.store.money(self.cid), paid)
+                self.assertNotEqual(self.confirm(request, quote), [0])
+                self.assertEqual(self.store.money(self.cid), paid)
 
     def test_local_items_and_forged_stock_are_refused_without_any_mutation(self):
         for type_id in sorted(eden.LOCAL_ITEMS):
@@ -287,7 +351,7 @@ class EdenShopTests(unittest.TestCase):
         self.assertEqual(self.frames[0], ('cmdAck', dict(res=0)))
         self.assertEqual(self.store.money(self.cid), (12345, 100000 - expected))
         current = self.store.item(row['uniq'])
-        self.assertEqual((current['brk'], current['max_break_cur']), (factory, factory))
+        self.assertEqual((current['brk'], current['max_break_cur']), (factory // 4, factory))
 
     def test_repair_uses_existing_rates_in_each_currency_and_rejects_stale_context(self):
         for code, gold in ((inventory.UPD_REPAIR, False), (inventory.UPD_REPAIR_GOLD, True)):

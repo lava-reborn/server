@@ -374,14 +374,15 @@ _LINE = re.compile(r"^(pistols|shotgun|sub_machine_guns|assault_rifle|rifle|mach
 _KNIFE = re.compile(r"^knife_lvl(\d+)_(A|G)$")
 # The two lines of medicine, tier by tier: the tier is the levels it is for
 # (0_3 .. 16_19, 20), the end what it is (A afro, Ax10 ten of it, G gold,
-# G_Pack twenty doses of the gold). Not the (P) kits (_P, out of the game),
-# not the thousand-dose pack (_Pack1000, no numbers), not the May ones.
+# G_Pack twenty doses of the gold), plus released five-use P battle kits.
+# Not the thousand-dose pack (_Pack1000, no numbers), nor the May ones.
 _MED = re.compile(r"^Med_(Battle|Pacific)_(Heal|Rest|HR)_(0_3|4_7|8_11|12_15|16_19|20)"
-                  r"_(A|Ax10|G|G_Pack)$")
+                  r"_(A|Ax10|P|G|G_Pack)$")
 _MED_PREFIX = ("Med_Battle_", "Med_Pacific_")
-# The rows of a tier, in the stall's order: the afro ones, then the gold.
+# Tier order: afro medicine, the released P kit, then G single/pack.
 _MED_ROW = {("Battle", "Heal", "A"): 0, ("Battle", "Rest", "A"): 1,
-            ("Battle", "HR", "G"): 2, ("Battle", "HR", "G_Pack"): 3,
+            ("Battle", "HR", "P"): 2,
+            ("Battle", "HR", "G"): 3, ("Battle", "HR", "G_Pack"): 4,
             ("Pacific", "Heal", "A"): 0, ("Pacific", "Heal", "Ax10"): 1,
             ("Pacific", "Rest", "A"): 2, ("Pacific", "HR", "G"): 3}
 _MED_KIND = {"Battle": "combat_meds", "Pacific": "peace_meds"}
@@ -520,7 +521,7 @@ def _med(name):
     if row is None:
         return None
     return (_MED_KIND[m.group(1)], int(m.group(3).split("_")[0]), row,
-            m.group(4).startswith("G"))
+            m.group(4) == 'P' or m.group(4).startswith("G"))
 
 
 def ware(type_id):
@@ -582,10 +583,10 @@ def wares():
         # The name the player reads: a piece of the ladder shows the set
         # file's, over the original's «... (Q)» (names.SET_ITEM_NAMES).
         shown = set_names.get(t) or orig.get(t) or ""
-        # Nothing out of the game (items.out_of_game): no (P), and nothing
-        # the owner took out by name (data/retired.json items) -- whatever
-        # band, so a city added later sells none of them either.
-        if not priced or items.premium(t) or items.out_of_game(t) or p.get("quest") or quests.lent(t) \
+        # Only the six released P kits enter the medicine ladder. Retired
+        # items remain unavailable in every city, including future cities.
+        if not priced or (items.premium(t) and t not in items.residence_gear.MEDICINES) \
+                or items.out_of_game(t) or p.get("quest") or quests.lent(t) \
                 or not _named(t) or _NOT_SHOP_NAME.search(shown):
             continue
         if level is None:

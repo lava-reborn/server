@@ -40,6 +40,22 @@ class EffectClockStorage(unittest.TestCase):
                 raise RuntimeError('rollback')
         self.assertEqual(self.store.effects_for(self.cid), before)
 
+    def test_lingering_checkpoint_freezes_only_selected_sources(self):
+        self.put(family='experience_up', source=3114, end=1100)
+        self.put(family='mob_drop', source=3789, end=1100)
+        self.put(family='critical_probability', end=1100)
+        self.put(family='critical_evade', source=3208)
+        self.put(self.other)
+        self.store.checkpoint_effects([self.cid], 1200, frozen_sources=(3114, 3789))
+        rows = {r['source']: r for r in self.store.effects_for(self.cid)}
+        self.assertEqual(set(rows), {3114, 3789, 3208})
+        self.assertEqual(rows[3114]['checkpoint_at'], 1000)
+        self.assertEqual(rows[3789]['checkpoint_at'], 1000)
+        self.assertEqual(rows[3208]['checkpoint_at'], 1200)
+        self.assertEqual(self.store.effects_for(self.other)[0]['checkpoint_at'], 1000)
+        self.store.checkpoint_effects([self.cid], 1200)
+        self.assertEqual([r['source'] for r in self.store.effects_for(self.cid)], [3208])
+
     def test_replacement_commits_interval_and_checkpoint_together(self):
         self.put()
         with storage.atomic(self.store.db):

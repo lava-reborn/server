@@ -59,6 +59,18 @@ class BushDirectionality(unittest.TestCase):
             _,damage=self.shoot(a,b,{820})
             self.assertEqual(damage[:3],[100,40,1])
 
+    def test_shooting_out_of_foliage_matches_shooting_into_it_at_every_angle(self):
+        for center in (820, 860):
+            cx, cy = mobs.real(center, self.WIDTH)
+            for k in range(24):
+                angle = math.pi * k / 12
+                outside = mobs.cell_at(cx + 7 * math.cos(angle), cy + 7 * math.sin(angle), 40, 40)
+                for a, b in ((center, outside), (outside, center)):
+                    for aimed in (True, False):
+                        with self.subTest(center=center, angle=k * 15, origin=a, aimed=aimed):
+                            _, damage = self.shoot(a, b, {center}, target=aimed)
+                            self.assertEqual(damage[:3], [70, 28, 1])
+
     def test_vertical_shared_cell_edge_does_not_make_a_hole(self):
         # Odd-row centers x20.5 run along even-row cell20/cell21's shared
         # edge. A continuous length along foliage still counts as cover.

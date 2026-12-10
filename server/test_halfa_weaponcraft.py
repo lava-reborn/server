@@ -56,6 +56,7 @@ import names  # noqa: E402
 import npcs  # noqa: E402
 import quests  # noqa: E402
 import rooms  # noqa: E402
+import residence_gear
 import setcraft  # noqa: E402
 import travel  # noqa: E402
 import world  # noqa: E402
@@ -134,7 +135,7 @@ try:
     check("upgrades, decoding and sharpening accept the output level minus three through 20;"
           " assembly has city minimums without an upper cap; all non-salvage rows are loaded",
           sorted({(r["repeatable"], r["service"], r["level"], r["max_level"],
-                   10000 <= r["type"] <= 10999, quests.get(r["type"]) is not None)
+                   (10000 <= r["type"] <= 10999 or 19000 <= r["type"] <= 19999), quests.get(r["type"]) is not None)
                   for r in ROWS if r["craft"]["family"] != "salvage"}, key=repr),
           sorted([(1, True, level, 20, True, True) for level in range(18)]
                  + [(1, True, lo, None, True, True) for lo in (0, 9, 16)], key=repr))
@@ -151,7 +152,7 @@ try:
           [("knife", (ABRI_WHETSTONE,))])
     check("  ..the families", {f: len(family(f)) for f in
                                ("upgrade", "knife", "salvage", "assembly", "decode")},
-          {"upgrade": 186, "knife": 24, "salvage": 10, "assembly": 19, "decode": 8})
+          {"upgrade": 335, "knife": 24, "salvage": 10, "assembly": 34, "decode": 8})
     check("  ..each row's type the one its key was given (the table's \"types\"), no type"
           " given twice",
           ([r["type"] for r in ROWS if DOC["types"].get(r["craft"]["key"]) != r["type"]],
@@ -163,8 +164,8 @@ try:
                                                quests.get(r["type"]).string_ids())],
            sorted({t for r in ROWS for t in things(r)
                    if not names.known(items.STRING_ID_OFFSET + t)})), (None, [], []))
-    check("no premium thing in any row, stall or prize", sorted({t for r in ROWS for t in things(r)
-                                                                 if items.premium(t)}), [])
+    check("premium ingredients and rewards belong only to declared P recipes", sorted({t for r in ROWS for t in things(r)
+          if items.premium(t) and (r['craft'].get('line') != 'P' or not residence_gear.restored(t))}), [])
     ups = family("upgrade")
     check("the recipes' guns are of the band, A and G lines, but the (Q) Маузер C96 of"
           " «Веселый праздник»; each at the master of its class and line",
@@ -176,7 +177,7 @@ try:
             and MASTERS.get(r["give"][0]) != (craft.weapon_of(r["craft"]["gun"]),
                                               r["craft"]["line"])],
            sorted({t for r in ups if r["craft"]["line"] == "Q" for t in r["give"]})),
-          (["A", "G", "Q"], [], [], [ITZHAK] + Q_MASTERS))
+          (["A", "G", "P", "Q"], [], [], [ITZHAK] + Q_MASTERS))
     guns = {r["craft"]["gun"] for r in ups}
     mods = {r["craft"]["mod"] for r in ups}
     check("once per instance: every recipe turns a gun into its own modification"
@@ -188,7 +189,7 @@ try:
                                  or r["rew_obj"] != [r["craft"]["mod"]]]), ([], [], []))
     check("  ..a gun with the wiki's table only (a gun without one would be the designed"
           " stand-in), and the blueprint of the recipe's own level",
-          ([r["type"] for r in ups if r["craft"]["gun"] not in items.wiki()],
+          ([r["type"] for r in ups if (residence_gear.counterpart(r["craft"]["gun"]) or r["craft"]["gun"]) not in items.wiki()],
            [r["type"] for r in ups if not items.catalogue()[r["craft"]["blueprint"]][1]
             .endswith("lvl%d" % r["craft"].get("blueprint_level", r["craft"]["level"]))]), ([], []))
     check("  ..in the original's words: name, start, «Само собой ничего не сделается.»,"
@@ -421,7 +422,7 @@ try:
     asked = {}
     for r in ups:
         asked.setdefault(r["craft"]["blueprint"], set()).add(r["craft"]["line"])
-    g_only = sorted(t for t, lines in asked.items() if lines == {"G"})
+    g_only = sorted(t for t, lines in asked.items() if (lines - {'P'}) == {"G"})
     gold_named = sorted(t for t, (_r, n) in items.catalogue().items()
                         if re.match(r"^bp[gb]_.*_gold_", n))
     on_sale = sorted({t for s in (576, 578, 7311, 7309, 7310)

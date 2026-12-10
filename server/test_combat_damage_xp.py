@@ -146,7 +146,7 @@ class DamageXp(unittest.TestCase):
                         if reduction:
                             active[reduction] = NS(source=reduction, deadline=10)
                         clock = [0]
-                        f.sess.effects = NS(active=active, clock=lambda: clock[0])
+                        f.sess.effects = NS(active=active, clock=lambda: clock[0], _paused_at=None)
                         mob = self.mob()
                         self.hit(f, mob, 100)
                         clock[0] = 100  # All effects have expired before settlement.
@@ -161,7 +161,8 @@ class DamageXp(unittest.TestCase):
         mob = self.mob()
         self.hit(f, mob, 99)
         ch.premium = 2
-        f.sess.effects = NS(active={3561: NS(source=3561, deadline=10)}, clock=lambda: 0)
+        f.sess.effects = NS(active={3561: NS(source=3561, deadline=10)}, clock=lambda: 0,
+                            _paused_at=None)
         self.hit(f, mob, 1)
         self.room(f).settle_xp(mob)
         # First 99% at base rate, last 1% with INTUX IV +70% and residence +30%.

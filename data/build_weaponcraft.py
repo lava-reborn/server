@@ -113,7 +113,7 @@ OUT = os.path.join(HERE, "questgen_weaponcraft.json")
 # recipes of the whole game's newest edition are some 490 A/G lines (123 of
 # 0-8) and 12 numbered ones a [Q] gun: 600 types hold them; the older
 # editions (the SMG series, the silver ones) would need another block.
-FAMILIES = {"upgrade": [(10000, 10399), (10800, 10999)], "knife": [(10400, 10499)],
+FAMILIES = {"upgrade": [(10000, 10399), (10800, 10999), (19000, 19999)], "knife": [(10400, 10499)],
             "salvage": [(10500, 10599)], "assembly": [(10600, 10699)],
             "decode": [(10700, 10799)]}
 
@@ -979,8 +979,12 @@ def build(texts, types=None):
         salvage = salvage_rows(city, texts, parts, placed)
         fams["salvage"] += salvage
         given |= {o["obj"] for r in salvage for o in r["rew_random"]}
-        fams["assembly"] += assembly_rows(city, texts, parts, given)
+        assembly = assembly_rows(city, texts, parts, given)
+        assembly += weaponcraft_completion.assembly_additions(
+            city, assembly, fams['salvage'], service=service, native=fams['assembly'])
+        fams["assembly"] += assembly
         fams["decode"] += decode_rows(city, texts, ups)
+    fams['upgrade'] += weaponcraft_completion.residence_additions(fams['upgrade'])
     rows, types = number(fams, types)
     return {"_": __doc__.split("\n\n")[0], "quests": rows,
             "items": item_table(rows, parts), "stock": extra_stock(rows),

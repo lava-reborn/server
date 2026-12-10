@@ -77,13 +77,13 @@ USERINFO = {
 # Абри, 2026-10-12): Хассир's twin at the other end of the road. And
 # Нур-ад-Дин (156, dn_travel, «Нур-ад-Дин<Br>водитель») at the station of
 # Донгола 49, whose wiki page has him register trophies and sell the tickets
-# (the owner's Донгола, 2026-10-13): the town has no butchers' place of its
-# own -- the map's «Мясники, скупка трофеев» is a label with no file. And
+# (the owner's Донгола, 2026-10-13). And
 # Веласкес (740, ah_travel, «Веласкес<Br>водитель») at the station of
 # Абу-Хамед 126, whose wiki page lists «Трофеи: Здесь вы можете
 # зарегистрировать свои трофеи» beside his tickets and repairs (the owner's
-# «сделай потом абу хамед в таком же формате», 2026-10-14): Абу-Хамед's
-# «Мясники, скупка трофеев» is a label with no file as well.
+# «сделай потом абу хамед в таком же формате», 2026-10-14).
+# Owner-approved restoration 2026-12-08 adds distinct butcher rooms
+# 1446/1447 to Dongola/Abu-Hamed, using archived room 164 and its staff.
 TROPHY_REGISTRARS = frozenset({939, 940, 941, 942, 943, 1132,
                                2033, 2034, 2035, 2036,
                                5193, 105, 1179, 156, 740})

@@ -71,10 +71,11 @@ with patch.object(progression.time, 'time', return_value=1000):
                 spec[0] = 5
             character.premium = status
             character.premium_until = 1001 if status else None
-            if inventory.wearable(row(t), character.level, character):
+            expected = not items.out_of_game(t) and status > 0
+            if inventory.wearable(row(t), character.level, character) != expected:
                 wrong_premium.append((t, level, status))
 check('closed P machine-gun coverage is retained', bool(premium_machineguns), True)
-check('P machine guns stay unavailable even with full specs and valid residence', wrong_premium, [])
+check('released P machine guns require residence; closed models remain unavailable', wrong_premium, [])
 
 # Only the explicitly restored Uzi(P) accepts either paid status, until expiry.
 residence_errors = []

@@ -116,7 +116,7 @@ AMBUSH_CELLS = [(5911, 2001), (5912, 2001), (5913, 2001), (5908, 2002), (5909, 2
 # The cells with a name or a square and no place, wasteland as before.
 LABEL_ONLY = [(5877, 2013), (5928, 1976), (5927, 1976), (5937, 2004), (5936, 2004), (5955, 2031),
               (5955, 2030), (5956, 2030), (5912, 1993), (5885, 2035), (5873, 2008), (5876, 2004),
-              (5876, 2007), (5881, 2005)]
+              (5876, 2007)]
 STATION, STATION_CELL = 49, (5877, 2010)
 VALLEY_AMBUSH = (6270, 1830)                    # the Nubian valley's own «Засада»
 BOX = (5866, 5960, 1950, 2066)                  # x0, x1, y0, y1 round the town
@@ -348,8 +348,7 @@ try:
               (5885, 2035): "Еретик Альберт",
               (5873, 2008): "Побережье",
               (5876, 2004): "Памятник Воину-Освободителю",
-              (5876, 2007): "Лагерь экспедиции",
-              (5881, 2005): "Мясники, скупка трофеев"}
+              (5876, 2007): "Лагерь экспедиции"}
     mine = ("The owner's cut of Донгола, 2026-10-13", "The owner's Донгола, 2026-10-13")
     hidden = {(e["x"], e["y"]): e["was"] for e in LABELS if e.get("hide")
               and e.get("why", "").startswith(mine)}
@@ -395,12 +394,12 @@ try:
           (len(want) > 60, sum(1 for _x, _y, t in want if t == "Засада")), (True, 33))
     painted = map_cells.load()
     check("the squares of the hidden names with no place under them are painted over or bare, each"
-          " decided (data/map_cells.json): the set upgrade's, the clan bases' and their arenas', the"
-          " monument's and the butchers'; the (P) remnants and the expedition's camp have none",
+          " decided (data/map_cells.json): the set upgrade's, the clan bases' and their arenas' and"
+          " the monument's; the restored butchers, (P) remnants and expedition's camp have none",
           (sorted(c for c in LABEL_ONLY if "%d,%d" % c in CELLS_DOC["cells"]),
            sorted(c for c in LABEL_ONLY if "%d,%d" % c in CELLS_DOC["bare"])),
           (sorted([(5877, 2013), (5928, 1976), (5927, 1976), (5937, 2004), (5936, 2004), (5955, 2031),
-                   (5955, 2030), (5956, 2030), (5876, 2004), (5881, 2005)]),
+                   (5955, 2030), (5956, 2030), (5876, 2004)]),
            sorted([(5912, 1993), (5885, 2035), (5873, 2008), (5876, 2007)])))
     check("  ..the arena «№3»'s square goes as a cell of its own (5956,2031), and the six cells of the"
           " cut go by themselves, as every cell of data/retired.json",

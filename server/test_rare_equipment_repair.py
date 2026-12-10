@@ -135,10 +135,10 @@ class RareEquipmentRepair(unittest.TestCase):
                 before = self.store.money(self.cid)
                 self.assertEqual(self.service(row, inventory.UPD_RESTORE), [0])
                 after = self.store.item(row['uniq'])
-                self.assertEqual((after['brk'], after['max_break_cur']), (factory, factory))
+                self.assertEqual((after['brk'], after['max_break_cur']), (0, factory))
                 self.assertEqual((after['type_id'], after['ammo_count'], after['ammo_type']), (t, 3, 6190))
                 self.assertEqual(self.store.money(self.cid), (before[0]-expected, before[1]))
-                self.assertEqual(self.service(row, inventory.UPD_RESTORE), [0])
+                self.assertEqual(self.service(row, inventory.UPD_RESTORE), [inventory.RES_REFUSED])
                 self.assertEqual(self.store.money(self.cid), (before[0]-expected, before[1]))
 
     def test_restore_full_loss_and_exhausted_ceiling_cannot_revive_for_free(self):
@@ -200,7 +200,8 @@ class RareEquipmentRepair(unittest.TestCase):
         with patch.object(storage, 'atomic', lost_reply):
             self.assertEqual(self.service(row, inventory.UPD_RESTORE), [])
         self.assertTrue(self.s.closed)
-        self.assertEqual(self.store.item(row['uniq'])['brk'], 10000)
+        self.assertEqual((self.store.item(row['uniq'])['brk'],
+                          self.store.item(row['uniq'])['max_break_cur']), (0, 10000))
         self.assertEqual(self.store.money(self.cid), (purse[0]-750000, purse[1]))
 
     def test_healer_and_other_excluded_rewards_keep_existing_rules(self):

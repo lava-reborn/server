@@ -63,6 +63,7 @@ import combat  # noqa: E402
 import craft  # noqa: E402
 import inventory  # noqa: E402
 import items  # noqa: E402
+import residence_gear  # noqa: E402
 import mobs  # noqa: E402
 import names  # noqa: E402
 import npcs  # noqa: E402
@@ -378,7 +379,7 @@ check("  ..named as the ladder names them, the quest pieces without their «(Q)�
       (["Шлем Тёмного Эха", "Шлем Тёмного Эха (G)"], [11125], [60005], [],
        [(a, True) for a in DARK_A]))
 check("Симона: only level-16/17 sets; Марат: ten base pouches, seven cross MOD A1, four A0 and plain A1",
-      (STALLS[(STATION, SIMONA)] == shop_bands.goods(("sets",), LO, 17),
+      (STALLS[(STATION, SIMONA)] == residence_gear.market_stock(shop_bands.goods(("sets",), LO, 17)),
        STALLS[(STATION, MARAT)], len(STALLS[(STATION, MARAT)])),
       (True, [3577, 3599, 3580, 3602, 5613, 5614, 3578, 3600, 3579, 3601,
               3735, 3736, 3737, 3738, 3739, 3740, 5615, 3722, 3723, 3724, 3725, 3726], 22))
@@ -402,7 +403,7 @@ check("nothing premium on a stall of Абу-Хамед, nothing a quest lends, e
       " currency but Мортимер's ingots (items.GOLD_INGOTS: sold for gold, loot worth afro) and"
       " the masters' blueprints the afro line asks, which their articles price both ways",
       sorted((p, t, x) for (p, t), s in STALLS.items() for x in s
-             if items.premium(x) or quests.lent(x)
+             if (items.premium(x) and x not in residence_gear.COUNTERPARTS and x not in residence_gear.MEDICINES) or quests.lent(x)
              or (bool(price(x)[0]) == bool(price(x)[1]) and x not in items.GOLD_INGOTS
                  and x not in CRAFT_PRINTS)), [])
 check("no thing on a stall of Абу-Хамед shows objects.xml's own words, or a description the"
@@ -416,7 +417,7 @@ check("every gun on a stall of Абу-Хамед has a round it chambers on sale
               and not set(items.params_of(x)["comp_array"]) & ROUNDS}), [])
 check("the prison supplier has all six released grades plus medicine, without makeshift rounds",
       (max(len(s) for s in STALLS.values()), max(STALLS, key=lambda k: len(STALLS[k]))),
-      (84, (YARD, SUPPLY)))
+      (87, (YARD, SUPPLY)))
 check("the healers' fees: Роуз (728) and the oasis's Лекарь (1270) 500, the prison's"
       " Альфред Петрович (2112) 600 (server/test_healer_fees.py)",
       {t: npcs.healer_price(t, 10) for t in (728, 1270, 2112)}, {728: 500, 1270: 500, 2112: 600})
@@ -460,19 +461,19 @@ check("the masters stand where the labels put them: (A) in the masters' camp 131
        {t: True for t in (748, 749, 751, 752, 753)}))
 check("each recipe at the master of its gun's class and line, A or G, its gun of the band"
       " with the wiki's table, its blueprint of its own level",
-      ([r["type"] for r in ups if MASTERS.get(r["give"][0]) != (
-          craft.weapon_of(r["craft"]["gun"]), r["craft"]["line"]) or r["take"] != r["give"]],
+      ([r["type"] for r in ups if r['craft']['line'] != 'P' and (MASTERS.get(r["give"][0]) != (
+          craft.weapon_of(r["craft"]["gun"]), r["craft"]["line"]) or r["take"] != r["give"])],
        sorted({r["craft"]["line"] for r in ups}),
        [r["type"] for r in ups if not 17 <= r["craft"]["level"] <= 20
         or r["craft"]["gun"] not in items.wiki()
         or level_of_bp(r["craft"]["blueprint"]) != r["craft"]["level"]]),
-      ([], ["A", "G"], []))
+      ([], ["A", "G", "P"], []))
 check("  ..assault rifles, machine guns and rifles have recipes for both A and G",
       (sorted({r["give"][0] for r in ups}),
        collections.Counter((craft.weapon_of(r["craft"]["gun"]), r["craft"]["line"])
                            for r in ups)),
       ([748, 751, 752, 755, 758, 759], {("assault", "A"): 3, ("assault", "G"): 3, ("mg", "A"): 28, ("mg", "G"): 28,
-                                   ("rifle", "A"): 12, ("rifle", "G"): 12}))
+                                   ("rifle", "A"): 12, ("rifle", "G"): 12, ("mg", "P"): 8, ("assault", "P"): 6}))
 worse = []
 for r in ups + fam("knife"):
     a = items.params_of(r["craft"]["gun"])["max_break_abs"]
@@ -496,7 +497,7 @@ for r in ups:
 check("the stat blueprints of 17-20 drop off the chiefs of the camps of their level (the pirates"
       " 132/133 and the outpost 168 17-18, the base of the Northern Alliance 263/274 19-20)",
       (stray, sorted({r["craft"]["level"] for r in ups if r["objs"][1].get("mobs")}),
-       sorted({r["craft"]["level"] for r in ups if not r["objs"][1].get("mobs")})),
+       sorted({r["craft"]["level"] for r in ups if r['craft']['line'] != 'P' and not r["objs"][1].get("mobs")})),
       ([], [17, 18, 19, 20], []))
 by_class = {}
 for r in ups:
@@ -532,7 +533,7 @@ for r in ups:
     asked.setdefault(r["craft"]["blueprint"], set()).add(r["craft"]["line"])
 check("  ..the gold line's own blueprints (asked only by the (G) guns' rows) for gold alone, a"
       " gold thing; every blueprint the afro line asks has its afro price",
-      ([t for t, ls in asked.items() if ls == {"G"} and not (gold_only(t) and combat.gold_item(t))],
+      ([t for t, ls in asked.items() if (ls - {"P"}) == {"G"} and not (gold_only(t) and combat.gold_item(t))],
        [t for t, ls in asked.items() if "A" in ls and not price(t)[0]]), ([], []))
 gun_stalls = {x for s in STALLS.values() for x in s if items.root_of(x) == items.FIRE_ARM}
 check("  ..every recipe gun up to level 17 remains on sale, ordinary and G",
@@ -541,8 +542,8 @@ sal, ass, dec, kni = fam("salvage"), fam("assembly"), fam("decode"), fam("knife"
 check("the gunsmiths of «Горные тропы: Мастера» (624): salvage and assembly at the gunsmith of"
       " the class -- the rifles' 5th class and the machine guns' 2nd-5th, the band's machine"
       " guns and HK PSG-1 and Brugger & Thomet APR 338; every part an assembly asks one a"
-      " salvage row draws; the assault rifles' gunsmith stands with nothing of 17-20 to do (the"
-      " class's parts are of 12-16, Донгола's)",
+      " salvage row draws; the assault rifles' gunsmith assembles the released level-17"
+      " model using the existing parts of 12-16 from Донгола",
       (sorted({(r["give"][0], r["craft"]["weapon"]) for r in sal}),
        sorted({(r["give"][0], craft.weapon_of(r["rew_obj"][0])) for r in ass}),
        sorted(r["rew_obj"][0] for r in ass if craft.weapon_of(r["rew_obj"][0]) == "rifle"),
@@ -550,7 +551,7 @@ check("the gunsmiths of «Горные тропы: Мастера» (624): salva
               - {o["obj"] for r in CRAFT_DOC["quests"] if r["craft"]["family"] == "salvage"
                  for o in r["rew_random"]}),
        sorted(GUNSMITHS.values()) == sorted(t for t in standing(SMITHS) if t in (730, 732, 733))),
-      ([(730, "rifle"), (732, "mg")], [(730, "rifle"), (732, "mg")], [25819, 25835], [], True))
+      ([(730, "rifle"), (732, "mg")], [(730, "rifle"), (732, "mg"), (733, "assault")], [25819, 25835], [], True))
 check("the decoder Техногик (796, the living quarter): «Чертежи N-го уровня» for 17-20, a fee, a"
       " blueprint of the level drawn, no ordinary quest-mob source",
       ([(r["give"], r["craft"]["level"], r["cost_afro"] > 0,

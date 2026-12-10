@@ -10,6 +10,27 @@
     "25145": [0.46875, 0.625, 9.85, 1.47]
   },
   "equipment": {
+    "25673": {
+      "weapon_type": 3,
+      "weight": 4300,
+      "clip_size": 3,
+      "max_break_abs": 800,
+      "fire_mods": [1, 0, 1],
+      "h_damage_min": [33, 0, 60],
+      "h_damage_max": [110, 0, 159],
+      "st_damage_min": [0, 0, 0],
+      "st_damage_max": [0, 0, 0],
+      "max_range": [7, 10, 18],
+      "opt_range": [3, 0, 10],
+      "end_opt_range": [5, 0, 15],
+      "target_size": [0.7, 1.2, 0.648],
+      "piercing": [0, 0, 0],
+      "fire_costs": [20, 0, 25],
+      "fire_times": [1000, 0, 3000],
+      "comp_array": [6099, 6111, 6123, 6135, 6147, 6159, 6171],
+      "need_skills_m": 2,
+      "need_skills": [6]
+    },
     "7066": {
       "h_damage_min": [
         113,
@@ -10221,6 +10242,29 @@
     }
   },
   "previous_equipment": {
+    "25673": {
+      "weapon_type": 0,
+      "weight": 2100,
+      "clip_size": 8,
+      "max_break_abs": 120,
+      "fire_mods": [1, 0, 0],
+      "h_damage_min": [12, 9, 8],
+      "h_damage_max": [26, 20, 18],
+      "st_damage_min": [4, 3, 2],
+      "st_damage_max": [8, 6, 5],
+      "max_range": [14, 10, 6],
+      "opt_range": [2, 2, 1],
+      "end_opt_range": [12, 8, 4],
+      "target_size": [1.12, 1.2, 0.96],
+      "piercing": [1, 1, 1],
+      "fire_costs": [10, 14, 18],
+      "fire_times": [700, 800, 900],
+      "comp_array": [6092, 6104, 6116, 6189],
+      "need_skills_m": null,
+      "need_skills": null,
+      "equip_level": null,
+      "equip_allowance": null
+    },
     "40086": {
       "target_size": [
         0.871,
@@ -37645,6 +37689,7 @@
       0.95,
       1.0
     ],
+    "25673": [1.0, 0.95, 1.0],
     "25674": [
       1.0,
       0.95,

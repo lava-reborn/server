@@ -375,9 +375,12 @@ DISCOUNT_AMMO_COUPONS = frozenset((6294, 6295, 6296))
 def _shop_stock(trader_type, loc_id):
     """Unallocated stock; shared by the displayed list and the location owner map."""
     chosen = shop_bands.apply(trader_type, loc_id, with_gold_pouches(_own_list(trader_type)))
-    return [t for t in chosen if not premium(t) and not out_of_game(t) and not acquisition_blocked(t)
-            and not upgrade_blueprint_blocked(t) and t not in DISCOUNT_AMMO_COUPONS
-            and t not in REWARD_ONLY_EQUIPMENT]
+    available = [t for t in chosen if (not premium(t) or t in residence_gear.COUNTERPARTS
+                                     or t in residence_gear.MEDICINES)
+                 and not out_of_game(t) and not acquisition_blocked(t)
+                 and not upgrade_blueprint_blocked(t) and t not in DISCOUNT_AMMO_COUPONS
+                 and t not in REWARD_ONLY_EQUIPMENT]
+    return residence_gear.market_stock(available)
 
 
 def own_stock(trader_type):
@@ -389,8 +392,8 @@ def own_stock(trader_type):
     untouched Save leaves the file as it was and an empty GOLD_POUCHES still
     takes every (G) pouch the rule put on a stall off it. A gold copy the
     owner put on the list by hand is the owner's, and stays."""
-    return [t for t in _own_list(trader_type) if not premium(t) and not out_of_game(t)
-            and t not in REWARD_ONLY_EQUIPMENT]
+    return [t for t in _own_list(trader_type) if not out_of_game(t)
+            and t not in REWARD_ONLY_EQUIPMENT and t not in residence_gear.PERSONAL_REWARDS]
 
 
 def _own_list(trader_type):
@@ -523,7 +526,7 @@ def retired(type_id):
 
 
 def premium_out_of_game(type_id):
-    """The closed P catalogue, excluding explicitly restored reward models."""
+    """The closed P catalogue, excluding explicitly released models."""
     return premium(type_id) and not residence_gear.restored(type_id)
 
 
@@ -539,10 +542,10 @@ def residence_gear_use_error(type_id, character):
 
 
 def out_of_game(type_id):
-    """Retired models and the unreleased P catalogue, across issuance/transfers.
+    """Retired models and the unreleased P catalogue, for ordinary issuance.
 
-    Explicit P rewards retain their native classification and owned state.
-    Ordinary NPC retail and random loot still exclude every P model.
+    Transfer policy is separate: historical P items may change hands like G
+    items unless personally bound; explicitly retired models never may.
     """
     return retired(type_id) or premium_out_of_game(type_id)
 
@@ -1161,6 +1164,7 @@ def gold_round(p):
 # RECOVERED.
 CRAT_TOOLS = (7025, 7026, 7027, 7028, 7029, 7036, 7037, 7038, 7039, 7040, 7041, 7042)
 OWN_ARTICLE_PRICE = {1307: 500,
+                     5268: 50000,  # Meteorite shards: 35,000 Afro at the ordinary 70% buyback.
                      4934: 84000,                   # Salus MK IX above MK VIII
                      6544: 100, 6545: 150,          # ticket_WH_to_Abri, ticket_Abri_to_WH
                      6546: 100, 6547: 110,          # ticket_Abri_to_DN, ticket_DN_to_Abri
@@ -1339,6 +1343,30 @@ def static_info(type_id):
             if effects.definition(type_id) is not None:
                 info[1]['heal_time'] = 0
         return info
+    personal = residence_gear.personal_source(type_id)
+    if personal is not None:
+        # Clone the finished frame: repair and weapon modifiers have already
+        # been applied once to the public model.
+        from copy import deepcopy
+        command, params = static_info(personal)
+        params = deepcopy(params)
+        params.update(type=type_id, name=STRING_ID_OFFSET + type_id,
+                      cost=0, g_cost=0, quest=1, exchang=0, premium=1)
+        return command, params
+    modification = residence_gear.MODIFICATIONS.get(type_id)
+    if modification is not None:
+        # Apply the existing effect to the finished P base, never to an old
+        # placeholder frame or to its stronger G sibling. Preserve P identity.
+        from copy import deepcopy
+        import repair_policy
+        command, params = static_info(modification['base'])
+        params = deepcopy(params)
+        craft._apply(params, modification['effect'])
+        params.update(type=type_id, name=STRING_ID_OFFSET + type_id)
+        if type_id in _orig_described():
+            params['desc'] = DESC_ID_OFFSET + type_id
+        params['repair_cost'] = repair_policy.residence_valuation(modification['gold'])
+        return command, params
     if type_id in personal_loot.POUCHES:
         from copy import deepcopy
         command, params = static_info(personal_loot.POUCHES[type_id])
@@ -1594,6 +1622,7 @@ def static_info(type_id):
                 # AS2 Math.round; retired P medicine keeps its original cost.
                 info[1]["heal_cost"] = math.floor(cost + 0.5)
         import repair_policy
+        residence_gear.lay_frame(type_id, info[1])
         repair_cost = repair_policy.valuation(type_id, info[1])
         if repair_cost is not None:
             info[1]['repair_cost'] = repair_cost

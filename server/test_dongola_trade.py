@@ -61,6 +61,7 @@ import combat  # noqa: E402
 import craft  # noqa: E402
 import inventory  # noqa: E402
 import items  # noqa: E402
+import residence_gear  # noqa: E402
 import mobs  # noqa: E402
 import names  # noqa: E402
 import npcs  # noqa: E402
@@ -358,7 +359,7 @@ check("Чёрный Ловелас[12], A and G, remains at Дари; Галия
       (sorted(set(LOVELACE) - set(STALLS[(BLACK, DARI)])),
        sorted(set(LOVELACE) & set(STALLS[(BLACK, GALIA)]))), ([], []))
 check("Дари: the town's sets; Галия: pouches, each with its (G) right after it",
-      (STALLS[(BLACK, DARI)] == shop_bands.goods(("sets",), LO, HI), STALLS[(BLACK, GALIA)][-10:],
+      (STALLS[(BLACK, DARI)] == residence_gear.market_stock(shop_bands.goods(("sets",), LO, HI)), STALLS[(BLACK, GALIA)][-10:],
        len(STALLS[(BLACK, GALIA)])),
       (True, [3577, 3599, 3580, 3602, 5613, 5614, 3578, 3600, 3579, 3601], 10))
 check("Одноногий: the town's knives and his whetstone's six blueprints after them",
@@ -372,7 +373,7 @@ check("nothing premium on a stall of Донгола, nothing a quest lends, each
       " the masters' blueprints the afro line asks, which their articles price both ways (as at"
       " Вади-Хальфа's stalls, server/test_halfa_weaponcraft.py)",
       sorted((p, t, x) for (p, t), s in STALLS.items() for x in s
-             if items.premium(x) or quests.lent(x)
+             if (items.premium(x) and x not in residence_gear.COUNTERPARTS and x not in residence_gear.MEDICINES) or quests.lent(x)
              or (bool(price(x)[0]) == bool(price(x)[1]) and x not in items.GOLD_INGOTS
                  and x not in CRAFT_PRINTS)), [])
 check("no thing on a stall of Донгола shows objects.xml's own words, or a description the"
@@ -441,7 +442,9 @@ check("each A/G recipe at the master of its gun's class and line; native Q is ch
        [r["type"] for r in ups if not 9 <= r["craft"]["level"] <= 16
         or r["craft"]["gun"] not in items.wiki()
         or level_of_bp(r["craft"]["blueprint"]) != r["craft"]["level"]]),
-      ([], ["A", "G", "Q"], []))
+      # 19170 was the separate G blueprint for personal Uzi P; paired A/G
+      # modifications now expose only the A recipe for P weapons.
+      ([], ["A", "G", "P", "Q"], [19136, 19138, 19140, 19142, 19166, 19168, 19172]))
 check("  ..every master with recipes (no shotgun master: Halfa serves the shotguns of 9-12)",
       sorted({r["give"][0] for r in ups}), sorted(MASTERS))
 worse = []
@@ -469,7 +472,7 @@ for r in ups:
 check("the stat blueprints of 9-16 drop off the chiefs of the camps of their level (Лагерь"
       " ДСР 93/91 12-14, Лагерь Миротворцев 98/99 15-16), those of 9-11 off nobody: bought",
       (stray, sorted({r["craft"]["level"] for r in ups if r["objs"][1].get("mobs")}),
-       sorted({r["craft"]["level"] for r in ups if not r["objs"][1].get("mobs")})),
+       sorted({r["craft"]["level"] for r in ups if r['craft']['line'] != 'P' and not r["objs"][1].get("mobs")})),
       ([], [12, 13, 14, 15, 16], [9, 10, 11]))
 by_class = {}
 for r in mass_ups:
@@ -504,7 +507,7 @@ for r in ups:
     asked.setdefault(r["craft"]["blueprint"], set()).add(r["craft"]["line"])
 check("  ..the gold line's own blueprints (asked only by the (G) guns' rows) for gold alone, a"
       " gold thing; every blueprint the afro line asks has its afro price",
-      ([t for t, ls in asked.items() if ls == {"G"} and not (gold_only(t) and combat.gold_item(t))],
+      ([t for t, ls in asked.items() if (ls - {"P"}) == {"G"} and not (gold_only(t) and combat.gold_item(t))],
        [t for t, ls in asked.items() if "A" in ls and not price(t)[0]]), ([], []))
 gun_stalls = {x for s in STALLS.values() for x in s if items.root_of(x) == items.FIRE_ARM}
 city_guns = {x for _n, _lo, _hi, places in shop_bands.CITIES for p in places for t in stood(p)

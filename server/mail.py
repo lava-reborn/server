@@ -170,12 +170,11 @@ def postable(type_id):
     that handed it over, which takes back only what the character carries
     or banks (Inventory.reclaim_pieces): Аюб's notes, posted, were a new set
     at every take of «Новые вопросы» (quests.START_OBJ_NOT_ON_GROUND). And
-    never a premium thing (items.premium), which is out of the game and
-    does not change hands, as at the barter and the auction (the owner's
-    cut of (P), 2026-09-30), nor one the owner took out by name
-    (items.out_of_game, data/retired.json items: Steyr TMP and Chang Feng,
-    2026-10-14). Purchased G equipment follows barter's binding rule, but
-    gold loot cannot be posted even when it may otherwise be traded."""
+    never a model the owner retired by name (items.retired, data/retired.json
+    items: Steyr TMP and Chang Feng, 2026-10-14). P equipment follows the
+    same transfer and personal-reward rules as G equipment; historical P
+    items remain transferable even when ordinary issuance is closed. Gold
+    loot cannot be posted even when it may otherwise be traded."""
     from barter import tradable
     return type_id not in GOLD_LOOT_NOT_POSTABLE and tradable(type_id)
 

@@ -1,0 +1,1146 @@
+{
+  "_meta": {
+    "policy": "Approved 2026-12-07: NPC P equipment through level 17, priced at its G counterpart times the shared Afro/G rate. Set protection and bonuses are the integer midpoint of current A/G. Owner 2026-12-08: six battle medicines and matching A/G-blueprint upgrades restored; no P pouches or new random loot."
+  },
+  "personal_rewards": {
+    "60055": 25423,
+    "60058": 25426,
+    "60059": 25429,
+    "60060": 25432,
+    "60061": 25435
+  },
+  "counterparts": {
+    "24991": 24990,
+    "25008": 25007,
+    "25024": 25023,
+    "25152": 25151,
+    "25168": 25167,
+    "25187": 25186,
+    "25203": 25202,
+    "25219": 25218,
+    "25235": 25234,
+    "25251": 25250,
+    "25267": 25266,
+    "25289": 25288,
+    "25305": 25304,
+    "25321": 25320,
+    "25343": 25342,
+    "25359": 25358,
+    "25375": 25374,
+    "25391": 25390,
+    "25407": 25406,
+    "25423": 25422,
+    "25439": 25438,
+    "25455": 25454,
+    "25471": 25470,
+    "25487": 25486,
+    "25516": 25515,
+    "25568": 25567,
+    "25578": 25577,
+    "25588": 25587,
+    "25598": 25597,
+    "25608": 25607,
+    "25618": 25617,
+    "25628": 25627,
+    "25638": 25637,
+    "25648": 25647,
+    "25658": 25657,
+    "25673": 25672,
+    "25683": 25682,
+    "25693": 25692,
+    "25709": 25708,
+    "25725": 25724,
+    "25741": 25740,
+    "25757": 25756,
+    "25773": 25772,
+    "25786": 25785,
+    "25805": 25804,
+    "25858": 25857,
+    "25868": 25867,
+    "25878": 25877,
+    "25888": 25887,
+    "25901": 25900,
+    "25914": 25913,
+    "25927": 25926,
+    "25940": 25939,
+    "25953": 25952,
+    "25969": 25968,
+    "25985": 25984,
+    "25998": 25997,
+    "26011": 26010,
+    "26024": 26023,
+    "26037": 26036,
+    "26050": 26049,
+    "26063": 26062,
+    "26076": 26075,
+    "26178": 26177,
+    "10069": 10079,
+    "10070": 10080,
+    "10071": 10081,
+    "10072": 10082,
+    "10073": 10083,
+    "10189": 10199,
+    "10190": 10200,
+    "10191": 10201,
+    "10192": 10202,
+    "10193": 10203,
+    "10909": 10919,
+    "10910": 10920,
+    "10911": 10921,
+    "10912": 10922,
+    "10913": 10923,
+    "11239": 11249,
+    "11240": 11250,
+    "11241": 11251,
+    "11242": 11252,
+    "11243": 11253,
+    "10729": 10739,
+    "10730": 10740,
+    "10731": 10741,
+    "10732": 10742,
+    "10733": 10743,
+    "10639": 10649,
+    "10640": 10650,
+    "10641": 10651,
+    "10642": 10652,
+    "10643": 10653,
+    "60050": 60000,
+    "60051": 60001,
+    "60052": 60002,
+    "60053": 60003,
+    "60054": 60004,
+    "11359": 11369,
+    "11360": 11370,
+    "11361": 11371,
+    "11362": 11372,
+    "11363": 11373,
+    "10579": 10589,
+    "10580": 10590,
+    "10581": 10591,
+    "10582": 10592,
+    "10583": 10593,
+    "11299": 11309,
+    "11300": 11310,
+    "11301": 11311,
+    "11302": 11312,
+    "11303": 11313,
+    "10759": 10769,
+    "10760": 10770,
+    "10761": 10771,
+    "10762": 10772,
+    "10763": 10773
+  },
+  "sets": {
+    "11220": {
+      "afro": 11218,
+      "gold": 11221
+    },
+    "11168": {
+      "afro": 11167,
+      "gold": 11169
+    },
+    "11192": {
+      "afro": 11191,
+      "gold": 11193
+    },
+    "11259": {
+      "afro": 11258,
+      "gold": 11260
+    },
+    "11186": {
+      "afro": 11185,
+      "gold": 11187
+    },
+    "11183": {
+      "afro": 11182,
+      "gold": 11184
+    },
+    "59999": {
+      "afro": 11120,
+      "gold": 60000
+    },
+    "11207": {
+      "afro": 11206,
+      "gold": 11208
+    },
+    "10955": {
+      "afro": 10954,
+      "gold": 10956
+    },
+    "11003": {
+      "afro": 11002,
+      "gold": 11004
+    },
+    "10964": {
+      "afro": 10961,
+      "gold": 10965
+    }
+  },
+  "modifications": {
+    "24994": {
+      "base": 24991,
+      "effect": "damage",
+      "gold": 24993
+    },
+    "24997": {
+      "base": 24991,
+      "effect": "precision",
+      "gold": 24996
+    },
+    "25003": {
+      "base": 24991,
+      "effect": "precision_shotrange",
+      "gold": 25002
+    },
+    "25011": {
+      "base": 25008,
+      "effect": "precision",
+      "gold": 25010
+    },
+    "25014": {
+      "base": 25008,
+      "effect": "clipsize",
+      "gold": 25013
+    },
+    "25017": {
+      "base": 25008,
+      "effect": "attrition_x2",
+      "gold": 25016
+    },
+    "25020": {
+      "base": 25008,
+      "effect": "precision_shotrange",
+      "gold": 25019
+    },
+    "25027": {
+      "base": 25024,
+      "effect": "damage",
+      "gold": 25026
+    },
+    "25030": {
+      "base": 25024,
+      "effect": "reloadspeed",
+      "gold": 25029
+    },
+    "25033": {
+      "base": 25024,
+      "effect": "attrition_x2",
+      "gold": 25032
+    },
+    "25036": {
+      "base": 25024,
+      "effect": "precision_shotrange",
+      "gold": 25035
+    },
+    "25161": {
+      "base": 25152,
+      "effect": "attrition_x2",
+      "gold": 25160
+    },
+    "25171": {
+      "base": 25168,
+      "effect": "damage",
+      "gold": 25170
+    },
+    "25177": {
+      "base": 25168,
+      "effect": "attrition_x2",
+      "gold": 25176
+    },
+    "25190": {
+      "base": 25187,
+      "effect": "damage",
+      "gold": 25189
+    },
+    "25196": {
+      "base": 25187,
+      "effect": "attrition_x2",
+      "gold": 25195
+    },
+    "25206": {
+      "base": 25203,
+      "effect": "shotspeed",
+      "gold": 25205
+    },
+    "25209": {
+      "base": 25203,
+      "effect": "agility",
+      "gold": 25208
+    },
+    "25212": {
+      "base": 25203,
+      "effect": "attrition_x2",
+      "gold": 25211
+    },
+    "25225": {
+      "base": 25219,
+      "effect": "precision",
+      "gold": 25224
+    },
+    "25228": {
+      "base": 25219,
+      "effect": "precision_shotrange",
+      "gold": 25227
+    },
+    "25231": {
+      "base": 25219,
+      "effect": "attrition_x2",
+      "gold": 25230
+    },
+    "25238": {
+      "base": 25235,
+      "effect": "agility",
+      "gold": 25237
+    },
+    "25244": {
+      "base": 25235,
+      "effect": "attrition_x2",
+      "gold": 25243
+    },
+    "25247": {
+      "base": 25235,
+      "effect": "precision_shotrange",
+      "gold": 25246
+    },
+    "25260": {
+      "base": 25251,
+      "effect": "attrition_x2",
+      "gold": 25259
+    },
+    "25263": {
+      "base": 25251,
+      "effect": "precision_shotrange",
+      "gold": 25262
+    },
+    "25270": {
+      "base": 25267,
+      "effect": "precision",
+      "gold": 25269
+    },
+    "25276": {
+      "base": 25267,
+      "effect": "attrition_x2",
+      "gold": 25275
+    },
+    "25279": {
+      "base": 25267,
+      "effect": "precision_shotrange",
+      "gold": 25278
+    },
+    "25292": {
+      "base": 25289,
+      "effect": "damage",
+      "gold": 25291
+    },
+    "25295": {
+      "base": 25289,
+      "effect": "perception",
+      "gold": 25294
+    },
+    "25298": {
+      "base": 25289,
+      "effect": "attrition_x2",
+      "gold": 25297
+    },
+    "25301": {
+      "base": 25289,
+      "effect": "precision_shotrange",
+      "gold": 25300
+    },
+    "25308": {
+      "base": 25305,
+      "effect": "precision",
+      "gold": 25307
+    },
+    "25311": {
+      "base": 25305,
+      "effect": "shotrange",
+      "gold": 25310
+    },
+    "25314": {
+      "base": 25305,
+      "effect": "attrition_x2",
+      "gold": 25313
+    },
+    "25317": {
+      "base": 25305,
+      "effect": "precision_shotrange",
+      "gold": 25316
+    },
+    "25324": {
+      "base": 25321,
+      "effect": "precision",
+      "gold": 25323
+    },
+    "25327": {
+      "base": 25321,
+      "effect": "shotrange",
+      "gold": 25326
+    },
+    "25333": {
+      "base": 25321,
+      "effect": "precision_shotrange",
+      "gold": 25332
+    },
+    "25349": {
+      "base": 25343,
+      "effect": "attrition_x2",
+      "gold": 25348
+    },
+    "25362": {
+      "base": 25359,
+      "effect": "damage",
+      "gold": 25361
+    },
+    "25365": {
+      "base": 25359,
+      "effect": "aimtime",
+      "gold": 25364
+    },
+    "25368": {
+      "base": 25359,
+      "effect": "attrition_x2",
+      "gold": 25367
+    },
+    "25378": {
+      "base": 25375,
+      "effect": "damage",
+      "gold": 25377
+    },
+    "25381": {
+      "base": 25375,
+      "effect": "shotrange",
+      "gold": 25380
+    },
+    "25384": {
+      "base": 25375,
+      "effect": "attrition_x2",
+      "gold": 25383
+    },
+    "25394": {
+      "base": 25391,
+      "effect": "aimtime",
+      "gold": 25393
+    },
+    "25397": {
+      "base": 25391,
+      "effect": "shotspeed",
+      "gold": 25396
+    },
+    "25400": {
+      "base": 25391,
+      "effect": "attrition_x2",
+      "gold": 25399
+    },
+    "25410": {
+      "base": 25407,
+      "effect": "damage",
+      "gold": 25409
+    },
+    "25413": {
+      "base": 25407,
+      "effect": "shotrange",
+      "gold": 25412
+    },
+    "25416": {
+      "base": 25407,
+      "effect": "attrition_x2",
+      "gold": 25415
+    },
+    "25419": {
+      "base": 25407,
+      "effect": "damage_clipsize",
+      "gold": 25418
+    },
+    "25426": {
+      "base": 25423,
+      "effect": "clipsize",
+      "gold": 25425
+    },
+    "25429": {
+      "base": 25423,
+      "effect": "shotspeed",
+      "gold": 25428
+    },
+    "25432": {
+      "base": 25423,
+      "effect": "attrition_x2",
+      "gold": 25431
+    },
+    "25435": {
+      "base": 25423,
+      "effect": "damage_clipsize",
+      "gold": 25434
+    },
+    "25442": {
+      "base": 25439,
+      "effect": "reloadspeed",
+      "gold": 25441
+    },
+    "25445": {
+      "base": 25439,
+      "effect": "shotrange",
+      "gold": 25444
+    },
+    "25448": {
+      "base": 25439,
+      "effect": "attrition_x2",
+      "gold": 25447
+    },
+    "25451": {
+      "base": 25439,
+      "effect": "damage_clipsize",
+      "gold": 25450
+    },
+    "25458": {
+      "base": 25455,
+      "effect": "weight",
+      "gold": 25457
+    },
+    "25461": {
+      "base": 25455,
+      "effect": "precision",
+      "gold": 25460
+    },
+    "25464": {
+      "base": 25455,
+      "effect": "attrition_x2",
+      "gold": 25463
+    },
+    "25467": {
+      "base": 25455,
+      "effect": "damage_clipsize",
+      "gold": 25466
+    },
+    "25474": {
+      "base": 25471,
+      "effect": "precision",
+      "gold": 25473
+    },
+    "25477": {
+      "base": 25471,
+      "effect": "shotrange",
+      "gold": 25476
+    },
+    "25480": {
+      "base": 25471,
+      "effect": "attrition_x2",
+      "gold": 25479
+    },
+    "25483": {
+      "base": 25471,
+      "effect": "damage_clipsize",
+      "gold": 25482
+    },
+    "25490": {
+      "base": 25487,
+      "effect": "damage",
+      "gold": 25489
+    },
+    "25493": {
+      "base": 25487,
+      "effect": "clipsize",
+      "gold": 25492
+    },
+    "25496": {
+      "base": 25487,
+      "effect": "attrition_x2",
+      "gold": 25495
+    },
+    "25499": {
+      "base": 25487,
+      "effect": "damage_clipsize",
+      "gold": 25498
+    },
+    "25519": {
+      "base": 25516,
+      "effect": "clipsize",
+      "gold": 25518
+    },
+    "25522": {
+      "base": 25516,
+      "effect": "shotspeed",
+      "gold": 25521
+    },
+    "25525": {
+      "base": 25516,
+      "effect": "damage_clipsize",
+      "gold": 25524
+    },
+    "25571": {
+      "base": 25568,
+      "effect": "shotrange",
+      "gold": 25570
+    },
+    "25574": {
+      "base": 25568,
+      "effect": "damage",
+      "gold": 25573
+    },
+    "25581": {
+      "base": 25578,
+      "effect": "precision",
+      "gold": 25580
+    },
+    "25584": {
+      "base": 25578,
+      "effect": "damage",
+      "gold": 25583
+    },
+    "25591": {
+      "base": 25588,
+      "effect": "damage",
+      "gold": 25590
+    },
+    "25601": {
+      "base": 25598,
+      "effect": "damage",
+      "gold": 25600
+    },
+    "25604": {
+      "base": 25598,
+      "effect": "precision",
+      "gold": 25603
+    },
+    "25611": {
+      "base": 25608,
+      "effect": "damage",
+      "gold": 25610
+    },
+    "25614": {
+      "base": 25608,
+      "effect": "precision",
+      "gold": 25613
+    },
+    "25621": {
+      "base": 25618,
+      "effect": "damage",
+      "gold": 25620
+    },
+    "25624": {
+      "base": 25618,
+      "effect": "precision",
+      "gold": 25623
+    },
+    "25631": {
+      "base": 25628,
+      "effect": "precision",
+      "gold": 25630
+    },
+    "25634": {
+      "base": 25628,
+      "effect": "clipsize",
+      "gold": 25633
+    },
+    "25641": {
+      "base": 25638,
+      "effect": "precision",
+      "gold": 25640
+    },
+    "25644": {
+      "base": 25638,
+      "effect": "shotrange",
+      "gold": 25643
+    },
+    "25651": {
+      "base": 25648,
+      "effect": "damage",
+      "gold": 25650
+    },
+    "25654": {
+      "base": 25648,
+      "effect": "precision",
+      "gold": 25653
+    },
+    "25661": {
+      "base": 25658,
+      "effect": "damage",
+      "gold": 25660
+    },
+    "25664": {
+      "base": 25658,
+      "effect": "precision",
+      "gold": 25663
+    },
+    "25676": {
+      "base": 25673,
+      "effect": "damage",
+      "gold": 25675
+    },
+    "25679": {
+      "base": 25673,
+      "effect": "precision",
+      "gold": 25678
+    },
+    "25689": {
+      "base": 25683,
+      "effect": "precision",
+      "gold": 25688
+    },
+    "25696": {
+      "base": 25693,
+      "effect": "damage",
+      "gold": 25695
+    },
+    "25699": {
+      "base": 25693,
+      "effect": "precision",
+      "gold": 25698
+    },
+    "25702": {
+      "base": 25693,
+      "effect": "attrition_x2",
+      "gold": 25701
+    },
+    "25712": {
+      "base": 25709,
+      "effect": "perception",
+      "gold": 25711
+    },
+    "25715": {
+      "base": 25709,
+      "effect": "agility",
+      "gold": 25714
+    },
+    "25718": {
+      "base": 25709,
+      "effect": "attrition_x2",
+      "gold": 25717
+    },
+    "25731": {
+      "base": 25725,
+      "effect": "precision",
+      "gold": 25730
+    },
+    "25734": {
+      "base": 25725,
+      "effect": "attrition_x2",
+      "gold": 25733
+    },
+    "25737": {
+      "base": 25725,
+      "effect": "damage_clipsize",
+      "gold": 25736
+    },
+    "25744": {
+      "base": 25741,
+      "effect": "shotspeed",
+      "gold": 25743
+    },
+    "25747": {
+      "base": 25741,
+      "effect": "perception",
+      "gold": 25746
+    },
+    "25750": {
+      "base": 25741,
+      "effect": "attrition_x2",
+      "gold": 25749
+    },
+    "25753": {
+      "base": 25741,
+      "effect": "damage_clipsize",
+      "gold": 25752
+    },
+    "25763": {
+      "base": 25757,
+      "effect": "damage",
+      "gold": 25762
+    },
+    "25766": {
+      "base": 25757,
+      "effect": "precision",
+      "gold": 25765
+    },
+    "25769": {
+      "base": 25757,
+      "effect": "damage_clipsize",
+      "gold": 25768
+    },
+    "25776": {
+      "base": 25773,
+      "effect": "damage",
+      "gold": 25775
+    },
+    "25779": {
+      "base": 25773,
+      "effect": "precision",
+      "gold": 25778
+    },
+    "25782": {
+      "base": 25773,
+      "effect": "damage_clipsize",
+      "gold": 25781
+    },
+    "25789": {
+      "base": 25786,
+      "effect": "precision",
+      "gold": 25788
+    },
+    "25792": {
+      "base": 25786,
+      "effect": "shotspeed",
+      "gold": 25791
+    },
+    "25795": {
+      "base": 25786,
+      "effect": "attrition_x2",
+      "gold": 25794
+    },
+    "25798": {
+      "base": 25786,
+      "effect": "damage_clipsize",
+      "gold": 25797
+    },
+    "25808": {
+      "base": 25805,
+      "effect": "precision",
+      "gold": 25807
+    },
+    "25811": {
+      "base": 25805,
+      "effect": "damage",
+      "gold": 25810
+    },
+    "25814": {
+      "base": 25805,
+      "effect": "attrition_x2",
+      "gold": 25813
+    },
+    "25817": {
+      "base": 25805,
+      "effect": "damage_clipsize",
+      "gold": 25816
+    },
+    "25861": {
+      "base": 25858,
+      "effect": "damage",
+      "gold": 25860
+    },
+    "25864": {
+      "base": 25858,
+      "effect": "precision",
+      "gold": 25863
+    },
+    "25871": {
+      "base": 25868,
+      "effect": "damage",
+      "gold": 25870
+    },
+    "25874": {
+      "base": 25868,
+      "effect": "aimtime",
+      "gold": 25873
+    },
+    "25881": {
+      "base": 25878,
+      "effect": "agility",
+      "gold": 25880
+    },
+    "25884": {
+      "base": 25878,
+      "effect": "precision",
+      "gold": 25883
+    },
+    "25891": {
+      "base": 25888,
+      "effect": "reloadspeed",
+      "gold": 25890
+    },
+    "25894": {
+      "base": 25888,
+      "effect": "aimtime",
+      "gold": 25893
+    },
+    "25897": {
+      "base": 25888,
+      "effect": "damage_clipsize",
+      "gold": 25896
+    },
+    "25904": {
+      "base": 25901,
+      "effect": "agility",
+      "gold": 25903
+    },
+    "25907": {
+      "base": 25901,
+      "effect": "damage",
+      "gold": 25906
+    },
+    "25910": {
+      "base": 25901,
+      "effect": "damage_clipsize",
+      "gold": 25909
+    },
+    "25920": {
+      "base": 25914,
+      "effect": "damage",
+      "gold": 25919
+    },
+    "25923": {
+      "base": 25914,
+      "effect": "damage_clipsize",
+      "gold": 25922
+    },
+    "25930": {
+      "base": 25927,
+      "effect": "shotspeed",
+      "gold": 25929
+    },
+    "25933": {
+      "base": 25927,
+      "effect": "damage",
+      "gold": 25932
+    },
+    "25936": {
+      "base": 25927,
+      "effect": "damage_clipsize",
+      "gold": 25935
+    },
+    "25943": {
+      "base": 25940,
+      "effect": "shotrange",
+      "gold": 25942
+    },
+    "25946": {
+      "base": 25940,
+      "effect": "damage",
+      "gold": 25945
+    },
+    "25949": {
+      "base": 25940,
+      "effect": "damage_clipsize",
+      "gold": 25948
+    },
+    "25956": {
+      "base": 25953,
+      "effect": "shotspeed",
+      "gold": 25955
+    },
+    "25959": {
+      "base": 25953,
+      "effect": "aimtime",
+      "gold": 25958
+    },
+    "25962": {
+      "base": 25953,
+      "effect": "damage_clipsize",
+      "gold": 25961
+    },
+    "25965": {
+      "base": 25953,
+      "effect": "attrition_x2",
+      "gold": 25964
+    },
+    "25972": {
+      "base": 25969,
+      "effect": "damage",
+      "gold": 25971
+    },
+    "25975": {
+      "base": 25969,
+      "effect": "clipsize",
+      "gold": 25974
+    },
+    "25978": {
+      "base": 25969,
+      "effect": "damage_clipsize",
+      "gold": 25977
+    },
+    "25981": {
+      "base": 25969,
+      "effect": "attrition_x2",
+      "gold": 25980
+    },
+    "25988": {
+      "base": 25985,
+      "effect": "agility",
+      "gold": 25987
+    },
+    "25991": {
+      "base": 25985,
+      "effect": "damage",
+      "gold": 25990
+    },
+    "25994": {
+      "base": 25985,
+      "effect": "damage_clipsize",
+      "gold": 25993
+    },
+    "26001": {
+      "base": 25998,
+      "effect": "damage",
+      "gold": 26000
+    },
+    "26004": {
+      "base": 25998,
+      "effect": "clipsize",
+      "gold": 26003
+    },
+    "26007": {
+      "base": 25998,
+      "effect": "damage_clipsize",
+      "gold": 26006
+    },
+    "26017": {
+      "base": 26011,
+      "effect": "damage",
+      "gold": 26016
+    },
+    "26020": {
+      "base": 26011,
+      "effect": "damage_clipsize",
+      "gold": 26019
+    },
+    "26027": {
+      "base": 26024,
+      "effect": "shotrange",
+      "gold": 26026
+    },
+    "26030": {
+      "base": 26024,
+      "effect": "damage",
+      "gold": 26029
+    },
+    "26033": {
+      "base": 26024,
+      "effect": "damage_clipsize",
+      "gold": 26032
+    },
+    "26040": {
+      "base": 26037,
+      "effect": "shotrange",
+      "gold": 26039
+    },
+    "26043": {
+      "base": 26037,
+      "effect": "damage",
+      "gold": 26042
+    },
+    "26046": {
+      "base": 26037,
+      "effect": "damage_clipsize",
+      "gold": 26045
+    },
+    "26053": {
+      "base": 26050,
+      "effect": "shotrange",
+      "gold": 26052
+    },
+    "26056": {
+      "base": 26050,
+      "effect": "damage",
+      "gold": 26055
+    },
+    "26059": {
+      "base": 26050,
+      "effect": "damage_clipsize",
+      "gold": 26058
+    },
+    "26066": {
+      "base": 26063,
+      "effect": "shotrange",
+      "gold": 26065
+    },
+    "26069": {
+      "base": 26063,
+      "effect": "damage",
+      "gold": 26068
+    },
+    "26072": {
+      "base": 26063,
+      "effect": "damage_clipsize",
+      "gold": 26071
+    },
+    "26079": {
+      "base": 26076,
+      "effect": "shotrange",
+      "gold": 26078
+    },
+    "26082": {
+      "base": 26076,
+      "effect": "damage",
+      "gold": 26081
+    },
+    "26085": {
+      "base": 26076,
+      "effect": "damage_clipsize",
+      "gold": 26084
+    },
+    "26146": {
+      "base": 24991,
+      "effect": "attrition_x2",
+      "gold": 26145
+    },
+    "26157": {
+      "base": 25168,
+      "effect": "clipsize",
+      "gold": 26156
+    },
+    "26160": {
+      "base": 25187,
+      "effect": "clipsize",
+      "gold": 26159
+    },
+    "26163": {
+      "base": 25235,
+      "effect": "clipsize",
+      "gold": 26162
+    },
+    "26166": {
+      "base": 25251,
+      "effect": "damage",
+      "gold": 26165
+    },
+    "26169": {
+      "base": 25251,
+      "effect": "clipsize",
+      "gold": 26168
+    },
+    "26172": {
+      "base": 25267,
+      "effect": "clipsize",
+      "gold": 26171
+    },
+    "26181": {
+      "base": 26178,
+      "effect": "clipsize",
+      "gold": 26180
+    },
+    "26184": {
+      "base": 26178,
+      "effect": "shotspeed",
+      "gold": 26183
+    },
+    "26187": {
+      "base": 26178,
+      "effect": "damage_clipsize",
+      "gold": 26186
+    },
+    "26194": {
+      "base": 25588,
+      "effect": "clipsize",
+      "gold": 26193
+    },
+    "26197": {
+      "base": 25725,
+      "effect": "clipsize",
+      "gold": 26196
+    },
+    "26203": {
+      "base": 25914,
+      "effect": "clipsize",
+      "gold": 26202
+    },
+    "26206": {
+      "base": 26011,
+      "effect": "clipsize",
+      "gold": 26205
+    },
+    "41397": {
+      "base": 25683,
+      "effect": "damage",
+      "gold": 25685
+    }
+  }
+}

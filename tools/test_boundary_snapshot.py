@@ -4,6 +4,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'server'))
 from testkit import run_cases
+import mountain_trail_rosters
 
 
 class ShippedBoundarySnapshot(unittest.TestCase):
@@ -37,7 +38,11 @@ class ShippedBoundarySnapshot(unittest.TestCase):
             # populated cells. The exact roster is checked by the audit below;
             # this floor only detects an absent/incomplete native fixture.
             self.assertGreater(report['original_inhabited_identities'],1100)
-            self.assertEqual(set(map(int,report['new_combat_actors'])),{98,130,800,801,802,2418,2419,2420})
+            trail_types = {t for profile in mountain_trail_rosters.PROFILES.values() for t in profile}
+            self.assertEqual(set(map(int,report['new_combat_actors'])),
+                             {98,130,800,801,802,2418,2419,2420} | trail_types)
+            self.assertEqual(set(report['authorised_mountain_trail_scenes']),
+                             set(mountain_trail_rosters.EXPECTED))
             for kind, count in (('800', 1), ('801', 1), ('802', 12)):
                 self.assertEqual(report['new_combat_actors'][kind], count)
             scenes = report['authorised_quest_scenes']

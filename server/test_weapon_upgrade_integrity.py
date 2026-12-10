@@ -24,6 +24,7 @@ logging.disable(logging.CRITICAL)
 import accounts  # noqa: E402
 import audit_weapon_upgrades  # noqa: E402
 import craft  # noqa: E402
+import residence_gear  # noqa: E402
 import barter  # noqa: E402
 import eden_shop  # noqa: E402
 import gold_trade  # noqa: E402
@@ -94,6 +95,12 @@ class UpgradeCatalogue(unittest.TestCase):
         expected = {(entry["members"].get(line), mod): key.split(":", 1)[1]
                     for entry in families.values() for line in ("A", "G", "Q")
                     for key, mod in entry["members"].items() if key.startswith(line + ":")}
+        expected.update({(r['base'], t): r['effect']
+                         for t, r in residence_gear.MODIFICATIONS.items()})
+        personal = {public: own for own, public in residence_gear.PERSONAL_REWARDS.items()}
+        expected.update({(personal[r['base']], personal[t]): r['effect']
+                         for t, r in residence_gear.MODIFICATIONS.items()
+                         if t in personal and r['base'] in personal})
         for row in RECIPES:
             c = row["craft"]
             self.assertIsNotNone(quests.get(row["type"]))
@@ -159,6 +166,8 @@ class UpgradeCatalogue(unittest.TestCase):
         for row in self.audit["uncovered_base_weapons"]:
             name = row["internal"]
             self.assertTrue(name.startswith(("lamantin_", "gift_"))
+                            or row['type'] in residence_gear.COUNTERPARTS
+                            or row['type'] in residence_gear.PERSONAL_REWARDS
                             or (name.startswith("knife_lvl") and name.endswith("_A"))
                             or row["type"] in (items.PROTOTYPE, 25423, 2943, 3552, 3941, *range(3728, 3734),
                                                *items.GOLD_VALENTINES, *items.PERSONAL_EMITTERS,
@@ -172,7 +181,10 @@ class UpgradeCatalogue(unittest.TestCase):
                 25851: {25852, 25853, 25854, 25855, *range(41596, 41604)},
                 26087: {26088, 26089, 26090, 26091, *range(38038, 38046)},
             }
-            self.assertEqual(modifications, native_only.get(row["type"], set()))
+            if row['type'] in residence_gear.COUNTERPARTS or row['type'] in residence_gear.PERSONAL_REWARDS:
+                self.assertTrue(all(items.out_of_game(t) for t in modifications), row)
+            else:
+                self.assertEqual(modifications, native_only.get(row["type"], set()))
             if row["type"] in undocumented_q:
                 # Native festival guns remain available, but a base article
                 # alone does not release their undocumented Mod placeholders.
@@ -227,8 +239,9 @@ class UpgradeCatalogue(unittest.TestCase):
 
     def test_restored_quest_weapons_do_not_open_blueprints_or_specializations(self):
         uncovered = {r['type'] for r in self.audit['uncovered_base_weapons']}
-        self.assertTrue({items.PROTOTYPE, 25423} <= uncovered)
-        for type_id in (items.PROTOTYPE, 25423, *items.PERSONAL_EMITTERS):
+        self.assertIn(items.PROTOTYPE, uncovered)
+        self.assertTrue(any(r['craft']['gun'] == 25423 for r in RECIPES))
+        for type_id in (items.PROTOTYPE, *items.PERSONAL_EMITTERS):
             self.assertFalse(any(r['craft']['gun'] == type_id for r in RECIPES))
         params = items.params_of(items.PROTOTYPE)
         self.assertEqual((params['need_skills_m'], params['need_skills']), (2, [13]))
@@ -294,8 +307,8 @@ class UpgradeOperations(unittest.TestCase):
         contact(self.s, row["take"][0])
         return qid
 
-    def test_all_514_recipes_use_real_hand_in_and_preserve_wear(self):
-        self.assertEqual(len(RECIPES), 514)
+    def test_all_recipes_use_real_hand_in_and_preserve_wear(self):
+        self.assertEqual(len(RECIPES), 874)
         for recipe in RECIPES:
             with self.subTest(quest=recipe["type"]):
                 c = recipe["craft"]
@@ -393,8 +406,8 @@ class UpgradeOperations(unittest.TestCase):
                     and r["craft"].get("effect") == "damage_clipsize")
         g, a = gold["craft"], afro["craft"]
         self.assertNotEqual(g["blueprint"], a["blueprint"])
-        # A/G double blueprints of the same tier are now interchangeable;
-        # a different weapon or a blueprint of another tier still is not.
+        # A/G double blueprints keep their weapon line; a different weapon
+        # or a blueprint of another tier is refused as well.
         wrong_tier = next(t for t, (_root, name) in items.catalogue().items()
                           if name == "bpg_damage_25_afro_lvl17")
         for gun, bp in ((a["gun"], g["blueprint"]), (g["gun"], wrong_tier)):

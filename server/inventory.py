@@ -2601,7 +2601,7 @@ class Inventory:
         return row
 
     def restore(self, p):
-        """Called after repair's NPC checks; item and server-selected payment commit together."""
+        """Restore only the factory ceiling; current wear still needs ordinary repair."""
         try:
             with storage.atomic(self.store.db):
                 if not self.store.lock_quest_character(self.char_id):
@@ -2651,7 +2651,7 @@ class Inventory:
                         afro -= price
                     with self.booked("repair", row["type_id"]):
                         self.store.set_money(self.char_id, afro, gold)
-                    self.store.update_item(row["uniq"], brk=factory, max_break_cur=factory)
+                    self.store.update_item(row["uniq"], max_break_cur=factory)
         except storage.CommitError:
             self.close_after_uncertain_commit()
             return

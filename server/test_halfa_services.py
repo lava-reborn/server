@@ -61,6 +61,7 @@ import npcs  # noqa: E402
 import orig_texts  # noqa: E402
 import own_items  # noqa: E402
 import progression  # noqa: E402
+import residence_gear  # noqa: E402
 import quests  # noqa: E402
 import sets  # noqa: E402
 import trophies  # noqa: E402
@@ -121,7 +122,7 @@ try:
     # gold sets of 4/6/8 in Halfa too, not at Локсли's in the valley alone --
     # and since the owner's «по уровню городов» (2026-10-10, shop_bands.py)
     # each of the town's set sellers its whole band, 4-8, both versions.
-    both = lambda n: set_types(n + "[A]") + set_types(n + "[G]")
+    both = lambda n: residence_gear.market_stock(set_types(n + "[A]") + set_types(n + "[G]"))
     town = both("Странник[4]") + both("Магриб[6]") + both("Налетчик[8]")
     # His belts: the four of 2026-09-28, «Подсумки рукопашника» of his article since
     # its link (2026-10-11), and each one's (G) right after it (items.GOLD_POUCHES,
@@ -150,13 +151,13 @@ try:
     check("the gun stalls sell the models of their own class, and no assault rifle",
           {tr: sorted(set(v)) for tr, v in guns.items()},
           {1201: [items.SHOTGUN], 1202: [items.RIFLE], 1203: [items.SMG]})
-    check("  ..the town's band, 4-8, in both versions: ten shotguns, three rifles, two"
-          " sub-machine guns, each twice, by its name",
+    check("  ..the town's band, 4-8, in A/P/G: ten shotguns, three rifles, two"
+          " sub-machine guns, each three times, by its name",
           ({tr: len(v) for tr, v in guns.items()},
            sorted(names.text(items.STRING_ID_OFFSET + t).split("$")[0]
                   for t in items.stock_for(1203, 102) if items.root_of(t) == items.FIRE_ARM)),
-          ({1201: 20, 1202: 6, 1203: 4},
-           ["Borzh", "Borzh (G)", "Кустарный ПП", "Кустарный ПП (G)"]))
+          ({1201: 30, 1202: 9, 1203: 6},
+           ["Borzh", "Borzh (G)", "Borzh (P)", "Кустарный ПП", "Кустарный ПП (G)", "Кустарный ПП (P)"]))
     check("«Билет в Донголу» is no longer the Пропуск or the lottery's ticket",
           sorted(set(items.links()[2].get(1124, [])) & {"Пропуск", "Лотерейный билет (8)"}), [])
     # The two traders left at the market cut off the map, the ladder's sets of
@@ -180,7 +181,7 @@ try:
           ({items.root_of(t) for t in items.stock_for(1227)},
            {items.root_of(t) for t in items.stock_for(202, 62)}, len(items.stock_for(202, 62)),
            sorted(set(items.stock_for(202, 62)) & set(effects.EXPERIENCE_UP))),
-          ({items.AMMO}, {items.HEAL}, 24, []))
+          ({items.AMMO}, {items.HEAL}, 27, []))
     check("the lottery men sell their tickets; the gold one for gold alone",
           (items.stock_for(LOTTERY_MAN), items.stock_for(GOLD_LOTTERY),
            (items.params_of(GOLD_TICKET)["cost"], items.params_of(GOLD_TICKET)["g_cost"])),
@@ -190,8 +191,9 @@ try:
                                              (1224, 62), (1227, 62), (202, 62), (662, 35),
                                              (711, 102), (1201, 102), (1202, 102), (1203, 102))
                          for t in items.stock_for(tr, place)})
-    check("every one of these goods can be shown and priced, none premium",
-          ([t for t in everything if not servable(t)], [t for t in everything if items.premium(t)]),
+    check("every good can be shown and priced; only explicitly released P models",
+          ([t for t in everything if not servable(t)],
+           [t for t in everything if items.premium(t) and t not in residence_gear.COUNTERPARTS and t not in residence_gear.MEDICINES]),
           ([], []))
     rows = {t: quests.get(t) for t in range(CASH_1, LOTTERY_G + 1)}
     check("Мортимер's seven rows are his, services, repeatable, their strings preloaded",

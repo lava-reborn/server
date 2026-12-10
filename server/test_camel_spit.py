@@ -352,7 +352,7 @@ class CamelSpit(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(c=='caMiss' for c,p in self.s.writer.frames))
         self.assertEqual(self.s.combat.camel_spit_next_at,self.t+5.)
 
-    async def test_surviving_camel_releases_war_outside_range_and_cannot_retain_stale_aggro(self):
+    async def test_proximity_releases_outside_range_but_damage_retains_attacker_until_departure(self):
         camel = self.camels[0]
         self.s.pos = 104
         for other in self.rc.mobs.values():
@@ -362,8 +362,9 @@ class CamelSpit(unittest.IsolatedAsyncioTestCase):
                 other.target = None
         camel.spit_target = None
         self.assertFalse(camel_spit.engaged(self.rc, camel))
-        self.rc.after_hostile(self.s.combat, camel)
-        self.rc.hit_landed(self.s.combat, camel, 1, 0)
+        self.s.pos = 101
+        camel.think(self.rc, self.t)
+        self.assertIsNone(camel.target)  # Proximity is not damage retaliation.
         self.assertTrue(camel_spit.engaged(self.rc, camel))
         self.rc.set_ws(True)
         self.s.pos = 399
@@ -386,6 +387,20 @@ class CamelSpit(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(camel.spit_target)
             self.assertFalse(self.s.combat.medicine_blocked(True))
             self.assertIsNone(self.s.fight_hold())
+        # Actual damage retains an attacker even outside spit range/LOS.
+        self.rc.hit_landed(self.s.combat, camel, 1, 0)
+        self.assertIs(camel.target, self.s.combat)
+        damaged = camel.cell, camel.hp, camel.sp
+        for _ in range(10):
+            self.t += 10
+            camel.think(self.rc, self.t)
+            self.rc.regen_mob(camel, self.t)
+            self.rc.calm(self.t)
+            self.assertTrue(self.room.ws)
+            self.assertIs(camel.target, self.s.combat)
+            self.assertEqual((camel.cell, camel.hp, camel.sp), damaged)
+            self.assertTrue(self.s.combat.medicine_blocked(True))
+        self.assertEqual(self.hits(), [])  # Retaliation cannot extend spit range.
         # Use the actual departure hook: a later arrival must not revive aggro.
         self.s.combat.left()
         self.assertIsNone(camel.spit_target)
@@ -398,7 +413,7 @@ class CamelSpit(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(camel_spit.engaged(self.rc, camel))
         self.assertFalse(self.room.ws)
         # Death and direct removal of either participant cannot retain the war.
-        self.rc.after_hostile(self.s.combat, camel)
+        self.rc.hit_landed(self.s.combat, camel, 1, 0)
         self.rc.set_ws(True)
         self.s.character().hp = 0
         self.s.combat.dead = True
@@ -407,21 +422,21 @@ class CamelSpit(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.room.ws)
         self.replenish()
         self.s.combat.dead = False
-        self.rc.after_hostile(self.s.combat, camel)
+        self.rc.hit_landed(self.s.combat, camel, 1, 0)
         self.rc.set_ws(True)
         self.s.room = None
         self.assertFalse(camel_spit.engaged(self.rc, camel))
         self.rc.calm(self.t)
         self.assertFalse(self.room.ws)
         self.s.room = self.room
-        self.rc.after_hostile(self.s.combat, camel)
+        self.rc.hit_landed(self.s.combat, camel, 1, 0)
         self.rc.set_ws(True)
         self.rc.mobs.pop(camel.eid)
         self.assertFalse(camel_spit.engaged(self.rc, camel))
         self.rc.calm(self.t)
         self.assertFalse(self.room.ws)
         self.rc.mobs[camel.eid] = camel
-        self.rc.after_hostile(self.s.combat, camel)
+        self.rc.hit_landed(self.s.combat, camel, 1, 0)
         self.rc.set_ws(True)
         camel.alive = False
         camel.hp = 0
@@ -497,15 +512,100 @@ class CamelSpit(unittest.IsolatedAsyncioTestCase):
         self.rc.hit_landed(self.s.combat, camel, 0, 0)
         self.assertIsNone(camel.spit_target)
         for hp, sp in ((1, 0), (0, 1)):
-            camel.spit_target = None
+            camel.target = camel.spit_target = None
             self.rc.hit_landed(self.s.combat, camel, hp, sp)
+            self.assertIs(camel.target, self.s.combat)
             self.assertIs(camel.spit_target, self.s.combat)
             self.assertTrue(camel_spit.engaged(self.rc, camel))
-        camel.spit_target = None
+        camel.target = camel.spit_target = None
         self.s.pos = 101
         camel.think(self.rc, self.t)
         self.assertIs(camel.spit_target, self.s.combat)
         self.assertTrue(camel_spit.engaged(self.rc, camel))
+
+    async def test_real_firearm_hit_starts_camel_combat_beyond_spit_range(self):
+        camel = self.camels[0]
+        for other in self.rc.mobs.values():
+            if other is not camel:
+                other.alive, other.hp = False, 0
+                other.target = other.spit_target = None
+        gun = self.fixture.loaded_gun(self.s)
+        for cell, stamina, hp, sp in ((104, 0, 20, 0), (106, 0, 20, 0),
+                                     (106, camel.sp_max, 0, 20)):
+            with self.subTest(cell=cell, stamina=stamina, hp=hp, sp=sp):
+                weapon = combat.Weapon(num_shots=1, dmin=hp, dmax=hp, sdmin=sp, sdmax=sp,
+                                       opt_lo=1, opt_hi=10, max_range=10, piercing=1,
+                                       cone=.001, crit=0, skill=combat.progression.SHOOTING,
+                                       spec=None)
+                self.s.pos = cell
+                camel.hp, camel.sp = camel.hp_max, stamina
+                camel.target = camel.spit_target = None
+                self.rc.set_ws(False)
+                self.s.writer.frames.clear()
+                before = camel.hp, camel.sp
+                ammo = self.store.item(gun['uniq'])['ammo_count']
+                with patch.object(combat, 'RNG', random.Random(7)):
+                    self.s.combat.fire_now(gun['uniq'], camel, None, weapon, 0, rounds=1)
+                self.assertGreater(sum(before) - camel.hp - camel.sp, 0)
+                if hp == 0:
+                    self.assertEqual(camel.hp, before[0])
+                    self.assertLess(camel.sp, before[1])
+                self.assertIs(camel.target, self.s.combat)
+                self.assertTrue(self.room.ws)  # No wait for the next AI tick.
+                self.rc._step()
+                self.assertTrue(self.room.ws)
+                self.assertTrue(self.s.combat.medicine_blocked(True))
+                self.assertTrue(self.rc.hostilities(self.t))
+                self.assertTrue(any(c == 'lch' and p.get('enemy') == camel.eid
+                                    for c, p in self.s.writer.frames))
+                self.assertEqual(self.store.item(gun['uniq'])['ammo_count'], ammo - 1)
+
+    async def test_damage_retaliation_respects_spit_wall_and_range_and_resumes_when_reachable(self):
+        camel = self.camels[0]
+        self.s.pos = 104
+        camel.target = camel.spit_target = None
+        self.rc.hit_landed(self.s.combat, camel, 0, 1)
+        for cell, obstacles in ((106, set()), (104, {102})):
+            self.s.pos, self.room.loc.obstacles = cell, obstacles
+            self.spit(camel)
+            self.assertEqual(self.hits(), [])
+            self.assertIs(camel.target, self.s.combat)
+            self.assertTrue(self.room.ws)
+        self.room.loc.obstacles = set()
+        self.spit(camel)
+        self.assertEqual(len(self.hits()), 1)
+        self.s.combat.resend_room(resumed=True)
+        self.assertTrue(any(c == 'lch' and p.get('enemy') == camel.eid
+                            for c, p in self.s.writer.frames))
+
+    async def test_real_firearm_misses_walls_and_zero_damage_do_not_provoke_camel(self):
+        camel = self.camels[0]
+        for other in self.rc.mobs.values():
+            if other is not camel:
+                other.alive, other.hp = False, 0
+                other.target = other.spit_target = None
+        self.s.pos = 106
+        gun = self.fixture.loaded_gun(self.s)
+        for reach, damage, obstacles in ((3, 20, set()), (10, 20, {103}), (10, 0, set())):
+            with self.subTest(reach=reach, damage=damage, obstacles=obstacles):
+                camel.target = camel.spit_target = None
+                self.rc.set_ws(False)
+                self.room.loc.obstacles = obstacles
+                self.s.writer.frames.clear()
+                before = camel.hp, camel.sp
+                weapon = combat.Weapon(num_shots=1, dmin=damage, dmax=damage,
+                                       opt_lo=1, opt_hi=reach, max_range=reach, piercing=1,
+                                       cone=.001, crit=0, skill=combat.progression.SHOOTING,
+                                       spec=None)
+                with patch.object(combat, 'RNG', random.Random(7)):
+                    self.s.combat.fire_now(gun['uniq'], camel, None, weapon, 0, rounds=1)
+                self.assertEqual((camel.hp, camel.sp), before)
+                self.assertIsNone(camel.target)
+                self.assertIsNone(camel.spit_target)
+                self.rc._step()
+                self.assertFalse(self.room.ws)
+                self.assertFalse(any(c == 'lch' and p.get('enemy') == camel.eid
+                                     for c, p in self.s.writer.frames))
 
     def last_actor(self, actor=None):
         actor = self.camels[0] if actor is None else actor

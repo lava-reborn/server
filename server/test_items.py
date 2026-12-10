@@ -22,6 +22,7 @@ import craft
 import events
 import effects
 import items
+import residence_gear
 import names
 import production
 import progression
@@ -96,6 +97,7 @@ own_desc = {t: items.DESC_ID_OFFSET + setcraft.base_of(t) for t in crafted}
 # And the miner's clothes (items.MINER_WEAR: a rung's piece's numbers) and
 # what the admin's overrides set (items.ADMIN_OVERRIDES).
 unlinked = sorted(t for t in cat if t not in wiki and t not in manual and t not in sets.ITEMS
+                  and t not in residence_gear.PERSONAL_REWARDS
                   and t not in items.personal_loot.POUCHES
                   and t not in cold and t not in loot and t not in crafted
                   and not craft.derived(t) and t not in items.MINER_WEAR
@@ -117,6 +119,25 @@ SCALARS = ("weight", "cost", "g_cost", "exchang", "premium", "quest", "clip_size
            "reload_cost", "max_break_abs", "weapon_type", "armor_class", "slot_type",
            "min_h_rest", "max_h_rest", "use_count", "heal_cost", "strike_cost",
            "max_count", "range_mod", "acc_mod", "dam_mod", "st_mod")
+
+
+def expected_modification(t):
+    """The released P base with the declared effect and modification identity."""
+    modification = residence_gear.MODIFICATIONS.get(t)
+    if modification is None:
+        return None
+    from copy import deepcopy
+    import repair_policy
+    command, params = items.static_info(modification['base'])
+    params = deepcopy(params)
+    craft._apply(params, modification['effect'])
+    params.update(type=t, name=items.STRING_ID_OFFSET + t,
+                  repair_cost=repair_policy.residence_valuation(modification['gold']))
+    if t in items._orig_described():
+        params['desc'] = items.DESC_ID_OFFSET + t
+    return command, params
+
+
 with open(os.path.join(HERE, '..', 'data', 'combat_balance.json'), encoding='utf-8') as fh:
     release_changes = json.load(fh)['equipment']
 # Static catalogue checking is cheap once cached. Check every linked item,
@@ -177,6 +198,10 @@ for t in linked:
     # wiki fields must still remain intact here.
     ours.update(release_changes.get(str(t), {}))
     ours.update(approved_release_overlay(t))
+    if t in residence_gear.COUNTERPARTS:
+        gold_price = items.params_of(residence_gear.COUNTERPARTS[t])['g_cost']
+        ours.update(cost=gold_price * progression.GOLD_TO_AFRO_RATE // progression.GOLD_OUNCE,
+                    g_cost=0)
     if root == items.FIRE_ARM and t not in items.ADMIN_OVERRIDES:
         ours['comp_array'] = with_shock(ours.get('comp_array', p['comp_array']))
     if t == 25803:
@@ -185,6 +210,15 @@ for t in linked:
         ours["max_break_abs"] = craft.DURABILITY_CORRECTIONS[t]
     if rec.get('max_count') == 50:
         ours['max_count'] = 100
+    modified = expected_modification(t)
+    if modified is not None:
+        # Released P modifications derive from their finished P base and the
+        # declared recipe effect, not from the old wiki placeholder frame.
+        # Recipe arithmetic and the P base remain independently checked.
+        _, expected = modified
+        for key in (*SCALARS, 'h_damage_min', 'h_damage_max', 'fire_costs', 'opt_range'):
+            if key in rec and key in expected:
+                ours[key] = expected[key]
     for key in SCALARS:
         if key in rec and key in p and key not in ours:
             want = rec[key]
@@ -230,7 +264,7 @@ check("  ..explicit retail overrides: city goods and the stronger released buff 
       ({t: items.params_of(t)["cost"] for t in items.OWN_ARTICLE_PRICE if t != 1307},
        {t: (items.params_of(t)["cost"], items.params_of(t)["g_cost"])
         for t in items.ARTICLE_GOLD_PRICE}),
-      (dict([(4934, 84000), (6544, 100), (6545, 150), (6546, 100), (6547, 110), (2646, 1000), (2647, 1700),
+      (dict([(5268, 50000), (4934, 84000), (6544, 100), (6545, 150), (6546, 100), (6547, 110), (2646, 1000), (2647, 1700),
              (2648, 2400), (2652, 3000), (2653, 3700), (3574, 4730),
              (5740, 50), (5741, 50), (5742, 50)]
             + [(t, 100) for t in (7025, 7026, 7027, 7028, 7029, 7036, 7037, 7038, 7039, 7040,
@@ -253,6 +287,9 @@ def deliberate(t):
     (production.item_numbers), a price of the server's (GOLD_PRICE_ONLY,
     ARTICLE_GOLD_PRICE, OWN_ARTICLE_PRICE, GOLD_INGOTS), a trophy's exchange, and the quest flag
     of a thing a quest lends or a place keeps (quests.lent, events.kept)."""
+    modified = expected_modification(t)
+    if modified is not None:
+        return modified
     cmd, p = items.designed_info(t)
     p = dict(p)
     root = cat[t][0]
@@ -285,6 +322,8 @@ def deliberate(t):
         p['comp_array'] = with_shock(p['comp_array'])
     p.update(release_changes.get(str(t), {}))
     p.update(approved_release_overlay(t))
+    if root == items.FIRE_ARM:
+        p['comp_array'] = with_shock(p['comp_array'])
     if t == 1314:
         p.update(PROTOTYPE_EXPECTED)
         p['comp_array'] = with_shock([6098, 6110, 6122, 6134, 6146, 6158, 6170,
@@ -302,6 +341,12 @@ def deliberate(t):
         p.update(quest=0, exchang=1, desc=items.DESC_ID_OFFSET + t,
                  weight={4881: 8000, 4882: 10000, 4883: 10000, 4884: 12000}[t])
     p.update(items.equipment_level_fields(t, p))
+    gold = residence_gear.counterpart(t)
+    if gold is not None:
+        gp = items.params_of(gold)
+        p.update(cost=gp['g_cost'] * progression.GOLD_TO_AFRO_RATE // progression.GOLD_OUNCE,
+                 g_cost=0, premium=1, exchang=1,
+                 repair_cost=gp['repair_cost'] * 0.65, repair_mod=gp.get('repair_mod', 1))
     return cmd, p
 
 
@@ -393,6 +438,9 @@ for t in linked + sorted(manual) + pieces + sorted(set(cold) - set(linked)) + so
                     or p['repair_cost'] != (500000 if t == 1547 else 2500000)
                     or p.get('repair_factory_scale') != 1):
                 why.append("invalid scarce weapon repair valuation")
+        elif residence_gear.counterpart(t) is not None:
+            if p['repair_cost'] != items.params_of(residence_gear.counterpart(t))['repair_cost'] * 0.65:
+                why.append('invalid P repair valuation')
         elif (root not in (items.FIRE_ARM, items.COLD_ARM, items.WEAR)
               or not p.get("g_cost") or p["repair_cost"] <= 0):
             why.append("invalid repair-only valuation")
@@ -631,13 +679,16 @@ def expected_item_description(t, original):
         for row in craft.rows().values():
             if row.get("blueprint") != t:
                 continue
-            if row.get("family") == "upgrade" and row.get("line") in ("A", "G"):
+            if row.get("family") == "upgrade" and row.get("line") in ("A", "P", "G"):
                 used.add(row["line"])
             elif row.get("family") == "knife":
                 used.add("G")
+    if any(r.get('blueprint') == t and r.get('line') == 'P' for r in craft.rows().values()):
+        used.add('P')
     if used:
-        note = ("Только для (A) и (G) оружия." if used == {"A", "G"}
-                else "Только для (" + next(iter(used)) + ") оружия.")
+        labels = ['(' + v + ')' for v in ('A', 'P', 'G') if v in used]
+        note = 'Только для ' + (' и '.join(labels) if len(labels) < 3
+                              else ', '.join(labels[:-1]) + ' и ' + labels[-1]) + ' оружия.'
         original = (original + "<br>" if original else "") + note
     level_note = items.equipment_level_text(t)
     return original + ("<br>" if original else "") + level_note if level_note else original
@@ -656,7 +707,8 @@ check("description and name ranges are apart from quests and mobs",
 # --- stocks -----------------------------------------------------------------
 table = items.stock_table()
 check("the pistol stall opens on the guns the wiki named",
-      items.stock_for(1200)[:len(items.WIKI_PISTOLS)], items.WIKI_PISTOLS)
+      [t for t in items.stock_for(1200) if t not in residence_gear.COUNTERPARTS]
+      [:len(items.WIKI_PISTOLS)], items.WIKI_PISTOLS)
 check("and every one of them has a name to show it under",
       [t for t in items.WIKI_PISTOLS if t not in items.wiki_names()], [])
 check("cheapest first, the revolver up to the Desert Eagle",
@@ -692,7 +744,7 @@ check("every stocked type answers ss_get_si",
 # the old list are out of the game.
 import re                                             # noqa: E402
 import npcs                                           # noqa: E402
-MORIS = [6055, 6061, 6073, 7100, 6056, 6062, 6074, 7101,
+MORIS = [6055, 6061, 6067, 6073, 7100, 6056, 6062, 6068, 6074, 7101,
          6043, 6898, 6049, 6904, 6044, 6899, 6050, 6905,
          2178, 2184]
 # HealItem.initialize (HealItem.as:35-51) reads these seventeen; a missing one
@@ -804,13 +856,13 @@ check("  ..and not their plain and gold twins",
       [items.premium(t) for t in (25566, 25567, 10059, 10079, 6055, 6073)], [False] * 6)
 _offered = sorted({t for tr in list(npcs.STOCK) + list(items.stock_table())
                    for t in items.stock_for(tr)})
-check("no stall anywhere offers a premium item",
-      [t for t in _offered if items.premium(t)], [])
-check("Морис sells no P kit: 18 things at his market, none of 6067-6069",
+check("no stall anywhere offers unreleased premium items",
+      [t for t in _offered if items.premium(t) and t not in residence_gear.COUNTERPARTS and t not in residence_gear.MEDICINES], [])
+check("Морис sells the two P kits of his medicine tiers",
       (len(items.stock_for(5211, 185)), {6067, 6068, 6069} & set(items.stock_for(5211, 185))),
-      (18, set()))
-check("Борис sells no P pistol",
-      [t for t in items.stock_for(5212) if items.premium(t)], [])
+      (20, {6067, 6068}))
+check("Борис sells only released P pistols",
+      [t for t in items.stock_for(5212) if items.premium(t) and t not in residence_gear.COUNTERPARTS], [])
 
 print()
 if fails:

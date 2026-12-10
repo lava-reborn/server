@@ -2,6 +2,62 @@
 from avm_codegen import Compiler
 
 SOURCE = '''
+def __qwGlobalError(obj):
+    # ErrorReport's cmdAck listener is registered before XMLCCallStack. Its
+    # shared 1..5 codes are login errors, not quest refusal meanings. Read
+    # the pending head without consuming/reordering the native FIFO.
+    if this.event == "cmdAck":
+        stacks = lol.server.XMLCCallStack.callList
+        stack = stacks and stacks["cmdAck"]
+        head = stack and stack.commandList[0]
+        inspector = lol.core.quests.QuestInspector.sInstance
+        if head and inspector and head.handler == inspector and head.handlerFunc == inspector.takeAck:
+            return
+    return this.__qwGlobalErrorOrig(obj)
+
+def __qwHandInAck(obj):
+    if obj.param.res == 0:
+        return this.__qwHandInAckOrig(obj)
+    # Native takeAck reports 44 for EVERY refusal, including missing items,
+    # a closed archive route, distance and an unavailable reward.
+    gamer = lol.core.Master.getInstance().gamer
+    gamer.equipment.removeEventListener("addItem", this, this.getRewardItem)
+    this.closedQuest = None
+    code = obj.param.res
+    text = "Задание не сдано. Проверьте сообщения сервера и повторите попытку."
+    if code == 1:
+        text = "Задание не найдено. Обновите список заданий."
+    elif code == 2:
+        text = "Сдать задание можно только его получателю."
+    elif code == 3:
+        text = "Задание не готово к сдаче: проверьте предметы в рюкзаке."
+    elif code == 4:
+        text = "Задание сейчас недоступно. Причина указана в сообщениях сервера."
+    elif code == 8:
+        text = "Подойдите ближе к получателю задания."
+    elif code == 21:
+        text = "Недостаточно денег для завершения задания."
+    elif code == 27:
+        text = "Освободите место в рюкзаке для награды."
+    elif code == 44:
+        text = "Вы сдали максимальное количество ежедневных заданий за день."
+    lol.core.SceneShifter.newServiceMessage(text, lol.gpui.ServiceMessage.QUEST_MESSAGE)
+    this.showRewardMessage()
+    this.dispatchEvent({"type":lol.core.quests.QuestEvent.UPDATE, "handInFailed":True})
+
+def __qwTakeAck(obj):
+    if not this.__qwAlive:
+        return
+    this.__qwInitial = False
+    if obj.handInFailed:
+        inspector = this.questInspector
+        inspector.removeEventListener(lol.core.quests.QuestEvent.UPDATE, this, this.takeAck)
+        inspector.addEventListener(lol.core.quests.QuestEvent.UPDATE, this, this.questsUpdate)
+        this.takeQuestName = None
+        this.rebuildQuestList()
+        return
+    return this.__qwTakeAckOrig(obj)
+
 def __qwInit():
     if this.__qwDisposed:
         return
@@ -115,8 +171,8 @@ def npc_list(Asm):
 def patches(Asm, undef):
     source = SOURCE
     specs = [('init', '__qwInit'), ('kill', '__qwKill'),
-             ('questsStatusUpdate', '__qwStatus')]
-    for method in ('getQuest', 'takeQuest', 'back', 'selectQuest', 'getAck', 'takeAck', 'questsUpdate', 'ReopenDescription'):
+             ('questsStatusUpdate', '__qwStatus'), ('takeAck', '__qwTakeAck')]
+    for method in ('getQuest', 'takeQuest', 'back', 'selectQuest', 'getAck', 'questsUpdate', 'ReopenDescription'):
         helper = '__qw' + method[0].upper() + method[1:]
         source += f'''
 def {helper}(obj):
@@ -135,6 +191,10 @@ def {helper}(obj):
                *bodies['__qwEdenNPC']),)
     wraps += ((('core', 'quests', 'QuestInspector'), 'requestAllNPC', '__qwRefreshNPCsOrig',
                *bodies['__qwRefreshNPCs']),)
+    wraps += ((('core', 'quests', 'QuestInspector'), 'takeAck', '__qwHandInAckOrig',
+               *bodies['__qwHandInAck']),)
+    wraps += ((('utils', 'ErrorReport'), 'reportError', '__qwGlobalErrorOrig',
+               *bodies['__qwGlobalError']),)
     wraps += ((('core', 'quests', 'QuestInspector'), 'checkStatusChanged', '__qwStatusChangedOrig',
                *bodies['__qwStatusChanged']),)
     wraps += ((('core', 'location', 'Location'), 'kill', '__qwLocationKillOrig',

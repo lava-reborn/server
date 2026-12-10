@@ -519,7 +519,9 @@ class StatPipeline(unittest.IsolatedAsyncioTestCase):
                                 expected[key] += bonus[key]
                             for key, _ in sets.LISTS:
                                 expected[key] = [a + b for a, b in zip(expected[key], bonus[key])]
-                    self.assertEqual(inventory.gear_bonus(rows, self.s.char), expected)
+                    # Catalogue arithmetic includes declared P sets, including
+                    # archived models a live character cannot currently use.
+                    self.assertEqual(inventory.gear_bonus(rows), expected)
 
     async def test_every_gear_type_applies_its_attributes_and_scalar_bonuses_once(self):
         ch = self.s.char

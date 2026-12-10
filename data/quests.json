@@ -1290,8 +1290,9 @@
     {
       "type": 269,
       "kind": "bring_l_obj",
+      "own_texts": ["start"],
       "name": "Части одного целого",
-      "start": "Нет, нет, нет... Это просто генетический мусор... С ним невозможно работать. Отправляйся  на охоту и где хочешь добудь мне нормальный материал для работы! Вон, беженцы и переселенцы вполне подойдут!<Br><Br><b>Задача:<b> Добыть череп, скальп, две руки, пару ушей, десяток пальцев и сердце.",
+      "start": "Нет, нет, нет... Это просто генетический мусор... С ним невозможно работать. Отправляйся  на охоту и где хочешь добудь мне нормальный материал для работы! Вон, беженцы и переселенцы вполне подойдут!<Br><Br><b>Задача:<b> Добыть череп, скальп, две руки, пару ушей, десяток пальцев и сердце.<Br><Br>Снаряжение за это задание выдаётся один раз на аккаунт.",
       "notfinish": "Что не понятно? Убивай беженцев, собирай с них нужные части и неси мне.<Br><Br><b>Задача:<b> Добыть череп, скальп, две руки, пару ушей, десяток пальцев и сердце.",
       "finish": "О да! Наша прелесть! Какие изумительные образцы мягких тканей. Теперь я  смогу закончить свой эксперимент... А тебе же я хочу вручить этот нож. Нож настоящего Головореза... Иди же и вселяй страх... Мясник...",
       "give": [],
@@ -3644,6 +3645,7 @@
     {
       "type": 20,
       "kind": "kill_mobs",
+      "own_texts": ["start"],
       "name": "Стреляем",
       "start": "Тут у нас возникла проблемка. С урожаем проблемка. Мы не в состоянии справиться с крысами. Пострелял%sex?:а% бы ты крыс, а там, глядишь, <b>старик Ибрахим из Западного поселка</b> к тебе радушнее будет.<Br><Br><hint><i><u>Подсказка:</u> Перед стрельбой подойдите поближе к цели. Горячая клавиша <b>Tab</b> позволяет выбрать <b>ближайшую цель</b>. Для начала атаки необходимо нажать <b>Пробел</b> или <b>дважды кликнуть</b> по выделенной цели. В руках <b>должно быть оружие</b>, текущее оружие отображается на главной (нижней) панели, чуть левее центра.</i></hint><Br><Br><b>Задача:</b>Убить 3 крысы. Найти их можно возле западной деревни, <b> правильный путь подскажет флажок на глобальной карте</b>.",
       "notfinish": "Крысы еще все пожирают наши посевы.<Br><Br><b>Задача:</b>Убить 3 крысы, ищите их около деревни, путь подскажет флажок на глобальной карте. После расправы нужно дойти до Западного поселка и поговорить с Ибрахимом.",
@@ -3917,6 +3919,7 @@
     {
       "type": 32,
       "kind": "bring_l_obj",
+      "own_texts": ["start"],
       "name": "Похищенный груз (часть 2)",
       "start": "Я немного осмотрелся в округе и заметил, что от основной группы бандитов отстало несколько человек.<br/><br/>По одиночке эти люди не представляют серьезной опасности, а нам пригодилось бы их имущество, особенно детали для огнестрельного оружия.<br/><br/>Найди отставших бандитов и принеси мне:<br/>Железный ствол с рамой<br/>УСМ<br/>Железный Затвор<br/>Рукоятку<br/><br/><b>Задача:</b> мастер Норман просит принести ему детали для самопального оружия. Их держат при себе Новобранцы и Рекетиры Новых колонистов.",
       "notfinish": "Ты не можешь их найти? Неужели они догнали основную группу... Было бы жаль терять такую возможность.",
@@ -4102,6 +4105,7 @@
     {
       "type": 40,
       "kind": "bring_l_obj",
+      "own_texts": ["start"],
       "name": "Последний удар",
       "start": "А, вот оно что – по новым сведениям от разведчиков, тот кого ты убил – всего-лишь заместитель. Чтобы полностью лишить их руководства и организации, нужно убить настоящего лидера, державшегося до этого момента в тени. Это явно человек не из их среды, он держит остальных в страхе и тем добивается подчинения своим приказам.<br/>Если лишить их его руководства, то в лагере быстро начнется хаос и мы сможем прогнать бандитов одним ударом.<br/>Я видел, как ты одержал верх над нашими преследователями. Думаю, ты сможешь проникнуть в лагерь и, поймав момент, расправиться с их лидером.<br/>Также будет хорошо, если ты найдешь какие-нибудь записи относительно его целей.<br/><br/><b>Задача:</b> убить лидера Новых Колонистов Яна Дугласа и забрать его записи.",
       "notfinish": "Пока у них есть лидер Ян Дуглас, Махас в опасности. Тебе нужно убить его.<br/><br/><b>Задача:</b> убить лидера Новых Колонистов Яна Дугласа и забрать его записи.",
@@ -14963,9 +14967,28 @@
       "rew_afro": 0,
       "q_type": 0,
       "own_texts": ["name", "start", "notfinish", "finish"],
-      "start": "Саид раскрывает потрёпанную городскую книгу. «Бумаги здесь ценят не меньше воды. За 10 G я оформлю вам прописку на 30 дней. Вы получите +25 кг переносимого веса, +15% опыта (кроме наград за задания) и право арендовать УАЗ за 0,70 G в сутки». Действующую прописку продлить нельзя. Её можно заменить ВНЖ: оставшиеся дни прописки сгорят. Новую прописку можно оформить только после окончания действующей прописки или ВНЖ.",
-      "notfinish": "Для оформления нужны 10 G на игровом счёте. Пока действует прописка или ВНЖ, оформить новую прописку нельзя. Дождитесь окончания статуса.",
-      "finish": "Саид ставит печать и возвращает документы. «Всё в порядке. Срок — 30 дней с момента оплаты. Дату окончания смотрите на значке P в инвентаре»."
+      "start": "Саид раскрывает городскую книгу. «Хочешь обосноваться в городе? Запишу тебя под серебряной печатью. Прописка на тридцать дней обойдётся в 10 G».<Br><Br>Прописка даёт +25 кг переносимого веса, +15% опыта (кроме наград за задания) и право арендовать УАЗ за 0,70 G в сутки.<Br><Br><b>Задача:</b> иметь на игровом счёте 10 G. Прописка действует 30 дней с момента оплаты.<Br><Br><b>Внимание:</b> повторное оформление доступно после окончания прописки или ВНЖ. При замене прописки на ВНЖ оставшиеся дни сгорят.",
+      "notfinish": "Саид придерживает страницу ладонью. «Сначала оплата, потом печать. Такой здесь порядок».<Br><Br>Для оформления нужны 10 G на игровом счёте и отсутствие действующей прописки или ВНЖ.",
+      "finish": "Саид ставит серебряную печать и возвращает документы. «Теперь всё по закону. Добро пожаловать в город».<Br><Br>Прописка оформлена на 30 дней с момента оплаты. Дату окончания смотрите на значке P в инвентаре."
+    },
+    {
+      "type": 18487,
+      "kind": "del_obj",
+      "obj": 0,
+      "name": "Серебряная печать на неделю",
+      "give": [44],
+      "take": [44],
+      "level": 0,
+      "repeatable": 1,
+      "service": true,
+      "cost_afro": 2500000,
+      "rew_gold": 0,
+      "rew_afro": 0,
+      "q_type": 0,
+      "own_texts": ["name", "start", "notfinish", "finish"],
+      "start": "Саид достаёт чистый бланк. «Ненадолго в городе? Тогда запишу тебя на неделю. Серебряная печать та же, только срок короче. С тебя два с половиной миллиона афро».<Br><Br>Прописка даёт +25 кг переносимого веса, +15% опыта (кроме наград за задания) и право арендовать УАЗ за 0,70 G в сутки.<Br><Br><b>Задача:</b> иметь на игровом счёте 2 500 000 афро. Прописка действует 7 дней с момента оплаты.<Br><Br><b>Внимание:</b> повторное оформление доступно после окончания прописки или ВНЖ. При замене прописки на ВНЖ оставшиеся дни сгорят.",
+      "notfinish": "Саид откладывает бланк. «Неделю в городской книге я для тебя найду. А вот оплату придётся принести самому».<Br><Br>Для оформления нужны 2 500 000 афро на игровом счёте и отсутствие действующей прописки или ВНЖ.",
+      "finish": "Саид ставит серебряную печать и подсушивает чернила. «Семь дней ты в городской книге. Смотри, не пропусти срок».<Br><Br>Прописка оформлена на 7 дней с момента оплаты. Дату окончания смотрите на значке P в инвентаре."
     },
     {
       "type": 2130,
@@ -14982,9 +15005,9 @@
       "rew_afro": 0,
       "q_type": 0,
       "own_texts": ["name", "start", "notfinish", "finish"],
-      "start": "Саид раскрывает потрёпанную городскую книгу. «Бумаги здесь ценят не меньше воды. За 30 G я оформлю вам ВНЖ на 30 дней. Вы получите +50 кг переносимого веса, +30% опыта (кроме наград за задания) и право арендовать УАЗ за 0,70 G и Хаммер за 0,90 G в сутки». Если у вас уже есть прописка, при оформлении ВНЖ оставшиеся дни прописки сгорят. Замена требует отдельного подтверждения. Действующий ВНЖ продлить нельзя. Повторно оформить ВНЖ можно только после окончания действующего ВНЖ.",
-      "notfinish": "Для оформления нужны 30 G на игровом счёте. Пока действует ВНЖ, оформить его повторно нельзя. Действующую прописку можно заменить ВНЖ с отдельным подтверждением: её оставшиеся дни сгорят.",
-      "finish": "Саид ставит печать и возвращает документы. «Всё в порядке. Срок — 30 дней с момента оплаты. Дату окончания смотрите на значке P в инвентаре»."
+      "start": "Саид достаёт золотую печать. «С такими бумагами можно устроиться с удобствами. Вид на жительство на тридцать дней обойдётся в 30 G».<Br><Br>ВНЖ даёт +50 кг переносимого веса, +30% опыта (кроме наград за задания) и право арендовать УАЗ за 0,70 G и Хаммер за 0,90 G в сутки.<Br><Br><b>Задача:</b> иметь на игровом счёте 30 G. ВНЖ действует 30 дней с момента оплаты.<Br><Br><b>Внимание:</b> при замене прописки её оставшиеся дни сгорят. Замена требует отдельного подтверждения. Повторное оформление ВНЖ доступно после его окончания.",
+      "notfinish": "Саид убирает золотую печать в ящик. «С бумагами спешка ни к чему. Проверь счёт, тогда и продолжим».<Br><Br>Для оформления нужны 30 G на игровом счёте и отсутствие действующего ВНЖ. Замена прописки требует отдельного подтверждения; её оставшиеся дни сгорят.",
+      "finish": "Саид прижимает золотую печать к документам. «Готово. Теперь можно устроиться с удобствами».<Br><Br>ВНЖ оформлен на 30 дней с момента оплаты. Дату окончания смотрите на значке P в инвентаре."
     },
     {
       "type": 18100,
@@ -16077,7 +16100,7 @@
       "objs": [
         {"obj": 2187, "num": 1, "mobs": [800], "drop": 1.0}
       ],
-      "rew_obj": [25423],
+      "rew_obj": [60055],
       "num_rew_obj": [1],
       "rew_afro": 0,
       "rew_gold": 0,
@@ -16087,7 +16110,7 @@
       "need_quest": 18440,
       "loc": 48113626,
       "finish_loc": 48146395,
-      "why": "RECOVERED original Anabelle dialogue texts48126-48129: drinks precede the request, Ramires hunts on the coast, his ring proves his death, and the reward is a forgotten weapon. Native Anabelle807 in bar1010, Ramires800 in scene136, ring2187. DESIGNED new quest type18441 and owner-approved2026-12-02 adaptation: fromlevel10, one guaranteed ring while this quest is active and the bag still lacks it, one base Uzi(P)25423 once per character after handing in the ring. Native scene136 is bound to the existing ordinary coast cell5873:2010, keeping location ID48113626 and E/S exits; no new guards, buffs or explicit XP rewards. The later owner correction leaves Ramires at his current standardlevel10; no stat/weapon overrides."
+      "why": "RECOVERED original Anabelle dialogue texts48126-48129: drinks precede the request, Ramires hunts on the coast, his ring proves his death, and the reward is a forgotten weapon. Native Anabelle807 in bar1010, Ramires800 in scene136, ring2187. DESIGNED new quest type18441 and owner-approved2026-12-02 adaptation: fromlevel10, one guaranteed ring while this quest is active and the bag still lacks it, one personal Uzi(P)60055, cloned from public model25423, after handing in the ring; the reward cannot be transferred. Native scene136 is bound to the existing ordinary coast cell5873:2010, keeping location ID48113626 and E/S exits; no new guards, buffs or explicit XP rewards. The later owner correction leaves Ramires at his current standardlevel10; no stat/weapon overrides."
     },
     {
       "rew_obj": [],
@@ -16367,6 +16390,157 @@
       "loc": 51300129,
       "finish_loc": 51300129,
       "why": "Repeatable ingot cashing at Джеррах after quest 10 has been completed by any character of the account. One ordinary 1-ounce ingot is consumed for 95 gold hundredths, matching Mortimer quest 301. A service outside the daily task quota; no additional boss kill, source tag or account pickup limit."
+    },
+    {
+      "type": 18481,
+      "kind": "kill_mobs",
+      "name": "Контракт: живодёры",
+      "start": "Отряды живодёров продолжают нападать на людей. Нужен тот, кто сократит их численность.<Br><Br><b>Задача:</b> Убить 12 живодёров в Живодерне Донголы или рядовых бойцов Элфрида в Лагере Живодеров возле Абри. Казначеи и главари не засчитываются.<Br><Br>Контракт можно взять и сдать у мясников Вади-Хальфы, Нур-ад-Дина на вокзале Донголы или Веласкеса на вокзале Абу-Хамеда.<Br><Br><b>Награда:</b> 2000 афро, 100 опыта Ближнего боя и 100 опыта Стрельбы.<Br><Br>Выполнить контракт можно один раз в сутки.",
+      "notfinish": "Нужно устранить 12 живодёров. Проверь счётчик в журнале заданий.",
+      "finish": "Работа выполнена. Забирай награду.",
+      "own_texts": ["name", "start", "notfinish", "finish"],
+      "give": [],
+      "take": [],
+      "mobs_kill": [158],
+      "num_kill": [12],
+      "kill_also": {"348": 158, "349": 158, "350": 158, "351": 158, "352": 158, "353": 158, "354": 158, "355": 158, "356": 158, "357": 158, "358": 158, "359": 158},
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_afro": 2000,
+      "rew_gold": 0,
+      "rew_xp": {"melee": 100, "shooting": 100},
+      "repeatable": 1,
+      "per_day": 1,
+      "level": 10,
+      "q_type": 0,
+      "loc": 48072510,
+      "finish_loc": 0,
+      "why": "DESIGNED 2026-12-07, owner chose a repeatable flayer contract for afro and experience. One shared quest across Halfa's native butchers and the existing Dongola/Abu-Hamed trophy registrars; no duplicate room identities or missing-location restoration. Twelve ordinary flayers (158 or Elfrid ranks 348-359, levels 8-12), once per character per reset day; 2000 afro and 100 XP each in melee/shooting. Bosses/treasurers, equipment prizes, Headhunter Knife quests 268/269, hides and level-18 content are unchanged. Existing daily-task and transactional hand-in rules apply. Owner 2026-12-08: contract withdrawn before release; acquisition and stale payout disabled."
+    },
+    {
+      "type": 18482,
+      "kind": "bring_l_obj",
+      "name": "Сдать трофей: Ухо",
+      "start": "Принеси один PvP-трофей «Ухо». За него получишь 2500 афро.<Br><Br>Принимаем свои, купленные, подаренные и найденные трофеи с записью об убийце и жертве. Трофей расходуется и не регистрируется в коллекции.<Br><Br>Навык бойца увеличивается на 1 только за трофей, добытый этим персонажем. За одну и ту же жертву — не чаще раза в час, с общим учётом сдачи и регистрации. За чужой трофей навык бойца не растёт.<Br><Br>Обмен повторяемый; опыт Ближнего боя и Стрельбы не начисляется.",
+      "notfinish": "Нужен один трофей «Ухо» в рюкзаке.",
+      "finish": "Трофей принят. Забирай афро.",
+      "own_texts": ["name", "start", "notfinish", "finish"],
+      "give": [939, 940, 941, 942, 943, 1132],
+      "take": [939, 940, 941, 942, 943, 1132],
+      "objs": [
+        {"obj": 1495, "num": 1}
+      ],
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_afro": 2500,
+      "rew_gold": 0,
+      "repeatable": 1,
+      "service": true,
+      "level": 0,
+      "q_type": 0,
+      "loc": 0,
+      "finish_loc": 0,
+      "why": "DESIGNED 2026-12-07, owner requested trophy cash surrender at the existing butchers, without collection registration. Owner-set afro prices; any genuine PvP trophy pays cash, only its original killer character can gain +1 fighter reputation under the shared one-hour killer/victim limit. Quest transaction consumes the exact trophy and retains an unregistered reward receipt; no combat skill XP, no daily task quota."
+    },
+    {
+      "type": 18483,
+      "kind": "bring_l_obj",
+      "name": "Сдать трофей: Палец",
+      "start": "Принеси один PvP-трофей «Палец». За него получишь 3000 афро.<Br><Br>Принимаем свои, купленные, подаренные и найденные трофеи с записью об убийце и жертве. Трофей расходуется и не регистрируется в коллекции.<Br><Br>Навык бойца увеличивается на 1 только за трофей, добытый этим персонажем. За одну и ту же жертву — не чаще раза в час, с общим учётом сдачи и регистрации. За чужой трофей навык бойца не растёт.<Br><Br>Обмен повторяемый; опыт Ближнего боя и Стрельбы не начисляется.",
+      "notfinish": "Нужен один трофей «Палец» в рюкзаке.",
+      "finish": "Трофей принят. Забирай афро.",
+      "own_texts": ["name", "start", "notfinish", "finish"],
+      "give": [939, 940, 941, 942, 943, 1132],
+      "take": [939, 940, 941, 942, 943, 1132],
+      "objs": [
+        {"obj": 1494, "num": 1}
+      ],
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_afro": 3000,
+      "rew_gold": 0,
+      "repeatable": 1,
+      "service": true,
+      "level": 0,
+      "q_type": 0,
+      "loc": 0,
+      "finish_loc": 0,
+      "why": "DESIGNED 2026-12-07, owner requested trophy cash surrender at the existing butchers, without collection registration. Owner-set afro prices; any genuine PvP trophy pays cash, only its original killer character can gain +1 fighter reputation under the shared one-hour killer/victim limit. Quest transaction consumes the exact trophy and retains an unregistered reward receipt; no combat skill XP, no daily task quota."
+    },
+    {
+      "type": 18484,
+      "kind": "bring_l_obj",
+      "name": "Сдать трофей: Скальп",
+      "start": "Принеси один PvP-трофей «Скальп». За него получишь 5000 афро.<Br><Br>Принимаем свои, купленные, подаренные и найденные трофеи с записью об убийце и жертве. Трофей расходуется и не регистрируется в коллекции.<Br><Br>Навык бойца увеличивается на 1 только за трофей, добытый этим персонажем. За одну и ту же жертву — не чаще раза в час, с общим учётом сдачи и регистрации. За чужой трофей навык бойца не растёт.<Br><Br>Обмен повторяемый; опыт Ближнего боя и Стрельбы не начисляется.",
+      "notfinish": "Нужен один трофей «Скальп» в рюкзаке.",
+      "finish": "Трофей принят. Забирай афро.",
+      "own_texts": ["name", "start", "notfinish", "finish"],
+      "give": [939, 940, 941, 942, 943, 1132],
+      "take": [939, 940, 941, 942, 943, 1132],
+      "objs": [
+        {"obj": 1493, "num": 1}
+      ],
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_afro": 5000,
+      "rew_gold": 0,
+      "repeatable": 1,
+      "service": true,
+      "level": 0,
+      "q_type": 0,
+      "loc": 0,
+      "finish_loc": 0,
+      "why": "DESIGNED 2026-12-07, owner requested trophy cash surrender at the existing butchers, without collection registration. Owner-set afro prices; any genuine PvP trophy pays cash, only its original killer character can gain +1 fighter reputation under the shared one-hour killer/victim limit. Quest transaction consumes the exact trophy and retains an unregistered reward receipt; no combat skill XP, no daily task quota."
+    },
+    {
+      "type": 18485,
+      "kind": "bring_l_obj",
+      "name": "Сдать трофей: Череп",
+      "start": "Принеси один PvP-трофей «Череп». За него получишь 5000 афро.<Br><Br>Принимаем свои, купленные, подаренные и найденные трофеи с записью об убийце и жертве. Трофей расходуется и не регистрируется в коллекции.<Br><Br>Навык бойца увеличивается на 1 только за трофей, добытый этим персонажем. За одну и ту же жертву — не чаще раза в час, с общим учётом сдачи и регистрации. За чужой трофей навык бойца не растёт.<Br><Br>Обмен повторяемый; опыт Ближнего боя и Стрельбы не начисляется.",
+      "notfinish": "Нужен один трофей «Череп» в рюкзаке.",
+      "finish": "Трофей принят. Забирай афро.",
+      "own_texts": ["name", "start", "notfinish", "finish"],
+      "give": [939, 940, 941, 942, 943, 1132],
+      "take": [939, 940, 941, 942, 943, 1132],
+      "objs": [
+        {"obj": 1492, "num": 1}
+      ],
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_afro": 5000,
+      "rew_gold": 0,
+      "repeatable": 1,
+      "service": true,
+      "level": 0,
+      "q_type": 0,
+      "loc": 0,
+      "finish_loc": 0,
+      "why": "DESIGNED 2026-12-07, owner requested trophy cash surrender at the existing butchers, without collection registration. Owner-set afro prices; any genuine PvP trophy pays cash, only its original killer character can gain +1 fighter reputation under the shared one-hour killer/victim limit. Quest transaction consumes the exact trophy and retains an unregistered reward receipt; no combat skill XP, no daily task quota."
+    },
+    {
+      "type": 18486,
+      "kind": "bring_l_obj",
+      "name": "Сдать трофей: Кисть",
+      "start": "Принеси один PvP-трофей «Кисть». За него получишь 3500 афро.<Br><Br>Принимаем свои, купленные, подаренные и найденные трофеи с записью об убийце и жертве. Трофей расходуется и не регистрируется в коллекции.<Br><Br>Навык бойца увеличивается на 1 только за трофей, добытый этим персонажем. За одну и ту же жертву — не чаще раза в час, с общим учётом сдачи и регистрации. За чужой трофей навык бойца не растёт.<Br><Br>Обмен повторяемый; опыт Ближнего боя и Стрельбы не начисляется.",
+      "notfinish": "Нужен один трофей «Кисть» в рюкзаке.",
+      "finish": "Трофей принят. Забирай афро.",
+      "own_texts": ["name", "start", "notfinish", "finish"],
+      "give": [939, 940, 941, 942, 943, 1132],
+      "take": [939, 940, 941, 942, 943, 1132],
+      "objs": [
+        {"obj": 1496, "num": 1}
+      ],
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_afro": 3500,
+      "rew_gold": 0,
+      "repeatable": 1,
+      "service": true,
+      "level": 0,
+      "q_type": 0,
+      "loc": 0,
+      "finish_loc": 0,
+      "why": "DESIGNED 2026-12-07, owner requested trophy cash surrender at the existing butchers, without collection registration. Owner-set afro prices; any genuine PvP trophy pays cash, only its original killer character can gain +1 fighter reputation under the shared one-hour killer/victim limit. Quest transaction consumes the exact trophy and retains an unregistered reward receipt; no combat skill XP, no daily task quota."
     }
   ]
 }

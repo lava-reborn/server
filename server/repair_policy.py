@@ -10,6 +10,13 @@ import re
 # supply a repair-only valuation; no item variants or restore tariff are added.
 REWARD_AFRO_REFERENCES = {2185: 11721}  # Ess glasses -> A level-12 headpiece.
 
+# Festival rewards use the ordinary G repair tier of their public level.
+# References value repair only; reward prices and restoration stay separate.
+FESTIVAL_AFRO_REFERENCES = {
+    25666: 25586, 26087: 25899, 25556: 26009,
+    25145: 24989, 25851: 26009, 25335: 25217,
+}
+
 # Personal Zuberi Q pieces share their agreed G-Pustynnik repair tariff.
 # The reference supplies only repair_cost, never sale/restoration prices.
 REWARD_GOLD_REFERENCES = dict(zip(range(35836, 35841), range(10649, 10654)))
@@ -26,6 +33,8 @@ REPAIR_VALUATION = FULL_REPAIR_COST * 10 // 3
 REPAIR_VALUATIONS = {1547: 150000 * 10 // 3}
 FULL_RESTORE_COST = FULL_REPAIR_COST * 2
 GOLD_REPAIR_MULTIPLIER = 1.25
+# Registration-gated weapons and armour use 65% of their G repair valuation.
+RESIDENCE_REPAIR_MULTIPLIER = 0.65
 
 
 LEVEL_MULTIPLIERS = {
@@ -76,7 +85,9 @@ def ordinary_multiplier(type_id, params):
             or items.root_of(type_id) not in items.BREAKABLE_ROOTS):
         return 1
     # Personal rewards retain the same repair tariff as their G reference.
-    if type_id in REWARD_GOLD_REFERENCES or items.gold_item_fields(type_id, params):
+    import residence_gear
+    if (type_id in REWARD_GOLD_REFERENCES or residence_gear.counterpart(type_id) is not None
+            or items.gold_item_fields(type_id, params)):
         return GOLD_REPAIR_MULTIPLIER
     return 1
 
@@ -139,21 +150,33 @@ def afro_cost(type_id):
 def valuation(type_id, params):
     """Repair valuation from the corresponding A type and the item's level."""
     import items
+    import residence_gear
+
+    gold = residence_gear.counterpart(type_id)
+    if gold is not None and params.get('max_break_abs'):
+        return residence_valuation(gold)
 
     if type_id in SCARCE_EQUIPMENT and params.get('max_break_abs'):
         return REPAIR_VALUATIONS.get(type_id, REPAIR_VALUATION)
     gold_reference = REWARD_GOLD_REFERENCES.get(type_id)
     if gold_reference is not None and params.get('max_break_abs'):
         return valuation(gold_reference, items.static_info(gold_reference)[1])
+    import craft
+    modified = craft.mod_of(type_id)
+    festival = FESTIVAL_AFRO_REFERENCES.get(modified[0] if modified else type_id)
+    if festival is not None and params.get('max_break_abs'):
+        return afro_cost(festival) * multiplier(max(params.get('need_skills') or [0]))
     reference = REWARD_AFRO_REFERENCES.get(type_id)
     if reference is not None and params.get('max_break_abs'):
         return afro_cost(reference) or None
     if not params.get('g_cost') or not params.get('max_break_abs'):
         return None
-    # Pouches have no item level. The owner's separate rule retains their
-    # gold valuation, converted at 10,000 afro/G for repair only.
-    if type_id in items.GOLD_POUCHES.values():
-        return params['g_cost'] * 10000 / 100
+    # Pouches have no item level. Every gold-priced belt line, including
+    # MOD/Jons/event variants, retains its gold valuation converted at
+    # 10,000 afro/G for repair only; sale and restoration stay unchanged.
+    root, name = items.catalogue().get(type_id, (None, ''))
+    if root == items.WEAR and name.startswith('belt_'):
+        return params['g_cost'] * 100
     # Skills carry the public item level, unlike several internal set names.
     level = max(params.get('need_skills') or [0])
     if level < 1:
@@ -169,3 +192,11 @@ def valuation(type_id, params):
     # Collectibles use the ordinary G tier exactly, including low levels.
     # Their former gold-price conversion is not a second repair ceiling.
     return cost * multiplier(level)
+
+
+@lru_cache(maxsize=None)
+def residence_valuation(gold_type):
+    """P repair valuation only; purchase and restoration stay independent."""
+    import items
+    gold_valuation = valuation(gold_type, items.static_info(gold_type)[1])
+    return gold_valuation * RESIDENCE_REPAIR_MULTIPLIER if gold_valuation is not None else None

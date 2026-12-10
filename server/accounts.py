@@ -323,8 +323,8 @@ CREATE TABLE IF NOT EXISTS trophies (
     kills         INTEGER NOT NULL DEFAULT 1,
     owner         INTEGER NOT NULL DEFAULT 0,   -- whose collection; 0 while a thing,
                                                 -- and 0 again once deleted from it
-    registered_at INTEGER,                      -- NULL while it is a thing
-    paid_at       INTEGER                       -- last registration that paid rep
+    registered_at INTEGER,                      -- NULL while a thing or a surrender receipt
+    paid_at       INTEGER                       -- last registration/surrender that paid rep
     -- and the columns it gained since: TROPHY_COLUMNS
 );
 CREATE INDEX IF NOT EXISTS trophies_by_owner ON trophies (owner);
@@ -934,6 +934,8 @@ def migrate(db):
     run_once(db, "death-loot-bag-marks-2026-12-06", preserve_bag_marks)
     run_once(db, "bert-certificate-account-once-2026-12-07", preserve_bert_exchanges)
     run_once(db, "nubian-gold-account-once-2026-12-07", preserve_nubian_gold_rewards)
+    run_once(db, "quest-equipment-account-once-2026-12-07", preserve_equipment_rewards)
+    run_once(db, "bar-voucher-account-once-2026-12-08", preserve_bar_vouchers)
     run_once(db, "maghrib-festival-single-mauser-2026-12-05", preserve_maghrib_festival)
     run_once(db, "laborant-warehouse-cycle-2026-12-02", preserve_laborant_cycle)
     run_once(db, "heal-relink-2026-09-23", relink_heals)
@@ -1102,6 +1104,33 @@ def preserve_nubian_gold_rewards(db):
         'INSERT INTO account_quest_claims (account_id,type)'
         ' SELECT DISTINCT c.account_id,d.type FROM characters c'
         ' JOIN char_quests_done d ON d.char_id=c.id WHERE d.type IN (9,10)'
+        ' ON CONFLICT (account_id,type) DO NOTHING')
+
+
+def preserve_bar_vouchers(db):
+    """Keep old issuance/payout limits even after the character is deleted.
+
+    A historical payout also spends issuance; an issued but uncashed voucher
+    must retain its one remaining payout. Never remove old items or gold.
+    """
+    for target, sources in ((18404, (18404, 18405)), (18405, (18405,))):
+        db.execute(
+            'INSERT INTO account_quest_claims (account_id,type)'
+            ' SELECT DISTINCT c.account_id,? FROM characters c'
+            ' JOIN char_quests_done d ON d.char_id=c.id WHERE d.type IN ('
+            + ','.join('?' for _ in sources) + ')'
+            ' ON CONFLICT (account_id,type) DO NOTHING', (target, *sources))
+
+
+def preserve_equipment_rewards(db):
+    """Freeze the reserved 269 prize before character history is removed.
+
+    Deliberately fixed IDs: opening storage must not load item/quest catalogues.
+    """
+    db.execute(
+        'INSERT INTO account_quest_claims (account_id,type)'
+        ' SELECT DISTINCT c.account_id,d.type FROM characters c'
+        ' JOIN char_quests_done d ON d.char_id=c.id WHERE d.type=269'
         ' ON CONFLICT (account_id,type) DO NOTHING')
 
 
@@ -2957,6 +2986,17 @@ class Store:
         return self.db.execute("SELECT site FROM clan_holding_claims WHERE site = ? AND day = ?",
                                (str(site), int(day))).fetchone() is not None
 
+    def holding_box_available(self, site, day, *, owner_since=None):
+        """Fresh room-wide visibility in one read, without committing callers' work."""
+        sql = ("SELECT h.site FROM clan_holdings h JOIN clans k ON k.id = h.clan_id"
+               " WHERE h.site = ? AND NOT EXISTS (SELECT 1 FROM clan_holding_claims c"
+               " WHERE c.site = h.site AND c.day = ?)")
+        args = (str(site), int(day))
+        if owner_since is not None:
+            sql += " AND h.since >= ?"
+            args += (float(owner_since),)
+        return self.db.execute(sql, args).fetchone() is not None
+
     def holding_gold_claim(self, site, day, char_id, tenure, when=None, *, owner_since=None):
         """Reserve a warehouse's gold in the caller's item/quest transaction.
 
@@ -3676,9 +3716,27 @@ class Store:
             (int(owner), int(type_id), int(victim_id))).fetchone()
         return dict(row) if row else None
 
+    def surrender_trophy(self, row, rec, char_id, paid_at):
+        """Consume an exchange input, retaining only an unregistered receipt.
+
+        The caller holds the quest transaction/character lock; item, receipt,
+        money, reputation and quest history therefore commit or roll back together.
+        """
+        if not getattr(self.db, '_atomic_depth', 0):
+            raise RuntimeError('trophy surrender needs a quest transaction')
+        gone = self.db.execute(
+            'DELETE FROM items WHERE uniq=? AND char_id=? AND slot=? AND type_id=? AND root=?',
+            (row['uniq'], char_id, row['slot'], row['type_id'], row['root'])).rowcount
+        hit = self.db.execute(
+            'UPDATE trophies SET paid_at=?, pickup_until=0 WHERE uniq=? AND type_id=?'
+            ' AND killer_id=? AND victim_id=? AND registered_at IS NULL AND paid_at IS NULL AND owner=0',
+            (paid_at, row['uniq'], row['type_id'], rec['killer_id'], rec['victim_id'])).rowcount
+        if gone != 1 or hit != 1:
+            raise ValueError('trophy changed before surrender')
+
     def trophy_paid_since(self, killer_id, victim_id, since):
         """Whether a registration after `since` (epoch seconds) already paid
-        this killer the fighter's skill for this victim -- an entry deleted
+        this killer the fighter's skill for this victim -- a surrendered trophy or an entry deleted
         from the collection since included (delete_trophy keeps its row)."""
         return self.db.execute(
             "SELECT 1 AS hit FROM trophies WHERE killer_id = ? AND victim_id = ?"
@@ -4254,7 +4312,7 @@ class Store:
                        [(char_id, family, source, started, deadline, checkpoint_at)],
                        conflict=('char_id', 'family'))
 
-    def checkpoint_effects(self, char_ids, when=None):
+    def checkpoint_effects(self, char_ids, when=None, *, frozen_sources=()):
         """One heartbeat batch; an offline row keeps its last online instant."""
         ids = sorted(set(int(cid) for cid in char_ids))
         if not ids:
@@ -4264,7 +4322,10 @@ class Store:
             for offset in range(0, len(ids), 200):
                 batch = ids[offset:offset + 200]
                 where = 'char_id IN (' + ','.join('?' for _ in batch) + ')'
+                if frozen_sources:
+                    where += ' AND source NOT IN (' + ','.join('?' for _ in frozen_sources) + ')'
+                params = (*batch, *frozen_sources)
                 self.db.execute('DELETE FROM char_effects WHERE ' + where + ' AND deadline<=?',
-                                (*batch, when))
+                                (*params, when))
                 self.db.execute('UPDATE char_effects SET checkpoint_at=? WHERE ' + where,
-                                (when, *batch))
+                                (when, *params))

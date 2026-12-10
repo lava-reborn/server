@@ -491,8 +491,8 @@ def drops_on_death(type_id):
     on the body whatever the roll:
 
       * a gold thing (gold_item) -- «если голд-предметы, то они не падают»;
-      * a premium one (items.premium): out of the game, and priced in gold
-        anyway; and so one the owner took out by name (items.out_of_game,
+      * a P item (items.premium), including released Afro-priced P gear;
+        and one the owner took out by name (items.out_of_game,
         data/retired.json items): a bag on the ground would pass it on;
       * a quest's own thing, the quest flag of its frame: it belongs to the
         quest, as at the stall, in the post, at the auction and in a barter
@@ -537,7 +537,7 @@ def drops_on_death(type_id):
         return False
     if quests.kept_on_death(type_id):
         return False
-    return not items.out_of_game(type_id) and not gold_item(type_id)
+    return not items.premium(type_id) and not items.out_of_game(type_id) and not gold_item(type_id)
 
 
 def pieces_of(row):
@@ -830,7 +830,7 @@ def flight(loc, a, aim, offset, max_range, bodies=None, past=0.0, *, bush_hits=N
     bx, by = bx / b, by / b
     bushes = getattr(loc, 'bushes', ())
     first_bush = foliage.ray_crossing(
-        bushes, w, h, (ax, ay), (bx, by), max_range, mobs.ROW_H, a
+        bushes, w, h, (ax, ay), (bx, by), max_range, mobs.ROW_H
     ) if bush_hits is not None else None
     if ground is None:
         ground = _Sights(loc) if getattr(loc, "shoot_over", None) or bushes else loc
@@ -2380,6 +2380,12 @@ class Fighter:
         if row is None or row["root"] != items.HEAL:
             self.ack(inventory.RES_NOT_FOUND)
             return
+        if items.premium(row['type_id']):
+            error = items.residence_gear_use_error(row['type_id'], self.character())
+            if error:
+                self.ack(inventory.RES_REFUSED)
+                sess.answer(error)
+                return
         if items.stimulant_unavailable(row["type_id"]):
             self.ack(inventory.RES_REFUSED)
             sess.answer(items.STIMULANT_UNAVAILABLE)
@@ -2462,6 +2468,12 @@ class Fighter:
                 or uniq in getattr(self.sess.inv, 'locked', ())):
             self.sess.send("actionCancel", release=1)
             return
+        if items.premium(row['type_id']):
+            error = items.residence_gear_use_error(row['type_id'], self.character())
+            if error:
+                self.sess.send('actionCancel', release=1)
+                self.sess.answer(error)
+                return
         if row is not None and effects.definition(row['type_id']) is not None:
             return effects.activate(self, uniq, target, ap_cost, peace_damage)
         if items.stimulant_unavailable(row["type_id"]):
@@ -3514,8 +3526,11 @@ class RoomCombat:
         """
         import camel_spit
         for mob in self.mobs.values():
-            if mob.alive and (mob.target is not None or mob.aim is not None
-                              or camel_spit.engaged(self, mob)):
+            if not mob.alive:
+                continue
+            engaged = (camel_spit.engaged(self, mob) if getattr(mob, 'caravan_camel', False)
+                       else mob.target is not None)
+            if engaged or mob.aim is not None:
                 return True
         fighters = self.fighters()
         living = {f for f in fighters if not f.dead}
@@ -4353,8 +4368,10 @@ class RoomCombat:
                 with storage.atomic(self.store.db):
                     eligible = (manager is None or manager.checkpoint(self, mob))
                     eligible = eligible and transmutation.checkpoint(self, mob)
-                    if warehouse is not None:
-                        eligible = eligible and not holdings.warehouse_loot_paid(self, mob)
+                    if warehouse is not None and eligible:
+                        warehouse_state = holdings.warehouse_loot_state(self, mob)
+                        eligible = not (warehouse_state is not None
+                                        and warehouse_state.get('loot', {}).get('paid'))
                     if eligible:
                         import event_access
                         event_access.protect_rewards(self, mob, LOOT_LIFETIME + CORPSE_DELAY)
@@ -4363,7 +4380,7 @@ class RoomCombat:
                     if loot:
                         self.store.lay_down(until, self.place, mob.cell)
                     if warehouse is not None and eligible:
-                        holdings.checkpoint_warehouse_loot(self, mob)
+                        holdings.checkpoint_warehouse_loot(self, mob, warehouse_state)
             except storage.CommitError:
                 durable = (manager is not None and manager.is_actor(mob)
                            or transmutation.is_guard(self.room, mob) or warehouse is not None)

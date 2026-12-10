@@ -25,8 +25,8 @@ What the cut is, each part held here:
      starts, kept by own_texts over the original's and cleaned as the
      original's are -- no escaped quote shows, and no quest speaks of a
      residence permit or citizenship at all;
-  5. no premium thing changes hands or comes from a quest: not in a letter,
-     not at the auction, not at the barter, no quest row names one;
+  5. historical P things change hands like G; retired models and personal
+     quest rewards stay bound, and no unreleased P model comes from a quest;
   6. the database: whoever is in 124, 125, 130 or 447, or calls one home,
      goes to Причал, and every premium thing in a bag, a bank, on the
      ground, at the auction or in a letter goes -- once, by run_once under
@@ -59,6 +59,7 @@ import accounts  # noqa: E402
 import auction  # noqa: E402
 import barter  # noqa: E402
 import events  # noqa: E402
+import gold_trade  # noqa: E402
 import items  # noqa: E402
 import mail  # noqa: E402
 import names  # noqa: E402
@@ -308,7 +309,7 @@ try:
               (frozenset({"start"}), True, True, True, ounces))
     check("only paid statuses and restored bar/residence passages mention permits",
           sorted(t for t, q in quests.QUESTS.items()
-                 if any(s and PERMIT_RE.search(s) for s in q.texts)), [2129, 2130, 18401, 18404, 18405])
+                 if any(s and PERMIT_RE.search(s) for s in q.texts)), [2129, 2130, 18401, 18404, 18405, 18487])
     try:
         quests.Quest({"type": 1, "kind": "del_obj", "name": "x", "own_texts": ["title"]})
         bad = None
@@ -323,15 +324,16 @@ except Exception:
 
 # --- 5. the things ----------------------------------------------------------------------
 print("the things")
-MASK_P, BERETTA = 6511, 25586               # hermit_mask_pm (P); Беретта 92
+MASK_P, BERETTA, PERSONAL = 6511, 25586, items.EMITTER_KNIFE
 try:
     check("a premium thing: (P), and but for that tradable -- exchang, a price, no quest flag",
           (items.premium(MASK_P), items.params_of(MASK_P)["exchang"],
            items.params_of(MASK_P)["cost"] > 0, bool(items.params_of(MASK_P).get("quest"))),
           (True, 1, True, False))
-    check("  ..goes into no letter and no barter; a Беретта does",
-          [(mail.postable(t), barter.tradable(t)) for t in (MASK_P, BERETTA)],
-          [(False, False), (True, True)])
+    check("  ..changes hands by letter, barter and auction like G; personal rewards stay bound",
+          [(mail.postable(t), barter.tradable(t), gold_trade.auctionable(t))
+           for t in (MASK_P, BERETTA, PERSONAL)],
+          [(True, True, True), (True, True, True), (False, False, False)])
 
     class _Inv:
         def __init__(self, row):
@@ -354,12 +356,12 @@ try:
             return True
 
     _st = accounts.Store(DB)
-    sess = _Sess({"type_id": MASK_P, "slot": 2048, "root": 1, "uniq": 1})
+    sess = _Sess({"type_id": PERSONAL, "slot": 2048, "root": 1, "uniq": 1})
     res, then = _AtTheAuctioneer(sess, _st, None)._create({"obj": "x1", "time": 72,
                                                            "a_bid": 10})
     then()
     _st.close()
-    check("  ..nor onto the auction: refused, «Этот предмет непередаваемый»",
+    check("  ..a personal quest reward cannot go onto the auction",
           (res, sess.said), (auction.RES_REFUSED, ["Этот предмет непередаваемый"]))
 
     check("no quest row names one, on or off (quests.check_items)", quests.check_items(), None)

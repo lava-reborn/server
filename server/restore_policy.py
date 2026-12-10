@@ -12,6 +12,9 @@ EXCLUDED = frozenset((2185, 1572)) | frozenset(range(35836, 35841))
 
 def afro_multiplier(type_id):
     """The native firearm blueprint mapping, never a client-selected tariff."""
+    import residence_gear
+    if residence_gear.counterpart(type_id) is not None:
+        return .5
     if type_id in repair_policy.SCARCE_EQUIPMENT:
         return 1
     import craft
@@ -33,6 +36,9 @@ def afro_base_price(type_id, params):
     """Afro equipment, for every player; quest/premium props are not A gear."""
     import combat
     import items
+    import residence_gear
+    if residence_gear.personal_source(type_id) is not None:
+        return residence_gear.shop_price(type_id)
     if type_id in repair_policy.SCARCE_EQUIPMENT:
         return repair_policy.FULL_RESTORE_COST
     if (type_id in EXCLUDED or items.root_of(type_id) not in items.BREAKABLE_ROOTS
@@ -63,6 +69,8 @@ def quote(type_id, params, ceiling, gold_modifier=1):
                              ceiling, currency="afro")
     if base_price(type_id, params):
         return "gold", price(params, ceiling, gold_modifier)
-    if afro_base_price(type_id, params):
-        return "afro", price(params, ceiling, afro_multiplier(type_id), currency="afro")
+    afro = afro_base_price(type_id, params)
+    if afro:
+        return "afro", price(dict(params, cost=afro), ceiling,
+                             afro_multiplier(type_id), currency="afro")
     return None

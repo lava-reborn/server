@@ -845,8 +845,130 @@ class DouglasRewards(unittest.TestCase):
         self.assertTrue(quests.get(18410).account_prerequisites_met(self.store, peer))
 
 
+class AccountEquipmentRewards(unittest.TestCase):
+    setUp = QuestTransactions.setUp
+    give = QuestTransactions.give
+    hand_in = QuestTransactions.hand_in
+    take_ready = QuestTransactions.take_ready
+
+    def prepare(self, kind=269):
+        self.q.type = kind
+        self.enterContext(patch.dict(quests.QUESTS, {kind: self.q}))
+        self.q.repeatable = 0
+        self.q.rew_obj = [60055]
+        self.q.num_rew_obj = [1]
+        self.q.rew_also = [(6106, 3)]
+        self.q.rew_afro = 17
+        return self.take_ready()
+
+    def test_only_reserved_quest_keeps_account_equipment_limit(self):
+        self.assertEqual({q.type for q in quests.QUESTS.values() if q.account_equipment_rewards},
+                         {269})
+        self.assertEqual(quests.get(269).account_equipment_rewards, frozenset({7085}))
+        note = 'Снаряжение за это задание выдаётся один раз на аккаунт.'
+        for kind in (20, 32, 40, 269, 18441):
+            q = quests.get(kind)
+            self.assertFalse(q.repeatable)
+            if kind == 269:
+                self.assertIn(note, q.texts[quests.START])
+            else:
+                self.assertNotIn(note, q.texts[quests.START])
+
+    def test_first_reward_pays_equipment_and_other_prizes(self):
+        qid = self.prepare()
+        self.hand_in(qid)
+        self.assertEqual(self.s.inv.bag_pieces().get(60055), 1)
+        self.assertEqual(self.s.inv.bag_pieces().get(6106), 3)
+        self.assertTrue(self.store.account_quest_claimed(self.cid, (self.q.type,)))
+        self.assertTrue(self.store.quest_done(self.cid, self.q.type))
+
+    def test_peer_history_removes_only_equipment_and_keeps_story_completion(self):
+        qid = self.prepare()
+        aid = self.store.character(self.cid)['account_id']
+        peer, slot = self.store.create_character(aid, 'EquipmentPeer', 0, '1')
+        self.assertEqual(slot, 1)
+        self.store.finish_quest(0, peer, self.q.type)
+        before = self.store.money(self.cid)
+        self.hand_in(qid)
+        self.assertIsNone(self.store.quest(qid))
+        self.assertTrue(self.store.quest_done(self.cid, self.q.type))
+        self.assertNotIn(60055, self.s.inv.bag_pieces())
+        self.assertEqual(self.s.inv.bag_pieces().get(6106), 3)
+        self.assertEqual(self.store.money(self.cid), (before[0] + 17, before[1]))
+        self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'], [0])
+
+    def test_peer_history_does_not_remove_story_equipment(self):
+        aid = self.store.character(self.cid)['account_id']
+        peer, slot = self.store.create_character(aid, 'EquipmentPeer', 0, '1')
+        self.assertEqual(slot, 1)
+        for kind in (20, 32, 40, 18441):
+            with self.subTest(quest=kind):
+                catalogue = quests.get(kind)
+                self.assertFalse(catalogue.account_equipment_rewards)
+                qid = self.prepare(kind)
+                self.q.rew_obj = list(catalogue.rew_obj)
+                self.q.num_rew_obj = list(catalogue.num_rew_obj)
+                self.store.finish_quest(0, peer, kind)
+                self.hand_in(qid)
+                self.assertTrue(self.store.quest_done(peer, kind))
+                self.assertTrue(self.store.quest_done(self.cid, kind))
+                for obj, num in zip(self.q.rew_obj, self.q.num_rew_obj):
+                    self.assertEqual(self.s.inv.bag_pieces().get(obj), num)
+                self.assertEqual(self.store.db.execute(
+                    'SELECT COUNT(*) AS n FROM account_quest_claims WHERE type=?',
+                    (kind,)).fetchone()['n'], 0)
+
+    def test_reward_failure_rolls_back_quota_input_and_history(self):
+        qid = self.prepare()
+        with patch.object(self.s.inv, 'give_pieces', side_effect=RuntimeError('reward failure')):
+            self.hand_in(qid)
+        self.assertFalse(self.store.account_quest_claimed(self.cid, (self.q.type,)))
+        self.assertFalse(self.store.quest_done(self.cid, self.q.type))
+        self.assertIsNotNone(self.store.quest(qid))
+        self.assertEqual(self.s.inv.bag_pieces().get(6043), 1)
+        self.hand_in(qid)
+        self.assertEqual(self.s.inv.bag_pieces().get(60055), 1)
+
+    def test_overweight_refusal_does_not_spend_quota(self):
+        qid = self.prepare()
+        self.s.over_weight = lambda *_args: True
+        with patch.object(server, 'QUEST_ITEMS_PAST_WEIGHT', False):
+            self.hand_in(qid)
+        self.assertFalse(self.store.account_quest_claimed(self.cid, (self.q.type,)))
+        self.assertIsNotNone(self.store.quest(qid))
+        self.assertEqual(self.s.inv.bag_pieces().get(6043), 1)
+
+    def test_lost_shared_claim_still_completes_story_without_equipment(self):
+        qid = self.prepare()
+        with patch.object(self.store, 'claim_account_quest', return_value=False):
+            self.hand_in(qid)
+        self.assertTrue(self.store.quest_done(self.cid, self.q.type))
+        self.assertNotIn(60055, self.s.inv.bag_pieces())
+        self.assertEqual(self.s.inv.bag_pieces().get(6106), 3)
+
+    def test_repeatable_equipment_service_keeps_its_existing_rules(self):
+        qid = self.prepare()
+        self.q.repeatable = 1
+        self.hand_in(qid)
+        self.assertEqual(self.s.inv.bag_pieces().get(60055), 1)
+        self.assertEqual(self.store.db.execute(
+            'SELECT COUNT(*) AS n FROM account_quest_claims WHERE type=?',
+            (self.q.type,)).fetchone()['n'], 0)
+
+    def test_migration_preserves_only_reserved_reward_after_history_deletion(self):
+        for kind in (20, 32, 40, 269, 18441):
+            self.store.finish_quest(0, self.cid, kind)
+        accounts.preserve_equipment_rewards(self.store.db)
+        self.store.db.execute('DELETE FROM char_quests_done WHERE char_id=?', (self.cid,))
+        self.store.db.commit()
+        self.assertTrue(self.store.account_quest_claimed(self.cid, (269,)))
+        for kind in (20, 32, 40, 18441):
+            self.assertFalse(self.store.account_quest_claimed(self.cid, (kind,)))
+
+
 if __name__ == "__main__":
     try:
-        run_cases(QuestTransactions, AccountDailyGold, BertExchanges, DouglasRewards)
+        run_cases(QuestTransactions, AccountDailyGold, BertExchanges, DouglasRewards,
+                  AccountEquipmentRewards)
     finally:
         server.STORE.close()

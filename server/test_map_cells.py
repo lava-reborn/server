@@ -79,21 +79,21 @@ try:
                     (5851, 1992), (5850, 1999), (5850, 2008), (5871, 2003), (5871, 2004), (6145, 1999),
                     (6153, 1994), (6158, 2000), (6149, 2009), (6174, 1982)}
     LABEL_ONLY |= RIVER_ALL_SQ
-    # Донгола's (2026-10-13) adds eleven: «Улучшение сетов 14-16», the clan
+    # Донгола's (2026-10-13) adds ten: «Улучшение сетов 14-16», the clan
     # bases «Хогвартс» and «Врачи без границ» two each, Delta Force's base
-    # square and its three arenas above the block post, «Памятник
-    # Воину-Освободителю» and the butchers' black square with its «!».
+    # square and its three arenas above the block post, and «Памятник
+    # Воину-Освободителю». The restored butchers keep their original marker.
     DONGOLA_SQ = {(5877, 2013), (5928, 1976), (5927, 1976), (5937, 2004), (5936, 2004), (5955, 2031),
-                  (5955, 2030), (5956, 2030), (5956, 2031), (5876, 2004), (5881, 2005)}
+                  (5955, 2030), (5956, 2030), (5956, 2031), (5876, 2004)}
     LABEL_ONLY |= DONGOLA_SQ | {(6032, 1957), (6033, 1957)}
-    # Абу-Хамед's (2026-10-14) adds twelve: «Улучшение сетов 17-20», the
-    # butchers' black square with its «!», СМЕРШ's block post's green below
+    # Абу-Хамед's (2026-10-14) adds eleven: «Улучшение сетов 17-20»,
+    # СМЕРШ's block post's green below
     # its base's, the clan bases ВЭС and ZEON and «База Доктора "Д"» two each,
     # a nameless clan base's pair by the Nile and a green mark in the desert
     # north of the town. The red square beside the outpost (6211,1985) stays:
     # it lies in the light box the picture draws round the outpost, which the
     # painter reads as two tan squares of its own and keeps.
-    ABUHAMED_SQ = {(6184, 1974), (6184, 1976), (6126, 1981), (6174, 1946), (6175, 1946), (6081, 1975),
+    ABUHAMED_SQ = {(6184, 1974), (6126, 1981), (6174, 1946), (6175, 1946), (6081, 1975),
                    (6082, 1975), (6219, 1947), (6220, 1947), (6111, 2002), (6112, 2002), (6137, 1879)}
     LABEL_ONLY |= ABUHAMED_SQ
     # The approved single Dongola pattern moves both native masters markers south.

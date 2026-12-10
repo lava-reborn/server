@@ -1,5 +1,6 @@
 """Execute emitted chat rendering bytecode; no Flash process."""
 from pathlib import Path
+from html.parser import HTMLParser
 import sys
 import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'server'))
@@ -23,6 +24,24 @@ class Output(dict):
         if key == 'htmlText':
             self.writes += 1
         return super().__setitem__(key, value)
+
+
+class StyledText(HTMLParser):
+    """Strict tag nesting and the emphasis active for each text fragment."""
+    def __init__(self):
+        super().__init__()
+        self.stack, self.fragments = [], []
+
+    def handle_starttag(self, tag, attrs):
+        self.stack.append(tag)
+
+    def handle_endtag(self, tag):
+        if not self.stack or self.stack[-1] != tag:
+            raise AssertionError('Crossed HTML tags: %r closes %s' % (self.stack, tag))
+        self.stack.pop()
+
+    def handle_data(self, text):
+        self.fragments.append((text, 'b' in self.stack, 'i' in self.stack))
 
 
 class ChatRender(unittest.TestCase):
@@ -57,6 +76,29 @@ class ChatRender(unittest.TestCase):
         self.assertIn('asfunction:goToMailInterface', output['htmlText'])
         self.assertIn('12:01 movement blocked', output['htmlText'])
         self.assertNotIn('[events]', output['htmlText'])
+
+    def test_private_headers_do_not_style_bodies_timestamps_or_following_rows(self):
+        rows = Arr([
+            dict(mess=Message('incoming-body'), name='Other', fromID=1, group=-1, time='21:17'),
+            dict(mess=Message('outgoing-body'), name='Me', fromID=2, group=-1, to_name='Other', time='21:18'),
+            dict(mess=Message('public-body'), name='Other', fromID=1, group=0, time='21:19'),
+            dict(mess=Message('to Me: addressed-body'), name='Other', fromID=1, group=0, time='21:20'),
+            dict(mess=Message('last-body'), name='Other', fromID=1, group=-1, withID=2, time='21:21'),
+        ])
+        output = self.render(rows)
+        parsed = StyledText()
+        parsed.feed(output['htmlText'])
+        self.assertEqual(parsed.stack, [])
+        self.assertEqual(output.writes, 1)
+        plain = ''.join(text for text, bold, italic in parsed.fragments if not bold and not italic)
+        for token in ('incoming-body', 'outgoing-body', 'public-body', 'addressed-body', 'last-body',
+                      '21:17', '21:18', '21:19', '21:20', '21:21'):
+            self.assertIn(token, plain)
+        self.assertIn(('to Me:', True, True), parsed.fragments)
+        headers = [text for text, bold, italic in parsed.fragments if bold and not italic]
+        self.assertIn('[Other] private [Me]:', headers)
+        self.assertIn('[Me] private [Other]', headers)
+        self.assertIn('[Other]:', headers)
 
 
 if __name__ == '__main__':

@@ -57,6 +57,7 @@ import accounts  # noqa: E402
 import combat  # noqa: E402
 import inventory  # noqa: E402
 import items  # noqa: E402
+import residence_gear  # noqa: E402
 import mobs  # noqa: E402
 import names  # noqa: E402
 import npcs  # noqa: E402
@@ -336,7 +337,7 @@ check("  ..and Абри's tiers of medicine (4_7-12_15) keep their articles on t
       ([t for t in TORSI_ARTICLE if t not in items.stock_for(TORSI, PORT)],
        [t for t in MUKHSIM_ARTICLE if t not in items.stock_for(MUKHSIM, PORT)],
        [t for t in items.stock_for(TORSI, PORT) if t not in TORSI_ARTICLE]),
-      ([], [6898], [7101, 7102, 7103]))
+      ([], [6898], [6068, 7101, 6069, 7102, 6070, 7103]))
 check("Хассир sells both tickets at Вади-Хальфа's station: the way home is bought before the"
       " ride", (HASSIR in stood(STATION), items.stock_for(HASSIR, STATION)),
       (True, [TICKET_TO_ABRI, TICKET_TO_HALFA]))
@@ -366,7 +367,7 @@ check("no gun, knife or set piece out of 8-12 on a seller's stall of Абри, n
 check("nothing premium on a stall of Абри, nothing a quest lends, each thing priced in one"
       " currency but Мортимер's ingots (items.GOLD_INGOTS: sold for gold, loot worth afro)",
       sorted((p, t, x) for (p, t), s in STALLS.items() for x in s
-             if items.premium(x) or quests.lent(x)
+             if (items.premium(x) and x not in residence_gear.COUNTERPARTS and x not in residence_gear.MEDICINES) or quests.lent(x)
              or (bool(price(x)[0]) == bool(price(x)[1]) and x not in items.GOLD_INGOTS)), [])
 check("no thing on a stall of Абри shows objects.xml's own words, or a description the"
       " preload lacks", sorted((p, t, x) for (p, t), s in STALLS.items() for x in s
@@ -633,7 +634,7 @@ async def main():
     check("Торси: Абри's tiers of battle medicine, her article's and their packs of 20 doses;"
           " «В.И.Л.К.А. (G)» for 0.03 ounces",
           (stall, opened, buy(sess, stall, 6075, GOLD)),
-          ([6056, 6062, 6074, 7101, 6057, 6063, 6075, 7102, 6058, 6064, 6076, 7103], [0],
+          ([6056, 6062, 6068, 6074, 7101, 6057, 6063, 6069, 6075, 7102, 6058, 6064, 6070, 6076, 7103], [0],
            ([0], [6075], 0, 3)))
     close_stall(sess)
 

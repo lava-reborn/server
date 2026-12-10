@@ -68,7 +68,7 @@ ALICE, BOB, CAROL = (accounts.credential(n, "secret") for n in ("alice", "bob", 
 
 BERETTA = 25586                 # pistols_1_lvl_2, exchang=1
 ROUNDS = inventory.STARTER_AMMO  # a stack of 20, exchang=1
-PREMIUM = 6067                  # Аптечка «Мини» (P): exchang=1, but premium
+PREMIUM = 6511                  # Historical P clothing: exchang=1, issuance closed
 PAPER = 233                     # Бумага с посланием: exchang=0
 DUMP = 100
 
@@ -88,8 +88,9 @@ check("gold gear and supplies may change hands unless individually bound",
 check("gold sand and ingots remain transferable loot",
       [barter.tradable(t) for t in (2258, *items.GOLD_INGOTS)],
       [True] * (1 + len(items.GOLD_INGOTS)))
-check("a premium thing may not, exchang or no (items.premium)",
-      (items.params_of(PREMIUM)["exchang"], barter.tradable(PREMIUM)), (1, False))
+check("a historical P thing may change hands like G, exchang permitting",
+      (items.params_of(PREMIUM)["exchang"], items.out_of_game(PREMIUM), barter.tradable(PREMIUM)),
+      (1, True, True))
 check("nor anything with exchang=0",
       (items.params_of(PAPER)["exchang"], barter.tradable(PAPER)), (0, False))
 check("nor the starter pistol, which the wiki marks untradable",
@@ -567,14 +568,17 @@ try:
     check("somebody else's thing: not found", view(a.frames()),
           [("cmdAck", barter.RES_NOT_FOUND)])
     upd(a, barter.UPD_TO_BUFFER, premium)
-    got = a.frames()
-    check("a premium thing: refused, and why", view(got), [("cmdAck", 31), ("say",)])
+    check("a historical P thing goes on the table like G", view(a.frames()), [("cmdAck", 0)])
+    check("Bob sees the P thing arrive", view(b.frames()), [("ss_upd", 3, premium)])
+    upd(a, barter.UPD_TO_BAG, premium)
+    check("and it goes back without changing hands", view(a.frames()), [("cmdAck", 0)])
+    check("Bob sees it leave the table", view(b.frames()), [("ss_upd", 4, premium)])
     upd(a, barter.UPD_TO_BUFFER, paper)
     check("an exchang=0 thing: refused", view(a.frames()), [("cmdAck", 31), ("say",)])
     upd(a, barter.UPD_TO_BUFFER, bound_knife)
     check("the personal Bagira knife is refused",
           view(a.frames()), [("cmdAck", 31), ("say",)])
-    check("Bob sees none of those", view(b.frames()), [])
+    check("Bob sees neither refused item", view(b.frames()), [])
 
     # What is on the table is out of reach of every other verb.
     a.send("ss_move;obj=x%s;from=2048;to=512;" % beretta)

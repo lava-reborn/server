@@ -547,8 +547,8 @@ def recover_lost_intermediates(store, char_id, consumer=None):
             + ','.join('?' for _q in relevant) + ')', (char_id, *relevant)).fetchall()}
         eligible = [(p, cs, t) for p, cs, t in steps
                     if p in done and not done.intersection(cs)
-                    and not (t == BERT_CERTIFICATE and
-                             store.account_quest_claimed(char_id, BERT_EXCHANGES))]
+                    and not (t in (2186, BERT_CERTIFICATE) and
+                             store.account_quest_claimed(char_id, cs))]
         owned = recovery_owned_counts(store, char_id, [t for _p, _cs, t in eligible])
         if owned is None:
             return []
@@ -566,8 +566,42 @@ def recover_lost_intermediates(store, char_id, consumer=None):
 
 def boer_route_open(store, char_id, letter):
     """Neither the rock nor Tom's final payout may have closed this route."""
-    route = BOER_ROUTES.get(letter)
-    return bool(route) and not any(store.quest_done(char_id, q) for q in route)
+    return letter in boer_open_letters(store, char_id)
+
+
+def boer_open_letters(store, char_id):
+    done = {r['type'] for r in store.db.execute(
+        'SELECT DISTINCT type FROM char_quests_done WHERE char_id=? AND type BETWEEN 889 AND 896',
+        (char_id,)).fetchall()}
+    return {t for t, route in BOER_ROUTES.items() if not done.intersection(route)}
+
+
+def boer_letter_refusal(store, char_id, letter):
+    """Fresh route/ownership checks; never spend fragments for a duplicate."""
+    available = boer_open_letters(store, char_id)
+    if not available:
+        return 'Все четыре архива уже найдены. Повторная сборка не нужна; задание можно отменить. Части сохранены.'
+    owned = recovery_owned_counts(store, char_id, BOER_ROUTES)
+    if owned is None:
+        return 'Не удалось проверить письма в почте или на аукционе. Части сохранены.'
+    if all(owned[t] for t in available):
+        return ('Письма ко всем оставшимся оазисам уже у вас. Используйте их; '
+                'повторная сборка не нужна. Части сохранены.')
+    if letter not in available:
+        return 'Этот архив уже найден. Выберите письмо к другому оазису. Части сохранены.'
+    if owned[letter]:
+        return ('Письмо к этому оазису уже есть в рюкзаке, банке, почте или на аукционе. '
+                'Используйте его или выберите другое письмо. Части сохранены.')
+    return None
+
+
+def boer_letters_available(store, char_id):
+    """Only unfinished routes without a whole letter need another assembly."""
+    open_routes = boer_open_letters(store, char_id)
+    if not open_routes:
+        return False
+    owned = recovery_owned_counts(store, char_id, BOER_ROUTES)
+    return owned is not None and any(not owned[t] for t in open_routes)
 
 
 def boer_recovery_plan(store, char_id, service, bag_pieces):
@@ -578,7 +612,9 @@ def boer_recovery_plan(store, char_id, service, bag_pieces):
     letters in every owned store are O. A free replacement requires P-C-O>0.
     An obsolete letter can instead be exchanged only while an unused right
     remains beyond ALL existing letters to open routes; a foreign/extra copy
-    never creates that right. This is the approved legacy compensation rule,
+    never creates that right. Proven earned duplicates can be redistributed
+    one for one while retaining another copy of their unfinished route.
+    This is the legacy compensation rule,
     not a claim that the old chosen reward survived in quest history.
     The hand-in must call this again while holding the character lock.
     """
@@ -600,7 +636,15 @@ def boer_recovery_plan(store, char_id, service, bag_pieces):
     produced = 1 + history.count(888)  # 887 is one-off, even in old duplicate history.
     unused = produced - len(closed)
     useful = sum(n for t, n in owned.items() if t not in closed)
-    if unused <= useful:
+    if unused < useful:
+        return None
+    # Redistribute an earned duplicate before issuing another free copy.
+    # The number of letters stays constant and never exceeds proven rights.
+    duplicate = next((t for t in sorted(owned)
+                      if t not in closed and owned[t] > 1 and bag_pieces.get(t, 0) > 0), None)
+    if duplicate is not None:
+        return letter, duplicate
+    if unused == useful:
         return None
     if unused > sum(owned.values()):
         return letter, 0
@@ -818,12 +862,33 @@ class Quest:
     def account_once_group(self):
         if self.type in BERT_EXCHANGES:
             return BERT_EXCHANGES
+        if self.type == BAR_VOUCHER_ISSUE:
+            return (BAR_VOUCHER_ISSUE, BAR_VOUCHER_PAYOUT)
+        if self.type == BAR_VOUCHER_PAYOUT:
+            return (BAR_VOUCHER_PAYOUT,)
         return (self.type,) if self.type in (9, 10) else ()
 
     @property
     def account_daily_gold(self):
         """Daily G rewards share one hand-in across an account's characters."""
         return bool(self.repeatable and self.per_day and self.rew_gold > 0)
+
+    @property
+    def account_equipment_rewards(self):
+        """Reserved quest 269's equipment stays once per account.
+
+        Other story prizes are per character; repeatable production,
+        exchanges and event rewards keep their own rules. Consumables and
+        other prizes in the same quest are unchanged.
+        """
+        if self.repeatable or self.type != 269:
+            return frozenset()
+        import items
+        candidates = set(self.rew_obj) | {t for t, _n in self.rew_also} | {
+            t for t, _n, _w in self.rew_random}
+        return frozenset(t for t in candidates
+                         if items.root_of(t) in (items.FIRE_ARM, items.COLD_ARM, items.WEAR)
+                         and (items.premium(t) or items.gold_item_fields(t, items.params_of(t))))
 
     @property
     def fee_at_take(self):
@@ -1209,11 +1274,12 @@ def check_items(table=None):
 # Temporary release gate: keep definitions, NPC indices and journal instances
 # intact. Both taking and handing in call acquisition_blocked before writes.
 # 943-947 award Paladin components; 960-964 assemble the five armour pieces.
-TEMPORARILY_DISABLED_QUESTS = frozenset(range(943, 948)) | frozenset(range(960, 965))
+TEMPORARILY_DISABLED_QUESTS = (frozenset(range(943, 948)) | frozenset(range(960, 965))
+                               | frozenset((18481,)))
 # Reopen native weapon salvage and assembly on the mountain trails.
 # Other master services stay closed; reward acquisition caps still apply.
 MOUNTAIN_SALVAGE_QUESTS = frozenset(range(10500, 10528))
-MOUNTAIN_ASSEMBLY_QUESTS = frozenset(range(10600, 10648))
+MOUNTAIN_ASSEMBLY_QUESTS = frozenset(range(10600, 10673))
 DISABLED_MOUNTAIN_TRAIL_NPCS = frozenset((238, 239, 242, 243, 244, 246,
                                          247, 249, 730, 732, 733))
 # Preserve lesson definitions and journal ids, but close all paid academy XP.

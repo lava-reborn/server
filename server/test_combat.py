@@ -724,16 +724,28 @@ async def _heals():
     check("the peace-only one out of a fight: accepted",
           ([p["res"] for n,p in ms.sent if n == "cmdAck"], medic.healing is not None), ([0], True))
     medic.cancel_timers()
-    # A medicine made when its type held more uses than it does now sells
-    # for one of itself, not twenty: 6071 was twenty uses, is one today.
+    # A historical stack can hold twenty uses although restored P medicine
+    # 6071 now holds five. Its confirmed gold-priced sale must cap the payout
+    # at a full current item instead of multiplying it by four.
+    import gold_trade
     old = _scratch.create_item(_cid, 6071, items.HEAL, slot=inventory.BAG, use_count=20)
     si = items.params_of(6071)
+    ms.loc, ms.room = loc100, SimpleNamespace(
+        loc=loc100, npc=lambda n: (0, 1200, world.TRADER))
+    ms.inv.trade = inventory.TradeSession(0, 1200, loc100.id)
+    request = {"obj": inventory.oid_of(old)}
+    ms.sent = []
+    ms.inv.quote_gold_sale(request)
+    quote = next(p for n, p in ms.sent if n == "cmdAck")
+    expected = max(1, int(math.floor(
+        gold_trade.sale_unit(6071, si) * gold_trade.sale_quality(old, si))))
+    check("a historical medicine quotes no more than a full current one",
+          (quote["res"], quote["price"]), (0, expected))
     ms.sent, before = [], ms.char.afro
-    ms.inv.sell({"obj": inventory.oid_of(old)})
+    ms.inv.sell(dict(request, confirmation="ПРОДАТЬ", sale_token=quote["token"]))
     check("a medicine with more uses than its type sells at the whole price, never above",
           (ms.char.afro - before, [p["res"] for n, p in ms.sent if n == "cmdAck"]),
-          (max(1, int(si["cost"] / float(si.get("sell_num", 1)) * inventory.SMOD
-                      * si.get("sell_mod", 1))), [0]))
+          (expected, [0]))
 
 
 asyncio.run(_heals())

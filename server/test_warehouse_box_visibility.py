@@ -26,6 +26,63 @@ import world
 from testkit import run_cases
 
 
+class WarehouseBoxReads(unittest.TestCase):
+    def setUp(self):
+        self.store = accounts.Store(':memory:')
+        self.addCleanup(self.store.close)
+        aid, _ = self.store.register('box-reader', 'password')
+        self.cid, _ = self.store.create_character(aid, 'BoxReader', 0, '1')
+        self.clan = self.store.clan_create(self.cid, 'Read clan', 'read-clan', '', None)
+        self.site = holdings.site('wh_sever')
+        self.now = datetime(2026, 12, 3, 19, 5, tzinfo=bosses.ZONE).timestamp()
+        self.day = events.day_start(self.now)
+
+    def available(self):
+        statements = []
+        self.store.db.raw.set_trace_callback(statements.append)
+        try:
+            result = holdings.box_available(self.store, self.site, self.day, self.now)
+        finally:
+            self.store.db.raw.set_trace_callback(None)
+        self.assertEqual(len(statements), 1, statements)
+        self.assertTrue(statements[0].startswith('SELECT '), statements)
+        return result
+
+    def own(self, since):
+        self.store.holding_set(self.site.key, self.clan, 'admin', when=since)
+
+    def claim(self, day):
+        self.store.db.execute(
+            'INSERT INTO clan_holding_claims (site, day, clan_id, char_id, at)'
+            ' VALUES (?, ?, ?, ?, ?)',
+            (self.site.key, day, self.clan, self.cid, self.now))
+
+    def test_one_read_covers_missing_expired_current_and_deleted_owners(self):
+        boundary = holdings.warehouse_reset_at(self.now)
+        self.assertFalse(self.available())
+        self.own(boundary - 1)
+        self.assertFalse(self.available())
+        self.store.db.execute('UPDATE clan_holdings SET since = ? WHERE site = ?',
+                              (boundary, self.site.key))
+        self.assertTrue(self.available())
+        self.store.db.execute('DELETE FROM clans WHERE id = ?', (self.clan,))
+        self.assertFalse(self.available())
+
+    def test_claim_changes_are_visible_and_reads_do_not_commit_a_rollback(self):
+        self.own(holdings.warehouse_reset_at(self.now))
+        self.assertTrue(self.available())
+        with self.assertRaisesRegex(RuntimeError, 'rollback claim'):
+            with storage.atomic(self.store.db):
+                self.claim(self.day)
+                self.assertFalse(self.available())
+                raise RuntimeError('rollback claim')
+        self.assertTrue(self.available())
+        self.claim(self.day - 86400)
+        self.assertTrue(self.available())
+        self.claim(self.day)
+        self.assertFalse(self.available())
+
+
 class WarehouseBoxVisibility(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix='warehouse-box-')
@@ -293,4 +350,4 @@ class WarehouseBoxVisibility(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    run_cases(WarehouseBoxVisibility)
+    run_cases(WarehouseBoxReads, WarehouseBoxVisibility)

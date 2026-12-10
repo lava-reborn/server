@@ -41,6 +41,7 @@ import orig_texts  # noqa: E402
 import own_items  # noqa: E402
 import quests  # noqa: E402
 import sets  # noqa: E402
+import residence_gear  # noqa: E402
 import world  # noqa: E402
 from protocol import decode  # noqa: E402
 
@@ -180,8 +181,10 @@ print()
 print("the ladder")
 check("15 rungs, 30 sets, 150 pieces", (len(LADDER), len(GROUPS), len(ALL_TYPES)), (15, 30, 150))
 check("data/sets.json holds the ordinary ladder and the separate native Zuberi quest set",
-      sorted(sets.SETS), sorted([g["key"] for g in GROUPS] + [11111]))
-check("..and their pieces", sorted(sets.ITEMS), sorted(ALL_TYPES + list(range(35836, 35841))))
+      sorted(sets.SETS), sorted([g["key"] for g in GROUPS] + [11111]
+                                + list(residence_gear.SET_REFERENCES)))
+P_PIECES = [t for s in residence_gear.SET_REFERENCES for t in sets.SETS[s]['members'].values()]
+check("..and their pieces", sorted(sets.ITEMS), sorted(ALL_TYPES + list(range(35836, 35841)) + P_PIECES))
 check("Zuberi is Q only, with its native five mod00 types, outside the A/G ladder",
       (sets.SETS[11111]["variant"], sets.SETS[11111]["members"]),
       ("Q", dict(zip(PIECES, range(35836, 35841)))))
@@ -216,10 +219,11 @@ check("  ..its G: the five types of data/own_items.json, each drawing its A piec
        for i, p in enumerate(PIECES)]
       + [(60005 + i, True, (items.WEAR, "%s_Bs_U_LVL_16_G_mod00" % p), 36056 + i)
          for i, p in enumerate(PIECES)])
-check("the P copies of the ladder belong to no set and stand on no stall",
+check("unreleased P copies belong to no set and stand on no stall",
       [t for r in LADDER if "A" in r["keys"] and not r["named"] for p in PIECES
        for t in [by_name["%s_%s_P_mod00" % (p, r["series"])]]
-       if sets.set_of(t) or t in items.stock_for(5213, LOXLEY_PLACE)], [])
+       if t not in residence_gear.COUNTERPARTS
+       and (sets.set_of(t) or t in items.stock_for(5213, LOXLEY_PLACE))], [])
 check("the sets are named as the owner names them, gold and quest ones the way every such thing is",
       [names.text(sets.NAME_ID_OFFSET + g["key"]) for g in GROUPS],
       [g["word"] + SUFFIX[g["v"]] for g in GROUPS])
@@ -251,12 +255,12 @@ check("the valley's rungs, 0-4, are for sale: Беженец, Колонист, 
 # («Шелк находится в самом низу списка товаров», texts.xml 59817).
 SILK = 3482
 check("his stall at the market is exactly them, in order: level, A before G, helm to boots,"
-      " then the quest's silk", items.stock_for(5213, LOXLEY_PLACE), LOXLEY + [SILK])
+      " then the quest's silk", items.stock_for(5213, LOXLEY_PLACE), residence_gear.market_stock(LOXLEY) + [SILK])
 check("  ..30 types", len(LOXLEY), 30)
 check("  ..the sets from the valley's band, the silk from his own list in data/npcs.json",
       npcs.stock(5213), [SILK])
 check("  ..nothing above level 4 on it",
-      [t for t in items.stock_for(5213, LOXLEY_PLACE) if t not in LOXLEY + [SILK]], [])
+      [t for t in items.stock_for(5213, LOXLEY_PLACE) if t not in residence_gear.market_stock(LOXLEY) + [SILK]], [])
 
 # --- names and descriptions ----------------------------------------------------------
 print()
@@ -285,7 +289,9 @@ ZUBERI_WORDS = {
 check("  ..and the pieces' names are all names.py adds for them: sets.item_names() under the item ids",
       {items.STRING_ID_OFFSET + t: n for t, n in sets.item_names().items()},
       {items.STRING_ID_OFFSET + t: n for t, (n, _w) in shown.items()} |
-      {items.STRING_ID_OFFSET + t: n for t, (n, _d) in ZUBERI_WORDS.items()})
+      {items.STRING_ID_OFFSET + t: n for t, (n, _d) in ZUBERI_WORDS.items()} |
+      {items.STRING_ID_OFFSET + t: names.text(items.STRING_ID_OFFSET + gold).replace('(G)', '(P)')
+       for t, gold in residence_gear.COUNTERPARTS.items() if items.root_of(t) == items.WEAR})
 check("  ..all five Zuberi Q names are exactly the native archived names in the preload",
       {t: names.text(items.STRING_ID_OFFSET + t) for t in ZUBERI_WORDS},
       {t: n for t, (n, _d) in ZUBERI_WORDS.items()})
@@ -300,7 +306,8 @@ def description_with_level(type_id, original):
 
 
 check("every piece has a description of its own in the file", sorted(descs),
-      sorted(ALL_TYPES + list(ZUBERI_WORDS)))
+      sorted(ALL_TYPES + list(ZUBERI_WORDS) +
+             [t for t in residence_gear.COUNTERPARTS if items.root_of(t) == items.WEAR]))
 check("  ..Zuberi's five file descriptions preserve their exact native lore",
       {t: descs[t] for t in ZUBERI_WORDS},
       {t: d for t, (_n, d) in ZUBERI_WORDS.items()})
@@ -995,7 +1002,7 @@ check("pieces counts per set", sets.pieces(nal8[:3] + kol2[:2] + [4380]),
 # owner's rule of 2026-10-05, PR #41; the patched window prints the same):
 # the 3 G vest broken is 3 * 50 000 * rmod 0.3 = 45 000 afro or 0.90 G. It
 # comes back to nine tenths of the ceiling it had (inventory.REPAIR_KEEPS),
-# and is restored as new for its gold price.
+# and its lost ceiling is restored for the proportional gold price.
 print()
 print("repair")
 import inventory  # noqa: E402
@@ -1059,14 +1066,11 @@ check("  ..with 50 000 afro: mended for 22 500, to nine"
 rstore.update_item(row["uniq"], brk=0)
 check("  ..broken again, for gold: 0.45 G, a tenth off the ceiling it had",
       mend(inventory.UPD_REPAIR_GOLD), ([0], twice, twice, 27500, 955))
-check("  ..restored for 19% lost ceiling (0.57 G), as new",
-      mend(inventory.UPD_RESTORE), ([0], top, top, 27500, 898))
-# The window offers "Восстановить" for anything with a g_cost, so this is a
-# press a player can make: a 3 would put up "Сервер не отвечает"
-# (ErrorReport); a press with nothing to do is answered 0 and charged
-# nothing (Inventory.repair).
-check("  ..and as new, a restore has nothing to buy back: 0, nothing paid",
-      mend(inventory.UPD_RESTORE), ([0], top, top, 27500, 898))
+check("  ..restored for 19% lost ceiling (0.57 G), current wear unchanged",
+      mend(inventory.UPD_RESTORE), ([0], twice, top, 27500, 898))
+# Replayed requests at a full ceiling cannot fill current wear or charge again.
+check("  ..with full ceiling, restore refuses without charging or healing",
+      mend(inventory.UPD_RESTORE), ([inventory.RES_REFUSED], twice, top, 27500, 898))
 rstore.close()
 
 # --- a table that is wrong stops the server ------------------------------------
