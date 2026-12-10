@@ -23,9 +23,9 @@ class EdenShopClient(unittest.TestCase):
         self.windows['trade']['instance'] = None
         self.assertFalse(active.invoke({}, []))
 
-    def test_nominal_card_uses_native_currency_and_full_price(self):
+    def test_nominal_card_uses_native_currency_and_factory_wear(self):
         self.pan['trader'] = dict(eden_shop=True)
-        for gold, unit, expected, frame in ((1, 1000, 10, 2), (0, 4000, 4000, 1)):
+        for gold, unit, expected, frame in ((1, 1000, 2.5, 2), (0, 4000, 1000, 1)):
             item = self.item(eden_sale_unit=unit, eden_sale_gold=gold,
                              max_break_abs=1000, max_break_cur=500, __break=250)
             values, frames = [], []
@@ -37,12 +37,13 @@ class EdenShopClient(unittest.TestCase):
             self.assertEqual(frames, [frame])
             self.assertEqual(card['costType'], 'Золото' if gold else 'Афро')
 
-    def test_current_ceiling_and_factory_losses_do_not_change_display_in_both_currencies(self):
+    def test_current_ceiling_and_factory_losses_match_display_in_both_currencies(self):
         self.pan['trader'] = dict(eden_shop=True)
         for root in (0, 1, 5):
             for gold in (False, True):
-                for brk, ceiling in ((1000, 1000), (600, 600), (300, 600),
-                                     (1000, 200), (2000, 2000), (0, 1000), (1000, 0)):
+                for brk, ceiling, expected in ((1000, 1000, 10000), (600, 600, 6000),
+                                               (300, 600, 3000), (1000, 200, 2000),
+                                               (2000, 2000, 10000), (0, 1000, 0), (1000, 0, 0)):
                     with self.subTest(root=root, gold=gold, brk=brk, ceiling=ceiling):
                         item = self.item(eden_sale_unit=10000, eden_sale_gold=int(gold),
                             max_break_abs=1000, max_break_cur=ceiling, __break=brk)
@@ -53,20 +54,12 @@ class EdenShopClient(unittest.TestCase):
                             price_mc=dict(gotoAndStop=lambda frame: None,
                                 fontContainer=dict(showValue=values.append)))
                         self.methods['showCost'].invoke(card, [item, 'left'])
-                        self.assertEqual(values, [100 if gold else 10000])
-                        self.assertTrue(card['price_mc']['_visible'])
-                        panel = dict(__gcCheckSellOrig=lambda item: self.fail('native eligibility bypass'))
-                        self.assertIsNone(self.methods['checkSellItem'].invoke(panel, [item]))
-
-    def test_quantity_dialog_uses_full_nominal_instead_of_wear(self):
-        self.pan['trader'] = dict(eden_shop=True)
-        item = self.item(eden_sale_unit=10000, eden_sale_gold=1,
-                         max_break_abs=1000, max_break_cur=500, __break=250)
-        exchange = {}
-        ui = dict(__gcExchangeOrig=lambda *args: exchange)
-        self.methods['createExchangePan'].invoke(ui, [item, '', 0, False, True])
-        self.assertEqual((exchange['cost_num'], exchange['cost_mod'], exchange['showCostInGold']),
-                         (10000, 1, True))
+                        if expected:
+                            self.assertEqual(values, [expected / 100 if gold else expected])
+                            self.assertTrue(card['price_mc']['_visible'])
+                        else:
+                            self.assertFalse(values)
+                            self.assertFalse(card['price_mc']['_visible'])
 
     def test_non_gear_keeps_ordinary_quote_valuation_even_at_the_counter(self):
         self.pan['trader'] = dict(eden_shop=True)

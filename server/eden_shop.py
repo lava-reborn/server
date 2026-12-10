@@ -41,11 +41,16 @@ def client_fields(type_id):
 
 
 def sale_price(row, count):
-    """Floor the full nominal value, regardless of current durability."""
+    """Floor the full nominal value, including lost factory durability."""
     unit, gold = unit_price(row['type_id'])
     if not unit or row['root'] != items.root_of(row['type_id']):
         return 0, gold
-    return int(unit * count), gold
+    si = items.params_of(row['type_id']) or {}
+    factory, ceiling = si.get('max_break_abs', 0), row['max_break_cur']
+    if factory <= 0 or ceiling <= 0:
+        return 0, gold
+    quality = Fraction(max(0, min(row['brk'], ceiling, factory)), factory)
+    return int(unit * count * quality), gold
 
 
 def available(inv):
