@@ -44,7 +44,7 @@ class RecoveryStorage(unittest.TestCase):
         s.inv.restore(dict(obj=inventory.oid_of(row)))
         after = self.store.item(row['uniq'])
         self.assertEqual((after['type_id'], after['char_id'], after['ammo_count'],
-                          after['brk'], after['max_break_cur']), (26061, self.cid, 3, 1500, 1500))
+                          after['brk'], after['max_break_cur']), (26061, self.cid, 3, 0, 1500))
         self.assertEqual(self.store.money(self.cid), (59375, 10000))
         charged = self.store.db.execute("SELECT afro,gold FROM money_ledger WHERE char_id=? AND source='repair'",
                                          (self.cid,)).fetchall()
@@ -63,6 +63,8 @@ class RecoveryStorage(unittest.TestCase):
             for _ in range(2):
                 self.session(self.store).inv.restore(dict(obj=inventory.oid_of(row)))
             self.assertEqual(self.store.money(self.cid), (59375, 10000))
+            after = self.store.item(row['uniq'])
+            self.assertEqual((after['brk'], after['max_break_cur']), (0, 1500))
             return
         start = threading.Barrier(2)
         failures = []
@@ -86,6 +88,8 @@ class RecoveryStorage(unittest.TestCase):
         self.assertFalse(any(worker.is_alive() for worker in workers))
         self.assertEqual(failures, [])
         self.assertEqual(self.store.money(self.cid), (59375, 10000))
+        after = self.store.item(row['uniq'])
+        self.assertEqual((after['brk'], after['max_break_cur']), (0, 1500))
         charged = self.store.db.execute("SELECT COUNT(*) AS n FROM money_ledger WHERE char_id=? AND source='repair'",
                                          (self.cid,)).fetchone()
         self.assertEqual(charged['n'], 1)
