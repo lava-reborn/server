@@ -512,9 +512,7 @@ class Session:
         self.logged_in = False
         # Patched clients opt into the HUD counter in hello. Old clients
         # keep their original frame sequence, but still count as players.
-        # online=2 also asks for the names behind the count.
         self.online_counter = False
-        self.online_names = False
         self.account = None
         self.characters = []
         self.char_id = None
@@ -740,7 +738,6 @@ class Session:
         # The client ignores these params; it only needs a frame named "hello"
         # within 20s, or Session.helloTimeOutFunction drops the connection.
         self.online_counter = p.get("online") in (1, 2)
-        self.online_names = p.get("online") == 2
         self.via_gateway = DEVICE_GUARD.is_gateway_hello(self.peer_ip, p)
         self.effective_ip, self.device_id = DEVICE_GUARD.resolve_hello(self.peer_ip, p)
         self.send("hello", minor=2, major=0)
@@ -1506,7 +1503,6 @@ class Session:
                         old.schedule_residence()
                         old.resume_loading = True
                         old.online_counter = self.online_counter
-                        old.online_names = self.online_names
                         old.clan_view = clans.View()
                         self.closed = True
                         self.resumed = old
@@ -6331,32 +6327,18 @@ def apply_admin_action(row):
 
 
 def broadcast_online_count():
-    """HUD presence: entered characters, including people on the map.
+    """Publish only the entered-player count, never a global roster.
 
     Directory membership survives room changes and excludes the login and
-    character creation screens. Only hello;online=1 or 2 clients receive this
-    unsolicited frame; it never participates in the cmdAck queue.
-
-    hello;online=2 clients get the same frame with the names as well, for
-    the list under the counter: names=|@a@|@b@|, raw (protocol.RawList),
-    ordered without regard to case. The client offers each name for a
-    private message, which the server routes by the exact nick, so an
-    item is the nick itself; clans.list_safe only stands in for the few
-    characters a raw list cannot carry, which no nick should have anyway.
+    character creation screens. Legacy hello;online=2 still opts into the
+    count, but cannot request names. Unpatched clients keep their original
+    frame sequence; this push never participates in the cmdAck queue.
     """
     connected = [s for s in ONLINE if not s.closed]
     count = len(connected)
-    names = None
     for sess in connected:
-        if not sess.online_counter or sess.closed:
-            continue
-        if not sess.online_names:
+        if sess.online_counter and not sess.closed:
             rooms.send_to(sess, "online", dict(count=count))
-            continue
-        if names is None:
-            names = RawList(sorted((clans.list_safe(s.nick) for s in connected),
-                                   key=lambda n: (n.casefold(), n)))
-        rooms.send_to(sess, "online", dict(count=count, names=names))
 
 
 def publish_online():

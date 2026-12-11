@@ -75,31 +75,14 @@ Client patches applied without altering the original artwork:
    uses for its own notices (ItemActivator.as:82-84), for two seconds, when
    a SET_HOME comes back with res=0.
 
-6. Online players. A compact plate with a people icon, the live count and
-   an arrow, just left of the exit button, on both world interfaces. The
-   plate is the popup's own dark frame (below), two rows of it with a rivet
-   at either end; the icon is the one of data/client/online-panel.png, cut
-   out at build time with its plate made transparent; count and arrow are
-   muted beige, the arrow down while the list is closed and up while open.
-   XMLConnection.Send opts in with hello;online=2; sendNotification caches
-   online;count=N;names=|..| before a scene exists and refreshes the count
-   when players enter or leave. Resize builds the counter once and anchors
-   its right edge; it widens with the count. Below 1200 pixels it uses the
-   upper lip of the bar, clear of the gold balance. No timers or per-scene
-   connection listeners survive a scene change.
-
-   A click on the counter drops the list of everybody online under it:
-   hello;online=2 asks the server for the names with each count. The popup
-   is built from the original's own pieces -- the settings window's frame
-   (shape 581) and texture (596), exported under new names and sliced into
-   nine parts, the hotkey list's scrollPan2, mail_btn for the envelopes,
-   closeWindow_btn_ -- in the colours of the settings rows. An envelope or
-   a nick hands the name to ChatPan.selectPrivateUserNick, the client's
-   own way into a private, which keeps the draft; one already addressed
-   to that nick only gets the focus. Every popup has a name of its own and
-   is taken down explicitly: the listeners its buttons and scroll pane
-   register (EMouse, Key, Mouse) go with it, and one left behind by a
-   scene change removes itself on the next click.
+6. Online players. A compact plate with a people icon and the live count,
+   just left of the exit button, on both world interfaces. It has a tooltip
+   but no arrow, click action or player list. XMLConnection.Send opts in
+   with hello;online=1; sendNotification caches online;count=N before a
+   scene exists and refreshes the count on entry and logout. Resize builds
+   the counter once and anchors its right edge; it widens with the count.
+   Below 1440 pixels it uses the upper lip of the bar, clear of the gold
+   balance. No timers or per-scene connection listeners survive a change.
 
 7. Gold-only repairs. Item.getProp supplies the gold price converted to afro
    when RepairInterface is open and the requested afro cost is zero. This
@@ -1714,7 +1697,7 @@ HOME_SET = "Теперь вы будете возрождаться в этой 
 
 ONLINE_WIDTH = 76
 ONLINE_BITMAP = "__lavaOnlineIcon"
-ONLINE_OLD_BITMAPS = ("__lavaOnlinePlate",)    # what earlier patches exported
+ONLINE_OLD_BITMAPS = ("__lavaOnlinePlate", "__lavaOnlineInner")    # what earlier patches exported
 ONLINE_ASSET = Path(__file__).resolve().parent.parent / "data/client/online-panel.png"
 ONLINE_ICON = (12, 5, 18, 18)   # the people icon inside the plate: x, y, w, h
 ONLINE_RIGHT = 300             # Leave room for ReFlash and Exit.
@@ -1727,12 +1710,12 @@ ONLINE_TEXT_RGB = 0xCFC6AE      # muted beige, the icon's own tone
 # edge, so each rivet sits halfway up its end. (key suffix, art y, height):
 ONLINE_ROWS = (("t", 5, 4), ("f", 400, 3), ("r", 9, 8), ("f", 400, 3), ("b", 458, 4))
 ONLINE_H = sum(h for _, _, h in ONLINE_ROWS)      # 22, the narrow bar's lip
-ONLINE_LABEL_X, ONLINE_ARROW_W, ONLINE_CAP = 33, 10, 22
+ONLINE_LABEL_X, ONLINE_CAP = 33, 22
 ONLINE_COLUMNS = (("l", 8), ("m", 40), ("r", 466))    # (suffix, art x)
 
 
 def fn_online_art():
-    """_global.__onlineArt(host): the settings window's frame and texture as
+    """_global.__onlineArt(host): the settings window's frame as
     BitmapData slices, made once a session from art attached for a moment."""
     a = Asm()
     a.var("_global").member("__onlineSlices").push(UNDEF).op("equals2").op("not").iftrue("done")
@@ -1756,7 +1739,7 @@ def fn_online_art():
 
 
 def fn_online_refresh():
-    """The count, the arrow and a plate as wide as they need, right-anchored."""
+    """A count-only plate, sized by digit count and right-anchored."""
     E, R = ONLINE_CAP, expr("W", "-", ONLINE_CAP)
     a = Asm()
     a.push("panel").var("ui").member("__onlinePanel").op("definelocal")
@@ -1772,9 +1755,8 @@ def fn_online_refresh():
     a.push("lw").var("value").push(1, "String").op("callfunc").member("length")
     a.push(8).op("multiply").push(4).op("add2").op("definelocal")
     a.var("label").push("_width").var("lw").op("setmember")
-    a.push("ax").var("lw").push(ONLINE_LABEL_X + 3).op("add2").op("definelocal")
-    # The right rivet starts 11 in from the edge; the arrow stops 5 before.
-    a.push("W").var("ax").push(ONLINE_ARROW_W + 16).op("add2").op("definelocal")
+    # Leave five pixels between the label and the right rivet.
+    a.push("W").var("lw").push(ONLINE_LABEL_X + 16).op("add2").op("definelocal")
     a.var("panel").member("__w").var("W").op("equals2").iftrue("drawn")
     a.var("panel").push("__w").var("W").op("setmember")
     a.push("S").var("ui").push(1, "__onlineArt").op("callfunc").op("definelocal")
@@ -1786,27 +1768,6 @@ def fn_online_refresh():
             fill_call(a, "c" + row + col, *box, src="S")
         y0 += h
     a.label("drawn")
-    # The arrow says what a click does: down opens, up closes.
-    a.push("mc", 3, "arrow", 2).var("panel").push("createEmptyMovieClip").op("callmethod").op("definelocal")
-    a.var("mc").push("_x").var("ax").op("setmember")
-    a.var("mc").push("_y", ONLINE_H // 2 - 2).op("setmember")
-    # Whole pixel rows, 10 to 2 wide: an antialiased triangle and its mirror
-    # image do not rasterize alike, rows do. Up is the same rows reversed.
-    a.push(100, ONLINE_TEXT_RGB)
-    call_method(a, "mc", "beginFill", 2)
-    a.var("ui").member("__onlineOpen", "_name").push(UNDEF).op("equals2").iftrue("down")
-    for label, order in (("up", (4, 3, 2, 1, 0)), ("down", (0, 1, 2, 3, 4))):
-        if label == "down":
-            a.label("down")
-        for y, i in enumerate(order):
-            x0, x1 = i, ONLINE_ARROW_W - i
-            for k, (x, yy) in enumerate(((x0, y), (x1, y), (x1, y + 1), (x0, y + 1), (x0, y))):
-                a.push(yy, x)
-                call_method(a, "mc", "moveTo" if k == 0 else "lineTo", 2)
-        if label == "up":
-            a.push(True).iftrue("drawn_arrow")
-    a.label("drawn_arrow")
-    call_method(a, "mc", "endFill", 0)
     a.var("panel").push("_x").var("panel").member("__right").var("W").op("subtract")
     a.push(1).var("Math").push("round").op("callmethod").op("setmember")
     a.label("out")
@@ -1814,7 +1775,7 @@ def fn_online_refresh():
 
 
 def fn_online_panel():
-    """The popup's frame as a plate, the original icon, live text and tooltip."""
+    """The original plate/icon, live text and a non-clickable tooltip."""
     a = Asm()
     a.var("ui").member("__onlinePanel").push(UNDEF).op("equals2").op("not").iftrue("place")
     a.push("panel")
@@ -1846,6 +1807,7 @@ def fn_online_panel():
     a.var("fmt")
     call_method(a, "label", "setNewTextFormat", 1)
     a.var("panel").push("tabEnabled", False).op("setmember")
+    a.var("panel").push("useHandCursor", False).op("setmember")
     over = Asm()
     over.var("this").push("__hover", True).op("setmember")
     over.push(ONLINE_H).var("this").member("_ymouse").op("subtract")
@@ -1856,11 +1818,8 @@ def fn_online_panel():
     out.var("this").push("__hover", False).op("setmember")
     out.push(0).var("lol").member("gpui", "HintManager").push("closeHint").op("callmethod").op("pop")
     out.label("done")
-    toggle = Asm()
-    toggle.push(0).var("lol").member("gpui", "HintManager").push("closeHint").op("callmethod").op("pop")
-    toggle.var("this").member("_parent").push(1, "__onlineToggle").op("callfunc").op("pop")
-    for event, handler in (("onRollOver", over), ("onRollOut", out), ("onUnload", out),
-                           ("onRelease", toggle)):
+    for event, handler in (("onRollOver", over), ("onRollOut", out),
+                           ("onDragOut", out), ("onUnload", out)):
         a.var("panel").push(event).function((), handler).op("setmember")
     a.label("place")
     a.push("panel").var("ui").member("__onlinePanel").op("definelocal")
@@ -1880,8 +1839,7 @@ def fn_online_send():
     a = Asm()
     a.var("mess").member("name").push("hello").op("equals2").op("not").iftrue("send")
     a.var("_global").push("__onlineCount", UNDEF).op("setmember")
-    a.var("_global").push("__onlineNames", UNDEF).op("setmember")
-    a.push(2, "online")
+    a.push(1, "online")
     call_method(a, "mess", "addProp", 2)
     a.label("send")
     a.var("mess").push(1).var("this").push("__onlineSendOrig").op("callmethod").op("return")
@@ -1893,394 +1851,23 @@ def fn_online_notification():
     a = Asm()
     a.var("cmd").member("messID").push("online").op("equals2").op("not").iftrue("dispatch")
     a.var("_global").push("__onlineCount").var("cmd").member("params", "count").op("setmember")
-    a.var("_global").push("__onlineNames").var("cmd").member("params", "names").op("setmember")
     a.push("scene").var("lol").member("core", "SceneShifter", "_ref", "currentScene").op("definelocal")
     a.var("scene").push(1, "__onlineRefresh").op("callfunc").op("pop")
-    a.var("scene").push(1, "__onlineUpdate").op("callfunc").op("pop")
     a.label("dispatch")
     a.var("cmd").push(1).var("this").push("__onlineNotifyOrig").op("callmethod").op("pop")
     return a
 
 
-# --- the list of players under the counter ----------------------------------
-
-LIST_FRAME = "__lavaOnlineFrame"    # the settings window's frame, shape 581
-LIST_INNER = "__lavaOnlineInner"    # the settings window's texture, shape 596
-LIST_ART = ((LIST_FRAME, 581), (LIST_INNER, 596))
-LIST_EDGE = 22                      # frame border: plate, rivet and shadow
-LIST_PAD = 4
-LIST_ROW_W, LIST_ROW_H, LIST_PITCH = 176, 23, 27    # SettingsInterface rows
-LIST_BAR = 19                       # scrollPan2's vBar draws x -1..15, 3 from the rows
-LIST_ROWS = (3, 8)                  # visible rows: fewest, most
-LIST_W = 2 * LIST_EDGE + LIST_PAD + LIST_ROW_W + LIST_BAR + 3
-LIST_ROW_RGB, LIST_TEXT_RGB, LIST_KANT_RGB = 0x6D6B65, 0x3A3936, 0x524F49
-# (key, art, x, y, w, h): slices of the 496x471 frame art. Its plate runs
-# x 8..488, y 5..464 with a rivet in each corner; the edges come from the
-# solid band under the window's hole (y 378..464).
-LIST_SLICES = (("tl", LIST_FRAME, 0, 0, 22, 22), ("tr", LIST_FRAME, 474, 0, 22, 22),
-               ("bl", LIST_FRAME, 0, 449, 22, 22), ("br", LIST_FRAME, 474, 449, 22, 22),
-               ("t", LIST_FRAME, 40, 0, 16, 22), ("b", LIST_FRAME, 40, 449, 16, 22),
-               ("l", LIST_FRAME, 0, 400, 22, 16), ("r", LIST_FRAME, 474, 400, 22, 16),
-               ("in", LIST_INNER, 300, 90, 200, 200),
-               # the counter's plate, row by row and column by column
-               ) + tuple(("c" + row + col, LIST_FRAME, x, y, 16 if col == "m" else 22, h)
-                         for row, y, h in ONLINE_ROWS
-                         for col, x in ONLINE_COLUMNS)
+# Original settings-frame slices used by the count-only plate.
+LIST_FRAME = "__lavaOnlineFrame"
+LIST_ART = ((LIST_FRAME, 581),)
+LIST_SLICES = tuple(("c" + row + col, LIST_FRAME, x, y, 16 if col == "m" else 22, h)
+                    for row, y, h in ONLINE_ROWS
+                    for col, x in ONLINE_COLUMNS)
 
 
-def emit(a, v):
-    """A number, or a function emitting code that leaves one on the stack."""
-    if callable(v):
-        v(a)
-    else:
-        a.push(v)
-
-
-def rect(a, clip, w, h, rgb, alpha=100):
-    """clip: a filled w x h rectangle at its origin."""
-    a.push(alpha, rgb)
-    call_method(a, clip, "beginFill", 2)
-    for k, (x, y) in enumerate(((0, 0), (w, 0), (w, h), (0, h), (0, 0))):
-        emit(a, y)
-        emit(a, x)
-        call_method(a, clip, "moveTo" if k == 0 else "lineTo", 2)
-    call_method(a, clip, "endFill", 0)
-
-
-def fn_online_toggle():
-    """_global.__onlineToggle(ui): the counter opens and closes the list."""
-    a = Asm()
-    a.var("ui").member("__onlineOpen", "_name").push(UNDEF).op("equals2").iftrue("open")
-    a.var("ui").push(1, "__onlineClose").op("callfunc").op("pop")
-    a.push(UNDEF).op("return")
-    a.label("open")
-    a.push(UNDEF).var("ui").push(2, "__onlineShow").op("callfunc").op("pop")
-    return a
-
-
-def fn_online_update():
-    """_global.__onlineUpdate(ui): new names into an open list, same scroll."""
-    a = Asm()
-    a.var("ui").member("__onlineOpen", "_name").push(UNDEF).op("equals2").iftrue("out")
-    a.push("y").var("ui").member("__onlineOpen", "pan", "yPosition").op("definelocal")
-    a.var("ui").push(1, "__onlineClose").op("callfunc").op("pop")
-    a.var("y").var("ui").push(2, "__onlineShow").op("callfunc").op("pop")
-    a.label("out")
-    return a
-
-
-def fn_online_close():
-    """_global.__onlineClose(ui): the popup and everything it registered."""
-    a = Asm()
-    a.push("p").var("ui").member("__onlineOpen").op("definelocal")
-    a.var("ui").push("__onlineOpen", UNDEF).op("setmember")
-    a.var("p").member("_name").push(UNDEF).op("equals2").iftrue("out")
-    a.var("p").member("__watch").push("wheel").var("p").member("pan", "mouseListener").op("setmember")
-    a.var("p").member("__watch", "inside").op("not").iftrue("cursor")
-    a.push(False).var("ui").push(2, "__onlineCursor").op("callfunc").op("pop")
-    a.label("cursor")
-    # While the references are live: a removed clip's reference equals
-    # every other dead one, and would take other listeners with it.
-    a.var("p").member("__watch").push(1, "__onlineForget").op("callfunc").op("pop")
-    call_method(a, "p", "removeMovieClip", 0)
-    a.var("ui").push(1, "__onlineRefresh").op("callfunc").op("pop")
-    a.label("out")
-    return a
-
-
-def fn_online_forget():
-    """_global.__onlineForget(watch): unregister what one popup registered.
-
-    References alone are enough, so this also cleans up after a popup whose
-    scene is gone: the dispatchers compare listeners by identity."""
-    a = Asm()
-    a.var("watch").push(1).var("Mouse").push("removeListener").op("callmethod").op("pop")
-    a.var("watch").member("wheel").push(UNDEF).op("equals2").iftrue("nowheel")
-    a.var("watch").member("wheel").push(1).var("Mouse").push("removeListener").op("callmethod").op("pop")
-    a.label("nowheel")
-    # The pane and its inner frame both listen to Key, ViewFrame's way:
-    # added twice, and each call takes one copy.
-    for k, path in enumerate((("pan",), ("pan_frame",))):
-        a.label("keys%d" % k)
-        a.var("watch").member(*path).push(1).var("Key").push("removeListener").op("callmethod")
-        a.iftrue("keys%d" % k)
-    a.push("dc").var("lol").member("gpui", "controls", "GPUIButton", "prototype", "doubleClick")
-    a.op("definelocal")
-    a.push("i", 0).op("definelocal")
-    a.label("loop")
-    a.var("i").var("watch").member("buttons", "length").op("less2").op("not").iftrue("out")
-    a.var("dc").var("watch").member("buttons").var("i").op("getmember").push("onDoubleClick", 3)
-    a.var("lol").member("utils", "EMouse").push("removeEventListener").op("callmethod").op("pop")
-    a.push("i").var("i").push(1).op("add2").op("definelocal")
-    a.push(True).iftrue("loop")
-    a.label("out")
-    a.var("watch").push("buttons", 0).op("initarray").op("setmember")
-    return a
-
-
-def fn_online_watch():
-    """watch.onMouseDown: a click outside the popup and the counter closes it."""
-    a = Asm()
-    a.push("p").var("this").member("p").op("definelocal")
-    a.var("p").member("_name").push(UNDEF).op("equals2").op("not").iftrue("alive")
-    a.var("this").push(1, "__onlineForget").op("callfunc").op("pop")
-    a.push(UNDEF).op("return")
-    a.label("alive")
-    a.var("this").push("wheel").var("p").member("pan", "mouseListener").op("setmember")
-    for target in (("p",), ("p", "_parent", "__onlinePanel")):
-        a.push(True).var("_root").member("_ymouse").var("_root").member("_xmouse").push(3)
-        a.var(target[0]).member(*target[1:]).push("hitTest").op("callmethod")
-        a.iftrue("inside")
-    a.var("p").member("_parent").push(1, "__onlineClose").op("callfunc").op("pop")
-    a.label("inside")
-    return a
-
-
-def fn_online_watch_move():
-    """watch.onMouseMove: the location's own cursor is off over the popup.
-
-    CursorManager finds sprites under the mouse from a Mouse listener, past
-    any clip on top; the client's modal windows switch it off through
-    sceneEnabled. The popup does the same while the mouse is over it, and
-    gives it back on leaving unless a modal window holds the scene."""
-    a = Asm()
-    a.push("p").var("this").member("p").op("definelocal")
-    a.var("p").member("_name").push(UNDEF).op("equals2").iftrue("out")
-    a.push("inside").push(True).var("_root").member("_ymouse").var("_root").member("_xmouse")
-    a.push(3).var("p").push("hitTest").op("callmethod").op("definelocal")
-    a.var("inside").var("this").member("inside").op("equals2").iftrue("out")
-    a.var("this").push("inside").var("inside").op("setmember")
-    a.var("inside").var("p").member("_parent").push(2, "__onlineCursor").op("callfunc").op("pop")
-    a.label("out")
-    return a
-
-
-def fn_online_cursor():
-    """_global.__onlineCursor(ui, hidden): the location's cursor off or back."""
-    a = Asm()
-    a.push("cm").var("ui").member("displayLoc", "cursorManager").op("definelocal")
-    a.var("cm").push(UNDEF).op("equals2").iftrue("out")
-    a.var("hidden").op("not").iftrue("back")
-    a.push(False, 1).var("cm").push("activate").op("callmethod").op("pop")
-    a.push(UNDEF).op("return")
-    a.label("back")
-    a.var("lol").member("core", "SceneShifter", "_ref", "flagSceneEnabled").iftrue("out")
-    a.push(True, 1).var("cm").push("activate").op("callmethod").op("pop")
-    a.label("out")
-    return a
-
-
-def fn_online_pick():
-    """Envelope or nick: close the list and prepare a private in the chat."""
-    a = Asm()
-    a.push("nick").var("this").member("__nick").op("definelocal")
-    a.var("this").member("__ui").push(1, "__onlineClose").op("callfunc").op("pop")
-    a.push("chat").var("lol").member("core", "SceneShifter", "chat").op("definelocal")
-    # Already "private <nick>:": the client's own call would turn it into
-    # "to <nick>:" (ChatPan.selectUserNickBase), so only focus the line.
-    a.push("private ").var("nick").op("add2").push(":").op("add2")
-    a.push(1).var("chat").member("chatInput", "text").push("indexOf").op("callmethod")
-    a.push(0).op("equals2").op("not").iftrue("select")
-    call_method(a, "chat", "gotoLastSymbol", 0)
-    a.push(UNDEF).op("return")
-    a.label("select")
-    a.var("nick")
-    call_method(a, "chat", "selectPrivateUserNick", 1)
-    return a
-
-
-def fn_online_hover(on):
-    a = Asm()
-    a.var("this").member("_parent", "hi").push("_visible", on).op("setmember")
-    return a
-
-
-def fn_online_show():
-    """_global.__onlineShow(ui, y): build the popup under the counter."""
-    E = LIST_EDGE
-    W_E, H_E = expr("W", "-", E), expr("H", "-", E)
-    a = Asm()
-    a.push("panel").var("ui").member("__onlinePanel").op("definelocal")
-    a.var("panel").push(UNDEF).op("equals2").iftrue("out")
-    a.push("names").var("_global").member("__onlineNames").op("definelocal")
-    a.var("names").push(UNDEF).op("equals2").iftrue("out")
-    a.push("me").var("lol").member("core", "Master", "sInstance", "gamer", "playerInfo", "name")
-    a.op("definelocal")
-    # Own name first, then the server's order.
-    a.push("list", 0).op("initarray").op("definelocal")
-    for k, own in ((1, True), (2, False)):
-        a.push("i", 0).op("definelocal")
-        a.label("sort%d" % k)
-        a.var("i").var("names").member("length").op("less2").op("not").iftrue("sorted%d" % k)
-        a.var("names").var("i").op("getmember").var("me").op("equals2")
-        if own:
-            a.op("not")
-        a.iftrue("next%d" % k)
-        a.var("names").var("i").op("getmember").push(1).var("list").push("push").op("callmethod").op("pop")
-        a.label("next%d" % k)
-        a.push("i").var("i").push(1).op("add2").op("definelocal")
-        a.push(True).iftrue("sort%d" % k)
-        a.label("sorted%d" % k)
-    a.push("n").var("list").member("length").op("definelocal")
-    # As many rows as fit between the counter and the chat.
-    # The frame's own shadow is 5 above its plate and 8 right of it.
-    a.push("top").var("panel").member("_y").push(ONLINE_H + 3 - 5).op("add2").op("definelocal")
-    a.push("rows", LIST_ROWS[1]).op("definelocal")
-    a.push("room").var("lol").member("core", "SceneShifter", "chat", "_y").var("top").op("subtract")
-    a.push(2 * E + 2 * LIST_PAD + 4).op("subtract").push(LIST_PITCH).op("divide")
-    a.push(1).var("Math").push("floor").op("callmethod").op("definelocal")
-    a.var("room").var("rows").op("less2").op("not").iftrue("fits")
-    a.push("rows").var("room").op("definelocal")
-    a.var("rows").push(LIST_ROWS[0]).op("less2").op("not").iftrue("fits")
-    a.push("rows", LIST_ROWS[0]).op("definelocal")
-    a.label("fits")
-    # Rows run to the right edge when there is nothing to scroll.
-    a.push("rw", LIST_ROW_W).op("definelocal")
-    a.push("pw", LIST_ROW_W + 3).op("definelocal")
-    a.var("n").var("rows").op("less2").op("not").iftrue("many")
-    a.push("rows").var("n").op("definelocal")
-    a.label("many")
-    a.var("rows").var("n").op("less2").iftrue("scrolls")
-    a.push("rw", LIST_ROW_W + LIST_BAR).op("definelocal")
-    a.push("pw").var("rw").op("definelocal")
-    a.label("scrolls")
-    a.push("lh").var("rows").push(LIST_PITCH).op("multiply")
-    a.push(LIST_PITCH - LIST_ROW_H).op("subtract").op("definelocal")
-    a.push("W", LIST_W).op("definelocal")
-    a.push("H").var("lh").push(2 * E + 2 * LIST_PAD).op("add2").op("definelocal")
-    # A name of its own: a stale reference never finds the next popup.
-    a.var("_global").member("__onlineSeq").push(UNDEF).op("equals2").op("not").iftrue("counted")
-    a.var("_global").push("__onlineSeq", 0).op("setmember")
-    a.label("counted")
-    a.var("_global").push("__onlineSeq").var("_global").member("__onlineSeq").push(1).op("add2")
-    a.op("setmember")
-    a.push("p")
-    a.push(0).var("ui").push("getNextHighestDepth").op("callmethod")
-    a.push("__onlinePopup").var("_global").member("__onlineSeq").op("add2")
-    a.push(2).var("ui").push("createEmptyMovieClip").op("callmethod").op("definelocal")
-    a.var("ui").push("__onlineOpen").var("p").op("setmember")
-    a.push("x").var("panel").member("_x").var("panel").member("__w").op("add2")
-    a.var("W").op("subtract").push(8).op("add2").op("definelocal")
-    a.var("x").push(8).op("less2").op("not").iftrue("left")
-    a.push("x", 8).op("definelocal")
-    a.label("left")
-    a.var("p").push("_x").var("x").push(1).var("Math").push("round").op("callmethod").op("setmember")
-    a.var("p").push("_y").var("top").push(1).var("Math").push("round").op("callmethod").op("setmember")
-    a.push("S").var("p").push(1, "__onlineArt").op("callfunc").op("definelocal")
-    a.push("mc", 0, "frame", 2).var("p").push("createEmptyMovieClip").op("callmethod").op("definelocal")
-    for key, box in (("in", (E, E, W_E, H_E)), ("t", (E, 0, W_E, E)),
-                     ("b", (E, H_E, W_E, expr("H"))), ("l", (0, E, E, H_E)),
-                     ("r", (W_E, E, expr("W"), H_E)), ("tl", (0, 0, E, E)),
-                     ("tr", (W_E, 0, expr("W"), E)), ("bl", (0, H_E, E, expr("H"))),
-                     ("br", (W_E, H_E, expr("W"), expr("H")))):
-        fill_call(a, key, *box, src="S")
-    a.push(100, LIST_KANT_RGB, 2)
-    call_method(a, "mc", "lineStyle", 3)
-    for k, (x, y) in enumerate(((E, E), (W_E, E), (W_E, H_E), (E, H_E), (E, E))):
-        emit(a, y)
-        emit(a, x)
-        call_method(a, "mc", "moveTo" if k == 0 else "lineTo", 2)
-    call_method(a, "mc", "lineStyle", 0)
-    # The frame takes the clicks that miss a row or button, so the map
-    # under it gets none (its ground answers onPress, GlobalMapInterface's
-    # map too); the location's sprites listen to Mouse instead, see
-    # __onlineWatchMove.
-    a.var("mc").push("onPress").var("_global").member("__onlineNothing").op("setmember")
-    a.var("mc").push("useHandCursor", False).op("setmember")
-    # What the popup registers, kept apart from it for __onlineForget.
-    a.push("watch")
-    new(a, ("_global",), "Object", 0).op("definelocal")
-    a.var("watch").push("p").var("p").op("setmember")
-    a.var("watch").push("buttons", 0).op("initarray").op("setmember")
-    a.var("watch").push("onMouseDown").var("_global").member("__onlineWatch").op("setmember")
-    a.var("watch").push("onMouseMove").var("_global").member("__onlineWatchMove").op("setmember")
-    a.var("p").push("__watch").var("watch").op("setmember")
-    # The hotkey list's scroll pane.
-    a.push("pan", 2, "pan", "scrollPan2", 3).var("p").push("attachMovie").op("callmethod").op("definelocal")
-    a.var("pan").push("_x", E + LIST_PAD).op("setmember")
-    a.var("pan").push("_y", E + LIST_PAD).op("setmember")
-    a.var("watch").push("pan").var("pan").op("setmember")
-    a.var("watch").push("pan_frame").var("pan").member("frame").op("setmember")
-    for bar in ("vBar", "hBar"):
-        for b in ("upButton", "downButton", "sliderButton"):
-            a.var("pan").member(bar, b).push(1).var("watch").member("buttons")
-            a.push("push").op("callmethod").op("pop")
-    call_method(a, "pan", "fillContent", 0)
-    a.push("c").var("pan").member("_content").op("definelocal")
-    a.push("fmt")
-    new(a, ("_global",), "TextFormat", 0).op("definelocal")
-    for key, value in (("font", "Tahoma"), ("size", 11), ("color", LIST_TEXT_RGB)):
-        a.var("fmt").push(key, value).op("setmember")
-    a.push("i", 0).op("definelocal")
-    a.label("row")
-    a.var("i").var("n").op("less2").op("not").iftrue("rows_done")
-    a.push("nick").var("list").var("i").op("getmember").op("definelocal")
-    a.push("r").var("i").push("r").var("i").op("add2").push(2).var("c")
-    a.push("createEmptyMovieClip").op("callmethod").op("definelocal")
-    a.var("r").push("_y").var("i").push(LIST_PITCH).op("multiply").op("setmember")
-    a.push("mc", 0, "bg", 2).var("r").push("createEmptyMovieClip").op("callmethod").op("definelocal")
-    rect(a, "mc", expr("rw"), LIST_ROW_H, LIST_ROW_RGB)
-    a.push("hi", 1, "hi", 2).var("r").push("createEmptyMovieClip").op("callmethod").op("definelocal")
-    rect(a, "hi", expr("rw"), LIST_ROW_H, 0xFFFFFF, 12)
-    a.var("hi").push("_visible", False).op("setmember")
-    a.push(LIST_ROW_H - 4).var("rw").push(34).op("subtract").push(3, 6, 2, "t", 6)
-    a.var("r").push("createTextField").op("callmethod").op("pop")
-    a.push("t").var("r").member("t").op("definelocal")
-    a.var("t").push("selectable", False).op("setmember")
-    a.var("fmt")
-    call_method(a, "t", "setNewTextFormat", 1)
-    a.var("t").push("text").var("nick").op("setmember")
-    a.push("m", 3, "m", "mail_btn", 3).var("r").push("attachMovie").op("callmethod").op("definelocal")
-    a.var("m").push("_x").var("rw").push(25).op("subtract").op("setmember")
-    a.var("m").push(1).var("watch").member("buttons").push("push").op("callmethod").op("pop")
-    a.var("nick").var("me").op("equals2").op("not").iftrue("other")
-    a.var("t").push("text").var("nick").push(" (вы)").op("add2").op("setmember")
-    a.var("m").push("enabled", False).op("setmember")
-    # GPUIButton's own dimming is faint on this dark button; fade it too.
-    a.var("m").push("_alpha", 45).op("setmember")
-    a.push(True).iftrue("next")
-    a.label("other")
-    for target in ("m", "mc"):
-        a.var(target).push("__nick").var("nick").op("setmember")
-        a.var(target).push("__ui").var("ui").op("setmember")
-    a.var("_global").member("__onlinePick").var("m").push("release", 3)
-    a.var("m").push("addEventListener").op("callmethod").op("pop")
-    for event, handler in (("onRelease", "__onlinePick"), ("onRollOver", "__onlineOver"),
-                           ("onRollOut", "__onlineOut"), ("onDragOut", "__onlineOut")):
-        a.var("mc").push(event).var("_global").member(handler).op("setmember")
-    a.label("next")
-    a.push("i").var("i").push(1).op("add2").op("definelocal")
-    a.push(True).iftrue("row")
-    a.label("rows_done")
-    a.var("lh").var("pw").push(2)
-    a.var("pan").push("setSize").op("callmethod").op("pop")
-    a.var("y").push(UNDEF).op("equals2").iftrue("scrolled")
-    a.var("y").push(0, 2)
-    a.var("pan").push("setPosition").op("callmethod").op("pop")
-    a.label("scrolled")
-    # The settings window's close cross, over the top right rivet.
-    a.push("x", 4, "x", "closeWindow_btn_", 3).var("p").push("attachMovie").op("callmethod")
-    a.op("definelocal")
-    a.var("x").push("_x").var("W").push(E + 2).op("subtract").op("setmember")
-    a.var("x").push("_y", 6).op("setmember")
-    a.var("x").push("__ui").var("ui").op("setmember")
-    a.var("x").push(1).var("watch").member("buttons").push("push").op("callmethod").op("pop")
-    a.var("_global").member("__onlineCross").var("x").push("release", 3)
-    a.var("x").push("addEventListener").op("callmethod").op("pop")
-    a.var("watch").push(1).var("Mouse").push("addListener").op("callmethod").op("pop")
-    a.var("ui").push(1, "__onlineRefresh").op("callfunc").op("pop")
-    a.label("out")
-    return a
-
-
-def fn_online_cross():
-    a = Asm()
-    a.var("this").member("__ui").push(1, "__onlineClose").op("callfunc").op("pop")
-    return a
-
-
-def online_list_art(tags, used):
-    """Shapes 581 and 596 in sprites of their own, exported for attachMovie.
+def online_frame_art(tags, used):
+    """The original settings frame exported for the counter plate.
 
     Each sprite places its shape so that the shape's bounds start at 0,0."""
     bounds = {}
@@ -3097,19 +2684,6 @@ def injected(training=None):
             ("__onlinePanel", fn_online_panel, ("ui", "w")),
             ("__wideLocationBack", fn_location_back, ("ui", "w", "h")),
             ("__onlineArt", fn_online_art, ("host",)),
-            ("__onlineToggle", fn_online_toggle, ("ui",)),
-            ("__onlineUpdate", fn_online_update, ("ui",)),
-            ("__onlineClose", fn_online_close, ("ui",)),
-            ("__onlineForget", fn_online_forget, ("watch",)),
-            ("__onlineWatch", fn_online_watch, ()),
-            ("__onlineWatchMove", fn_online_watch_move, ()),
-            ("__onlineCursor", fn_online_cursor, ("ui", "hidden")),
-            ("__onlineNothing", Asm, ()),
-            ("__onlinePick", fn_online_pick, ()),
-            ("__onlineCross", fn_online_cross, ()),
-            ("__onlineOver", lambda: fn_online_hover(True), ()),
-            ("__onlineOut", lambda: fn_online_hover(False), ()),
-            ("__onlineShow", fn_online_show, ("ui", "y")),
             ("__byeQuit", fn_bye_quit, ()),
             (MARK, fn_frame, ("ui", "w", "h"))):
         a.var("_global").push(name).function(params, fn()).op("setmember")
@@ -3609,7 +3183,7 @@ def online_art(tags):
     used.add(ident)
     bitmap = (21, struct.pack("<H", ident) + online_icon(), True)
     export = (56, struct.pack("<HH", 1, ident) + ONLINE_BITMAP.encode() + b"\0", False)
-    return [bitmap, export] + online_list_art(tags, used)
+    return [bitmap, export] + online_frame_art(tags, used)
 
 
 def inject(tags, training=None):
