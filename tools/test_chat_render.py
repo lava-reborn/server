@@ -17,7 +17,7 @@ class Message(str):
 
 class Output(dict):
     def __init__(self):
-        super().__init__(scroll=0)
+        super().__init__(scroll=0, maxscroll=2501)
         self.writes = 0
 
     def __setitem__(self, key, value):
@@ -48,7 +48,7 @@ class ChatRender(unittest.TestCase):
     def render(self, rows, limit=100):
         settings = dict(NUMBER_OF_MESSAGE=1, SHOW_TIME_IN_CHAT=2,
                         getSetting=lambda key: limit if key == 1 else True)
-        env = dict(lol=dict(gpui=dict(UserSettings=settings), core=dict(Chat=dict(
+        env = dict(Number=float, lol=dict(gpui=dict(UserSettings=settings), core=dict(Chat=dict(
             CHAT_TRADE_CHANNEL=4, CHAT_HELP_CHANNEL=5, CHAT_WORLD_CHANNEL=6, CHAT_PRIVATE_CHANNEL=-1))))
         _path, _method, _keep, args, body = patches(w.Asm, w.UNDEF)['wraps'][0]
         output = Output()
@@ -64,7 +64,30 @@ class ChatRender(unittest.TestCase):
         self.assertEqual(output.writes, 1)
         self.assertEqual(output['htmlText'].count('hello'), 30)
         self.assertEqual(output['htmlText'].count('\r'), 30)
-        self.assertEqual(output['scroll'], 1000)
+        self.assertEqual(output['scroll'], output['maxscroll'])
+
+    def test_player_markup_cannot_hide_following_clan_messages(self):
+        rows = Arr([
+            dict(mess=Message('<font color="#ffffff"><!-- &lt;b&gt;'), name='Other', fromID=1, group=2, time='12:00'),
+            dict(mess=Message('new clan message'), name='Other', fromID=1, group=2, time='12:01'),
+        ])
+        output = self.render(rows)
+        parsed = StyledText()
+        parsed.feed(output['htmlText'])
+        self.assertEqual(parsed.stack, [])
+        plain = ''.join(text for text, _, _ in parsed.fragments)
+        self.assertIn(rows[0]['mess'], plain)
+        self.assertIn('new clan message', plain)
+        self.assertNotIn('<font color="#ffffff">', output['htmlText'])
+        self.assertEqual(output.writes, 1)
+
+    def test_saved_string_limit_and_corrupt_settings_stay_bounded(self):
+        for limit, expected in (('5', 5), (float('nan'), 50), (None, 50), (0, 50), (100000, 50)):
+            with self.subTest(limit=limit):
+                rows = Arr(dict(mess=Message('hello'), name='Other', fromID=1, group=2, time='12:00') for _ in range(60))
+                output = self.render(rows, limit)
+                self.assertEqual(len(rows), expected)
+                self.assertEqual(output['scroll'], output['maxscroll'])
 
     def test_private_events_and_offline_links_keep_native_routing(self):
         rows = Arr([dict(mess=Message('secret'), name='Other', fromID=1, group=-1, withID=2, time='12:00'),

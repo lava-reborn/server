@@ -782,6 +782,7 @@ try:
         check("real client: confirmed healing and observer aim hooks exist before injection",
               [names for names in ({"WeaponPan", "healTimeBar", "startTimeBar"},
                                    {"DisplayLocScene", "init", "kill", "getWalker"},
+                                   {"ClanInspector", "kill", "sInstance", "onClose"},
                                    {"ItemFactory", "getItem"})
                if not any(names <= pool for pool in pools)], [])
         check("real client: the names the map's resize hook reads are in frame 1",

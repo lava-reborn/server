@@ -31,6 +31,7 @@ class Arr(list):
         return len(self)
 
     def splice(self, start, count):
+        start, count = int(start), int(count)
         removed = self[start:start + count]
         del self[start:start + count]
         return Arr(removed)
@@ -56,6 +57,8 @@ def get(obj, key):
         return lambda start, end=None: obj[start:end]
     if isinstance(obj, str) and key == 'indexOf':
         return obj.find
+    if isinstance(obj, str) and key == 'split':
+        return lambda separator: Arr(obj.split(separator))
     if isinstance(obj, str) and key == 'toLowerCase':
         return obj.lower
     return getattr(obj, str(key), None)
