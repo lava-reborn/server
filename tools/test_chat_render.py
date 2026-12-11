@@ -45,6 +45,17 @@ class StyledText(HTMLParser):
 
 
 class ChatRender(unittest.TestCase):
+    def test_plain_string_messages_keep_emitted_escape_split_and_join(self):
+        rows = Arr([dict(mess='<font><!-- &', name='Other', fromID=1,
+                         group=2, time='12:00')])
+        output = self.render(rows)
+        parsed = StyledText()
+        parsed.feed(output['htmlText'])
+        self.assertEqual(parsed.stack, [])
+        self.assertIn('<font><!-- &', ''.join(text for text, _, _ in parsed.fragments))
+        self.assertNotIn('<font>', output['htmlText'])
+        self.assertEqual(output.writes, 1)
+
     def render(self, rows, limit=100):
         settings = dict(NUMBER_OF_MESSAGE=1, SHOW_TIME_IN_CHAT=2,
                         getSetting=lambda key: limit if key == 1 else True)

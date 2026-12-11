@@ -58,7 +58,12 @@ def get(obj, key):
     if isinstance(obj, str) and key == 'indexOf':
         return obj.find
     if isinstance(obj, str) and key == 'split':
-        return lambda separator: Arr(obj.split(separator))
+        def split(separator):
+            parts = obj.split(separator)
+            # Plain Python strings need AVM array methods. Specialized test
+            # strings already supply them; keep their array type and hooks.
+            return Arr(parts) if type(parts) is list else parts
+        return split
     if isinstance(obj, str) and key == 'toLowerCase':
         return obj.lower
     return getattr(obj, str(key), None)

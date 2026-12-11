@@ -88,6 +88,18 @@ def environment(width=1004,height=710,tab='player',context='player',supply=False
     return funcs,g,root
 
 class TrainingPrivateUI(unittest.TestCase):
+    def test_emitted_split_keeps_specialized_array_concat_and_join(self):
+        from avm_codegen import Compiler
+        source = '''
+def combine(left, right):
+    return left.split(",").concat(right.split(",")).join(",")
+'''
+        _name, args, body = Compiler(widescreen.Asm, widescreen.UNDEF).functions(source)[0]
+        result = Function(args, body.assemble(), {}).invoke(
+            None, [ASString('1,2'), ASString('3,4')])
+        self.assertIsInstance(result, ASString)
+        self.assertEqual(result, '1,2,3,4')
+
     def test_button_tooltips_add_information_instead_of_repeating_the_caption(self):
         funcs,g,root=environment(tab='result',context='computer')
         funcs['__tgBuild'].invoke(None,[])
