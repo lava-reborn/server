@@ -378,8 +378,9 @@ check("  ..named as the ladder names them, the quest pieces without their «(Q)�
        [(own_items.load()[t]["like"], items.own(t)) for t in DARK_G]),
       (["Шлем Тёмного Эха", "Шлем Тёмного Эха (G)"], [11125], [60005], [],
        [(a, True) for a in DARK_A]))
-check("Симона: only level-16/17 sets; Марат: ten base pouches, seven cross MOD A1, four A0 and plain A1",
-      (STALLS[(STATION, SIMONA)] == residence_gear.market_stock(shop_bands.goods(("sets",), LO, 17)),
+check("Симона: released level-16/18 sets; Марат: ten base pouches, seven cross MOD A1, four A0 and plain A1",
+      (STALLS[(STATION, SIMONA)] == (residence_gear.market_stock(shop_bands.goods(("sets",), LO, 17))
+          + [t for pair in zip(range(11409, 11414), range(11419, 11424)) for t in pair]),
        STALLS[(STATION, MARAT)], len(STALLS[(STATION, MARAT)])),
       (True, [3577, 3599, 3580, 3602, 5613, 5614, 3578, 3600, 3579, 3601,
               3735, 3736, 3737, 3738, 3739, 3740, 5615, 3722, 3723, 3724, 3725, 3726], 22))
@@ -388,8 +389,8 @@ check("  ..the pouches at their articles' prices: автоматчика 50 000 
       [(price(t), price(items.GOLD_POUCHES[t])) for t in POUCHES],
       [((50000, 0), (0, 1000)), ((100000, 0), (0, 2000)), ((40000, 0), (0, 800)),
        ((20000, 0), (0, 400)), ((40000, 0), (0, 800))])
-check("Шрам: released knives remain, level-18/20 blueprints are hidden",
-      STALLS[(STATION, SCAR)], shop_bands.goods(("knives",), LO, 17))
+check("Шрам: level-18 Kukri and its blueprints are released; level-20 remains hidden",
+      STALLS[(STATION, SCAR)], shop_bands.goods(("knives",), LO, 18) + list(KNIFE_PRINTS[:3]))
 check("the oasis's «Торговец патронами» (1232): every СТ and ОТ of his list, nothing cut",
       STALLS[(OASIS, AMMO_OASIS)], ORDERED_OASIS_ROUNDS)
 check("the lottery men at the port: Муамар the tickets [16], [18], [19], the gold lottery"
@@ -403,7 +404,8 @@ check("nothing premium on a stall of Абу-Хамед, nothing a quest lends, e
       " currency but Мортимер's ingots (items.GOLD_INGOTS: sold for gold, loot worth afro) and"
       " the masters' blueprints the afro line asks, which their articles price both ways",
       sorted((p, t, x) for (p, t), s in STALLS.items() for x in s
-             if (items.premium(x) and x not in residence_gear.COUNTERPARTS and x not in residence_gear.MEDICINES) or quests.lent(x)
+             if (items.premium(x) and x not in residence_gear.COUNTERPARTS and x not in residence_gear.MEDICINES
+                 and x not in range(11419, 11424)) or quests.lent(x)
              or (bool(price(x)[0]) == bool(price(x)[1]) and x not in items.GOLD_INGOTS
                  and x not in CRAFT_PRINTS)), [])
 check("no thing on a stall of Абу-Хамед shows objects.xml's own words, or a description the"
@@ -473,7 +475,7 @@ check("  ..assault rifles, machine guns and rifles have recipes for both A and G
        collections.Counter((craft.weapon_of(r["craft"]["gun"]), r["craft"]["line"])
                            for r in ups)),
       ([748, 751, 752, 755, 758, 759], {("assault", "A"): 3, ("assault", "G"): 3, ("mg", "A"): 28, ("mg", "G"): 28,
-                                   ("rifle", "A"): 12, ("rifle", "G"): 12, ("mg", "P"): 8, ("assault", "P"): 6}))
+                                   ("rifle", "A"): 12, ("rifle", "G"): 12, ("mg", "P"): 24, ("rifle", "P"): 7, ("assault", "P"): 6}))
 worse = []
 for r in ups + fam("knife"):
     a = items.params_of(r["craft"]["gun"])["max_break_abs"]
@@ -582,11 +584,11 @@ check("«Точильный камень Абу-Хамеда» (2282, the statio
        ["Заточка Кукри", "Эргономика Кукри", "Заточка и Эргономика Кукри",
         "Заточка Мачете", "Эргономика Мачете", "Заточка и Эргономика Мачете"], True,
        {WHETSTONE}))
-check("  ..level-18/20 knife blueprints and knives stay off Шрам's stall; catalogue prices remain",
+check("  ..only level-20 knife blueprints and knives stay off Шрам's stall; catalogue prices remain",
       (sorted({r["craft"]["blueprint"] for r in kni} - set(STALLS[(STATION, SCAR)])),
        sorted({r["craft"]["gun"] for r in kni} - set(STALLS[(STATION, SCAR)])),
        [price(t) for t in KNIFE_PRINTS]),
-      (list(KNIFE_PRINTS), [6271, 6276], [(0, 400), (0, 400), (0, 800), (0, 500), (0, 500), (0, 1000)]))
+      (list(KNIFE_PRINTS[3:]), [6276], [(0, 400), (0, 400), (0, 800), (0, 500), (0, 500), (0, 1000)]))
 
 # --- 4. the plant ---------------------------------------------------------------------------
 print()
@@ -822,9 +824,9 @@ async def main():
     close_stall(sess)
 
     stall, opened = open_stall(sess, STATION, SCAR)
-    check("Шрам: level-18/20 knife blueprints cannot be purchased in either currency",
+    check("Шрам: level-18 knife blueprints are available, level-20 remains unavailable",
           (stall == items.stock_for(SCAR, STATION), opened,
-           sorted(set(stall) & set(KNIFE_PRINTS))), (True, [0], []))
+           sorted(set(stall) & set(KNIFE_PRINTS))), (True, [0], list(KNIFE_PRINTS[:3])))
     close_stall(sess)
 
     stall, opened = open_stall(sess, PORT, MORTIMER)

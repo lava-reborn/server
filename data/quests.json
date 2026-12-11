@@ -5424,14 +5424,14 @@
       "type": 157,
       "kind": "del_obj",
       "name": "Золотая лихорадка",
-      "start": "Да, теперь к шахте той доступ перекрыт. Но не все так плохо - кое-что из последней добычи я для своих придержал: лучшие боеприпасы, какие только можно найти на всем континенте. Десяток за унцию золота - люди, что ими торгуют, золото и берут, сам знаешь.<Br><Br><b>Задача:</b> иметь на счету 1 унцию золота.<Br><Br><b>Внимание:</b> при сдаче задания с вашего счета будет списана 1 унция золота!",
+      "start": "Да, теперь к шахте той доступ перекрыт. Но не все так плохо - кое-что из последней добычи я для своих придержал: лучшие боеприпасы, какие только можно найти на всем континенте. Семьдесят пять патронов за унцию золота - люди, что ими торгуют, золото и берут, сам знаешь.<Br><Br><b>Задача:</b> иметь на счету 1 унцию золота.<Br><Br><b>Внимание:</b> при сдаче задания с вашего счета будет списана 1 унция золота!",
       "notfinish": "",
       "finish": "Удачи тебе.",
       "give": [5],
       "take": [5],
       "obj": 0,
       "rew_obj": [6152, 6159, 6158, 6155, 6156, 6157],
-      "num_rew_obj": [10, 10, 10, 10, 10, 10],
+      "num_rew_obj": [75, 75, 75, 75, 75, 75],
       "rew_afro": 0,
       "rew_gold": 0,
       "cost_gold": 100,
@@ -5440,7 +5440,8 @@
       "q_type": 0,
       "need_quest": 156,
       "finish_loc": 48907970,
-      "why": "RECOVERED giver, chain and finish, DESIGNED payment, reward and start. The gold rush's last step in the later edition (62713, 62714): Тиль, the mine closed, sends the player to buy gold 'у официальных властей' -- the original's %startPutGold% link, gold for real money, which this server has not (no donations). DESIGNED, the owner's order (2026-09-28): an in-game gold payment in its place -- cost_gold 100, one ounce, charged at the hand-in (a fee is part of completeness: short of it the journal says not complete) -- for ten rounds of the gold rush's own reward, the (G) ЭК of one of 140's six calibres (6152, 6159, 6158, 6155, 6156, 6157), which the stalls price at 2 G for 20 (g_cost 200, sell_num 20). So the reward is worth exactly the fee, 1 G, 50 000 afro at progression.GOLD_TO_AFRO_RATE, and no stall buys a gold-only round back (inventory.SELL_GOLD_ONLY off): a gold sink of 1 G once per character, nothing gained. The start keeps the original's first words ('Да, теперь к шахте той доступ перекрыт. Но не все так плохо') and ends with the fee in the words the original uses for one (61377: 'при сдаче задания с вашего счета будет списано ...'); it is not in VERIFIED. A one-off."
+      "why": "Owner 2026-12-11: one-off exchange of 1 G for 75 selected EK rounds. Current retail is 0.02 G per round; reward is 1.5 G at retail. Preserve the prerequisite, NPC, six calibres and transactional fee.",
+      "own_texts": ["start"]
     },
     {
       "type": 158,
@@ -7090,7 +7091,7 @@
       "type": 219,
       "kind": "bring_l_obj",
       "name": "Шутка висельника",
-      "start": "Грязный, опустившегося вида старик с рассечённым лицом и кривыми зубами окликает вас, когда вы проходите мимо.<Br>- Эй, уважаем%sex?ый:ая%!<Br>Вы поворачиваетесь к нему с нескрываемой гримасой отвращения к его жалкому виду.<Br>- Что тебе, старик?<Br>Он, хитро улыбаясь во все свои 10 оставшихся зубов, спрашивает<Br>- Поможешь дедушке? Задумал я погулять по горам. А по такому случаю помыться бы не помешало. Ну сам%sex?:а% понимаешь... Вот если бы ты мне принес%sex?:ла% верёвку да мыла кусок, я бы нашёл как тебя отблагодарить. И не спрашивай меня где их искать. Знал бы сам - давно бы нашёл.<Br><Br><Br><b>Задача:</b> Принести старику мыло и верёвку. Мыло ищите у грабителей разграбленного каравана, верёвку - в добыче с бойцов 7-го уровня.",
+      "start": "Грязный, опустившегося вида старик с рассечённым лицом и кривыми зубами окликает вас, когда вы проходите мимо.<Br>- Эй, уважаем%sex?ый:ая%!<Br>Вы поворачиваетесь к нему с нескрываемой гримасой отвращения к его жалкому виду.<Br>- Что тебе, старик?<Br>Он, хитро улыбаясь во все свои 10 оставшихся зубов, спрашивает<Br>- Поможешь дедушке? Задумал я погулять по горам. А по такому случаю помыться бы не помешало. Ну сам%sex?:а% понимаешь... Вот если бы ты мне принес%sex?:ла% верёвку да мыла кусок, я бы нашёл как тебя отблагодарить. И не спрашивай меня где их искать. Знал бы сам - давно бы нашёл.<Br><Br><Br><b>Задача:</b> Принести старику мыло и верёвку.",
       "notfinish": "- Эй! Где моё мыло? И верёвка где? Горы сами ко мне не придут!",
       "finish": "- Наконец-то! Тебя только за смертью посылать, кхе-кхе...",
       "own_texts": ["start"],
@@ -7098,7 +7099,7 @@
       "take": [1657],
       "objs": [
         {"obj": 3940, "num": 1, "mobs": [695], "drop": 0.3},
-        {"obj": 6942, "num": 1}
+        {"obj": 6942, "num": 1, "mobs": [695], "drop": 0.25}
       ],
       "rew_obj": [],
       "num_rew_obj": [],
@@ -7109,7 +7110,7 @@
       "q_type": 0,
       "loc": 48916151,
       "finish_loc": 48883392,
-      "why": "RECOVERED texts (47485-47488: 'Принести старику мыло и верёвку'; the wiki's Старикашка, Портовый рынок 104) and things (3940 «Мыло с гравировкой», qEngravedSoapBar, of the same run of old-edition quest things as 3939 «Алое кольцо»; 6942 «Моток веревки», loot of the level-7 men), DESIGNED soap drop and money. 'И не спрашивай меня где их искать': the rope is found as loot (level-7 Магриб and ДСР carry it at 0.06), the soap is carried by the robbers of the plundered caravan (120: 695), a slot drop at 0.3. 300 afro."
+      "why": "Owner QuestChanges-20261211-181816: quest-active robbers 695 carry rope 6942 with probability 0.25, alongside soap 3940 at 0.30. Preserve ordinary rope loot and the original dialogue and reward."
     },
     {
       "type": 220,
@@ -16541,6 +16542,30 @@
       "loc": 0,
       "finish_loc": 0,
       "why": "DESIGNED 2026-12-07, owner requested trophy cash surrender at the existing butchers, without collection registration. Owner-set afro prices; any genuine PvP trophy pays cash, only its original killer character can gain +1 fighter reputation under the shared one-hour killer/victim limit. Quest transaction consumes the exact trophy and retains an unregistered reward receipt; no combat skill XP, no daily task quota."
+    },
+    {
+      "type": 1044,
+      "kind": "bring_l_obj",
+      "name": "Спальный мешок",
+      "start": "Доброго пути, чужестранец. Давно ко мне никто не заходил. Так, иногда забежит какой-нибудь туарег. Скупают у меня шкуры верблюжьи. Если у тебя есть, то шкур этак двадцать поменяю на новый пуховый спальник.<Br><Br><b>Задача:</b> принести Инсару 20 верблюжьих шкур.",
+      "notfinish": "Не нашел? На слово я давно никому не верю.<Br><Br><b>Задача:</b> принести Инсару 20 верблюжьих шкур.",
+      "finish": "Знатные шкуры. Будут еще, приноси.",
+      "give": [86],
+      "take": [86],
+      "objs": [
+        {"obj": 4964, "num": 20, "mobs": []}
+      ],
+      "rew_obj": [1289],
+      "num_rew_obj": [1],
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "repeatable": 1,
+      "level": 18,
+      "q_type": 0,
+      "loc": 50300749,
+      "finish_loc": 50300749,
+      "source": "https://lava-online.fandom.com/ru/wiki/Спальный_мешок",
+      "why": "RECOVERED archived quest 1044: level 18, repeatable, Insar exchanges twenty CamelSkin 4964 for one ordinary Sleeping bag 1289. Native Insar is type 86 (orig_npcs) and is placed in original scene 63. Archived coordinates 6140,1869 are restored through settlements_verified. No invented experience, gold, daily quota or access to the incomplete Kodogo expedition. Owner approved confirmed level-18 restoration 2026-12-11."
     }
   ]
 }

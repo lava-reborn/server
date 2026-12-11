@@ -1188,9 +1188,9 @@ try:
     done = hand_in(c, here, RIFLE_GUNSMITH, q)
     have = held(CID)
     check("«HK PSG-1(A)» (10646) at the rifles' gunsmith of the trails' masters (624): the four"
-          " level-18 result blocked, input parts preserved", (acks(got), acks(done)[:1], have[PSG1],
+          " level-18 result assembled, input parts consumed", (acks(got), acks(done)[:1], have[PSG1],
                                        [have[p] for p in PSG1_PARTS]),
-          ([4], [1], 0, [1, 1, 1, 1]))
+          ([0], [0], 1, [0, 0, 0, 0]))
 
     # --- Абимбола's bandits: the diamond is Гатера's fare ------------------------------------
     lid, arrival = goto(c, PORT)
@@ -1308,8 +1308,8 @@ try:
           (opened, buy(c, CID, stall, M24)), ([0], ([0], 1, 67400, 0)))
     close_stall(c)
     stall, opened = open_stall(c, here, SCAR)
-    check("Шрам: level-18 Кукри A/G is temporarily absent",
-          (opened, KUKRI in stall, KUKRI_G in stall), ([0], False, False))
+    check("Шрам: level-18 Кукри A/G is available",
+          (opened, KUKRI in stall, KUKRI_G in stall), ([0], True, True))
     close_stall(c)
     lid, arrival = goto(c, PORT)
     pier = inhabitants(arrival, lid)

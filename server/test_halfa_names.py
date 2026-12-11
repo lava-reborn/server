@@ -303,7 +303,10 @@ try:
     with open(os.path.join(ROOT, "data", "settlements.json"), encoding="utf-8") as _fh:
         CELLS = {tuple(int(v) for v in k.split(",")): int(lid)
                  for k, lid in json.load(_fh)["cells"].items()}
-    own = [c for c, lid in CELLS.items() if lid in PLACES]
+    # Insar's people still have historical Halfa names, but his restored
+    # map cell is in Abu-Hamed. It must not enlarge the Halfa map audit.
+    check("Insar's restored camp is on the Abu-Hamed map", CELLS.get((6140, 1869)), 63)
+    own = [c for c, lid in CELLS.items() if lid in PLACES and lid != 63]
     x0, x1 = min(x for x, _y in own) - MARGIN, max(x for x, _y in own) + MARGIN
     y0, y1 = min(y for _x, y in own) - MARGIN, max(y for _x, y in own) + MARGIN
     inside = {}                                      # lid -> whether a cell of it is in the box

@@ -179,19 +179,22 @@ class DamageXp(unittest.TestCase):
         self.assertEqual(self.spec_xp(ch, spec), 0)
 
     def test_skill_cap_and_pre_settlement_levels_do_not_reprice_other_buckets(self):
-        f, ch, spec = self.fighter(16)
-        ch.skill[p.SHOOTING][1] = ch.skill[p.SHOOTING][2] - 1
-        second = 5
-        ch.set_spec(second, 0)
-        mob = self.mob()
-        mob.stats.level = 18
-        self.hit(f, mob, 90, spec=spec)
-        self.hit(f, mob, 10, spec=second)
-        self.room(f).settle_xp(mob)
-        reward = p.combat_mob_xp(18, 16)
-        self.assertEqual(ch.skill[p.SHOOTING], [17, 0, p.skill_xp_max(17)])
-        self.assertAlmostEqual(self.spec_xp(ch, spec), reward * .9)
-        self.assertAlmostEqual(self.spec_xp(ch, second), reward * .1)
+        for level in (16, 17):
+            with self.subTest(level=level):
+                f, ch, spec = self.fighter(level)
+                ch.skill[p.SHOOTING][1] = ch.skill[p.SHOOTING][2] - 1
+                second = 5
+                ch.set_spec(second, 0)
+                mob = self.mob()
+                mob.stats.level = level + 2
+                self.hit(f, mob, 90, spec=spec)
+                self.hit(f, mob, 10, spec=second)
+                self.room(f).settle_xp(mob)
+                reward = p.combat_mob_xp(level + 2, level)
+                remainder = int(reward) - 1 if level == 16 else 0
+                self.assertEqual(ch.skill[p.SHOOTING], [level + 1, remainder, p.skill_xp_max(level + 1)])
+                self.assertAlmostEqual(self.spec_xp(ch, spec), reward * .9)
+                self.assertAlmostEqual(self.spec_xp(ch, second), reward * .1)
 
     def test_reset_discards_unfinished_life_and_repeat_settlement_pays_nothing(self):
         f, ch, _ = self.fighter()

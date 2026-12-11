@@ -295,7 +295,7 @@ def sweep(store, directory, now=None):
                 "Предмет стал персональным и возвращается владельцу.")
         elif items.acquisition_blocked(lot["type_id"]):
             reason = (items.WEAPON_UNAVAILABLE if items.weapon_use_error(lot['type_id'])
-                      else "Оружие и броня выше 17 уровня временно недоступны.")
+                      else "Этот предмет пока недоступен.")
             letters = refund(lot, "Предмет временно недоступен.") + give_back(
                 lot, "Аукцион: «%s» снят с продажи" % name,
                 reason + " Предмет сохранён во вложении.")

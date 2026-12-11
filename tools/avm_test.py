@@ -31,6 +31,7 @@ class Arr(list):
         return len(self)
 
     def splice(self, start, count):
+        start, count = int(start), int(count)
         removed = self[start:start + count]
         del self[start:start + count]
         return Arr(removed)
@@ -56,6 +57,13 @@ def get(obj, key):
         return lambda start, end=None: obj[start:end]
     if isinstance(obj, str) and key == 'indexOf':
         return obj.find
+    if isinstance(obj, str) and key == 'split':
+        def split(separator):
+            parts = obj.split(separator)
+            # Plain Python strings need AVM array methods. Specialized test
+            # strings already supply them; keep their array type and hooks.
+            return Arr(parts) if type(parts) is list else parts
+        return split
     if isinstance(obj, str) and key == 'toLowerCase':
         return obj.lower
     return getattr(obj, str(key), None)

@@ -346,7 +346,7 @@ def keeps_hours(type_id, loc_id=None):
 # (168, 8620) do not inherit a camp leader's drop.
 BLUEPRINT_DROP_CHANCE = 0.10
 # Existing items can still be decoded after their boss drops are disabled.
-DISABLED_BLUEPRINT_DROPS = frozenset({1270, 2417, 2418})
+DISABLED_BLUEPRINT_DROPS = frozenset({2417, 2418})
 BLUEPRINTS = {
     (82, 269): 2408, (80, 270): 1131,       # colonists: 1, 2
     (83, 284): 2409, (81, 283): 1132,       # sectarians: 3, 4
@@ -356,12 +356,12 @@ BLUEPRINTS = {
     (90, 361): 2413, (92, 360): 1136,       # flayers: 11, 12
     (91, 375): 2414, (93, 374): 1137,       # DSR: 13, 14
     (99, 408): 2415, (98, 407): 1138,       # Peacekeepers: 15, 16
-    (133, 778): 2416,                       # pirates: 17
+    (133, 778): 2416, (132, 777): 1270,      # pirates: 17, 18
 }
 
 
 # Camp health and recovery are independent of blueprint availability.
-# Levels 18-20 keep camp rules even though they no longer drop blueprints.
+# Levels 19-20 keep camp rules even though their blueprints remain disabled.
 CAMP_BOSSES = frozenset({
     (82, 269), (80, 270), (83, 284), (81, 283), (86, 300), (84, 299),
     (87, 314), (85, 313), (89, 328), (88, 327), (90, 361), (92, 360),

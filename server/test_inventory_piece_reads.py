@@ -5,9 +5,13 @@ from types import SimpleNamespace as NS
 from unittest.mock import patch
 
 import accounts
+import combat
 import events
 import inventory
 import items
+import progression
+import protocol
+import sets
 import storage
 from testkit import run_cases
 
@@ -53,6 +57,107 @@ class InventoryPieceReads(unittest.TestCase):
                                     and (slots is None or r['slot'] in slots)]
                         self.assertEqual(self.store.items_of(self.cid, type_id=type_id, slots=slots), expected)
                 self.assertEqual(self.inv.banked(), [r for r in all_rows if r['slot'] == inventory.BANK])
+
+    def test_combat_equipment_reads_ignore_large_bank_and_follow_live_changes(self):
+        self.unrelated(1500)
+        ch = progression.Character.load(self.store, self.cid)
+        ch.set_skill(progression.SHOOTING, 17)
+        self.s.character = lambda: ch
+        self.s.room = None
+        self.s.combat = NS(amax_sent=None, ap=0, ap_max=100)
+        self.s.push_stats = lambda **kwargs: None
+        self.s.push_vitals = lambda: None
+        pieces = [self.give(t, slot=slot) for slot, t in zip(
+            inventory.SET_SLOTS, sets.SETS[11002]['members'].values())]
+        gun = self.give(25026, slot=inventory.PRIMARY)
+        actor = NS(character=lambda: ch, sess=self.s)
+        original = self.store.items_of
+        sizes = []
+
+        def read(*args, **kwargs):
+            self.assertIsNotNone(kwargs.get('slots'), 'combat materialized the whole inventory')
+            rows = original(*args, **kwargs)
+            sizes.append(len(rows))
+            return rows
+
+        with patch.object(self.store, 'items_of', side_effect=read):
+            self.inv.refresh_gear(push=False)
+            self.assertEqual(self.inv.in_slot(inventory.PRIMARY), gun)
+            armor = combat.Fighter.armor(actor)
+            # A different equipped weapon must be seen on the next read.
+            self.store.update_item(gun['uniq'], slot=inventory.BANK)
+            self.assertIsNone(self.inv.in_slot(inventory.PRIMARY))
+            # Breaking a real worn piece must immediately lower armour and
+            # recount the partial set, even after earlier filtered reads.
+            self.store.update_item(pieces[0]['uniq'], brk=1)
+            with patch.object(inventory.RNG, 'choice', side_effect=lambda rows: rows[0]):
+                self.inv.wear_worn()
+            self.assertEqual(self.store.item(pieces[0]['uniq'])['brk'], 0)
+            self.assertLess(combat.Fighter.armor(actor), armor)
+        self.assertTrue(sizes)
+        self.assertLessEqual(max(sizes), 6)
+        self.assertEqual(len([r for r in self.inv.rows() if r['type_id'] == 24989]), 1500)
+
+    def test_multi_slot_reads_keep_serial_order_for_interleaved_equipment_and_stacks(self):
+        first = self.give(slot=inventory.PRIMARY)
+        second = self.give(count=7)
+        third = self.give(slot=inventory.HEAD)
+        fourth = self.give(count=9, slot=inventory.PRIMARY)
+        self.unrelated(1000)
+        slots = (inventory.BAG, inventory.HEAD, inventory.PRIMARY)
+        expected = [r for r in self.inv.rows() if r['slot'] in slots]
+        self.assertEqual(self.inv.rows(slots=slots), expected)
+        self.assertEqual(self.store.items_of(self.cid, type_id=6101, slots=slots),
+                         [first, second, third, fourth])
+        self.assertEqual(self.inv.in_slot(inventory.PRIMARY), first)
+
+    def test_bag_count_uses_fresh_bag_rows_and_preserves_escrow_rules(self):
+        self.unrelated(1000)
+        bag = self.give(count=7)
+        held = self.give(count=4, slot=inventory.PRIMARY)
+        bank = self.give(count=11, slot=inventory.BANK)
+        locked = self.give(count=13)
+        self.inv.locked.add(locked['uniq'])
+        original = self.store.items_of
+        with patch.object(self.store, 'items_of', wraps=original) as reads:
+            self.assertEqual(self.inv.bag_pieces()[6101], 7)
+            self.assertTrue(all(call.kwargs.get('slots') == (inventory.BAG,)
+                                for call in reads.call_args_list))
+        self.store.update_item(bag['uniq'], slot=inventory.BANK)
+        self.store.update_item(held['uniq'], slot=inventory.BAG)
+        self.assertEqual(self.inv.bag_pieces()[6101], 4)
+        self.assertEqual(self.store.item(bank['uniq'])['count'], 11)
+
+    def test_foreign_equipment_masks_keep_wire_bytes_without_reading_the_bank(self):
+        target = 1000000 + self.other
+        self.s.char_for_entity = lambda pid: self.other if pid == target else None
+        self.s.combat = NS(session_items=lambda: [])
+        for slot, kind in zip(inventory.SET_SLOTS, sets.SETS[11002]['members'].values()):
+            self.give(kind, slot=slot, owner=self.other)
+        self.give(25026, slot=inventory.PRIMARY, owner=self.other)
+        self.give(count=7, owner=self.other)
+        with storage.atomic(self.store.db):
+            for _ in range(1000):
+                self.give(24989, slot=inventory.BANK, owner=self.other)
+        all_rows = self.store.items_of(self.other)
+        for mask in range(32):
+            with self.subTest(mask=mask):
+                self.frames.clear()
+                self.inv.shown.clear()
+                self.inv.acked.clear()
+                # Retain the old full-read path as a serialization oracle.
+                with patch.object(self.inv, 'rows', return_value=all_rows):
+                    self.inv.ss_get(dict(target=target, slot=mask))
+                expected = [protocol.frame(cmd, **p) for cmd, p in self.frames]
+                self.frames.clear()
+                self.inv.shown.clear()
+                self.inv.acked.clear()
+                with patch.object(self.store, 'items_of', wraps=self.store.items_of) as reads:
+                    self.inv.ss_get(dict(target=target, slot=mask))
+                self.assertEqual([protocol.frame(cmd, **p) for cmd, p in self.frames], expected)
+                self.assertTrue(all(call.kwargs.get('slots') is not None
+                                    and inventory.BANK not in call.kwargs['slots']
+                                    for call in reads.call_args_list))
 
     def test_reclaim_conserves_stacks_and_skips_foreign_and_locked_escrow(self):
         first = self.give(count=3)

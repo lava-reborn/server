@@ -10,6 +10,9 @@
     "25145": [0.46875, 0.625, 9.85, 1.47]
   },
   "equipment": {
+    "7071": {
+      "comp_array": [6092, 6104, 6116, 6128, 6140, 6152, 6164]
+    },
     "25673": {
       "weapon_type": 3,
       "weight": 4300,
@@ -34002,27 +34005,27 @@
     "777": {
       "damage_scale": 0.098822,
       "hp_scale": 1,
-      "level": 18
+      "level": 20
     },
     "778": {
       "damage_scale": 0.141788,
       "hp_scale": 1,
-      "level": 18
+      "level": 20
     },
     "1037": {
       "damage_scale": 0.112208,
       "hp_scale": 1,
-      "level": 18
+      "level": 20
     },
     "1038": {
       "damage_scale": 0.112208,
       "hp_scale": 1,
-      "level": 18
+      "level": 20
     },
     "8620": {
       "damage_scale": 0.175587,
       "hp_scale": 1,
-      "level": 18
+      "level": 20
     }
   },
   "world_boss_damage_references": {

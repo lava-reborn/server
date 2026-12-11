@@ -20,13 +20,9 @@ BLUEPRINT_SALE_DISCOUNT = 3
 NPC_SALE_SHARE = Fraction(7, 10)
 BASE_SALE_SHARE = Fraction(17, 20)
 
-# Original manual articles explicitly allow auctions but prohibit barter.
-# Keep this exception limited to the eleven identified books, not quest items.
-AUCTION_ONLY_MANUALS = frozenset(range(4312, 4323))
-
 
 # Twice the agreed 175-kill afro income around the source camp. Legacy
-# levels 18-20 use the last available tier at/below 17, with acquisition off.
+# levels 18-20 use the last priced tier at/below 17.
 BLUEPRINT_SALE_CAPS = {
     1: 60000, 2: 60000, 3: 72000, 4: 72000, 5: 84000, 6: 84000,
     7: 98666, 8: 98666, 9: 120000, 10: 120000,
@@ -84,7 +80,7 @@ def auctionable(type_id):
     if transferable(type_id):
         return True
     params = items.params_of(type_id) or {}
-    return bool((type_id in AUCTION_ONLY_MANUALS or type_id in cthulhu.AUCTION_ONLY) and params
+    return bool(type_id in cthulhu.AUCTION_ONLY and params
                 and not protected(type_id, params)
                 and not items.acquisition_blocked(type_id))
 

@@ -123,6 +123,8 @@ def ladder(lo, hi):
     for s in sorted(SETS.values(), key=lambda s: (s["level"], s["family"], s["variant"])):
         if lo <= s["level"] <= min(hi, 17) and s["variant"] in ("A", "G"):
             out += [s["members"][k]["type"] for k in SLOTS]
+    if lo <= 18 <= hi:
+        out += list(range(11409, 11414)) + list(range(11419, 11424))
     return residence_gear.market_stock(out)
 
 
@@ -151,7 +153,8 @@ for market in CITY_MARKETS:
     for start in range(0, len(stock), 15):
         group = [piece_order[t] for t in stock[start:start + 15]]
         level, family = group[0][:2]
-        expected = [(level, family, variant, slot) for slot in SLOTS for variant in ("A", "P", "G")]
+        expected = [(level, family, variant, slot) for slot in SLOTS
+                    for variant in (("A", "P") if level == 18 else ("A", "P", "G"))]
         if group != expected:
             broken_pairs.append((market, start, group))
 check("  ..each family's pieces are ordered A/P/G, including shared levels",
@@ -172,7 +175,8 @@ SOLD = sorted({t for tr, place in [(5158, None), (5159, None), (1204, 102), (120
                                    (5181, 378)] + list(CITY_MARKETS)
                for t in items.stock_for(tr, place)})
 check("only released premium gear, no quest piece, every piece a thing the client can show",
-      ([t for t in SOLD if items.premium(t) and t not in residence_gear.COUNTERPARTS],
+      ([t for t in SOLD if items.premium(t) and t not in residence_gear.COUNTERPARTS
+        and t not in range(11419, 11424)],
        [t for t in SOLD if (items.params_of(t) or {}).get("quest")
         or items.params_of(t) is None or not names.known(items.STRING_ID_OFFSET + t)]),
       ([], []))

@@ -7,7 +7,6 @@ import copy
 import unittest
 from unittest.mock import patch
 
-import action_animation
 import battle_balance
 import combat
 import inventory
@@ -68,7 +67,7 @@ class KnifeZeroAP(unittest.IsolatedAsyncioTestCase):
                           for t in (6230, 6231, 6232, 6233, 6234, 6241, items.EMITTER_KNIFE, 1069)],
                          [6, 6, 6, 4, 4, 8, 0, 1])
 
-    async def test_zero_ap_still_waits_and_spam_duplicate_callback_and_recovery_cannot_repeat_damage(self):
+    async def test_zero_ap_still_waits_and_spam_duplicate_callback_cannot_repeat_damage(self):
         row = self.blade()
         frame = items.params_of(row['type_id'])
         self.a.combat.ap = 0
@@ -93,20 +92,20 @@ class KnifeZeroAP(unittest.IsolatedAsyncioTestCase):
         with self.case.at(deadline), patch.object(combat, 'roll', return_value=True):
             callback(*args)
             callback(*args)
-            self.a.combat.use_fire(request)
         self.assertIsNone(self.a.combat.strike)
         self.assertLess(self.camel.hp, hp)
         self.assertEqual(self.a.combat.ap, 0)
         self.assertEqual(self.case.store.item(row['uniq'])['brk'], row['brk'] - 1)
         self.assertEqual(sum(n == 'caHit' for n, _p in self.a.writer.frames), 1)
         until = self.a.combat.recovery_until
-        self.assertAlmostEqual(until - deadline, action_animation.duration_ms(self.a, frame) / 1000)
-        with self.case.at(until - .001):
-            self.a.combat.use_fire(request)
-            self.assertIsNone(self.a.combat.strike)
+        self.assertEqual(until, deadline)  # No extra delay after the real strike.
         with self.case.at(until):
             self.a.combat.use_fire(request)
             self.assertIsNotNone(self.a.combat.strike)
+            next_timer = self.a.combat.strike
+            callback(*args)  # The old hit cannot consume the new strike.
+            self.assertIs(self.a.combat.strike, next_timer)
+            self.assertEqual(sum(n == 'caHit' for n, _p in self.a.writer.frames), 1)
 
     async def test_ordinary_gold_blueprints_emitter_and_gift_hit_camel_at_zero_ap(self):
         for type_id in (6230, 6231, 6232, 6233, 6234, items.EMITTER_KNIFE, 1069):

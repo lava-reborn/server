@@ -174,5 +174,71 @@ class SalvageConditions(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(self.acks(), [0])
         self.assertEqual(self.s.inv.bag_pieces(), after)
 
+    async def test_released_level18_assemblies_at_native_abu_benches(self):
+        recipes = [(quests.get(kind), spec) for kind, spec in craft.rows().items()
+                   if spec.get('family') == 'assembly'
+                   and spec.get('gun') in (25039, 25055, 25819)
+                   and spec['key'].split(':')[1] == 'abu_hamed']
+        self.assertEqual({spec['gun'] for _q, spec in recipes}, {25039, 25055, 25819})
+        self.level(18)
+        for q, spec in recipes:
+            with self.subTest(gun=spec['gun']):
+                eid, npc = self.bench(q.type)
+                parts = [(t, n) for t, n, _mobs in q.objs]
+                for type_id, count in parts[:-1]:
+                    self.s.inv.give_pieces(type_id, count)
+                self.s.writer.frames.clear()
+                self.s.cmd_q_st(dict(mob=eid, q_idx=quests.given_by(npc).index(q.type)))
+                self.assertEqual(self.acks(), [0])
+                qid = next(r['q_id'] for r in self.store.quests(self.s.char_id) if r['type'] == q.type)
+                before = self.s.inv.bag_pieces()
+                self.s.writer.frames.clear()
+                self.s.cmd_q_co(dict(mob=eid, q_id=qid, obj_idx=0))
+                self.assertNotEqual(self.acks(), [0])
+                self.assertEqual(self.s.inv.bag_pieces(), before)
+                self.s.inv.give_pieces(*parts[-1])
+                self.s.writer.frames.clear()
+                self.s.cmd_q_co(dict(mob=eid, q_id=qid, obj_idx=0))
+                self.assertEqual(self.acks(), [0])
+                after = self.s.inv.bag_pieces()
+                self.assertEqual(after.get(spec['gun'], 0), before.get(spec['gun'], 0) + 1)
+                self.assertTrue(all(not after.get(t) for t, _n in parts))
+                self.s.writer.frames.clear()
+                self.s.cmd_q_co(dict(mob=eid, q_id=qid, obj_idx=0))
+                self.assertNotEqual(self.acks(), [0])
+                self.assertEqual(self.s.inv.bag_pieces(), after)
+
+    async def test_native_abu_bench_consumes_only_broken_afro_m60(self):
+        self.level(18)
+        weapon, level = craft.salvageable(25055)
+        q = next(quests.get(kind) for kind, spec in craft.rows().items()
+                 if spec.get('family') == 'salvage' and spec['weapon'] == weapon
+                 and spec['levels'][0] <= level <= spec['levels'][1])
+        eid, npc = self.bench(q.type)
+        protected = [self.s.inv.create(t) for t in (25055, 25056, 25057)]
+        for row in protected[1:]:
+            self.store.update_item(row['uniq'], brk=0)
+        self.s.writer.frames.clear()
+        self.s.cmd_q_st(dict(mob=eid, q_idx=quests.given_by(npc).index(q.type)))
+        self.assertEqual(self.acks(), [0])
+        qid = next(r['q_id'] for r in self.store.quests(self.s.char_id) if r['type'] == q.type)
+        before = self.s.inv.rows(), self.store.money(self.s.char_id)
+        self.s.writer.frames.clear()
+        self.s.cmd_q_co(dict(mob=eid, q_id=qid, obj_idx=0))
+        self.assertNotEqual(self.acks(), [0])
+        self.assertEqual((self.s.inv.rows(), self.store.money(self.s.char_id)), before)
+        broken = self.s.inv.create(25055)
+        self.store.update_item(broken['uniq'], brk=0)
+        self.s.writer.frames.clear()
+        self.s.cmd_q_co(dict(mob=eid, q_id=qid, obj_idx=0))
+        self.assertEqual(self.acks(), [0])
+        self.assertIsNone(self.store.item(broken['uniq']))
+        self.assertTrue(all(self.store.item(row['uniq']) is not None for row in protected))
+        after = self.s.inv.rows(), self.store.money(self.s.char_id)
+        self.s.writer.frames.clear()
+        self.s.cmd_q_co(dict(mob=eid, q_id=qid, obj_idx=0))
+        self.assertNotEqual(self.acks(), [0])
+        self.assertEqual((self.s.inv.rows(), self.store.money(self.s.char_id)), after)
+
 
 if __name__=='__main__':run_cases(SalvageConditions)

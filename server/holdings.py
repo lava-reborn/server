@@ -987,6 +987,47 @@ def restore_battle(rc, mob, slot):
     mob._capture_cycle = slot
 
 
+def recover_pending_warehouse_death(rc, mob, now):
+    """Finish a durable death after closing, never revive an unfinished fight.
+
+    Read once per room until a death actually needs retrying. The existing
+    settlement and loot receipts remain the only authorities for payment.
+    """
+    s = site_for(rc.room.loc.id, mob.type_id)
+    if (s is None or s.kind != 'warehouse'
+            or getattr(rc.room, 'key', rc.room.loc.id) != rc.room.loc.id):
+        return
+    boundary = warehouse_reset_at(now)
+    if not getattr(mob, '_warehouse_pending_loaded', False):
+        saved = rc.store.holding_battle(s.key)
+        pending = (saved is not None and boundary <= saved[0] <= now
+                   and saved[1]['hp'] <= 0
+                   and (not saved[1].get('settled')
+                        or saved[1].get('loot') is not None and not saved[1]['loot']['paid']))
+        mob._pending_warehouse_slot = saved[0] if pending else None
+        mob._warehouse_pending_loaded = True
+    slot = getattr(mob, '_pending_warehouse_slot', None)
+    if slot is None:
+        return
+    if slot < boundary:
+        mob._pending_warehouse_slot = None
+        return
+    if mob.alive:
+        saved = rc.store.holding_battle(s.key)
+        killed = rc.store.boss_kills([rc.boss_spot(mob)])
+        if (saved is not None and saved[0] == slot and saved[1].get('settled')
+                or killed.get(rc.boss_spot(mob)) == slot):
+            mob.alive, mob.away = False, True
+            rc.room.npcs.pop(mob.eid, None)
+    mob.slot = slot
+    mob._capture_cycle = None
+    restore_battle(rc, mob, slot)
+    saved = rc.store.holding_battle(s.key)
+    if (saved is not None and saved[0] == slot and saved[1].get('settled')
+            and (saved[1].get('loot') is None or saved[1]['loot']['paid'])):
+        mob._pending_warehouse_slot = None
+
+
 def keep_battle_damage(rc, mob):
     s = site_for(rc.room.loc.id, mob.type_id)
     return s is not None and s.kind == 'warehouse' and mob.slot is not None
@@ -997,6 +1038,8 @@ def checkpoint_pending_death(rc, mob):
     snap = getattr(mob, 'capture', None)
     if snap is None or snap['slot'] is None or site(snap['site']).kind != 'warehouse':
         return
+    mob._pending_warehouse_slot = snap['slot']
+    mob._warehouse_pending_loaded = True
     with storage.atomic(rc.store.db):
         saved = rc.store.holding_battle(snap['site'])
         if saved is not None and saved[0] == snap['slot'] and saved[1].get('settled'):

@@ -122,6 +122,44 @@ class ReloadSync(unittest.IsolatedAsyncioTestCase):
         self.invoke(saved)
         self.assertEqual(self.resources(), (clip, 50 - clip, 100 - cost))
 
+    async def test_vityaz_loads_each_active_calibre_quality_and_keeps_saved_magazines(self):
+        for ammo_type in (6092, 6104, 6116, 6128, 6140, 6152, 6164, 6189):
+            for loaded in (0, 7):
+                with self.subTest(ammo=ammo_type, loaded=loaded):
+                    self.store.delete_item(self.gun['uniq'])
+                    self.store.delete_item(self.ammo['uniq'])
+                    self.ammo_type = ammo_type
+                    self.gun = self.give(7071, slot=inventory.PRIMARY,
+                                         ammo_type=ammo_type, ammo_count=loaded)
+                    self.ammo = self.give(ammo_type, count=100)
+                    self.f.ap = 100
+                    before = self.resources()
+                    saved = self.start()
+                    self.assertEqual(self.resources(), before)
+                    self.invoke(saved)
+                    p = items.params_of(7071)
+                    expected = (p['clip_size'], 100 - (p['clip_size'] - loaded),
+                                100 - p['reload_cost'])
+                    self.assertEqual(self.resources(), expected)
+                    self.assertEqual(self.store.item(self.gun['uniq'])['ammo_type'], ammo_type)
+                    self.invoke(saved)
+                    self.assertEqual(self.resources(), expected)
+
+    async def test_vityaz_refuses_wrong_calibre_and_disabled_rounds_without_consumption(self):
+        self.store.delete_item(self.gun['uniq'])
+        self.gun = self.give(7071, slot=inventory.PRIMARY, ammo_type=6104, ammo_count=7)
+        for ammo_type, result in ((6107, inventory.RES_WRONG_AMMO), (6176, inventory.RES_REFUSED)):
+            with self.subTest(ammo=ammo_type):
+                self.store.delete_item(self.ammo['uniq'])
+                self.ammo = self.give(ammo_type, count=100)
+                before = self.resources()
+                self.frames.clear()
+                self.s.inv.use_load(dict(obj=inventory.oid_of(self.gun),
+                                         target=inventory.oid_of(self.ammo)))
+                self.assertIsNone(self.f.reloading)
+                self.assertEqual(self.resources(), before)
+                self.assertEqual([p['res'] for n, p in self.frames if n == 'cmdAck'], [result])
+
     async def test_existing_pmm_instances_reload_to_ten_without_free_rounds(self):
         for t in (7055, 7056, 7057, 7058):
             for loaded in (0, 3, 7, 9):

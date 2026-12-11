@@ -304,17 +304,17 @@ check("spec thresholds: 1250 * 8^lvl", [progression.spec_xp_max(i) for i in rang
       [1250, 10000, 80000, 640000, 5120000, 40960000])
 
 # Every natural source shares a cap; stored/admin levels retain their range.
-check("the natural ceiling and compatibility alias are 17, stored/admin maximum stays 20",
-      (progression.SKILL_XP_CAP, progression.COMBAT_SKILL_CAP, progression.SKILL_MAX), (17, 17, 20))
+check("the natural ceiling and compatibility alias are 18, stored/admin maximum stays 20",
+      (progression.SKILL_XP_CAP, progression.COMBAT_SKILL_CAP, progression.SKILL_MAX), (18, 18, 20))
 for _skill in range(progression.SKILLS):
     _c = Character()
     _c.set_skill(_skill, 16)
     _c.skill[_skill][1] = progression.skill_xp_max(16) - 7
     _changed = _c.gain_xp(_skill, 10**9, premium=False)
-    check("a large natural award clips at 17 for skill %d" % _skill,
+    check("a large natural award clips at 18 for skill %d" % _skill,
           (_c.skill[_skill], _c.level, _changed["skills"]),
-          ([17, 0, progression.skill_xp_max(17)], 17, {_skill}))
-    for _level in (17, 18, 20):
+          ([18, 0, progression.skill_xp_max(18)], 18, {_skill}))
+    for _level in (18, 19, 20):
         _c.set_skill(_skill, _level)
         _c.skill[_skill][1] = 45000001
         _frozen = _c.skill[_skill][:]
@@ -322,14 +322,14 @@ for _skill in range(progression.SKILLS):
         check("skill %d keeps legacy level %d and XP without a new award" % (_skill, _level),
               (_c.skill[_skill], _changed["skills"]), (_frozen, set()))
 _c = Character()
-_c.set_skill(progression.SHOOTING, 16)
-_c.skill[progression.SHOOTING][1] = progression.skill_xp_max(16) - 10
+_c.set_skill(progression.SHOOTING, 17)
+_c.skill[progression.SHOOTING][1] = progression.skill_xp_max(17) - 10
 _c.set_spec(2, 0)
 _c.gain_xp(progression.SHOOTING, 1250, spec_idx=2, spec_on_top=True,
            skill_cap=20, premium=False)
-check("an explicit higher cap cannot bypass 17, while the full spec award is retained",
+check("an explicit higher cap cannot bypass 18, while the full spec award is retained",
       (_c.skill[progression.SHOOTING], _c.spec[2]),
-      ([17, 0, progression.skill_xp_max(17)], [1, 0, progression.spec_xp_max(1)]))
+      ([18, 0, progression.skill_xp_max(18)], [1, 0, progression.spec_xp_max(1)]))
 _c.set_skill(progression.SHOOTING, 14)
 _c.skill[progression.SHOOTING][1] = progression.skill_xp_max(14) - 10
 _c.gain_xp(progression.SHOOTING, 100, skill_cap=15, premium=False)

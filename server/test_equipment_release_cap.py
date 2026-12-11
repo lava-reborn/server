@@ -1,4 +1,4 @@
-"""Level-17 release boundary: catalogue stays, player acquisition is closed."""
+"""Selected level-18 equipment opens; deferred and higher models stay closed."""
 import json
 import os
 import unittest
@@ -38,7 +38,7 @@ class ReleaseBoundary(unittest.TestCase):
     def test_inventory_factory_refuses_creation_before_any_database_write(self):
         store = Mock()
         inv = inventory.Inventory(NS(char_id=1), store)
-        for t in (6270, 11489, 60005, 11579, 11669):
+        for t in (6275, 11489, 60005, 11579, 11669):
             with self.assertRaises(ValueError):
                 inv.create(t)
         store.create_item.assert_not_called()
@@ -57,7 +57,11 @@ class ReleaseBoundary(unittest.TestCase):
     def test_weapon_boundary_and_non_equipment_are_independent(self):
         for t in (25319, 25320):  # F2000, declared level 17
             self.assertFalse(items.acquisition_blocked(t))
-        for t in (6270, 6271, 6275, 6276):  # level-18/20 knives, A and G
+        for t in (6270, 6271):  # Released level-18 Kukri, A and G.
+            self.assertFalse(items.acquisition_blocked(t))
+            self.assertTrue(barter.tradable(t))
+            self.assertTrue(mail.postable(t))
+        for t in (6275, 6276):  # Level-20 knives stay closed.
             self.assertTrue(items.acquisition_blocked(t))
             self.assertFalse(mobs.droppable(t))
             self.assertFalse(mobs.one_of_droppable(t))
@@ -99,7 +103,8 @@ class ReleaseBoundary(unittest.TestCase):
                 self.assertFalse(items.out_of_game(blueprint))
             elif not any(items.acquisition_blocked(t) for t in q.rew_obj):
                 self.assertFalse(quests.acquisition_blocked(q), quest_type)
-        self.assertTrue({1271, 2453, 26581, 6632, 6635, 37678, 37679, 37680} <= blocked)
+        self.assertTrue({2453, 26581, 6635, 37679, 37680} <= blocked)
+        self.assertFalse({1271, 6632, 37678} & blocked)
         # Existing encrypted blueprints can still be decoded.
         decoding = [quests.get(t) for t, r in craft.rows().items()
                     if r.get('family') == 'decode' and r['level'] in (18, 19, 20)]
@@ -108,7 +113,7 @@ class ReleaseBoundary(unittest.TestCase):
 
     def test_blocked_upgrade_cannot_consume_existing_quest_resources(self):
         row = dict(type=99999, kind='bring_l_obj', name='closed upgrade',
-                   give=[748], take=[748], objs=[dict(obj=1271, num=1)],
+                   give=[748], take=[748], objs=[dict(obj=2453, num=1)],
                    rew_obj=[11309], cost_gold=100)
         q = quests.Quest(row)
         with patch.object(craft, 'rows', return_value={q.type: {'family': 'upgrade'}}):
@@ -131,7 +136,7 @@ class ReleaseBoundary(unittest.TestCase):
             for trader in traders:
                 self.assertTrue(all(not items.upgrade_blueprint_blocked(t)
                                     for t in items.stock_for(trader, loc)), (trader, loc))
-        for blueprint in (1271, 2453, 26581, 6632, 6635, 37678, 37679, 37680):
+        for blueprint in (2453, 26581, 6635, 37679, 37680):
             with patch.object(items, '_own_list', return_value=[blueprint, 37677]):
                 self.assertEqual(items.stock_for(99999), [37677])
         for blueprint in (2416, 1270, 2417, 2418, 37677, 334):

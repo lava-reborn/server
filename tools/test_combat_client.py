@@ -540,6 +540,43 @@ class CombatClient(unittest.TestCase):
         self.call('__bfArmorCard', panel)
         self.assertEqual(panel['ArmorClassValue']['value']['text'], 70)
 
+    def test_all_public_armour_curves_match_server_at_all_levels_and_after_breaking(self):
+        import armor_policy
+        for definition in sets.SETS.values():
+            types = list(definition['members'].values())
+            if any(items.acquisition_blocked(t) for t in types):
+                continue
+            native = [items.params_of(t) for t in types]
+            slots = ('head', 'camouflage', 'armor', 'legs', 'boots')
+            for level in range(21):
+                with self.subTest(set=definition['name'], level=level):
+                    panel, equipment = self.card(armor=[(slot, 100, p['armor_class'])
+                                                       for slot, p in zip(slots, native)])
+                    gamer = self.env['lol']['core']['Master']['getInstance']()['gamer']
+                    gamer['attributes'] = dict(getLevel=lambda: level)
+                    self.env['lol']['core']['Master']['getInstance'] = lambda g=gamer: dict(gamer=g)
+                    for slot, p in zip(slots, native):
+                        props = dict(p, __break=100)
+                        equipment[slot]['item'] = dict(getProp=props.get)
+                    expected = 30 + sum(armor_policy.effective(p, level) for p in native)
+                    self.call('__bfArmorCard', panel)
+                    self.assertAlmostEqual(panel['ArmorClassValue']['value']['text'], expected)
+                    self.call('__bfArmorCard', panel)
+                    self.assertAlmostEqual(panel['ArmorClassValue']['value']['text'], expected)
+                    broken = dict(native[0], __break=0)
+                    equipment[slots[0]]['item'] = dict(getProp=broken.get)
+                    self.call('__bfArmorCard', panel)
+                    self.assertAlmostEqual(panel['ArmorClassValue']['value']['text'],
+                                           expected - armor_policy.effective(native[0], level))
+
+    def test_item_init_keeps_armor_curve_without_changing_the_nominal_card(self):
+        props = dict(equip_level=17, equip_allowance=3, armor_underlevel=Arr([436.4, 366.5, 280.7]))
+        item = dict(__bfLevelNeedsOrig=lambda obj: item.update(armor_class=458))
+        self.call('__bfLevelNeeds', item, props)
+        self.assertEqual(item['armor_class'], 458)
+        self.assertIs(item['armor_underlevel'], props['armor_underlevel'])
+        self.assertEqual(item['equip_level'], 17)
+
     def test_training_server_stats_still_override_ordinary_card_corrections(self):
         from avm_codegen import Compiler
         from training_ground_client import SOURCE

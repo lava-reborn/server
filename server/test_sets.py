@@ -182,9 +182,10 @@ print("the ladder")
 check("15 rungs, 30 sets, 150 pieces", (len(LADDER), len(GROUPS), len(ALL_TYPES)), (15, 30, 150))
 check("data/sets.json holds the ordinary ladder and the separate native Zuberi quest set",
       sorted(sets.SETS), sorted([g["key"] for g in GROUPS] + [11111]
-                                + list(residence_gear.SET_REFERENCES)))
+                                + list(residence_gear.SET_REFERENCES) + [11264, 11265]))
+RUBEZH_PIECES = list(range(11409, 11414)) + list(range(11419, 11424))
 P_PIECES = [t for s in residence_gear.SET_REFERENCES for t in sets.SETS[s]['members'].values()]
-check("..and their pieces", sorted(sets.ITEMS), sorted(ALL_TYPES + list(range(35836, 35841)) + P_PIECES))
+check("..and their pieces", sorted(sets.ITEMS), sorted(ALL_TYPES + list(range(35836, 35841)) + P_PIECES + RUBEZH_PIECES))
 check("Zuberi is Q only, with its native five mod00 types, outside the A/G ladder",
       (sets.SETS[11111]["variant"], sets.SETS[11111]["members"]),
       ("Q", dict(zip(PIECES, range(35836, 35841)))))
@@ -291,7 +292,11 @@ check("  ..and the pieces' names are all names.py adds for them: sets.item_names
       {items.STRING_ID_OFFSET + t: n for t, (n, _w) in shown.items()} |
       {items.STRING_ID_OFFSET + t: n for t, (n, _d) in ZUBERI_WORDS.items()} |
       {items.STRING_ID_OFFSET + t: names.text(items.STRING_ID_OFFSET + gold).replace('(G)', '(P)')
-       for t, gold in residence_gear.COUNTERPARTS.items() if items.root_of(t) == items.WEAR})
+       for t, gold in residence_gear.COUNTERPARTS.items() if items.root_of(t) == items.WEAR} |
+      {items.STRING_ID_OFFSET + t: title + (' (P)' if t >= 11419 else '')
+       for start in (11409, 11419) for t, title in zip(range(start, start + 5),
+           ('Титановый бронешлем', 'Всесезонная куртка', 'Бронежилет «Мини»',
+            'Старые брюки сапёра', 'Берцы с шипами'))})
 check("  ..all five Zuberi Q names are exactly the native archived names in the preload",
       {t: names.text(items.STRING_ID_OFFSET + t) for t in ZUBERI_WORDS},
       {t: n for t, (n, _d) in ZUBERI_WORDS.items()})
@@ -306,7 +311,7 @@ def description_with_level(type_id, original):
 
 
 check("every piece has a description of its own in the file", sorted(descs),
-      sorted(ALL_TYPES + list(ZUBERI_WORDS) +
+      sorted(ALL_TYPES + list(ZUBERI_WORDS) + RUBEZH_PIECES +
              [t for t in residence_gear.COUNTERPARTS if items.root_of(t) == items.WEAR]))
 check("  ..Zuberi's five file descriptions preserve their exact native lore",
       {t: descs[t] for t in ZUBERI_WORDS},
@@ -389,6 +394,10 @@ def historical_params(type_id):
     if type_id in early:
         params.update(zip(('bonus_hp', 'bonus_st', 'armor_class', 'bonus_od',
                            'bonus_cp', 'bonus_ce'), early[type_id]))
+    # Keep this archival audit independent of the approved public floors,
+    # which test_armor_level_penalty pins against their new exact values.
+    if type_id in (11252, 10740):
+        params['armor_class'] = {11252: 2, 10740: 3}[type_id]
     params.update(LEGACY['previous_equipment'].get(str(type_id), {}))
     return params
 

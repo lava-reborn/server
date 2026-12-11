@@ -57,7 +57,7 @@ class EquipmentLoot(unittest.TestCase):
             self.assertEqual(equipment.roll(NS(), rng, multiplier=multiplier), [])
             self.assertEqual(rng.calls, [])
 
-    def test_native_candidates_are_clean_a_level_17_or_lower_and_class_matched(self):
+    def test_native_candidates_are_clean_a_level_18_or_lower_and_class_matched(self):
         import battle_balance
         for kind, weapon in equipment.POUCHES.items():
             stats = NS(**vars(mobs.stats(365)))
@@ -65,12 +65,47 @@ class EquipmentLoot(unittest.TestCase):
             categories = equipment.categories(stats, 263)
             self.assertEqual(categories[2], ('pouch', (weapon,), .005))
             selected = categories[1][1][0]
-            self.assertTrue(any(row[2] == selected and row[0] <= 17
+            self.assertTrue(any(row[2] == selected and row[0] <= 18
                                 for row in battle_balance.mob_weapons()[kind]))
             self.assertFalse(items.premium(selected))
             self.assertEqual((items.params_of(selected) or {}).get('g_cost', 0), 0)
         for site in (109, 110, 111, 118, 609, 128, 1442, 1443):
             self.assertFalse(equipment.categories(mobs.stats(365), site)[1][1])
+
+    def test_top_tier_sources_keep_one_weapon_chance_and_red_echo_armour_ceiling(self):
+        import world
+        stats = NS(**vars(mobs.stats(1732)))
+        stats.level, stats.weapon_class, stats.ranged = 20, 'machine_gun', True
+        for loc, ambush in ((263, None), (274, None), (world.pack(6270, 1954), 263)):
+            with self.subTest(loc=loc, ambush=ambush):
+                categories = equipment.categories(stats, loc, ambush)
+                self.assertEqual(categories[1], ('weapon', (25039, 25055), .005))
+                self.assertTrue(all(not items.premium(t) and not items.params_of(t).get('g_cost')
+                                    for t in categories[1][1]))
+                for piece in categories[0][1]:
+                    self.assertLessEqual(inventory.item_level(piece), 16)
+                for index, expected in enumerate((25039, 25055)):
+                    rng = FixedRandom(.01)
+                    rng.choice = lambda values, index=index: values[index]
+                    self.assertEqual(equipment.roll(stats, rng, loc_id=loc, ambush_camp=ambush), [(expected, 1)])
+                    self.assertEqual(rng.calls, ['random'])
+        for loc in (132, 133, 168, 93, world.pack(6200, 1900), None):
+            self.assertTrue(all(inventory.item_level(t) <= 17
+                                for t in equipment.categories(stats, loc)[1][1]), loc)
+        stats.weapon_class = 'rifle'
+        self.assertEqual(equipment.categories(stats, 263)[1], ('weapon', (25819,), .005))
+        stats.level = 17
+        self.assertTrue(all(inventory.item_level(t) <= 17 for t in equipment.categories(stats, 263)[1][1]))
+        for record in sets.records():
+            if record['variant'] == 'A' and record['level'] > 16:
+                self.assertTrue(all(not equipment.random_drop_allowed(t) for t in record['members'].values()))
+
+    def test_caravans_do_not_inherit_the_new_northern_base_drop(self):
+        import caravan_loot
+        for kind in caravan_loot.BROKEN_WEAPON_CARRIERS:
+            stats = NS(**vars(mobs.stats(kind)))
+            stats.level = 25
+            self.assertTrue(all(inventory.item_level(t) <= 17 for t in caravan_loot.weapon_types(stats)))
 
     def test_personal_a_reward_wins_and_guaranteed_g_does_not_suppress(self):
         stats = mobs.stats(365)

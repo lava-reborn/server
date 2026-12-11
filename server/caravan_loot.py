@@ -125,8 +125,10 @@ def weapon_types(stats, loc_id=None):
     if holdings.site_at(loc_id) is not None:
         return ()
     import mob_equipment_loot
+    import mob_weapon_loot
     pool = [(kind, type_id) for kind, level, type_id in _salvage_types()
-            if level <= stats.level and mob_equipment_loot.random_drop_allowed(type_id)]
+            if level <= min(stats.level, mob_weapon_loot.ORDINARY_MAX_LEVEL)
+            and mob_equipment_loot.random_drop_allowed(type_id)]
     native = getattr(stats, 'weapon_class', None) if getattr(stats, 'ranged', False) else None
     preferred = tuple(type_id for kind, type_id in pool if kind == native)
     return preferred or tuple(type_id for _kind, type_id in pool)

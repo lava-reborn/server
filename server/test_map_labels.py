@@ -36,6 +36,7 @@ EVENT_COMPATIBILITY = {(r['x'],r['y'],r['was']) for r in _ROWS
                        if r.get('event_access_compatibility')}
 COAST_COMPATIBILITY = {(r['x'],r['y'],r['was']) for r in _WITHDRAWN}
 COMPATIBILITY |= COAST_COMPATIBILITY | DONGOLA_COMPATIBILITY | EVENT_COMPATIBILITY
+RESTORED = {(6140, 1869, 'Пустыня <br>Стоянка Инсара')}
 check("the six Eden compatibility rules hide only exact obsolete overlay rows",
       {(x, y, was) for x, y, was, new in edits
        if was is not None and was.startswith('Плантация Эдем<br>Сортировщик') and new is None},
@@ -98,6 +99,10 @@ for x, y, was, new in edits:
               rows_at(raw, x, y, was), [])
         continue
     if was is None:
+        if (x, y, new) in RESTORED:
+            check("(%d, %d) keeps the native restored caption" % (x, y),
+                  len(rows_at(raw, x, y, new)), 1)
+            continue
         check("(%d, %d) adds %r: genuinely new" % (x, y, new),
               rows_at(raw, x, y, new), [])
         continue
@@ -115,7 +120,7 @@ check("only the Eden town needs a historical retext/add fallback",
       sorted((x, y) for x, y, _text in fallbacks),
       [(5858, 1929)])
 check("every original edit applied once; matching recovery fallbacks add no duplicate",
-      changed, len(edits) - len(fallbacks) - len(COMPATIBILITY))
+      changed, len(edits) - len(fallbacks) - len(COMPATIBILITY) - len(RESTORED))
 tree = rows_at(raw, 6266, 1822, "Новогодняя Елка")
 check("the farm's New Year label is gone", rows_at(out, 6266, 1822, "Новогодняя Елка"), [])
 check("the farm's own name is still there, and is now the cell's only one",
@@ -141,6 +146,14 @@ for x, y, was, new in edits:
 check("nothing else moved: the file less the hidden rows, the retexted ones retexted in place",
       out, want)
 check("a second application leaves the complete edited file byte-identical", M.apply(out), (out, 0))
+for x, y, text in RESTORED:
+    native = rows_at(out, x, y, text)
+    check("the restored native caption occurs exactly once", len(native), 1)
+    missing = out.replace(native[0], b'', 1)
+    recovered, count = M.apply(missing)
+    check("a previously cut client recovers only the missing native caption", count, 1)
+    check("recovery restores one caption without duplicates", len(rows_at(recovered, x, y, text)), 1)
+    check("recovery is byte-idempotent on its next application", M.apply(recovered), (recovered, 0))
 # And the slums of Абри lose theirs, a line of their name (the owner's Абри,
 # 2026-10-12: a name of the map knows no season; server/test_abri_cut.py),
 # Донгола's pier its own (the owner's Донгола, 2026-10-13;

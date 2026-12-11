@@ -80,9 +80,71 @@ class SkirmishLifecycle(unittest.TestCase):
 class NativeSkirmish(unittest.IsolatedAsyncioTestCase):
     # Reuse the isolated native Session/private-store fixture, not a live server.
     from test_release_combat import TimedItems as _fixture
-    asyncSetUp = _fixture.asyncSetUp
+    async def asyncSetUp(self):
+        from datetime import datetime
+        import bosses
+        await self._fixture.asyncSetUp(self)
+        outside = datetime(2026, 12, 5, 21, 5, tzinfo=bosses.ZONE).timestamp()
+        self.enterContext(patch.object(bosses, 'clock', return_value=outside))
     asyncTearDown = _fixture.asyncTearDown
     location = _fixture.location
+
+    async def test_level_range_spreads_native_abu_teams_and_preserves_owner(self):
+        import inventory
+        import progression
+        import server
+        from training import bot
+        self.location(128)
+        self.s.char.set_skill(progression.SHOOTING, 18)
+        gun = self.s.inv.create(25026, slot=inventory.PRIMARY)
+        ammo = 6097
+        self.store.update_item(gun['uniq'], ammo_type=ammo, ammo_count=100)
+        self.s.inv.create(ammo, 1000)
+        self.s.inv.create(ammo, 2000, slot=inventory.BANK)
+        before = list(self.store.db._db.iterdump())
+        before_skills = [row[:] for row in self.s.char.skill]
+        with patch.object(server, 'CHEATS', True):
+            self.s.cmd_userMsg(dict(group=0, entry='/test-skirmish 3 10 16 18'))
+        match = self.s.local_test_skirmish
+        self.addCleanup(match.exit)
+        self.assertEqual([a.enemy.char.level for a in match.actors.values()], [16, 16, 17, 17, 18, 18])
+        self.assertEqual(len({a.enemy.pos for a in match.actors.values()}), 6)
+        self.assertTrue(all(sum(row['count'] for row in a.enemy.inv.rows() if row['type_id'] == ammo) == 1000
+                            for a in match.actors.values()))
+        moving = []
+        for actor in match.actors.values():
+            actor.enemy.combat.ap = actor.enemy.combat.ap_max
+            bot.turn(actor)
+            moving.append(actor.enemy.walk is not None)
+        self.assertTrue(any(moving), 'native Abu layout must exercise movement before shooting')
+        # A low-health actor uses real timed medicine rather than a free heal.
+        first = match.actors[0]
+        first.enemy.stop_walk()
+        first.enemy.combat.cancel_timers()
+        first.enemy.char.hp = 1
+        first.enemy.combat.ap = first.enemy.combat.ap_max
+        bot.turn(first)
+        self.assertIsNotNone(first.enemy.combat.healing)
+        self.assertEqual(self.s.char.skill, before_skills)
+        match.exit()
+        self.assertEqual(list(self.s.room.players), [self.s])
+        self.assertEqual(list(self.store.db._db.iterdump()), before)
+
+    async def test_invalid_level_range_never_replaces_a_live_match(self):
+        import event_access
+        import server
+        self.location(128)
+        with patch.object(server, 'CHEATS', True):
+            self.s.admin_test_skirmish(1, 1)
+            match = self.s.local_test_skirmish
+            self.addCleanup(match.exit)
+            for low, high in ((0, 18), (18, 16), (16, 19), (None, 18)):
+                self.assertIn('Уровни ботов', self.s.admin_test_skirmish(1, 1, min_level=low, max_level=high))
+                self.assertIs(self.s.local_test_skirmish, match)
+                self.assertFalse(match.closed)
+            with patch.object(event_access, 'active', return_value=NS()):
+                self.assertIn('завершения захвата', self.s.admin_test_skirmish(1, 1))
+                self.assertIs(self.s.local_test_skirmish, match)
 
     async def test_respawn_slots_reserve_capacity_and_refusal_keeps_previous_match(self):
         import server

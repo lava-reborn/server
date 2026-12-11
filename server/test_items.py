@@ -54,6 +54,17 @@ PROTOTYPE_EXPECTED = dict(
 
 
 def approved_release_overlay(t):
+    if t in range(4312, 4323):
+        return dict(exchang=1)
+    midpoint_pairs = {25041: (25039, 25040), 25057: (25055, 25056),
+                      25821: (25819, 25820)}
+    if t in midpoint_pairs:
+        a, g = (items.wiki()[source] for source in midpoint_pairs[t])
+        fields = ('h_damage_min', 'h_damage_max', 'st_damage_min', 'st_damage_max',
+                  'max_range', 'opt_range', 'end_opt_range', 'target_size')
+        return {key: [(lo + hi) // 2 if type(lo) is int and type(hi) is int
+                      else (lo + hi) / 2 for lo, hi in zip(a[key], g[key])]
+                for key in fields}
     if t in (333, 334):
         return dict(weight={333: 5000, 334: 2000}[t])
     if t == 2186:
@@ -441,6 +452,15 @@ for t in linked + sorted(manual) + pieces + sorted(set(cold) - set(linked)) + so
         elif residence_gear.counterpart(t) is not None:
             if p['repair_cost'] != items.params_of(residence_gear.counterpart(t))['repair_cost'] * 0.65:
                 why.append('invalid P repair valuation')
+        elif t in residence_gear.STANDALONE_AFRO:
+            a = items.params_of(residence_gear.STANDALONE_AFRO[t])
+            # A18 was reduced to 900,000; the approved P18 set stays 12M.
+            personal_prices = dict(zip(range(11419, 11424),
+                                       (3000000, 1800000, 3600000, 2400000, 1200000)))
+            if (root != items.WEAR or p.get('premium') != 1 or p.get('g_cost')
+                    or p.get('cost') != personal_prices[t] or p.get('repair_mod') != 1.25
+                    or p['repair_cost'] != a['cost'] * 1.6 * .65):
+                why.append('invalid Rubezh P repair valuation')
         elif (root not in (items.FIRE_ARM, items.COLD_ARM, items.WEAR)
               or not p.get("g_cost") or p["repair_cost"] <= 0):
             why.append("invalid repair-only valuation")

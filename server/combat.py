@@ -503,8 +503,9 @@ def drops_on_death(type_id):
         to carry (quests.kept_on_death, the owner's decision of 2026-09-26):
         fallen into a bag on the ground, it would leave a delivery that
         can never be handed in;
-      * a thing whose hand-made record in data/loot_manual.json says
-        drop_on_death 0. None does today: the mine's emeralds, which the
+      * a thing whose hand-made record in data/loot_manual.json or
+        data/heal_manual.json says drop_on_death 0, including the sleeping
+        bag exchanged for camel skins. The mine's emeralds, which the
         game itself said could not be lost («Падающие в шахте изумруды
         нельзя потерять при гибели персонажа», texts.xml 59937), fall by
         the owner's rule («любой лут должен падать в том числе из шахты»),
@@ -522,9 +523,9 @@ def drops_on_death(type_id):
     decides nothing here.
     """
     type_id = int(type_id)
-    rec = items.loot_manual().get(type_id)
-    if rec is not None and "drop_on_death" in rec and not rec["drop_on_death"]:
-        return False
+    for rec in (items.loot_manual().get(type_id), items.heal_manual().get(type_id)):
+        if rec is not None and "drop_on_death" in rec and not rec["drop_on_death"]:
+            return False
     si = items.params_of(type_id)
     import caravan_cargo
     import craft
@@ -1202,8 +1203,10 @@ class Fighter:
     def armor(self):
         """The card's armour: base plus armor_class over the six clothing
         slots (CharInterface.showArmorLevel)."""
-        worn = sum((items.params_of(r["type_id"]) or {}).get("armor_class", 0)
-                   for r in self.sess.inv.rows() if r["slot"] in inventory.WEAR_SLOTS and r['brk'] > 0
+        import armor_policy
+        worn = sum(armor_policy.effective(items.params_of(r["type_id"]) or {}, self.character().level)
+                   for r in self.sess.inv.rows(slots=inventory.WEAR_SLOTS)
+                   if r["slot"] in inventory.WEAR_SLOTS and r['brk'] > 0
                    and not items.residence_gear_use_error(r["type_id"], self.character()))
         active = getattr(self.sess, 'effects', None)
         return progression.armor_class(self.character(), worn, active.bonus['armor'] if active else 0)
@@ -2654,7 +2657,7 @@ class Fighter:
 
         Skill and spec keep separate fractions so switching weapons cannot
         move the first weapon's residue into the next. Combat skill stops at
-        17; the learned specialisation continues on its existing capped curve.
+        18; the learned specialisation continues on its existing capped curve.
         """
         if share <= 0:
             return
@@ -3865,7 +3868,7 @@ class RoomCombat:
         pairs.sort(key=lambda pair: any(f[0] is shown for f in pair[1]))
         for pair_index, (end, fates) in enumerate(pairs):
             start = dict(id=shooter.eid, status=1)
-            if recovery_ms and pair_index == 0:
+            if pair_index == 0:
                 # Arm the input guard before native faShot releases its ack latch.
                 start['recovery_ms'] = recovery_ms
             self.room.broadcast(("faShot", start))
@@ -3879,7 +3882,7 @@ class RoomCombat:
                     fields['no_war'] = 1
                 self.room.broadcast(("faHit", fields))
             fields = dict(id=shooter.eid, status=0)
-            if recovery_ms and pair_index == len(pairs) - 1:
+            if pair_index == len(pairs) - 1:
                 fields['recovery_ms'] = recovery_ms
             self.room.broadcast(("faShot", fields))
         # The pairs are out. What follows is the server's own account, and
@@ -4836,6 +4839,10 @@ class RoomCombat:
         due_slots = self.boss_slots(now)
         for mob in self.bosses:
             due = due_slots[mob.eid]
+            try:
+                holdings.recover_pending_warehouse_death(self, mob, now)
+            except Exception:
+                log.exception('Pending warehouse death recovery failed for mob %s', mob.eid)
             base = holdings.base_for(self.room.loc.id, mob.type_id)
             if mob.away and not mob.alive and due is not None and due == mob.slot:
                 try:

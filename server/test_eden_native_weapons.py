@@ -136,18 +136,18 @@ class EdenNativeWeaponTests(unittest.IsolatedAsyncioTestCase):
             * inventory.wear_multiplier(row, self.s.char))
         self.assertEqual(live['brk'], row['brk'] - expected_wear)
         self.assertEqual(self.f.ap, self.f.ap_max - si['fire_costs'][mode])
-        self.assertGreater(self.f.recovery_until, self.case.clock)
+        self.assertEqual(self.f.recovery_until, self.case.clock)
         hp = self.palm.hp
-        self.attack(live)
-        self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'][-1], inventory.RES_NOT_READY)
-        self.assertEqual(self.store.item(row['uniq']), live)
-        self.assertEqual(self.palm.hp, hp)
-        self.case.clock = self.f.recovery_until
         self.attack(live)
         self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'][-1], inventory.RES_OK)
         next_shot = self.case.pending
         self.assertEqual(next_shot[1], 'aim')
         self.assertNotEqual(next_shot[0], saved[0])
+        self.assertEqual(self.store.item(row['uniq']), live)
+        self.assertEqual(self.palm.hp, hp)
+        self.attack(live)  # Native ack accepts the request but keeps one aim.
+        self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'][-1], inventory.RES_OK)
+        self.assertEqual(self.case.pending, next_shot)
         self.assertEqual(self.store.item(row['uniq']), live)
         self.assertEqual(self.palm.hp, hp)
         self.finish(saved)  # Consumed timer cannot pay or hit twice.

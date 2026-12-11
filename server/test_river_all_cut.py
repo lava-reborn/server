@@ -564,7 +564,7 @@ try:
           ([c for c in named_no_place if c not in plan.cells and c not in plan.bare],
            len([c for c, why in plan.bare.items() if why.startswith(CUT_WHY)]),
            sorted(c for c, why in plan.bare.items() if not why.startswith(CUT_WHY))),
-          ([], 30, sorted([(5873,2008),(5876,2007),(5885,2035),(5912,1993),(6140,1869),(6272,1942),
+          ([], 30, sorted([(5873,2008),(5876,2007),(5885,2035),(5912,1993),(6272,1942),
                           (5959,1741),(5970,1720),(5967,1724),(5874,2005),
                           (5861,1841),(5961,1737),(5875,2016),(5876,2016),(6168,1973),
                           (6190,1987),(6174,1973),(5859,1849),(5859,1856),(5860,1861)])))

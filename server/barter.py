@@ -767,7 +767,7 @@ def obstacle(deal):
     a, b = deal.proposer.sess, deal.invitee.sess
     if any(items.acquisition_blocked(row["type_id"])
            for side in (deal.proposer, deal.invitee) for row in side.items.values()):
-        return "оружие и броня выше 17 уровня временно недоступны для передачи"
+        return "передача этого предмета пока недоступна"
     for s in (a, b):
         if s.closed or s.barter.deal is not deal:
             return "%s уже не здесь" % s.nick

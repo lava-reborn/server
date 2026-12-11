@@ -15,6 +15,17 @@
   }
  },
  "items": {
+  "1289": {
+   "name_ru": "Спальник",
+   "desc_ru": "Спальник типа кокон, двусторонняя разъемная молния, компактная упаковка. Его удобно сушить за счет наличия специальных петель.",
+   "_source": "RECOVERED archived wiki article «Спальник» in data/wiki_items.json: 200 HP, 1100-1140 stamina, ten uses, 1750 g, 3000 afro, sale and transfer allowed. Native ordinary flea_bag model; old_flea_bag 1535 and new_flea_bag 5341 remain unchanged. Existing action time and AP rules are retained because the article gives neither.",
+   "_decided": "2026-12-11, owner: the sleeping bag exchanged for camel skins is retained on player death.",
+   "min_h_rest": 200, "max_h_rest": 200,
+   "min_st_rest": 1100, "max_st_rest": 1140,
+   "use_count": 10, "weight": 1750,
+   "cost": 3000, "g_cost": 0, "premium": 0, "exchang": 1,
+   "drop_on_death": 0
+  },
   "6068": {
    "_name": "Аптечка «Базовая» (5) (P)",
    "_source": "texts.xml 394/395: heal_cost 10 (Расход ОД), use_count 5 and premium from '(5) (P)' in the name",

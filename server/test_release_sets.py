@@ -41,14 +41,15 @@ class ReleaseSets(unittest.TestCase):
                          {3735, 3736, 3738, 5615, 3722, 3723, 3724, 3725, 3726})
         self.assertFalse(pieces.intersection(marat))
         expected = {t for t, ware in shop_bands.wares().items()
-                    if ware[0] == 'sets' and 16 <= ware[1] <= 17}
+                    if ware[0] == 'sets' and 16 <= ware[1] <= 18
+                    and not items.acquisition_blocked(t)}
         expected = set(residence_gear.market_stock(sorted(expected)))
         for trader, loc in ((1223, 126), (5161, 467)):
             stock = items.stock_for(trader, loc)
             self.assertEqual(set(stock), expected)
-            self.assertEqual(len(stock), 30)
+            self.assertEqual(len(stock), 40)
             self.assertLessEqual(len(stock), 64)
-            for start in range(0, len(stock), 3):
+            for start in range(0, 30, 3):
                 group = stock[start:start + 3]
                 self.assertEqual([sets.variant_of(t) for t in group], ['A', 'P', 'G'])
                 self.assertEqual(len({sets.slot_of(t) for t in group}), 1)

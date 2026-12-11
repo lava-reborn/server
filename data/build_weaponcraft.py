@@ -1109,10 +1109,33 @@ def extra_stock(rows):
     return out
 
 
+def refresh_residence(doc):
+    """Regenerate derived P rows from the preserved canonical A/G recipes.
+
+    No original text rows are re-read or replaced in this mode. Full builds
+    still regenerate the complete table from compatible archival resources.
+    """
+    fams = collections.OrderedDict((f, []) for f in FAMILIES)
+    for row in doc['quests']:
+        if row['craft'].get('line') != 'P':
+            row = dict(row)
+            row.pop('type')
+            fams[row['craft']['family']].append(row)
+    added = weaponcraft_completion.residence_additions(fams['upgrade'])
+    fams['upgrade'] += added
+    rows, types = number(fams, doc['types'])
+    return dict(doc, quests=rows, types=types,
+                items=dict(doc['items'], **item_table(added, {})))
+
+
 def main():
-    source = os.environ.get("LAVA_ORIG_TEXTS") or DEFAULT_SOURCE
-    texts, _md5, _size = build_orig_misc.load_texts(source)
-    doc = build(texts)
+    if '--residence-only' in sys.argv:
+        with open(OUT, encoding='utf-8') as fh:
+            doc = refresh_residence(json.load(fh))
+    else:
+        source = os.environ.get("LAVA_ORIG_TEXTS") or DEFAULT_SOURCE
+        texts, _md5, _size = build_orig_misc.load_texts(source)
+        doc = build(texts)
     if "--stock" in sys.argv:
         print(json.dumps({str(k): v for k, v in stock(doc).items()}, indent=1))
         return

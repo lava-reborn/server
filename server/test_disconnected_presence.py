@@ -220,6 +220,22 @@ class DisconnectedPresence(unittest.IsolatedAsyncioTestCase):
                          ('198.51.100.27', '198.51.100.27', ''))
         self.assertIs(self.directory.by_char.get(body.char_id), body)
 
+    async def test_retained_body_drops_the_old_clients_appearance_caches(self):
+        body = self.player('ViewCacheBody')
+        body.inv.shown[1000091] = 11002
+        body.inv.acked[1000091] = 11002
+        body.close()
+        self.assertEqual(body.inv.shown, {})
+        self.assertEqual(body.inv.acked, {})
+        body.inv.show_look(1000092, [])
+        self.assertEqual(body.inv.shown, {}, 'an offline viewer must not cache undelivered figures')
+        # A fresh transport must not inherit any memo from the old client.
+        body.inv.shown[1000093] = 11002
+        body.inv.acked[1000093] = 11002
+        self.reconnect(body)
+        self.assertEqual(body.inv.shown, {})
+        self.assertEqual(body.inv.acked, {})
+
     def assert_gone(self, body, old_room=None):
         self.assertTrue(body.closed)
         self.assertIsNone(body.linger)

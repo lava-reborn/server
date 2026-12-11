@@ -120,6 +120,7 @@ CREATE TABLE IF NOT EXISTS items (
     use_count     INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS items_by_char ON items (char_id);
+CREATE INDEX IF NOT EXISTS items_by_char_slot ON items (char_id, slot, uniq);
 CREATE TABLE IF NOT EXISTS prison_armbands (
     uniq INTEGER PRIMARY KEY REFERENCES items(uniq) ON DELETE CASCADE,
     prison TEXT NOT NULL,
@@ -2563,9 +2564,17 @@ class Store:
                 return []
             where.append("slot IN (%s)" % ", ".join("?" for _ in slots))
             values.extend(slots)
-        return [dict(r) for r in self.db.execute(
-            "SELECT * FROM items WHERE %s ORDER BY uniq" % " AND ".join(where),
+        # A multi-slot read follows the slot index instead of scanning a large
+        # bank to satisfy ORDER BY uniq. Restore the API's oldest-first order
+        # over the selected rows, never over the owner's unrelated inventory.
+        multi_slot = slots is not None and len(slots) > 1
+        order = "slot, uniq" if multi_slot else "uniq"
+        rows = [dict(r) for r in self.db.execute(
+            "SELECT * FROM items WHERE %s ORDER BY %s" % (" AND ".join(where), order),
             values).fetchall()]
+        if multi_slot:
+            rows.sort(key=lambda row: row['uniq'])
+        return rows
 
     def item(self, uniq):
         row = self.db.execute("SELECT * FROM items WHERE uniq = ?",

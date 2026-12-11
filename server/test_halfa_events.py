@@ -241,13 +241,13 @@ try:
     check("the late gold rush follows 145, one step after the other, once each",
           [(Q[t].need_all, Q[t].repeatable) for t in (LATE_1, LATE_2)], [([145], 0), ([LATE_1], 0)])
     late = Q[LATE_2]
-    check("the paid step: one ounce at the hand-in, ten (G) ЭК rounds of 140's six calibres",
+    check("the paid step: one ounce at the hand-in, 75 (G) ЭК rounds of 140's six calibres",
           (late.cost_gold, late.cost_afro, late.rew_obj, late.num_rew_obj, late.rew_afro, late.rew_gold),
-          (100, 0, EK_G, [10] * 6, 0, 0))
+          (100, 0, EK_G, [75] * 6, 0, 0))
     worth = {t: (items.params_of(t)["g_cost"], items.params_of(t)["sell_num"], items.params_of(t)["cost"])
              for t in EK_G}
     # EK/BB gold ammunition now costs 0.02 G per cartridge. The quest's
-    # own price and guaranteed reward quantity remain unchanged.
+    # reward is owner-approved at 75 rounds for the one-off 1 G fee.
     check("gold expansive ammunition costs 0.40 G per 20 rounds, no afro price",
           ({t: g * 20 // n for t, (g, n, _c) in worth.items()},
            all(c == 0 for _g, _n, c in worth.values())),
@@ -1104,8 +1104,8 @@ try:
     afro1, gold1 = srv.purse()
     # Wire indexes follow rew_obj: choose the last of the six calibres.
     got = hand_in(c, black[TIL], q2, obj_idx=5)
-    check("  ..handed in: the ounce taken, ten rounds of the calibre chosen, no afro",
-          (acks(got), srv.purse(), srv.owned().get(EK_G[-1])), ([0], (afro1, gold1 - 100), 10))
+    check("  ..handed in: the ounce taken, 75 rounds of the calibre chosen, no afro",
+          (acks(got), srv.purse(), srv.owned().get(EK_G[-1])), ([0], (afro1, gold1 - 100), 75))
     check("  ..and never again", status(c, LATE_2), [0])
     c.send("userMsg;entry=@/give %d 1@;group=0;" % TALON)
     c.frames()

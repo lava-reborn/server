@@ -563,7 +563,7 @@ def wares():
             # (the file holds the mod00 pieces alone): Чёрный Ловелас's A is
             # the original's quest series, _Q_ by its internal name.
             variant = sets.variant_of(t)
-            if variant in ("A", "G"):
+            if variant in ("A", "G") or t in items.residence_gear.STANDALONE_PRICES:
                 kind, gold = "sets", variant == "G"
                 line = sets.SLOTS.index(sets.slot_of(t))
         elif root == items.HEAL:
@@ -585,13 +585,14 @@ def wares():
         shown = set_names.get(t) or orig.get(t) or ""
         # Only the six released P kits enter the medicine ladder. Retired
         # items remain unavailable in every city, including future cities.
-        if not priced or (items.premium(t) and t not in items.residence_gear.MEDICINES) \
+        if not priced or (items.premium(t) and t not in items.residence_gear.MEDICINES
+                          and t not in items.residence_gear.STANDALONE_PRICES) \
                 or items.out_of_game(t) or p.get("quest") or quests.lent(t) \
                 or not _named(t) or _NOT_SHOP_NAME.search(shown):
             continue
         if level is None:
             level = inventory.item_level(t)
-        out[t] = (kind, level, line, 1 if gold else 0)
+        out[t] = (kind, level, line, 1 if gold or t in items.residence_gear.STANDALONE_PRICES else 0)
     _WARES = out
     return out
 

@@ -1324,8 +1324,8 @@ try:
           (burst[0], burst[1] in ("faHit", "faMiss", "faWall"), burst[2]), ("faShot", True, "faShot"))
     check("the pair is the player's, open then closed",
           [{k: v for k, v in p.items() if k != "recovery_ms"} for n, p in got if n == "faShot"], [{"id": 0, "status": 1}, {"id": 0, "status": 0}])
-    check("the human pistol shot respects the 250 ms recovery floor",
-          next(p["recovery_ms"] for n, p in got if n == "faShot" and p["status"] == 0), 250)
+    check("the human pistol shot adds no cosmetic recovery delay",
+          next(p["recovery_ms"] for n, p in got if n == "faShot" and p["status"] == 0), 0)
     check("native playback receives no fast-forward frame budget",
           any("animation_frames" in p for n, p in got if n == "faShot"), False)
     hit = named(got, "faHit")

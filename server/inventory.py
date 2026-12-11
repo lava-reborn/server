@@ -1129,9 +1129,10 @@ class Inventory:
         self.acks += 1
         self.send("cmdAck", res=res)
 
-    def rows(self, char_id=None):
+    def rows(self, char_id=None, *, slots=None):
+        """Fresh owned rows; hot equipment reads leave bag/bank rows in SQL."""
         char_id = self.char_id if char_id is None else char_id
-        return self.store.items_of(char_id) if char_id else []
+        return self.store.items_of(char_id, slots=slots) if char_id else []
 
     def _own_row(self, text):
         """The row behind a wire id, if it exists and is this character's,
@@ -1182,10 +1183,7 @@ class Inventory:
         return [r for r in self.rows() if r["slot"] != BANK]
 
     def in_slot(self, slot):
-        for row in self.rows():
-            if row["slot"] == slot:
-                return row
-        return None
+        return next(iter(self.rows(slots=(slot,))), None)
 
     def carry_limit(self):
         """The advertised maximum in grams, including worn strength/premium.
@@ -1247,7 +1245,7 @@ class Inventory:
         -- not the hands, the body or the bank -- and not what lies on the
         table in a barter (locked). A stack counts its size."""
         out = {}
-        rows = self.rows()
+        rows = self.rows(slots=(BAG,))
         valid_bands = prison_armbands.valid_ids(self.sess, rows)
         for r in rows:
             if r["slot"] == BAG and r["uniq"] not in self.locked:
@@ -1497,7 +1495,7 @@ class Inventory:
         wearing the whole outfit on every hit would strip a player bare in an
         afternoon. Which piece takes it is the roll's business.
         """
-        worn = [r for r in self.rows()
+        worn = [r for r in self.rows(slots=WEAR_SLOTS)
                 if r["slot"] in WEAR_SLOTS and r["root"] in items.BREAKABLE_ROOTS
                 and r["brk"] > 0]
         if not worn:
@@ -1685,7 +1683,7 @@ class Inventory:
         if ch.char_id is None or not self.char_id:
             return
         before = ch.vitals()
-        rows = self.rows()
+        rows = self.rows(slots=BODY_SLOTS)
         changed = ch.set_gear(gear_bonus(rows, ch), card_repeat(rows, ch))
         fighter = self.sess.combat
         if push and getattr(fighter, 'amax_sent', None) is not None:
@@ -1723,7 +1721,7 @@ class Inventory:
         room = self.sess.room
         if room is None:
             return
-        rows = self.rows() if rows is None else rows
+        rows = self.rows(slots=BODY_SLOTS) if rows is None else rows
         for viewer in list(getattr(room, "players", ())):
             inv = getattr(viewer, "inv", None)
             if viewer is not self.sess and inv is not None:
@@ -1732,6 +1730,8 @@ class Inventory:
     def show_look(self, pid, rows):
         """Make this client draw player `pid`, whose item rows these are, as
         they stand now: look_frames, and a note of the figure it now has."""
+        if getattr(self.sess, 'closed', False):
+            return
         for cmd, params in look_frames(pid, rows):
             self.send(cmd, **params)
         self.shown[pid] = look_of(rows)
@@ -1796,6 +1796,8 @@ class Inventory:
         # departed connection, never to the character or bank window.
         self._bank_requests = {}
         self._bank_last_request = 0
+        self.shown.clear()
+        self.acked.clear()
 
     # --- ss_get / ss_ack ---------------------------------------------------
     def equipment_list(self, char_id, mask, rows=None):
@@ -1849,9 +1851,17 @@ class Inventory:
         char_id = self.char_id if target == 0 else self.sess.char_for_entity(target)
         rows, look = None, 0
         if char_id:
-            rows = self.rows(char_id)
-            if char_id == self.char_id and not self.normalize_magazines(rows):
-                return
+            if char_id == self.char_id:
+                rows = self.rows(char_id)
+                if not self.normalize_magazines(rows):
+                    return
+            else:
+                # Another player's appearance needs only the requested slots,
+                # never their bank. Keep the existing mask/response contract.
+                slots = ((WEAR_SLOTS if mask & MASK_WEAR else ())
+                         + (HAND_SLOTS if mask & MASK_HANDS else ())
+                         + ((BAG,) if mask & MASK_BAG else ()))
+                rows = self.rows(char_id, slots=slots)
             o_list = self.equipment_list(char_id, mask, rows)
             if mask & MASK_WEAR:
                 look = look_of(rows)

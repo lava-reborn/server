@@ -1167,14 +1167,14 @@ class ReleaseCatalogue(unittest.TestCase):
                     self.assertEqual(getattr(current, field),
                                      max(getattr(original, field), round(source[field] / 1.5)))
 
-    def test_abu_camp_bosses_are_level_eighteen_without_changing_the_pinned_simulator(self):
+    def test_abu_camp_bosses_are_level_twenty_without_changing_the_pinned_simulator(self):
         import battle_balance
         frozen = copy.deepcopy(battle_balance.data())
         for tid in (777, 778, 8620, 1037, 1038):
             with self.subTest(type_id=tid):
-                self.assertEqual(mobs.MobStats(tid).level, 18)
-                self.assertEqual(mobs.Mob(1, tid, 100).level, 18)
-                self.assertEqual(battle_balance.boss_adjustments()[tid]['level'], 18)
+                self.assertEqual(mobs.MobStats(tid).level, 20)
+                self.assertEqual(mobs.Mob(1, tid, 100).level, 20)
+                self.assertEqual(battle_balance.boss_adjustments()[tid]['level'], 20)
         self.assertEqual(battle_balance.data(), frozen)
 
     def test_boss_level_overrides_reject_non_integer_or_out_of_range_levels(self):
@@ -1240,7 +1240,15 @@ class ReleaseCatalogue(unittest.TestCase):
             params = items.params_of(t)
             for name in ('armor_class', 'bonus_hp', 'bonus_st'):
                 if name in fields:
-                    self.assertEqual(params[name], fields[name], (t, name))
+                    # Approved public armour floors; the simulator snapshot
+                    # remains frozen, including its original piece values.
+                    corrected = {10740: (3, 6), 10730: (3, 4), 11252: (2, 3)}
+                    if name == 'armor_class' and t in corrected:
+                        old, expected = corrected[t]
+                        self.assertEqual(fields[name], old, (t, name))
+                    else:
+                        expected = fields[name]
+                    self.assertEqual(params[name], expected, (t, name))
         for key, bonuses in frozen['sets'].items():
             set_id = int(key)
             if set_id not in sets.SETS or set_id in live_sets:

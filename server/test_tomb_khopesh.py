@@ -72,7 +72,7 @@ class TombKhopesh(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(combat.gold_item(tm.KHOPESH))
         self.assertFalse(combat.drops_on_death(tm.KHOPESH))
         self.assertFalse(items.acquisition_blocked(tm.KHOPESH))
-        self.assertTrue(items.acquisition_blocked(6271))
+        self.assertFalse(items.acquisition_blocked(6271))  # Retail Kukri G18 is now released too.
         self.assertTrue(gold_trade.transferable(tm.KHOPESH))
         self.assertTrue(gold_trade.auctionable(tm.KHOPESH))
         self.assertTrue(mail.postable(tm.KHOPESH))

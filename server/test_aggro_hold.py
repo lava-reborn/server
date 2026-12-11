@@ -107,7 +107,7 @@ class _Store(object):
 class _Inv(object):
     store = _Store()
 
-    def rows(self):
+    def rows(self, *, slots=None):
         return []
 
     def in_slot(self, slot):

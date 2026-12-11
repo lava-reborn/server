@@ -5,6 +5,10 @@ SOURCE = '''
 def __chatRender(rows, group):
     this.tempMessArr = rows
     limit = lol.gpui.UserSettings.getSetting(lol.gpui.UserSettings.NUMBER_OF_MESSAGE)
+    if kind(limit) == "string":
+        limit = Number(limit)
+    if kind(limit) != "number" or limit != limit or limit < 1 or limit > 1000:
+        limit = 50
     if len(rows) > limit:
         rows.splice(0, len(rows) - limit)
     showTime = lol.gpui.UserSettings.getSetting(lol.gpui.UserSettings.SHOW_TIME_IN_CHAT)
@@ -33,9 +37,18 @@ def __chatRender(rows, group):
         stamp = ""
         if showTime:
             stamp = " " + row.time + " "
+        # Player text is not HTML. An unfinished tag in retained history
+        # must not hide subsequent messages; native system markup remains.
+        if sender != "events":
+            if message.indexOf("&", 0) >= 0:
+                message = message.split("&").join("&amp;")
+            if message.indexOf("<", 0) >= 0:
+                message = message.split("<").join("&lt;")
+            if message.indexOf(">", 0) >= 0:
+                message = message.split(">").join("&gt;")
         colon = message.indexOf(":", 0)
         if colon >= 0 and message.substring(3, colon) == this.master.gamer.playerInfo.name:
-            message = "<b><i>" + message.substr(0, colon + 1) + "</i></b> " + message.substring(colon + 1, len(message))
+            message = "<b><i>" + message.substring(0, colon + 1) + "</i></b> " + message.substring(colon + 1, len(message))
         private = sender != None and (channel == None or channel == lol.core.Chat.CHAT_PRIVATE_CHANNEL)
         if name == "events":
             parts.push(stamp + message + "\\r")
@@ -55,7 +68,7 @@ def __chatRender(rows, group):
                     parts.push(stamp + ' <A HREF="asfunction:selectUserNick,' + name + '"><b>[' + name + ']:</b></A> ' + message + "\\r")
         i = i + 1
     this.chatOutput.htmlText = parts.join("")
-    this.chatOutput.scroll = this.chatOutput.scroll + 1000
+    this.chatOutput.scroll = this.chatOutput.maxscroll
 '''
 
 

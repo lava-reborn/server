@@ -163,6 +163,15 @@ class AcademySuspension(unittest.TestCase):
                                           if c == 'q_status'], [1])
 
     def test_new_abu_student_assembles_all_books_and_pays_each_exam_once(self):
+        self.check_new_abu_student(17)
+
+    def test_skill_cap_still_allows_training_the_open_specialisation(self):
+        self.check_new_abu_student(18)
+
+    def check_new_abu_student(self, level):
+        for skill in range(progression.SKILLS):
+            self.s.char.set_skill(skill, level)
+        self.s.char.save(self.store)
         self.s.char.afro = 1_000_000
         self.s.char.save(self.store)
         purse = self.store.money(self.cid)
@@ -192,10 +201,11 @@ class AcademySuspension(unittest.TestCase):
                     self.assertEqual(self.store.money(self.cid),
                                      (before[0] - (0 if is_gold else 25000),
                                       before[1] - (100 if is_gold else 0)))
-                    # At the global skill cap the A exam still trains its open spec.
+                    # A exams train level 17; at the new cap only the open
+                    # specialisation progresses. G exams train only specs.
                     self.assertEqual(self.xp_total(self.s.char.skill[skill], progression.skill_xp_max),
-                                     skill_xp)
-                    self.assertEqual(self.s.char.skill[skill][0], 17)
+                                     skill_xp + (40000 if level < 18 and not is_gold else 0))
+                    self.assertEqual(self.s.char.skill[skill][0], level)
                     self.assertEqual(self.xp_total(self.s.char.spec[spec], progression.spec_xp_max),
                                      spec_xp + (80000 if is_gold else 40000))
                 self.assertEqual(self.s.inv.bag_pieces().get(book, 0), 0)

@@ -79,8 +79,7 @@ class UpgradeCatalogue(unittest.TestCase):
             reopened = audit_weapon_upgrades.audit()
         self.assertEqual(reopened['closed_recipe_types'], [])
         self.assertEqual(reopened['missing_blueprint_sources'],
-                         [1284, 2468, 2469, 6632, 6633, 6634, 6635, 6636, 6637,
-                          37644, 37645, 37646, 37678, 37679, 37680])
+                         [2468, 2469, 6635, 6636, 6637, 37645, 37646, 37679, 37680])
         # Availability does not skip structural or effect checks on closed recipes.
         self.assertEqual(reopened['recipes'], self.audit['recipes'])
         for field in ('recipe_structure_errors', 'effect_errors', 'unavailable_pairs'):
@@ -308,7 +307,7 @@ class UpgradeOperations(unittest.TestCase):
         return qid
 
     def test_all_recipes_use_real_hand_in_and_preserve_wear(self):
-        self.assertEqual(len(RECIPES), 874)
+        self.assertEqual(len(RECIPES), 897)
         for recipe in RECIPES:
             with self.subTest(quest=recipe["type"]):
                 c = recipe["craft"]

@@ -158,6 +158,16 @@ class WarehouseSettlementRecovery(unittest.TestCase):
     setUp = ClanBases.setUp
     supporters = ClanBases.supporters
 
+    def test_closed_window_recovery_never_reads_or_settles_a_private_scene(self):
+        site, rc, mob = self.scene()
+        rc.room.key = (site.loc, 'private')
+        mob._warehouse_pending_loaded = False
+        before = mob.slot, mob.alive, mob.away, mob.hp, mob.sp
+        with patch.object(self.store, 'holding_battle', side_effect=AssertionError('private read')):
+            holdings.recover_pending_warehouse_death(rc, mob, SLOT + 3601)
+        self.assertEqual((mob.slot, mob.alive, mob.away, mob.hp, mob.sp), before)
+        self.assertFalse(mob._warehouse_pending_loaded)
+
     def scene(self):
         site = holdings.site('wh_sever')
         room = rooms.Room(world.location(site.loc), rooms.IdAllocator(), world.mob_types())
@@ -238,6 +248,33 @@ class WarehouseSettlementRecovery(unittest.TestCase):
         self.assertIsNone(self.store.holding(site.key))
 
     def test_restart_pays_pending_loot_without_replaying_committed_capture(self):
+        self.restart_pending_loot(close_window=False)
+
+    def test_lethal_checkpoint_before_kill_recovers_capture_and_loot_after_closing(self):
+        async def check():
+            site, _old, _mob = self.scene()
+            self.now += 2 * 3600
+            rc = combat.RoomCombat(
+                rooms.Room(world.location(site.loc), rooms.IdAllocator(), world.mob_types()), self.store)
+            mob = next(m for m in rc.mobs.values() if m.type_id == site.boss)
+            with patch.object(mobs, 'loot_for', return_value=[(217, 2)]) as roll:
+                rc.keep_hours()
+                self.addCleanup(mob._corpse_timer.cancel)
+                self.assertEqual(self.store.holding(site.key)['clan_id'], self.clan)
+                state = self.store.holding_battle(site.key)[1]
+                self.assertTrue(state['settled'] and state['loot']['paid'])
+                rows = list(self.store.db.execute('SELECT * FROM ground'))
+                self.assertTrue(rows)
+                rc.keep_hours()
+                self.assertEqual(roll.call_count, 1)
+                self.assertEqual(list(self.store.db.execute('SELECT * FROM ground')), rows)
+                self.assertEqual(len(self.store.holding_log(site.key)), 1)
+        asyncio.run(check())
+
+    def test_restart_pays_pending_loot_after_2100_without_replaying_capture(self):
+        self.restart_pending_loot(close_window=True)
+
+    def restart_pending_loot(self, close_window):
         async def check():
             site, old, mob = self.scene()
             mob.cell += 1
@@ -252,6 +289,8 @@ class WarehouseSettlementRecovery(unittest.TestCase):
             self.assertFalse(state['loot']['paid'])
             self.assertEqual(self.store.holding(site.key)['clan_id'], self.clan)
             self.assertEqual(self.store.db.execute('SELECT COUNT(*) AS n FROM ground').fetchone()['n'], 0)
+            if close_window:
+                self.now += 2 * 3600
             rc = combat.RoomCombat(
                 rooms.Room(world.location(site.loc), rooms.IdAllocator(), world.mob_types()), self.store)
             dead = next(m for m in rc.mobs.values() if m.type_id == site.boss)

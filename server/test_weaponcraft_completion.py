@@ -157,7 +157,7 @@ class WeaponcraftCompletion(unittest.TestCase):
         base = [r for r in self.rows if r['craft'].get('line') != 'P']
         expected = [r for r in self.rows if r['craft'].get('line') == 'P']
         generated = completion.residence_additions(base)
-        self.assertEqual(len(generated), 360)
+        self.assertEqual(len(generated), 383)
         keyed = {r['craft']['key']: r for r in expected}
         for r in generated:
             old = dict(keyed[r['craft']['key']])

@@ -33,6 +33,23 @@ class FixedRandom:
 
 
 class CampLootIntegration(unittest.TestCase):
+    def test_level18_player_receives_top_tier_weapon_from_the_actual_sa_mob(self):
+        stats = mobs.stats(1732)  # Native level-20 support gunner.
+        self.assertEqual(stats.level, 20)
+        for loc, ambush in ((263, None), (274, None), (world.pack(6270, 1954), 263)):
+            for index, expected in enumerate((25039, 25055)):
+                rng = FixedRandom(.01)
+                rng.choice = lambda values, index=index: values[index]
+                with self.subTest(loc=loc, weapon=expected), \
+                        patch.object(mobs, 'carried', return_value=[]), \
+                        patch.object(mobs, 'roll_table', return_value=[]), \
+                        patch.object(mobs, 'quest_roll', return_value=[]), \
+                        patch.object(mobs.natty_pages, 'loot', return_value=[]), \
+                        patch.object(bosses, 'blueprint_for', return_value=None):
+                    result = mobs.loot_for(stats, rng, loc_id=loc, ambush_camp=ambush,
+                                           killer_level=18, multiplier=1)
+                    self.assertEqual(result, [(expected, 1)])
+
     @classmethod
     def setUpClass(cls):
         cls.a = next(rec['members']['helm'] for rec in sets.SETS.values()

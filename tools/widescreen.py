@@ -3078,6 +3078,21 @@ def training_enabled(training=None):
     return os.environ.get('LAVA_TRAINING_GROUND', '0') == '1' if training is None else training
 
 
+def fn_clan_disconnect():
+    """The wrapper's existing clan repair also belongs in standalone main.swf.
+
+    Keep the same saved-method flag, so either loading path installs it once.
+    Rebuild here because Master and ClanInspector can hear onClose in either
+    order; changing onClose itself would strand its already bound listener.
+    """
+    a = Asm()
+    a.push(0).var('this').push('rebornKill').op('callmethod').op('pop')
+    a.var('lol').member('core', 'clans', 'ClanInspector').push('sInstance', UNDEF).op('setmember')
+    a.push(0, 0).var('lol').member('core', 'Master').push('getInstance').op('callmethod')
+    a.push('initClanInspector').op('callmethod').op('pop')
+    return a
+
+
 def injected(training=None):
     a = Asm()
     for name, fn, params in (
@@ -3114,6 +3129,8 @@ def injected(training=None):
             (MARK, fn_frame, ("ui", "w", "h"))):
         a.var("_global").push(name).function(params, fn()).op("setmember")
     wraps = (
+        (("core", "clans", "ClanInspector"), "kill", "rebornKill",
+         (), fn_clan_disconnect()),
         (("gpui", "UpgradeInterface"), "addDescription", "__upgradeDescriptionOrig",
          ("item",), fn_upgrade_description()),
         (("core", "quests", "QuestInspector"), "sendCall", "__questSendOrig",
@@ -3450,6 +3467,9 @@ def injected(training=None):
     for name, params, body in inventory_controls['globals']:
         a.var('_global').push(name).function(params, body).op('setmember')
     wraps += inventory_controls['wraps']
+
+    from inventory_layout_client import patches as inventory_layout_patches
+    wraps += inventory_layout_patches(Asm, UNDEF)['wraps']
     from quest_window_client import patches as quest_window_patches
     wraps += quest_window_patches(Asm, UNDEF)['wraps']
     from eden_inventory_client import patches as eden_inventory_patches
