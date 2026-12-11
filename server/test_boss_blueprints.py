@@ -7,7 +7,7 @@ import random
 import sys
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 # These suites run as separate scripts (TESTING.md). Cached database modules
 # may already hold a live connection; changing the environment cannot isolate it.
@@ -291,22 +291,26 @@ class BossBlueprints(unittest.TestCase):
         import combat
 
         async def exercise():
+            protection = Mock()
             killer = SimpleNamespace(is_player=True, level=4, eid=1, sess=SimpleNamespace(),
                                      count_kill=lambda t: None, release_stats=lambda: None)
             mob = SimpleNamespace(is_player=False, alive=True, eid=2, type_id=269,
                                   stats=SimpleNamespace(name='test', role='boss', level=1), aim=None, slot=None, xp_ledger={})
             rc = SimpleNamespace(room=SimpleNamespace(broadcast=lambda f: None,
                 npcs={2: mob}, players=[], loc=SimpleNamespace(id=82, title='test')),
+                store=SimpleNamespace(protect_event_rewards=protection),
                 quest_wants=lambda m, k: frozenset(),
                 settle_xp=lambda m: setattr(killer, 'level', 5),
                 corpse_gone=lambda *a: None, calm=lambda: None)
             with patch.object(combat.RoomCombat, 'materialize_loot'), \
                     patch.object(combat.production, 'mined_by'), \
-                    patch.object(combat.holdings, 'snapshot', return_value=None):
+                    patch.object(combat.holdings, 'snapshot', return_value=None), \
+                    self.assertNoLogs('lava', level='ERROR'):
                 mob.cell = 0
                 combat.RoomCombat.kill(rc, mob, killer)
             self.assertEqual(mob.blueprint_killer_level, 4)
             self.assertEqual(killer.level, 5)
+            protection.assert_called_once()
         asyncio.run(exercise())
 
     def test_actual_corpse_materializes_drop_in_memory(self):
