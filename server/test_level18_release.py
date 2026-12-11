@@ -91,8 +91,16 @@ for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
         self.assertEqual({s['variant'] for s in found}, {'A', 'P'})
         for s in found:
             self.assertEqual(s['level'], 18)
+            self.assertEqual(s['res'], 70)
             types = list(s['members'].values())
             self.assertEqual(len(types), 5)
+            self.assertEqual(sets.frame(sets.set_of(types[0]))['res'], 70)
+            self.assertEqual(sets.look(types), 70)
+            self.assertEqual(sets.look(types[:-1] + [None]), 0)
+            other = next(r for r in found if r['variant'] != s['variant'])
+            mixed = types[:]
+            mixed[0] = next(iter(other['members'].values()))
+            self.assertEqual(sets.look(mixed), 0)
             frames = [items.params_of(t) for t in types]
             bonus = sets.bonuses(types)
             total = [sum(p['armor_class'] for p in frames)]
