@@ -149,7 +149,7 @@ class ArmorLevelPenalty(unittest.TestCase):
         ch.bonus_skills[progression.SHOOTING] += 5
         ch.effects = effects.zero()
         ch.effects['skills'][progression.SHOOTING] = 5
-        actor = NS(character=lambda: ch, sess=NS(inv=NS(rows=lambda: rows), effects=NS(bonus={'armor': 37})))
+        actor = NS(character=lambda: ch, sess=NS(inv=NS(rows=lambda **kwargs: rows), effects=NS(bonus={'armor': 37})))
         before = ch.vitals(), ch.bonus_attribs[:], ch.bonus_cp, ch.bonus_ce
         expected = sum(armor_policy.effective(items.params_of(r['type_id']), 14)
                        for r in rows if r['slot'] in inventory.WEAR_SLOTS)

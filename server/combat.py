@@ -1204,7 +1204,8 @@ class Fighter:
         slots (CharInterface.showArmorLevel)."""
         import armor_policy
         worn = sum(armor_policy.effective(items.params_of(r["type_id"]) or {}, self.character().level)
-                   for r in self.sess.inv.rows() if r["slot"] in inventory.WEAR_SLOTS and r['brk'] > 0
+                   for r in self.sess.inv.rows(slots=inventory.WEAR_SLOTS)
+                   if r["slot"] in inventory.WEAR_SLOTS and r['brk'] > 0
                    and not items.residence_gear_use_error(r["type_id"], self.character()))
         active = getattr(self.sess, 'effects', None)
         return progression.armor_class(self.character(), worn, active.bonus['armor'] if active else 0)

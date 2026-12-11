@@ -20,9 +20,9 @@ def local_bot(owner, ally=False, index=0):
     return LocalOpponent(owner, ally, index)
 
 
-def local_skirmish(owner, pairs=5, minutes=10):
+def local_skirmish(owner, pairs=5, minutes=10, *, levels=None):
     from training.skirmish import Skirmish
-    return Skirmish(owner, pairs, minutes)
+    return Skirmish(owner, pairs, minutes, levels=levels)
 
 
 def local_equipment(viewer, actor, params):

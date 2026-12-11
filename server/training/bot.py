@@ -89,7 +89,11 @@ class LocalOpponent:
             enemy.char = copy.deepcopy(owner.character())
             enemy.char.char_id, enemy.char.name = cid, enemy.nick
             enemy.char.afro = enemy.char.gold = 0
-            for row in sorted(owner.inv.rows(), key=lambda r: (r['slot'] not in inventory.BODY_SLOTS,
+            level = controller.level(index) if controller is not None else None
+            if level is not None:
+                for skill in range(progression.SKILLS):
+                    enemy.char.set_skill(skill, level)
+            for row in sorted(owner.inv.rows(slots=inventory.BODY_SLOTS + (inventory.BAG,)), key=lambda r: (r['slot'] not in inventory.BODY_SLOTS,
                                                                r['slot'], r['type_id'], r['uniq'])):
                 if row['slot'] not in inventory.BODY_SLOTS and row['root'] != items.AMMO:
                     continue
@@ -104,7 +108,8 @@ class LocalOpponent:
             enemy.char.save(self.store)
             enemy.combat = LocalFighter(enemy)
             enemy.loc, enemy.room = owner.loc, self.room
-            enemy.pos = movement.get(self.room).free_cell(owner.live_cell())
+            origin = controller.spawn_cell(index) if controller is not None else owner.live_cell()
+            enemy.pos = movement.get(self.room).free_cell(origin)
             enemy.combat.ap = enemy.combat.amax_sent = enemy.char.ap_ceiling
             self.room.enter(enemy)
             # Cached Player entities do not reliably ask getInfo again after

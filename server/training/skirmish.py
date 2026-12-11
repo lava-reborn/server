@@ -12,8 +12,9 @@ from training.bot import LocalOpponent, turn
 
 
 class Skirmish:
-    def __init__(self, owner, pairs, minutes):
+    def __init__(self, owner, pairs, minutes, *, levels=None):
         self.owner, self.room = owner, owner.room
+        self.pairs, self.levels = pairs, levels
         self.deadline = combat.now() + minutes * 60
         self.closed, self.timer = False, None
         self.actors, self.pending = {}, {}
@@ -28,6 +29,17 @@ class Skirmish:
 
     def name(self, index):
         return 'Боец %s-%02d' % ('А' if index % 2 == 0 else 'Б', index // 2 + 1)
+
+    def level(self, index):
+        return self.levels[index // 2 % len(self.levels)] if self.levels else None
+
+    def spawn_cell(self, index):
+        if not self.levels:
+            return self.owner.live_cell()
+        loc = self.room.loc
+        x = min(2, loc.width - 1) if index % 2 == 0 else max(0, loc.width - 3)
+        y = (index // 2 + 1) * loc.height // (self.pairs + 1)
+        return y * loc.width + x
 
     def affiliation(self, index):
         team = index % 2

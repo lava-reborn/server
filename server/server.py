@@ -90,6 +90,7 @@ PORT = int(os.environ.get("LAVA_PORT", "9775"))
 # Only incoming commands are bounded. Bulk server snapshots and test/client
 # readers keep their existing limits and FIFO acknowledgement contracts.
 MAX_COMMAND_FRAME_BYTES = 256 * 1024
+COMMAND_TIME_SLICE = .01
 # Flash's own port for the socket policy. Configurable because a container
 # that drops NET_BIND_SERVICE cannot have it at all, and 0 turns the second
 # listener off outright: the policy is also answered inline on the game port.
@@ -1443,6 +1444,8 @@ class Session:
                         old.peer_ip = self.peer_ip
                         old.effective_ip = self.effective_ip
                         old.device_id = self.device_id
+                        old.inv.shown.clear()
+                        old.inv.acked.clear()
                         old.closed = False
                         # Reattach the absolute status deadline as well as the
                         # transport; a retained body never gains extra P time.
@@ -2225,9 +2228,11 @@ class Session:
             try:
                 if text.split()[0] in ('/test-skirmish', '/test-skirmish-stop'):
                     stop = text.split()[0] == '/test-skirmish-stop'
-                    out = ('Используйте /test-skirmish [пары 1–8] [минуты 1–30] или /test-skirmish-stop.'
-                           if len(args) > 2 or stop and args else self.admin_test_skirmish(
-                               int(args[0]) if args else 5, int(args[1]) if len(args) == 2 else 10, stop=stop))
+                    out = ('Используйте /test-skirmish [пары 1–8] [минуты 1–30] [мин. уровень] [макс. уровень] или /test-skirmish-stop.'
+                           if len(args) > 4 or stop and args else self.admin_test_skirmish(
+                               int(args[0]) if args else 5, int(args[1]) if len(args) >= 2 else 10, stop=stop,
+                               min_level=int(args[2]) if len(args) >= 3 else None,
+                               max_level=int(args[3]) if len(args) >= 4 else None))
                 elif text.split()[0] in ('/test-allies', '/test-allies-stop'):
                     count = int(args[0]) if len(args) == 1 else 4
                     out = ('Используйте /test-allies [1–9] или /test-allies-stop.' if len(args) > 1
@@ -2680,7 +2685,7 @@ class Session:
         return ('Босс появился рядом со штатной охраной этой локации. '
                 'Часы тестового сервера переведены к его окну появления.')
 
-    def admin_test_skirmish(self, pairs=5, minutes=10, stop=False):
+    def admin_test_skirmish(self, pairs=5, minutes=10, stop=False, *, min_level=None, max_level=None):
         if not CHEATS:
             return 'Команда доступна только в локальном тестовом комплекте.'
         previous = getattr(self, 'local_test_skirmish', None)
@@ -2690,11 +2695,17 @@ class Session:
             return 'Тестовый бой остановлен.'
         if not 1 <= pairs <= 8 or not 1 <= minutes <= 30:
             return 'Допустимы 1–8 пар и 1–30 минут.'
+        levels = None
+        if min_level is not None or max_level is not None:
+            max_level = min_level if max_level is None else max_level
+            if min_level is None or not 1 <= min_level <= max_level <= progression.SKILL_XP_CAP:
+                return 'Уровни ботов: от 1 до %d; минимальный не выше максимального.' % progression.SKILL_XP_CAP
+            levels = tuple(range(min_level, max_level + 1))
         if self.on_map or self.room is None or self.combat.dead or not self.combat.pvp_allowed():
             return 'Войдите живым персонажем на локацию с разрешённым PvP.'
         import event_access
-        if event_access.configured(self.loc.id) is not None:
-            return 'Для проверки выберите локацию без захватов и лагерных событий.'
+        if event_access.active(self.inv.store, self.loc.id, room=self.room) is not None:
+            return 'Дождитесь завершения захвата или выберите локацию без активного события.'
         # Reserve respawn slots too: a dead actor may already have left the
         # room while its match is still active and about to recreate it.
         matches = {id(match): match for actor in self.room.players
@@ -2708,7 +2719,7 @@ class Session:
             return 'На локации допускается не больше 16 тестовых ботов.'
         if previous is not None:
             previous.exit()
-        training_ground.local_skirmish(self, pairs, minutes)
+        training_ground.local_skirmish(self, pairs, minutes, levels=levels)
         return ('Начат тестовый бой: %d против %d на %d минут. Боты копируют ваше снаряжение, '
                 'сражаются между собой и возвращаются через 5 секунд после смерти. '
                 'Для остановки: /test-skirmish-stop.') % (pairs, pairs, minutes)
@@ -5864,6 +5875,8 @@ class Session:
 
 
 async def handle_client(reader, writer):
+    loop = asyncio.get_running_loop()
+    yield_at = loop.time() + COMMAND_TIME_SLICE
     peer = writer.get_extra_info("peername")
     log.info("connect %s", peer)
     sess = Session(writer, peer)
@@ -5875,6 +5888,12 @@ async def handle_client(reader, writer):
             if not data:
                 break
             for raw in fr.feed(data):
+                # drain/read may both complete immediately while a socket has
+                # buffered traffic. Yield between complete commands so one
+                # connection cannot starve combat timers and other players.
+                if loop.time() >= yield_at:
+                    await asyncio.sleep(0)
+                    yield_at = loop.time() + COMMAND_TIME_SLICE
                 # Closed under our feet (a relogin elsewhere, a kick): the
                 # rest of what this socket sent is not read at all, see
                 # Session.handle.
