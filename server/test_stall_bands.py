@@ -96,6 +96,9 @@ BY_NAME = {n: t for t, (_r, n) in cat.items()}
 SLOTS = ("helm", "shirt", "armor", "pants", "boots")
 with open(os.path.join(ROOT, "data", "sets.json"), encoding="utf-8") as _fh:
     SETS_DOC = json.load(_fh)["sets"]
+# New ordinary set has no G counterpart; keep its expected membership explicit.
+SETS_DOC["11264"] = dict(variant="A", level=18, members={
+    slot: {"type": t} for slot, t in zip(SLOTS, range(11409, 11414))})
 with open(os.path.join(ROOT, "data", "shop_bands.json"), encoding="utf-8") as _fh:
     BANDS_DOC = json.load(_fh)
 # What the owner took out of the game by name (data/retired.json items: Steyr TMP and
@@ -248,10 +251,11 @@ def expect(kind, lo, hi):
     out = set()
     if kind in shop_bands.MED_KINDS:
         return out
-    hi = min(hi, 17)  # temporary owner release ceiling, not a city-band change
+    hi = min(hi, 18)  # temporary owner release ceiling, not a city-band change
     if kind == "sets":
         for s in SETS_DOC.values():
-            if s["variant"] in ("A", "G") and lo <= s["level"] <= hi:
+            if s["variant"] in ("A", "G") and lo <= s["level"] <= hi \
+                    and (s["level"] != 18 or s is SETS_DOC["11264"]):
                 out |= {s["members"][slot]["type"] for slot in SLOTS}
         return out
     for t, (root, name) in cat.items():
@@ -295,7 +299,10 @@ for t, places in sorted(WHERE.items()):
         check('P stock is paired with this seller\'s G model: %s/%s' % (p, t),
               [x for x in stall if x in residence_gear.COUNTERPARTS
                and residence_gear.counterpart(x) not in stall], [])
-        stall = [x for x in stall if x not in residence_gear.COUNTERPARTS]
+        check('Rubezh P stock is paired with its A model: %s/%s' % (p, t),
+              [x for x in stall if x in range(11419, 11424) and x - 10 not in stall], [])
+        stall = [x for x in stall if x not in residence_gear.COUNTERPARTS
+                 and x not in range(11419, 11424)]
         stalls[(p, t)] = stall
         band_part = [x for x in stall if weapon_or_piece(x)]
         rest = [x for x in stall if not weapon_or_piece(x) and not med_line(x)
@@ -373,8 +380,8 @@ COUNTS = {
     # Абу-Хамед restoration: the 17th rung's quest set sold as Чёрный Ловелас);
     # the oasis's «Торговец патронами» (1232) his rounds alone, a seller of no
     # kinds, as Донгола's 1230 (server/test_abuhamed_trade.py).
-    "Абу-Хамед": {1216: (3, 3), 1217: (3, 3), 1218: (1, 1), 2274: (1, 1), 1221: (0, 0),
-                  1223: (10, 10), 1219: (0, 0), 5161: (10, 10), 2391: (0, 3), 207: (0, 0),
+    "Абу-Хамед": {1216: (5, 5), 1217: (3, 3), 1218: (2, 2), 2274: (2, 2), 1221: (0, 0),
+                  1223: (15, 10), 1219: (0, 0), 5161: (15, 10), 2391: (0, 4), 207: (0, 0),
                   1222: (0, 0), 880: (0, 0), 1232: (0, 0), 714: (0, 0),
                   1013: (0, 0), 1196: (0, 0), 2018: (0, 0)},
 }
@@ -461,6 +468,10 @@ for (p, t), s in stalls.items():
         # The live stall groups each slot A/P/G. This audit's frozen
         # reference omits P, leaving alternating A/G pairs per slot.
         group = pieces[i:i + 10]
+        if group[0] == 11409:  # Rubezh deliberately has A/P, with P audited above.
+            if group != list(range(11409, 11414)):
+                order.append((p, t, 'Rubezh A slots', group))
+            continue
         five = group[::2]
         s5 = PIECES[five[0]]
         if [PIECES[y] is s5 for y in five] != [True] * 5 or \
@@ -519,7 +530,7 @@ check("the place decides: 5161 sells Абри's 8-12, Донгола's 12-16 and
       " a purchase index taken at another place would buy another thing",
       (sorted({level_of(x) for x in stalls[(378, 5161)]}), sorted({level_of(x) for x in stalls[(469, 5161)]}),
        sorted({level_of(x) for x in stalls[(467, 5161)]}), stalls[(469, 5161)][0] != stalls[(467, 5161)][0]),
-      ([], [12, 13, 14, 16], [16, 17], True))
+      ([], [12, 13, 14, 16], [16, 17, 18], True))
 check("  ..outside the cities' places, and with no place at all, a stall is its own list",
       (items.stock_for(2391, 287) == items.stock_for(2391), items.stock_for(5161, None),
        items.stock_for(1201)[:2]), (True, [], [25938, 25951]))

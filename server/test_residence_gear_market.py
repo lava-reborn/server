@@ -349,7 +349,7 @@ class PWeaponCraft(unittest.TestCase):
 
     def test_p_recipes_use_afro_pairs_and_keep_single_blueprints_without_new_drop_slots(self):
         import craft, quests
-        self.assertEqual(len(self.recipes()), 360)
+        self.assertEqual(len(self.recipes()), 383)
         afro = gear.market_afro_counterparts()
         all_rows = craft.rows()
         by_key = {r['craft']['key']: r for r in quests.table_rows()
@@ -573,7 +573,7 @@ class PWeaponCraft(unittest.TestCase):
     def test_p_wears_and_loses_repair_ceiling_like_other_equipment(self):
         import craft
         self.s.inv.trade = inventory.TradeSession(1, 1200)
-        for t in (25673, 25676, 10069, 60055, 60058):
+        for t in (25673, 25676, 10069, 60055, 60058, *range(11419, 11424)):
             self.clear()
             self.s.char.afro, self.s.char.gold = 10**12, 10**9
             self.s.char.save(self.store)
@@ -586,6 +586,68 @@ class PWeaponCraft(unittest.TestCase):
             self.assertEqual((repaired['brk'], repaired['max_break_cur']),
                              (int(factory*.9), int(factory*.9)))
             self.assertFalse(combat.drops_on_death(t))
+
+    def test_rubezh_services_charge_once_and_restoration_does_not_fill_damage(self):
+        self.s.inv.trade = inventory.TradeSession(1, 1200)
+        for t in sorted(gear.STANDALONE_TYPES):
+            with self.subTest(type_id=t):
+                self.clear()
+                self.s.char.afro, self.s.char.gold = 10**8, 10**7
+                self.s.char.save(self.store)
+                params = items.params_of(t)
+                top = params['max_break_abs']
+                row = self.f.give(t, brk=top//2, max_break_cur=top)
+                rate = self.s.inv.current_trade_rates()['rmod']
+                price = inventory.repair_prices(params, row['brk'], top, rate)[0]
+                self.s.inv.repair(dict(obj=inventory.oid_of(row)), inventory.UPD_REPAIR)
+                self.assertEqual(self.f.acks(), [0])
+                self.assertEqual(self.store.money(self.f.cid), (10**8-price, 10**7))
+                repaired = self.store.item(row['uniq'])
+                self.assertEqual((repaired['brk'], repaired['max_break_cur']), (int(top*.9),)*2)
+                self.store.update_item(row['uniq'], brk=0)
+                currency, restore = restore_policy.quote(t, params, repaired['max_break_cur'])
+                self.assertEqual(currency, 'afro')
+                self.f.frames.clear()
+                self.s.inv.repair(dict(obj=inventory.oid_of(row)), inventory.UPD_RESTORE)
+                self.assertEqual(self.f.acks(), [0])
+                restored = self.store.item(row['uniq'])
+                self.assertEqual((restored['brk'], restored['max_break_cur']), (0, top))
+                self.assertEqual(self.store.money(self.f.cid), (10**8-price-restore, 10**7))
+                self.f.frames.clear()
+                self.s.inv.repair(dict(obj=inventory.oid_of(row)), inventory.UPD_RESTORE)
+                self.assertNotEqual(self.f.acks(), [0])
+                self.assertEqual(self.store.money(self.f.cid), (10**8-price-restore, 10**7))
+
+    def test_level18_gold_weapons_repair_charge_exact_tariff_and_keep_ammunition(self):
+        import craft
+        self.s.inv.trade = inventory.TradeSession(1, 1200)
+        variants = {25040, 25056, 25820, 7071} | {
+            t for t in items.catalogue() if (craft.mod_of(t) or (None,))[0] in (25040, 25056, 25820)
+            and not items.acquisition_blocked(t)}
+        self.assertEqual(len(variants), 16)
+        for t in sorted(variants):
+            for cash, success in ((27479, False), (27480, True)):
+                with self.subTest(type_id=t, cash=cash):
+                    self.clear()
+                    self.s.char.afro, self.s.char.gold = cash, 0
+                    self.s.char.save(self.store)
+                    params = items.params_of(t)
+                    top = params['max_break_abs']
+                    ammo = params['comp_array'][0]
+                    row = self.f.give(t, brk=top//2, max_break_cur=top,
+                                      ammo_type=ammo, ammo_count=7)
+                    self.s.inv.repair(dict(obj=inventory.oid_of(row)), inventory.UPD_REPAIR)
+                    if success:
+                        self.assertEqual(self.f.acks(), [0])
+                        repaired = self.store.item(row['uniq'])
+                        self.assertEqual((repaired['brk'], repaired['max_break_cur']),
+                                         (int(top*.9),)*2)
+                        self.assertEqual((repaired['ammo_type'], repaired['ammo_count']), (ammo, 7))
+                        self.assertEqual(self.store.money(self.f.cid), (0, 0))
+                    else:
+                        self.assertNotEqual(self.f.acks(), [0])
+                        self.assertEqual(self.store.item(row['uniq']), row)
+                        self.assertEqual(self.store.money(self.f.cid), (cash, 0))
 
 
 if __name__ == '__main__':

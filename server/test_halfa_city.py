@@ -415,9 +415,9 @@ try:
           " the miners of the mine's tiers) -- for the quest that wants it (quests.quest_drops)",
           {t: v for t, v in carried.items() if v}, {})
     check("  ..each thing to bring either drops so, or is paid by the row before, or is found"
-          " as loot (the rope, 6942)",
+          " as ordinary loot",
           sorted((t, o) for t, slots in drops.items() for o, _n, _ms, c in slots if not c),
-          [(182, 5382), (219, 6942)] + [(t,286) for t in range(224,230)]
+          [(182, 5382)] + [(t,286) for t in range(224,230)]
           + [(232, 416), (232, 417), (232, 418), (232, 419)])
     check("  ..Умар's parcel is Бари's courier's pay, the parts the pages' quests' pay",
           (rows[181].rew_obj, [rows[t].rew_obj for t in sorted(PARTS)]),

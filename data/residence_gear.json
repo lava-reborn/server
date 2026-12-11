@@ -1,6 +1,43 @@
 {
   "_meta": {
-    "policy": "Approved 2026-12-07: NPC P equipment through level 17, priced at its G counterpart times the shared Afro/G rate. Set protection and bonuses are the integer midpoint of current A/G. Owner 2026-12-08: six battle medicines and matching A/G-blueprint upgrades restored; no P pouches or new random loot."
+    "policy": "Approved 2026-12-07: NPC P equipment through level 18, priced at its G counterpart times the shared Afro/G rate; the standalone Rubezh set has explicitly approved prices. Set protection and bonuses are the integer midpoint of current A/G. Owner 2026-12-08: six battle medicines and compatible blueprint upgrades restored; paired A/G weapon recipes use A for P. no P pouches or new random loot."
+  },
+  "midpoint_weapons": [25041, 25057, 25821],
+  "standalone_sets": {
+    "11264": {
+      "name": "Рубеж[18][A]", "source": 11002, "level": 18,
+      "variant": "A", "family": "Bs_M", "res": 0,
+      "desc": "Добротное снаряжение для тех, кто привык держаться на переднем крае. Сталь и плотная ткань — ничего лишнего.",
+      "names": ["Титановый бронешлем", "Всесезонная куртка", "Бронежилет «Мини»", "Старые брюки сапёра", "Берцы с шипами"],
+      "types": [11409, 11410, 11411, 11412, 11413],
+      "armor": [43, 48, 484, 47, 23],
+      "costs": [225000, 135000, 270000, 180000, 90000],
+      "hp": [29, 29, 29, 29, 29], "st": [81, 138, 86, 132, 46],
+      "od": [9, 9, 9, 9, 9], "cp": [4, 3, 4, 3, 3], "ce": [3, 3, 4, 4, 3],
+      "bonus": {
+        "2": {"hp": 50, "st": 22},
+        "3": {"st": 60, "od": 21, "Ловкость": 1},
+        "4": {"hp": 60, "st": 110, "ce": 17, "Интеллект": 1},
+        "5": {"st": 205, "cp": 17, "Сила": 2, "Телосложение": 3, "Восприятие": 2}
+      }
+    },
+    "11265": {
+      "name": "Рубеж[18][P]", "source": 11004, "level": 18,
+      "variant": "P", "family": "Bs_M", "res": 0, "afro": 11264,
+      "desc": "Добротное снаряжение для тех, кто привык держаться на переднем крае. Сталь и плотная ткань — ничего лишнего.",
+      "names": ["Титановый бронешлем", "Всесезонная куртка", "Бронежилет «Мини»", "Старые брюки сапёра", "Берцы с шипами"],
+      "types": [11419, 11420, 11421, 11422, 11423],
+      "armor": [49, 57, 557, 56, 26],
+      "costs": [3000000, 1800000, 3600000, 2400000, 1200000],
+      "hp": [31, 31, 31, 31, 31], "st": [87, 151, 93, 142, 50],
+      "od": [10, 10, 10, 10, 10], "cp": [4, 4, 5, 4, 3], "ce": [4, 4, 5, 4, 3],
+      "bonus": {
+        "2": {"hp": 57, "st": 30},
+        "3": {"st": 80, "od": 28, "Ловкость": 2},
+        "4": {"hp": 68, "st": 155, "ce": 20, "Интеллект": 2},
+        "5": {"st": 212, "cp": 20, "Сила": 3, "Телосложение": 4, "Восприятие": 3}
+      }
+    }
   },
   "personal_rewards": {
     "60055": 25423,
@@ -13,6 +50,9 @@
     "24991": 24990,
     "25008": 25007,
     "25024": 25023,
+    "25041": 25040,
+    "25057": 25056,
+    "25821": 25820,
     "25152": 25151,
     "25168": 25167,
     "25187": 25186,
@@ -177,6 +217,18 @@
     }
   },
   "modifications": {
+    "25044": {"base": 25041, "effect": "precision", "gold": 25043},
+    "25050": {"base": 25041, "effect": "attrition_x2", "gold": 25049},
+    "25053": {"base": 25041, "effect": "precision_shotrange", "gold": 25052},
+    "26151": {"base": 25041, "effect": "clipsize", "gold": 26150},
+    "25060": {"base": 25057, "effect": "shotrange", "gold": 25059},
+    "25066": {"base": 25057, "effect": "attrition_x2", "gold": 25065},
+    "25069": {"base": 25057, "effect": "weight", "gold": 25068},
+    "25072": {"base": 25057, "effect": "precision_shotrange", "gold": 25071},
+    "25824": {"base": 25821, "effect": "damage", "gold": 25823},
+    "25827": {"base": 25821, "effect": "perception", "gold": 25826},
+    "25830": {"base": 25821, "effect": "attrition_x2", "gold": 25829},
+    "25833": {"base": 25821, "effect": "damage_clipsize", "gold": 25832},
     "24994": {
       "base": 24991,
       "effect": "damage",

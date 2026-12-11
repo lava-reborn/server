@@ -1,6 +1,7 @@
 {
  "_": "Клетки, проверенные игрой или собственными файлами клиента. Накладываются поверх выведенных data/place_settlements.py и пересчётом не затираются. Значение null убирает выведенную привязку: клетка становится пустошью. Формат: \"x,y\": id локации; почему клетка стоит здесь -- в \"why\".",
  "cells": {
+  "6140,1869": 63,
   "5970,1730": 102,
   "5879,2012": 103,
   "5967,1728": 104,
@@ -190,6 +191,7 @@
   "6184,1976": 1447
  },
  "why": {
+  "6140,1869": "RECOVERED 2026-12-11: archived Insar and Sleeping bag quest place him at 6140,1869. Original scene 63 S_IV_Manwithrat is the unique native spawn of Insar type 86 (orig_npcs: name 62772). Preserve its original layout and exits.",
   "6268,1818": "RECOVERED. The map's own tooltip on this cell is «Поля и Пастбища» (res/database/locations.xml), and 182 «Предгорья» (NoobZone_Cow, library Noob_Zone_Nord like the Нубийское поселение 181 on 6268,1819 below it) is the file with the cows: Корова 5195 three times and the grazing cows 115/116/120. Its one exit is south (outzones side 4 only), which from here is 181; and Зула's quest in 181 sends the player to the cows «в соседней локации, наверху» (texts.xml 59789). The placer had put 182 on 5833,1607 by its title, the tooltip «западные предгорья» of the north-west corner's second drawing of the valley.",
   "5833,1607": "182 is no longer here (see 6268,1818): the tooltip «западные предгорья» of the map's north-west corner matched its title, not its place. Without this the placer hands the cell to 322 and moves 322 and 323 off their own cells. Now the rim's rock stands on it (data/build_borders.py).",
   "6272,1833": "RECOVERED. The map's own tooltip on this cell is «Гонец<br>Место встречи с Курьером», and 28 «Гонец» (Q_IV_test_gonec, one of the valley's quest places Q_IV_*) holds the courier m05_BanditCourier_lvl2 (17) Сейфул's «Пути информации» sends the player to intercept (texts.xml 59859). The placer leaves the file out for the word test in its name.",

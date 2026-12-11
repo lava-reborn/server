@@ -31,6 +31,14 @@ DAMAGE_FIELDS = ('h_damage_min', 'h_damage_max', 'st_damage_min', 'st_damage_max
 M24_DAMAGE = dict(h_damage_min=[95, 0, 102], h_damage_max=[255, 0, 348])
 # Owner-approved PKM17 midpoint between M249(G) and its damage blueprint.
 PKM17_DAMAGE = dict(h_damage_min=[28, 31, 36], h_damage_max=[78, 81, 99])
+# Existing release-table corrections predate opening level 18. Literal fixtures
+# keep those reviewed values when the retail catalogue starts exposing them.
+LEVEL18_DAMAGE = {
+    25055: dict(h_damage_min=[27, 22, 22], h_damage_max=[99, 94, 104]),
+    25056: dict(h_damage_min=[32, 27, 27], h_damage_max=[119, 113, 124]),
+    25819: dict(h_damage_min=[71, 0, 96], h_damage_max=[303, 0, 336]),
+    25820: dict(h_damage_min=[85, 0, 115], h_damage_max=[363, 0, 404]),
+}
 SMUGGLED_RIFLE_REFERENCES = {7065: 25756, 7066: 25785, 7067: 25804}
 
 
@@ -128,6 +136,8 @@ class OriginalWeaponBalance(unittest.TestCase):
                 expected = M24_DAMAGE.get(field) if source == 25803 else None
                 if source == 7052:
                     expected = PKM17_DAMAGE.get(field)
+                if source in LEVEL18_DAMAGE:
+                    expected = LEVEL18_DAMAGE[source].get(field)
                 if expected is None:
                     expected = archived[field]
                 if source in SMUGGLED_RIFLE_REFERENCES:
@@ -387,7 +397,8 @@ class OriginalWeaponBalance(unittest.TestCase):
         self.assertGreater(checked, 100)
 
     def test_specialisation_and_precision_reduce_scatter_without_hidden_damage_scaling(self):
-        for source in (25656, 25938, 25201, 25784, 24989, 25421, 25803, 25815, 25816):
+        for source in (25656, 25938, 25201, 25784, 24989, 25421, 25803, 25815, 25816,
+                       7071, 25040, 25056, 25820):
             params = items.params_of(source)
             for mode, count in enumerate(params['fire_mods']):
                 if not count:

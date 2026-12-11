@@ -51,7 +51,7 @@ class CaravanExperience(unittest.TestCase):
                         expected = 3 * p.combat_mob_xp(target.level, level, share)
                         self.assertAlmostEqual(f.xp_reward(p.SHOOTING, share, target), expected)
 
-    def test_guards_other_animals_and_ordinary_boss_caps_are_unchanged(self):
+    def test_guards_animals_and_bosses_keep_native_multipliers_at_the_cap(self):
         guards = {t for _c, group, _b in caravans.KINDS.values() for t in group}
         animal = next(int(t) for t, info in mobs.TYPES.items()
                       if info.get('role') == 'animal' and int(t) not in caravan_cargo.BONUS_XP_TYPES)
@@ -61,9 +61,10 @@ class CaravanExperience(unittest.TestCase):
             f, _ch, _spec = self.fighter(target.level)
             self.assertAlmostEqual(f.xp_reward(p.SHOOTING, 1, target),
                 p.combat_mob_xp(target.level, target.level, xp_mult=target.stats.xp_mult))
-        f, _ch, _spec = self.fighter(17)
         ordinary_boss = NS(level=20, stats=NS(role='boss', xp_mult=3))
-        self.assertAlmostEqual(f.xp_reward(p.SHOOTING, 1, ordinary_boss), 1589 * 1.2)
+        for level in (17, 18):
+            f, _ch, _spec = self.fighter(level)
+            self.assertAlmostEqual(f.xp_reward(p.SHOOTING, 1, ordinary_boss), 2524 * 3)
 
     def test_two_players_share_one_reward_and_second_settlement_cannot_repeat_it(self):
         for type_id in (1949, 1944):

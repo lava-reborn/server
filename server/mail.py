@@ -625,7 +625,7 @@ class Mail:
                     return
                 if any(items.acquisition_blocked(s["type_id"]) for s in snaps):
                     self.ack(RES_REFUSED)
-                    self.sess.answer("Получение оружия и брони выше 17 уровня временно недоступно. Вложения сохранены.")
+                    self.sess.answer("Получение этого предмета пока недоступно. Вложения сохранены.")
                     return
                 if row['from_char'] != SYSTEM_SENDER and any(
                         s['type_id'] in items.TRANSMUTATION_FIGURES

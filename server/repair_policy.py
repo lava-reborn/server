@@ -87,6 +87,7 @@ def ordinary_multiplier(type_id, params):
     # Personal rewards retain the same repair tariff as their G reference.
     import residence_gear
     if (type_id in REWARD_GOLD_REFERENCES or residence_gear.counterpart(type_id) is not None
+            or type_id in residence_gear.STANDALONE_AFRO
             or items.gold_item_fields(type_id, params)):
         return GOLD_REPAIR_MULTIPLIER
     return 1
@@ -152,6 +153,9 @@ def valuation(type_id, params):
     import items
     import residence_gear
 
+    if type_id in residence_gear.STANDALONE_AFRO and params.get('max_break_abs'):
+        return (afro_cost(residence_gear.STANDALONE_AFRO[type_id])
+                * multiplier(max(params.get('need_skills') or [0])) * RESIDENCE_REPAIR_MULTIPLIER)
     gold = residence_gear.counterpart(type_id)
     if gold is not None and params.get('max_break_abs'):
         return residence_valuation(gold)

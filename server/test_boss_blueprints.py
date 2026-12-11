@@ -120,8 +120,8 @@ class BossBlueprints(unittest.TestCase):
                     (86, 300, 5), (84, 299, 6), (87, 314, 7), (85, 313, 8),
                     (89, 328, 9), (88, 327, 10), (90, 361, 11), (92, 360, 12),
                     (91, 375, 13), (93, 374, 14), (99, 408, 15), (98, 407, 16),
-                    (133, 778, 17)]
-        self.assertEqual(len(bosses.BLUEPRINTS), 17)
+                    (133, 778, 17), (132, 777, 18)]
+        self.assertEqual(len(bosses.BLUEPRINTS), 18)
         for loc, mob, level in expected:
             item = bosses.BLUEPRINTS[(loc, mob)]
             self.assertEqual(items.catalogue()[item][1], 'codified_bp_%d' % level)
@@ -171,15 +171,14 @@ class BossBlueprints(unittest.TestCase):
         self.assertEqual(rebuilt, [{k: v for k, v in row.items() if k != 'type'}
                                    for row in rows])
         self.assertEqual({r['craft']['level'] for r in rebuilt}, {17, 18, 19, 20})
-        # Only the three explicitly disabled drops keep a service without a source.
+        # Only the two explicitly disabled drops keep a service without a source.
         with patch.object(bosses, 'BLUEPRINTS', {}):
             self.assertEqual({r['craft']['level'] for r in
-                              builder.decode_rows(city, texts, upgrades)}, {18, 19, 20})
-        self.assertEqual(bosses.DISABLED_BLUEPRINT_DROPS, {1270, 2417, 2418})
+                              builder.decode_rows(city, texts, upgrades)}, {19, 20})
+        self.assertEqual(bosses.DISABLED_BLUEPRINT_DROPS, {2417, 2418})
 
     def test_high_level_bosses_cannot_drop_blueprints_from_any_source(self):
-        for loc, mob, blueprint in ((132, 777, 1270), (274, 1038, 2417),
-                                    (263, 1037, 2418)):
+        for loc, mob, blueprint in ((274, 1038, 2417), (263, 1037, 2418)):
             self.assertIsNone(bosses.blueprint_for(loc, mob))
             self.assertTrue(bosses.is_camp_boss(loc, mob))
             st = mobs.stats(mob)

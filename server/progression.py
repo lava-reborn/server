@@ -76,7 +76,7 @@ SPEC_TITLES = ("Рукопашный бой", "Режущее оружие", "П
 LEARNABLE = frozenset(range(12))
 
 SKILL_MAX = 20                 # Stored/admin range; never lower legacy levels.
-SKILL_XP_CAP = 17              # New natural skill XP stops here.
+SKILL_XP_CAP = 18              # New natural skill XP stops here.
 SPEC_MAX = 5
 ATTRIB_MAX = 20                 # wiki: an attribute without gear stays <= 20
 START_ATTRIB = 5
@@ -966,7 +966,7 @@ COMBAT_LOW_GAP_REWARD = (890 / 1100, .70, .30, .15)
 # Full ordinary +2 kill, indexed by the base skill (never gear/effects).
 # Owner anchors, 2026-11-26: skill 15 pays 890/980/1100 for +0/+1/+2.
 # Base relief enters in thirds at 11/12/13; levels 0..10 keep their base.
-# Skill 16 pays 1589 for +2; capped skills keep that base for specialisations.
+# Skill 16 pays 1589 for +2; skill 17 has its own approved gap rewards.
 # Preserve the calculated fractions:
 # rounding XP here changes the agreed number of kills near level boundaries.
 COMBAT_XP_BASE = (
@@ -974,8 +974,12 @@ COMBAT_XP_BASE = (
     50.1567, 66.1157, 86.8385, 115.2115,
     153.11, 203.2552, 252.58061816, 363.0088964189,
     512.1589986209, 712.3213673975, 885.1855761029, 1100.0,
-    1589.0, 1589.0,
+    1589.0, 2291.0, 2291.0,
 )
+# Full ordinary kills at equal/+1/+2/+3 for skill 17, owner-approved.
+# Other gaps keep the existing percentages of the level's +2 base.
+COMBAT_XP_ANCHORS = {17: (1740.0, 2011.0, 2291.0, 2524.0)}
+COMBAT_XP_REFERENCE_MAX = 17    # At cap 18 the same mob pays its level-17 price.
 COMBAT_XP_ZONE = timezone(timedelta(hours=3), "MSK")
 
 
@@ -1025,18 +1029,19 @@ def combat_mob_xp(mob_level, skill_level, share=1.0, xp_mult=1):
 
     Equal/+1 follow the 890/980-to-1100 anchors; -1/-2/-3 pay
     70/30/15% of base, and +3/+4 retain 110/120%.
-    Skill 17 trains only specialisations, using the level-16 base and a
-    normal +4 ceiling even for bosses. Mining keeps the legacy mob_xp.
+    Skill 17 uses its approved equal/+1/+2/+3 anchors, retaining the normal
+    +4 ceiling even for bosses. Mining keeps the legacy mob_xp.
     """
-    reference_level = max(0, min(skill_level, COMBAT_SKILL_CAP))
+    reference_level = max(0, min(skill_level, COMBAT_XP_REFERENCE_MAX))
     gap = mob_level - reference_level
     if gap > 0:
         factor = COMBAT_GAP_REWARD[min(gap, 4) - 1]
     else:
         factor = COMBAT_LOW_GAP_REWARD[-gap] if -gap < len(COMBAT_LOW_GAP_REWARD) else 0
-    whole = COMBAT_XP_BASE[reference_level] * factor * xp_mult
-    if skill_level >= COMBAT_SKILL_CAP:
-        whole = min(COMBAT_XP_BASE[-1] * COMBAT_GAP_REWARD[-1], whole)
+    anchors = COMBAT_XP_ANCHORS.get(reference_level, ())
+    reward = (anchors[gap] if 0 <= gap < len(anchors)
+              else COMBAT_XP_BASE[reference_level] * factor)
+    whole = reward * xp_mult
     return whole * share
 
 

@@ -24,7 +24,7 @@ class CombatXpCap(unittest.TestCase):
         calendar.start()
         self.addCleanup(calendar.stop)
 
-    def fighter(self, level=17, premium=0, skill=p.SHOOTING, carry=0):
+    def fighter(self, level=18, premium=0, skill=p.SHOOTING, carry=0):
         ch = p.Character()
         ch.set_skill(skill, level)
         ch.premium = premium
@@ -56,26 +56,38 @@ class CombatXpCap(unittest.TestCase):
                         expected = p.COMBAT_XP_BASE[level] * ratio * mult * share
                         self.assertAlmostEqual(p.combat_mob_xp(mob, level, share, mult), expected)
 
-    def test_spec_reward_rises_to_level_16_maximum_at_gap_four(self):
-        ceiling = 1589.0 * 1.2
-        expected = [1589.0 * ratio for ratio in (890/1100, 980/1100, 1, 1.1, 1.2)]
+    def test_level_17_approved_rewards_and_gap_four_ceiling(self):
+        ceiling = 2291.0 * 1.2
+        expected = [1740.0, 2011.0, 2291.0, 2524.0, ceiling]
         for level in (17, 18, 19, 20):
-            self.assertEqual([p.combat_mob_xp(17 + gap, level) for gap in range(5)], expected)
-            for mob in (17, 18, 21, 30):
+            reference = 17
+            self.assertEqual([p.combat_mob_xp(reference + gap, level) for gap in range(5)], expected)
+            for mob in (reference, reference + 1, reference + 4, reference + 12):
                 for mult in (.7, 1, 3, 10):
-                    full = min(ceiling, expected[min(mob - 17, 4)] * mult)
+                    full = expected[min(mob - reference, 4)] * mult
                     self.assertAlmostEqual(p.combat_mob_xp(mob, level, 1, mult), full)
                     self.assertAlmostEqual(p.combat_mob_xp(mob, level, .25, mult), full / 4)
-            self.assertEqual(p.combat_mob_xp(13, level), 0)
-            self.assertEqual(p.combat_mob_xp(15, level), 1589.0 * .30)
-        self.assertEqual(p.combat_mob_xp(16, 17), 1589.0 * .70)
-        for gap in range(-3, 9):
-            self.assertEqual(p.combat_mob_xp(17 + gap, 17),
-                             p.combat_mob_xp(16 + gap, 16))
+            self.assertEqual(p.combat_mob_xp(reference - 4, level), 0)
+            self.assertEqual(p.combat_mob_xp(reference - 2, level), 2291.0 * .30)
+        self.assertEqual(p.combat_mob_xp(16, 17), 2291.0 * .70)
+
+    def test_level_17_exact_rewards_reach_settlement_for_both_combat_skills(self):
+        for skill in (p.SHOOTING, p.MELEE):
+            for gap, reward in enumerate((1740, 2011, 2291, 2524)):
+                with self.subTest(skill=skill, gap=gap):
+                    fighter, character, spec = self.fighter(17, skill=skill)
+                    before = character.skill[skill][:]
+                    target = self.mob(17 + gap)
+                    for _ in range(100):
+                        fighter.award_xp(skill, spec, 1, target)
+                    self.settle(target, fighter)
+                    self.settle(target, fighter)
+                    self.assertEqual(character.skill[skill], [17, before[1] + reward, before[2]])
+                    self.assertEqual(self.spec_total(character, spec), reward)
 
     def test_many_hits_settlement_only_train_spec_and_pay_once(self):
         for skill in (p.SHOOTING, p.MELEE):
-            for level in (17, 18, 19, 20):
+            for level in (18, 19, 20):
                 for premium in (0, 1, 2):
                     f, ch, spec = self.fighter(level, premium, skill)
                     before = ch.skill[skill][:]
@@ -86,10 +98,10 @@ class CombatXpCap(unittest.TestCase):
                     self.settle(mob, f)
                     self.assertEqual(ch.skill[skill], before)
                     self.assertEqual(self.spec_total(ch, spec),
-                                     int(1589.0 * 1.2 * (1 + p.PREMIUM_XP_BONUS[premium]) + 1e-9))
+                                     int(2291.0 * 1.2 * 3 * (1 + p.PREMIUM_XP_BONUS[premium]) + 1e-9))
 
     def test_premium_is_applied_once_before_fractional_combat_carry(self):
-        for level in (12, 17):
+        for level in (12, 18):
             for premium in (0, 1, 2):
                 with self.subTest(level=level, premium=premium):
                     split, ch, spec = self.fighter(level, premium)
@@ -102,7 +114,7 @@ class CombatXpCap(unittest.TestCase):
                     self.assertEqual(ch.skill, reference.skill)
                     self.assertEqual(ch.spec, reference.spec)
                     self.assertEqual(self.spec_total(ch, spec), int(reward + 1e-9))
-                    carry = ('spec', spec) if level == 17 else p.SHOOTING
+                    carry = ('spec', spec) if level == 18 else p.SHOOTING
                     self.assertAlmostEqual(ch.xp_carry[carry], reward % 1)
 
     def test_intux_residence_percentages_add_before_experience_reduction(self):
@@ -123,7 +135,7 @@ class CombatXpCap(unittest.TestCase):
                             mob = self.mob(level + 1)
                             f.credit_xp(p.SHOOTING, spec, 1, mob)
                             reward = p.combat_mob_xp(level + 1, level) * expected_multiplier
-                            carry = ('spec', spec) if level == 17 else p.SHOOTING
+                            carry = ('spec', spec) if level == p.COMBAT_SKILL_CAP else p.SHOOTING
                             self.assertEqual(self.spec_total(ch, spec), int(reward + 1e-9))
                             self.assertAlmostEqual(ch.xp_carry[carry], reward % 1)
 
@@ -236,7 +248,7 @@ class CombatXpCap(unittest.TestCase):
                         reference.award_xp(skill, expected_spec, 100, reference_mob)
                         self.settle(reference_mob, reference)
                         self.assertEqual(ch.rows(), expected.rows())
-                        self.assertEqual(ch.level, 17)
+                        self.assertEqual(ch.level, min(level + 1, p.COMBAT_SKILL_CAP))
                         self.assertEqual(ch.xp_carry.keys(), expected.xp_carry.keys())
                         for key, value in expected.xp_carry.items():
                             self.assertAlmostEqual(ch.xp_carry[key], value)
@@ -260,10 +272,10 @@ class CombatXpCap(unittest.TestCase):
             self.assertAlmostEqual(ch.xp_carry['spec', spec], reward - int(reward))
         f, ch, spec = self.fighter()
         for _ in range(3):
-            mob = self.mob(17)
+            mob = self.mob(18)
             f.award_xp(p.SHOOTING, spec, 1, mob)
             self.settle(mob, f)
-        total = 3 * 1589.0 * (890/1100)
+        total = 3 * 2011.0
         self.assertEqual(self.spec_total(ch, spec), int(total))
         self.assertAlmostEqual(ch.xp_carry['spec', spec], total % 1)
 
@@ -281,7 +293,7 @@ class CombatXpCap(unittest.TestCase):
         f, ch, first = self.fighter()
         second = first + 1
         ch.spec[second] = [0, 0, p.spec_xp_max(0)]
-        share = .5 / p.combat_mob_xp(18, 17)
+        share = .5 / p.combat_mob_xp(18, p.COMBAT_SKILL_CAP)
         for spec in (first, second):
             f.credit_xp(p.SHOOTING, spec, share, self.mob())
             self.assertEqual(self.spec_total(ch, spec), 0)
@@ -289,19 +301,42 @@ class CombatXpCap(unittest.TestCase):
             f.credit_xp(p.SHOOTING, spec, share, self.mob())
             self.assertEqual(self.spec_total(ch, spec), 1)
 
-    def test_level_16_to_17_discards_skill_overflow_but_keeps_spec_reward(self):
+    def test_level_17_to_18_discards_skill_overflow_but_keeps_spec_reward(self):
         for skill in (p.SHOOTING, p.MELEE):
-            f, ch, spec = self.fighter(16, skill=skill)
+            f, ch, spec = self.fighter(17, skill=skill)
             ch.skill[skill][1] = ch.skill[skill][2] - 1
-            first_reward = p.combat_mob_xp(17, 16)
-            f.credit_xp(skill, spec, 1, self.mob(17))
-            self.assertEqual(ch.skill[skill], [17, 0, p.skill_xp_max(17)])
-            self.assertEqual(self.spec_total(ch, spec), int(first_reward))
+            first_reward = p.combat_mob_xp(18, 17)
             f.credit_xp(skill, spec, 1, self.mob(18))
-            self.assertEqual(ch.skill[skill], [17, 0, p.skill_xp_max(17)])
-            second_reward = p.combat_mob_xp(18, 17)
+            self.assertEqual(ch.skill[skill], [18, 0, p.skill_xp_max(18)])
+            self.assertEqual(self.spec_total(ch, spec), int(first_reward))
+            f.credit_xp(skill, spec, 1, self.mob(19))
+            self.assertEqual(ch.skill[skill], [18, 0, p.skill_xp_max(18)])
+            second_reward = p.combat_mob_xp(19, 18)
             self.assertEqual(self.spec_total(ch, spec), int(first_reward + second_reward))
             self.assertAlmostEqual(ch.xp_carry['spec', spec], (first_reward + second_reward) % 1)
+
+    def test_cap_18_pays_the_same_mob_price_as_17_only_to_specialisations(self):
+        for skill in (p.SHOOTING, p.MELEE):
+            for mob_level, base in ((17, 1740), (18, 2011), (19, 2291),
+                                     (20, 2524), (21, 2749.2), (30, 2749.2)):
+                for role in (.7, 1, 3):
+                    for premium in (0, 1, 2):
+                        totals = []
+                        for level in (17, 18):
+                            fighter, character, spec = self.fighter(level, premium, skill)
+                            before = character.skill[skill][:]
+                            target = self.mob(mob_level, mult=role)
+                            for _ in range(100):
+                                fighter.award_xp(skill, spec, 1, target)
+                            self.settle(target, fighter)
+                            self.settle(target, fighter)
+                            expected = base * role * (1 + p.PREMIUM_XP_BONUS[premium])
+                            total = self.spec_total(character, spec)
+                            self.assertEqual(total, int(expected + 1e-9))
+                            self.assertEqual(character.skill[skill], before if level == 18
+                                             else [17, int(expected + 1e-9), before[2]])
+                            totals.append(total)
+                        self.assertEqual(totals[0], totals[1])
 
     def test_existing_skill_progress_is_not_erased(self):
         f, ch, spec = self.fighter()
@@ -319,16 +354,16 @@ class CombatXpCap(unittest.TestCase):
         self.assertEqual(ch.attrib[attribute], before + 1)
         self.assertEqual(ch.skill[p.SHOOTING][1], 0)
 
-    def test_natural_sources_share_17_cap_but_administrative_override_remains(self):
+    def test_natural_sources_share_18_cap_but_administrative_override_remains(self):
         self.assertEqual(p.mob_xp(18, 17), p.mob_price(18))
         for skill in (p.MEDICINE, p.INDUSTRY, p.SHOOTING):
             ch = p.Character()
-            ch.set_skill(skill, 17)
+            ch.set_skill(skill, 18)
             ch.gain_xp(skill, 100)
             self.assertEqual(ch.skill[skill][1], 0)
             ch.add_skill_xp(skill, 100)
             ch.gain_xp(skill, 100)
-            self.assertEqual(ch.skill[skill][0], 17)
+            self.assertEqual(ch.skill[skill][0], 18)
             self.assertEqual(ch.skill[skill][1], 100)
 
 

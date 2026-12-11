@@ -1202,7 +1202,8 @@ class Fighter:
     def armor(self):
         """The card's armour: base plus armor_class over the six clothing
         slots (CharInterface.showArmorLevel)."""
-        worn = sum((items.params_of(r["type_id"]) or {}).get("armor_class", 0)
+        import armor_policy
+        worn = sum(armor_policy.effective(items.params_of(r["type_id"]) or {}, self.character().level)
                    for r in self.sess.inv.rows() if r["slot"] in inventory.WEAR_SLOTS and r['brk'] > 0
                    and not items.residence_gear_use_error(r["type_id"], self.character()))
         active = getattr(self.sess, 'effects', None)
@@ -2654,7 +2655,7 @@ class Fighter:
 
         Skill and spec keep separate fractions so switching weapons cannot
         move the first weapon's residue into the next. Combat skill stops at
-        17; the learned specialisation continues on its existing capped curve.
+        18; the learned specialisation continues on its existing capped curve.
         """
         if share <= 0:
             return
@@ -3865,7 +3866,7 @@ class RoomCombat:
         pairs.sort(key=lambda pair: any(f[0] is shown for f in pair[1]))
         for pair_index, (end, fates) in enumerate(pairs):
             start = dict(id=shooter.eid, status=1)
-            if recovery_ms and pair_index == 0:
+            if pair_index == 0:
                 # Arm the input guard before native faShot releases its ack latch.
                 start['recovery_ms'] = recovery_ms
             self.room.broadcast(("faShot", start))
@@ -3879,7 +3880,7 @@ class RoomCombat:
                     fields['no_war'] = 1
                 self.room.broadcast(("faHit", fields))
             fields = dict(id=shooter.eid, status=0)
-            if recovery_ms and pair_index == len(pairs) - 1:
+            if pair_index == len(pairs) - 1:
                 fields['recovery_ms'] = recovery_ms
             self.room.broadcast(("faShot", fields))
         # The pairs are out. What follows is the server's own account, and
@@ -4836,6 +4837,10 @@ class RoomCombat:
         due_slots = self.boss_slots(now)
         for mob in self.bosses:
             due = due_slots[mob.eid]
+            try:
+                holdings.recover_pending_warehouse_death(self, mob, now)
+            except Exception:
+                log.exception('Pending warehouse death recovery failed for mob %s', mob.eid)
             base = holdings.base_for(self.room.loc.id, mob.type_id)
             if mob.away and not mob.alive and due is not None and due == mob.slot:
                 try:

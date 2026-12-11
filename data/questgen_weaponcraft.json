@@ -48702,6 +48702,1041 @@
    ],
    "type": 19279,
    "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1277,
+    "effect": "precision",
+    "family": "upgrade",
+    "gun": 25041,
+    "key": "upgrade:abu_hamed:50999:residence-25041",
+    "level": 18,
+    "line": "P",
+    "mod": 25044
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    758
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "Bren L4 (P): Точность (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25041
+    },
+    {
+     "num": 1,
+     "obj": 1277
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25044
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Bren L4 (P) и чертёж «Точность (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    758
+   ],
+   "type": 19280,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1272,
+    "effect": "clipsize",
+    "family": "upgrade",
+    "gun": 25041,
+    "key": "upgrade:abu_hamed:51001:residence-25041",
+    "level": 18,
+    "line": "P",
+    "mod": 26151
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    758
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "Bren L4 (P): Размер обоймы (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25041
+    },
+    {
+     "num": 1,
+     "obj": 1272
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    26151
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Bren L4 (P) и чертёж «Размер обоймы (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    758
+   ],
+   "type": 19281,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1284,
+    "effect": "precision_shotrange",
+    "family": "upgrade",
+    "gun": 25041,
+    "key": "upgrade:abu_hamed:51003:residence-25041",
+    "level": 18,
+    "line": "P",
+    "mod": 25053
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    758
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "Bren L4 (P): Точность и дистанция стрельбы (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25041
+    },
+    {
+     "num": 1,
+     "obj": 1284
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25053
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Bren L4 (P) и чертёж «Точность и дистанция стрельбы (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    758
+   ],
+   "type": 19282,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1281,
+    "effect": "attrition_x2",
+    "family": "upgrade",
+    "gun": 25041,
+    "key": "upgrade:abu_hamed:51005:residence-25041",
+    "level": 18,
+    "line": "P",
+    "mod": 25050
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    758
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "Bren L4 (P): Прочность (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25041
+    },
+    {
+     "num": 1,
+     "obj": 1281
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25050
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Bren L4 (P) и чертёж «Прочность (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    758
+   ],
+   "type": 19283,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1276,
+    "effect": "shotrange",
+    "family": "upgrade",
+    "gun": 25057,
+    "key": "upgrade:abu_hamed:51007:residence-25057",
+    "level": 18,
+    "line": "P",
+    "mod": 25060
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    758
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "M60 (P): Дистанция стрельбы (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25057
+    },
+    {
+     "num": 1,
+     "obj": 1276
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25060
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести M60 (P) и чертёж «Дистанция стрельбы (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    758
+   ],
+   "type": 19284,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1282,
+    "effect": "weight",
+    "family": "upgrade",
+    "gun": 25057,
+    "key": "upgrade:abu_hamed:51009:residence-25057",
+    "level": 18,
+    "line": "P",
+    "mod": 25069
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    758
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "M60 (P): Вес (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25057
+    },
+    {
+     "num": 1,
+     "obj": 1282
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25069
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести M60 (P) и чертёж «Вес (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    758
+   ],
+   "type": 19285,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1284,
+    "effect": "precision_shotrange",
+    "family": "upgrade",
+    "gun": 25057,
+    "key": "upgrade:abu_hamed:51011:residence-25057",
+    "level": 18,
+    "line": "P",
+    "mod": 25072
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    758
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "M60 (P): Точность и дистанция стрельбы (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25057
+    },
+    {
+     "num": 1,
+     "obj": 1284
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25072
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести M60 (P) и чертёж «Точность и дистанция стрельбы (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    758
+   ],
+   "type": 19286,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1281,
+    "effect": "attrition_x2",
+    "family": "upgrade",
+    "gun": 25057,
+    "key": "upgrade:abu_hamed:51013:residence-25057",
+    "level": 18,
+    "line": "P",
+    "mod": 25066
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    758
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "M60 (P): Прочность (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25057
+    },
+    {
+     "num": 1,
+     "obj": 1281
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25066
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести M60 (P) и чертёж «Прочность (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    758
+   ],
+   "type": 19287,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1277,
+    "effect": "precision",
+    "family": "upgrade",
+    "gun": 25041,
+    "key": "upgrade:abu_hamed:51079:residence-25041",
+    "level": 18,
+    "line": "P",
+    "mod": 25044
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    751
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "Bren L4 (P): Точность (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25041
+    },
+    {
+     "num": 1,
+     "obj": 1277
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25044
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Bren L4 (P) и чертёж «Точность (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    751
+   ],
+   "type": 19288,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1272,
+    "effect": "clipsize",
+    "family": "upgrade",
+    "gun": 25041,
+    "key": "upgrade:abu_hamed:51081:residence-25041",
+    "level": 18,
+    "line": "P",
+    "mod": 26151
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    751
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "Bren L4 (P): Размер обоймы (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25041
+    },
+    {
+     "num": 1,
+     "obj": 1272
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    26151
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Bren L4 (P) и чертёж «Размер обоймы (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    751
+   ],
+   "type": 19289,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1284,
+    "effect": "precision_shotrange",
+    "family": "upgrade",
+    "gun": 25041,
+    "key": "upgrade:abu_hamed:51083:residence-25041",
+    "level": 18,
+    "line": "P",
+    "mod": 25053
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    751
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "Bren L4 (P): Точность и дистанция стрельбы (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25041
+    },
+    {
+     "num": 1,
+     "obj": 1284
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25053
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Bren L4 (P) и чертёж «Точность и дистанция стрельбы (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    751
+   ],
+   "type": 19290,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1284,
+    "effect": "precision_shotrange",
+    "family": "upgrade",
+    "gun": 25057,
+    "key": "upgrade:abu_hamed:51085:residence-25057",
+    "level": 18,
+    "line": "P",
+    "mod": 25072
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    751
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "M60 (P): Точность и дистанция стрельбы (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25057
+    },
+    {
+     "num": 1,
+     "obj": 1284
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25072
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести M60 (P) и чертёж «Точность и дистанция стрельбы (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    751
+   ],
+   "type": 19291,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1281,
+    "effect": "attrition_x2",
+    "family": "upgrade",
+    "gun": 25041,
+    "key": "upgrade:abu_hamed:51087:residence-25041",
+    "level": 18,
+    "line": "P",
+    "mod": 25050
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    751
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "Bren L4 (P): Прочность (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25041
+    },
+    {
+     "num": 1,
+     "obj": 1281
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25050
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Bren L4 (P) и чертёж «Прочность (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    751
+   ],
+   "type": 19292,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1276,
+    "effect": "shotrange",
+    "family": "upgrade",
+    "gun": 25057,
+    "key": "upgrade:abu_hamed:51089:residence-25057",
+    "level": 18,
+    "line": "P",
+    "mod": 25060
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    751
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "M60 (P): Дистанция стрельбы (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25057
+    },
+    {
+     "num": 1,
+     "obj": 1276
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25060
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести M60 (P) и чертёж «Дистанция стрельбы (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    751
+   ],
+   "type": 19293,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1282,
+    "effect": "weight",
+    "family": "upgrade",
+    "gun": 25057,
+    "key": "upgrade:abu_hamed:51091:residence-25057",
+    "level": 18,
+    "line": "P",
+    "mod": 25069
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    751
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "M60 (P): Вес (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25057
+    },
+    {
+     "num": 1,
+     "obj": 1282
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25069
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести M60 (P) и чертёж «Вес (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    751
+   ],
+   "type": 19294,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1281,
+    "effect": "attrition_x2",
+    "family": "upgrade",
+    "gun": 25057,
+    "key": "upgrade:abu_hamed:51093:residence-25057",
+    "level": 18,
+    "line": "P",
+    "mod": 25066
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    751
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "M60 (P): Прочность (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25057
+    },
+    {
+     "num": 1,
+     "obj": 1281
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25066
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести M60 (P) и чертёж «Прочность (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    751
+   ],
+   "type": 19295,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1271,
+    "effect": "damage",
+    "family": "upgrade",
+    "gun": 25821,
+    "key": "upgrade:abu_hamed:51897:residence-25821",
+    "level": 18,
+    "line": "P",
+    "mod": 25824
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    759
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "HK PSG-1 (P): Урон (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25821
+    },
+    {
+     "num": 1,
+     "obj": 1271
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25824
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести HK PSG-1 (P) и чертёж «Урон (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    759
+   ],
+   "type": 19296,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1280,
+    "effect": "perception",
+    "family": "upgrade",
+    "gun": 25821,
+    "key": "upgrade:abu_hamed:51899:residence-25821",
+    "level": 18,
+    "line": "P",
+    "mod": 25827
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    759
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "HK PSG-1 (P): Восприятие (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25821
+    },
+    {
+     "num": 1,
+     "obj": 1280
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25827
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести HK PSG-1 (P) и чертёж «Восприятие (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    759
+   ],
+   "type": 19297,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 37644,
+    "effect": "damage_clipsize",
+    "family": "upgrade",
+    "gun": 25821,
+    "key": "upgrade:abu_hamed:51901:residence-25821",
+    "level": 18,
+    "line": "P",
+    "mod": 25833
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    759
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "HK PSG-1 (P): Урон и размер обоймы (18у) (A)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25821
+    },
+    {
+     "num": 1,
+     "obj": 37644
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25833
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести HK PSG-1 (P) и чертёж «Урон и размер обоймы (18у) (A)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    759
+   ],
+   "type": 19298,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1281,
+    "effect": "attrition_x2",
+    "family": "upgrade",
+    "gun": 25821,
+    "key": "upgrade:abu_hamed:51903:residence-25821",
+    "level": 18,
+    "line": "P",
+    "mod": 25830
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    759
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "HK PSG-1 (P): Прочность (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25821
+    },
+    {
+     "num": 1,
+     "obj": 1281
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25830
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести HK PSG-1 (P) и чертёж «Прочность (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    759
+   ],
+   "type": 19299,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1271,
+    "effect": "damage",
+    "family": "upgrade",
+    "gun": 25821,
+    "key": "upgrade:abu_hamed:51985:residence-25821",
+    "level": 18,
+    "line": "P",
+    "mod": 25824
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    752
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "HK PSG-1 (P): Урон (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25821
+    },
+    {
+     "num": 1,
+     "obj": 1271
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25824
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести HK PSG-1 (P) и чертёж «Урон (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    752
+   ],
+   "type": 19300,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1280,
+    "effect": "perception",
+    "family": "upgrade",
+    "gun": 25821,
+    "key": "upgrade:abu_hamed:51987:residence-25821",
+    "level": 18,
+    "line": "P",
+    "mod": 25827
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    752
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "HK PSG-1 (P): Восприятие (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25821
+    },
+    {
+     "num": 1,
+     "obj": 1280
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25827
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести HK PSG-1 (P) и чертёж «Восприятие (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    752
+   ],
+   "type": 19301,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1281,
+    "effect": "attrition_x2",
+    "family": "upgrade",
+    "gun": 25821,
+    "key": "upgrade:abu_hamed:51991:residence-25821",
+    "level": 18,
+    "line": "P",
+    "mod": 25830
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    752
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "HK PSG-1 (P): Прочность (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25821
+    },
+    {
+     "num": 1,
+     "obj": 1281
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25830
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести HK PSG-1 (P) и чертёж «Прочность (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    752
+   ],
+   "type": 19302,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
   }
  ],
  "stock": {
@@ -48913,13 +49948,21 @@
   "upgrade:abu_hamed:50997": 10333,
   "upgrade:abu_hamed:50997:residence-25024": 19201,
   "upgrade:abu_hamed:50999": 10334,
+  "upgrade:abu_hamed:50999:residence-25041": 19280,
   "upgrade:abu_hamed:51001": 10335,
+  "upgrade:abu_hamed:51001:residence-25041": 19281,
   "upgrade:abu_hamed:51003": 10336,
+  "upgrade:abu_hamed:51003:residence-25041": 19282,
   "upgrade:abu_hamed:51005": 10337,
+  "upgrade:abu_hamed:51005:residence-25041": 19283,
   "upgrade:abu_hamed:51007": 10338,
+  "upgrade:abu_hamed:51007:residence-25057": 19284,
   "upgrade:abu_hamed:51009": 10339,
+  "upgrade:abu_hamed:51009:residence-25057": 19285,
   "upgrade:abu_hamed:51011": 10340,
+  "upgrade:abu_hamed:51011:residence-25057": 19286,
   "upgrade:abu_hamed:51013": 10341,
+  "upgrade:abu_hamed:51013:residence-25057": 19287,
   "upgrade:abu_hamed:51023": 10342,
   "upgrade:abu_hamed:51025": 10343,
   "upgrade:abu_hamed:51027": 10344,
@@ -48945,13 +49988,21 @@
   "upgrade:abu_hamed:51077": 10361,
   "upgrade:abu_hamed:51077:residence-25024": 19205,
   "upgrade:abu_hamed:51079": 10362,
+  "upgrade:abu_hamed:51079:residence-25041": 19288,
   "upgrade:abu_hamed:51081": 10363,
+  "upgrade:abu_hamed:51081:residence-25041": 19289,
   "upgrade:abu_hamed:51083": 10364,
+  "upgrade:abu_hamed:51083:residence-25041": 19290,
   "upgrade:abu_hamed:51085": 10365,
+  "upgrade:abu_hamed:51085:residence-25057": 19291,
   "upgrade:abu_hamed:51087": 10366,
+  "upgrade:abu_hamed:51087:residence-25041": 19292,
   "upgrade:abu_hamed:51089": 10367,
+  "upgrade:abu_hamed:51089:residence-25057": 19293,
   "upgrade:abu_hamed:51091": 10368,
+  "upgrade:abu_hamed:51091:residence-25057": 19294,
   "upgrade:abu_hamed:51093": 10369,
+  "upgrade:abu_hamed:51093:residence-25057": 19295,
   "upgrade:abu_hamed:51095": 10370,
   "upgrade:abu_hamed:51097": 10371,
   "upgrade:abu_hamed:51099": 10372,
@@ -48969,9 +50020,13 @@
   "upgrade:abu_hamed:51123": 10384,
   "upgrade:abu_hamed:51125": 10385,
   "upgrade:abu_hamed:51897": 10386,
+  "upgrade:abu_hamed:51897:residence-25821": 19296,
   "upgrade:abu_hamed:51899": 10387,
+  "upgrade:abu_hamed:51899:residence-25821": 19297,
   "upgrade:abu_hamed:51901": 10388,
+  "upgrade:abu_hamed:51901:residence-25821": 19298,
   "upgrade:abu_hamed:51903": 10389,
+  "upgrade:abu_hamed:51903:residence-25821": 19299,
   "upgrade:abu_hamed:51905": 10390,
   "upgrade:abu_hamed:51907": 10391,
   "upgrade:abu_hamed:51909": 10392,
@@ -48981,9 +50036,12 @@
   "upgrade:abu_hamed:51917": 10396,
   "upgrade:abu_hamed:51919": 10397,
   "upgrade:abu_hamed:51985": 10398,
+  "upgrade:abu_hamed:51985:residence-25821": 19300,
   "upgrade:abu_hamed:51987": 10399,
+  "upgrade:abu_hamed:51987:residence-25821": 19301,
   "upgrade:abu_hamed:51989": 10800,
   "upgrade:abu_hamed:51991": 10801,
+  "upgrade:abu_hamed:51991:residence-25821": 19302,
   "upgrade:abu_hamed:51993": 10802,
   "upgrade:abu_hamed:51995": 10803,
   "upgrade:abu_hamed:51997": 10804,

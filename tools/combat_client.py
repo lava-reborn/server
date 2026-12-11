@@ -8,6 +8,7 @@ def __bfLevelNeeds(obj):
     this.equip_level = obj.equip_level
     this.equip_allowance = obj.equip_allowance
     this.buff_level = obj.buff_level
+    this.armor_underlevel = obj.armor_underlevel
     return this.__bfLevelNeedsOrig(obj)
 
 def __bfLevelRead(arr, titleArr):
@@ -271,7 +272,8 @@ def __bfArmorCard():
     this.__bfArmorCardOrig()
     if _global.__tgActive and _global.__tgCombatStats:
         return
-    equipment = lol.core.Master.getInstance().gamer.equipment
+    gamer = lol.core.Master.getInstance().gamer
+    equipment = gamer.equipment
     slots = [equipment.head, equipment.armor, equipment.camouflage, equipment.belt, equipment.legs, equipment.boots]
     correction = 0
     i = 0
@@ -281,6 +283,12 @@ def __bfArmorCard():
             remaining = item.getProp("__break")
             if remaining != None and remaining <= 0:
                 correction = correction + item.getProp("armor_class")
+            elif item.getProp("armor_underlevel"):
+                gap = item.getProp("equip_level") - gamer.attributes.getLevel()
+                if gap > 0:
+                    if gap > 3:
+                        gap = 3
+                    correction = correction + item.getProp("armor_class") - item.getProp("armor_underlevel")[gap - 1]
         i = i + 1
     if correction:
         this.ArmorClassValue.value.text = Number(this.ArmorClassValue.value.text) - correction

@@ -544,11 +544,11 @@ try:
                 [[spec_at, 0, 1] for _ in range(progression.SPECS)])
 
     check("  ..none past the top (until_max): a skill's lesson pays nothing once the skill is at"
-          " 17, a specialisation's once it is at 5, so neither is offered, taken nor handed in"
+          " 18, a specialisation's once it is at 5, so neither is offered, taken nor handed in"
           " (Quest.maxed; on the wire: server/test_abuhamed_open.py)",
           ({real[t].until_max for t in lessons},
-           [(real[t].maxed(*tables(16, 4)), real[t].maxed(*tables(17, 4)),
-             real[t].maxed(*tables(17, 5))) for t in (12070, 12000)],
+           [(real[t].maxed(*tables(16, 4)), real[t].maxed(*tables(18, 4)),
+             real[t].maxed(*tables(18, 5))) for t in (12070, 12000)],
            [t for t in quests.QUESTS if t not in lessons and quests.get(t).until_max]),
           ({True}, [(False, True, True), (False, False, True)],
            list(range(379, 401)) + [18420, 18421]))

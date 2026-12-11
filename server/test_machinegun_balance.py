@@ -123,20 +123,20 @@ class MachinegunBalance(unittest.TestCase):
                            damage / max(seconds + reload, si['fire_costs'][mode] / (p.AP_REGEN / .6))))
         return tuple(max(score[index] for score in scores) for index in (0, 1))
 
-    def test_reviewed_dps_ladder_uses_native_animation_recovery_and_reload(self):
-        # A quarter of native firing frames, selected mode and amortized reload.
+    def test_reviewed_dps_ladder_uses_native_aim_and_reload_without_extra_recovery(self):
+        # Native aim, selected mode and amortized reload; no cosmetic pause.
         # Each mode uses its optimal band; fixed distances are checked below.
         # These fixtures include the approved distance curve, not the older
         # cone-only hit probabilities. Ordering/role tests remain independent.
-        for variants, targets in (((25006, 24989, 25022), (260.3, 382.8, 521.0)),
+        for variants, targets in (((25006, 24989, 25022), (325.4, 453.1, 644.9)),
                                   ((25007, 24990, 7051, 25023, 7052),
-                                   (313.9, 459.9, 501.9, 629.0, 661.1))):
+                                   (392.3, 544.3, 603.5, 778.7, 818.4))):
             scores = [self.scores(type_id)[0] for type_id in variants]
             self.assertEqual(scores, sorted(scores))
             for type_id, score, target in zip(variants, scores, targets):
                 with self.subTest(type_id=type_id):
                     self.assertAlmostEqual(score, target, delta=.5)
-        self.assertAlmostEqual(self.scores(7052, distance=7)[0], 661.1, delta=.5)
+        self.assertAlmostEqual(self.scores(7052, distance=7)[0], 818.4, delta=.5)
 
     def test_bizon_comparison_preserves_distance_roles_instead_of_forcing_a_class_winner(self):
         for bizon, rpd, aug in ((25540, 24989, 25006), (26177, 24990, 25007)):
@@ -242,8 +242,8 @@ class MachinegunBalance(unittest.TestCase):
             self.assertAlmostEqual(self.scores(25026, 4)[0], empty)
         self.assertGreater(unopposed, defended)
         self.assertGreater(empty, unopposed)
-        self.assertAlmostEqual(self.scores(25026, 4, stamina=10000)[0], 397.5789, delta=.2)
-        self.assertAlmostEqual(self.scores(7052, 4, stamina=10000)[0], 383.3256, delta=.2)
+        self.assertAlmostEqual(self.scores(25026, 4, stamina=10000)[0], 492.1572, delta=.2)
+        self.assertAlmostEqual(self.scores(7052, 4, stamina=10000)[0], 474.5132, delta=.2)
 
     def test_accuracy_ceilings_cover_all_rpd_blueprints(self):
         expected = {type_id for type_id, (_root, name) in items.catalogue().items()

@@ -49,7 +49,9 @@ class MountainAssembly(unittest.TestCase):
             self.assertIsNone(q.max_level)
             self.assertTrue(q.service)
             self.assertFalse(q.account_equipment_rewards)
-        for t in (10636, 10646, 10647):
+        for t in (10636, 10646):  # Bren L4 and HK PSG-1 join the released level 18.
+            self.assertFalse(quests.acquisition_blocked(quests.get(t)))
+        for t in (10638, 10639, 10640, 10641, 10647):
             self.assertTrue(quests.acquisition_blocked(quests.get(t)))
 
     def test_each_new_assembly_uses_existing_class_parts_and_real_master(self):

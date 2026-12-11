@@ -1,6 +1,6 @@
 {
  "version": 1,
- "note": "Ordinary random equipment drops only. Explicit active city NPC retail witnesses, verified against main eccb2d1a9cd9b21b24d3c293aa72e8a56cd6a4ab. Not an ownership/use ban; personal quest, native G, collectible and event rewards keep their own rules.",
+ "note": "Ordinary random equipment drops only. Explicit active city NPC retail witnesses, verified against main eccb2d1a9cd9b21b24d3c293aa72e8a56cd6a4ab. Not an ownership/use ban; personal quest, native G, collectible and event rewards keep their own rules. Owner 2026-12-11: release clean A18 weapons only; source restrictions remain in mob_weapon_loot. Armour ceiling stays Red Echo (16).",
  "items": {
   "3577": {
    "name": "Подсумки автоматчика",
@@ -225,6 +225,15 @@
      1153,
      103
     ],
+    [
+     2274,
+     126
+    ]
+   ]
+  },
+  "6270": {
+   "name": "Кукри",
+   "sellers": [
     [
      2274,
      126
@@ -944,6 +953,24 @@
     ]
    ]
   },
+  "25039": {
+   "name": "Bren L4$Пулемет",
+   "sellers": [
+    [
+     1216,
+     126
+    ]
+   ]
+  },
+  "25055": {
+   "name": "M60$Пулемет",
+   "sellers": [
+    [
+     1216,
+     126
+    ]
+   ]
+  },
   "25150": {
    "name": "Самодельный автомат",
    "sellers": [
@@ -1605,6 +1632,15 @@
     [
      1229,
      195
+    ]
+   ]
+  },
+  "25819": {
+   "name": "HK PSG-1$Винтовка",
+   "sellers": [
+    [
+     1218,
+     126
     ]
    ]
   },

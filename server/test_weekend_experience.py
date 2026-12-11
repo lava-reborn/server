@@ -131,7 +131,7 @@ class WeekendExperience(unittest.TestCase):
     def test_all_combinations_credit_once_before_fractional_carry_and_keep_cap(self):
         fixture = CombatXpCap()
         for stamp, calendar in ((FRIDAY, 1), (SATURDAY, 1.5)):
-            for level in (1, 4, 5, 10, 11, 15, 17):
+            for level in (1, 4, 5, 10, 11, 15, 17, 18):
                 for premium, residence in ((0, 0), (1, .15), (2, .30)):
                     for source, boost in ((None, 1), (3112, 1.1), (3113, 1.3), (3114, 1.5), (3561, 1.7)):
                         f, ch, spec = fixture.fighter(level, premium)
@@ -143,7 +143,7 @@ class WeekendExperience(unittest.TestCase):
                         self.assertEqual(fixture.spec_total(ch, spec), int(reward + 1e-9))
                         self.assertAlmostEqual(ch.xp_carry['spec', spec],
                                                max(0, reward - int(reward + 1e-9)))
-                        self.assertEqual(ch.skill[p.SHOOTING][1], 0 if level == 17 else int(reward + 1e-9))
+                        self.assertEqual(ch.skill[p.SHOOTING][1], 0 if level == 18 else int(reward + 1e-9))
 
     def test_expired_intux_falls_back_to_calendar_and_reductions_still_apply(self):
         f, ch, spec = CombatXpCap().fighter(15, 2)

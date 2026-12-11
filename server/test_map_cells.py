@@ -166,10 +166,14 @@ try:
     check("bare text-only withdrawals include the fourteen preliminary coasts; "
           "no live quest location is withdrawn",
           (len(plan.bare), sorted(set(plan.bare) - hidden), sorted(set(plan.bare) & live)),
-          (50, [], []))
+          (49, [], []))
     check("the original Oasis quest cell keeps its caption and neighbouring artwork",
           ((5972,1738) in live, (5972,1738) in hidden,
            (5972,1738) in (set(plan.cells) | set(plan.bare) | set(plan.keep) | set(plan.paint))),
+          (True, False, False))
+    check("restored Insar campsite retains its original caption and is not withdrawn",
+          ((6140,1869) in live, (6140,1869) in hidden,
+           (6140,1869) in (set(plan.cells) | set(plan.bare) | set(plan.keep))),
           (True, False, False))
     eden_cells = EXPECTED_CELLS
     check("only Eden's town has the standard green marker; its sixty-one work cells are not painted",

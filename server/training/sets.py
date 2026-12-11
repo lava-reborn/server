@@ -11,12 +11,13 @@ SIMULATOR_OFFSET = config.SET_SIMULATOR_OFFSET
 @lru_cache(maxsize=1)
 def records():
     import items
+    import residence_gear
     import sets
     from training import balance as balance
     names = {name: type_id for type_id, (_root, name) in items.catalogue().items()}
     result = {}
     for original_id, base in sorted(sets.SETS.items()):
-        if base['variant'] != 'A':
+        if base['variant'] != 'A' or original_id in residence_gear.STANDALONE_SETS:
             continue
         for line in ('A', 'P', 'G'):
             # The range's frozen P membership/ids predate public P sets;
@@ -54,6 +55,19 @@ def records():
     for _original_id, base in sorted(sets.SETS.items()):
         if base['variant'] == 'Q':
             result[FIRST + len(result)] = copy.deepcopy(base)
+    # Released membership takes precedence over guessed archive counterparts.
+    # Reuse a matching private set id; append otherwise, without shifting ids
+    # or synthesizing a G model for a family that deliberately has none.
+    for original_id, spec in sorted(residence_gear.STANDALONE_SETS.items()):
+        record = copy.deepcopy(sets.SETS[original_id])
+        reference = sets.SETS[spec.get('afro', original_id)]
+        record['bonus'] = copy.deepcopy(reference['bonus'])
+        for bonus in record['bonus'].values():
+            for key, value in bonus.items():
+                bonus[key] = balance.scaled(value, balance.RATIOS[record['variant']])
+        key = next((key for key, old in result.items() if old['members'] == record['members']),
+                   FIRST + len(result))
+        result[key] = record
     # Separate ids prevent another participant/profile from changing a cached
     # set tooltip. P retains the sandbox model: the source has no usable P sets.
     from training import formulas as training_formulas

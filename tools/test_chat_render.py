@@ -79,12 +79,13 @@ class ChatRender(unittest.TestCase):
         parsed = StyledText()
         parsed.feed(output['htmlText'])
         self.assertEqual(parsed.stack, [])
-        self.assertIn(('secret', True, False), parsed.fragments)
+        self.assertTrue(any('secret' in text and not bold and not italic
+                            for text, bold, italic in parsed.fragments))
         plain = ''.join(text for text, bold, italic in parsed.fragments if not bold and not italic)
         self.assertIn('movement blocked', plain)
         self.assertIn('Персонаж находится в офлайне.', plain)
 
-    def test_only_private_bodies_are_bold_without_italic_timestamps_or_cross_row_styles(self):
+    def test_private_headers_do_not_style_bodies_timestamps_or_following_rows(self):
         rows = Arr([
             dict(mess=Message('incoming-body'), name='Other', fromID=1, group=-1, time='21:17'),
             dict(mess=Message('outgoing-body'), name='Me', fromID=2, group=-1, to_name='Other', time='21:18'),
@@ -107,8 +108,8 @@ class ChatRender(unittest.TestCase):
         plain = ''.join(text for text, bold, italic in parsed.fragments if not bold and not italic)
         body = ''.join(text for text, bold, italic in parsed.fragments if bold and not italic)
         for token in ('incoming-body', 'outgoing-body', 'last-body'):
-            self.assertIn(token, body)
-            self.assertNotIn(token, plain)
+            self.assertIn(token, plain)
+            self.assertNotIn(token, body)
         for token in ('public-body', 'addressed-body', 'clan-body', 'trade-body', 'help-body', 'world-body'):
             self.assertIn(token, plain)
             self.assertNotIn(token, body)

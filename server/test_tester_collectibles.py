@@ -22,14 +22,16 @@ class CollectibleSupplies(unittest.TestCase):
         expected = {1: (), 2: (7055,), 3: (), 4: (7056, 7072), 5: (7057, 7073),
                     6: (7074,), 7: (7075,), 8: (7076,), 9: (7077,), 10: (7078,),
                     11: (7079,), 12: (7059, 7080), 13: (7065,), 14: (7070,),
-                    15: (7066, 7081), 16: (7051, 7067), 17: (7052,)}
+                    15: (7066, 7081), 16: (7051, 7067), 17: (7052,), 18: (7071,)}
         for level, types in expected.items():
             self.assertEqual(supplies.collectible_arsenal(level), types)
             for type_id in types:
                 self.assertEqual(inventory.item_level(type_id), level)
                 self.assertFalse(items.acquisition_blocked(type_id))
         self.assertNotIn(7058, supplies.collectible_arsenal(2))  # nominal17/actual2 mismatch
-        self.assertEqual(supplies.collectible_arsenal(18), ())  # release cap
+        self.assertEqual(supplies.collectible_arsenal(19), ())  # release cap
+        self.assertNotIn(7068, supplies.collectible_arsenal(18))  # SVD stays deferred.
+        self.assertNotIn(7082, supplies.collectible_arsenal(18))  # PKM stays deferred.
 
     def profile(self, level):
         store = accounts.Store(':memory:')

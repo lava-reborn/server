@@ -26,6 +26,25 @@ def boss(rc, type_id):
 
 
 class BossLocalResistance(unittest.TestCase):
+    def test_abu_level_step_reduces_level16_damage_without_new_rules_for_17_or_18(self):
+        encounters = ((132, 777), (133, 778), (168, 8620), (263, 1037), (274, 1038))
+        overrides = {tid: row['level'] for tid, row in balance.boss_adjustments().items()
+                     if 'level' in row}
+        self.assertEqual(overrides, {tid: 20 for _loc, tid in encounters})
+        for location, type_id in encounters:
+            target = boss(context(location), type_id)
+            self.assertEqual(target.level, 20)
+            self.assertEqual(balance.boss_adjustments()[type_id]['hp_scale'], 1)
+            for melee, rifle in ((False, False), (True, False), (False, True)):
+                with self.subTest(location=location, melee=melee, rifle=rifle), \
+                        patch.object(target, 'armor', return_value=0):
+                    rewards = [balance.split(player(level), target, 10000, 1, False, 0,
+                                              melee=melee, rifle=rifle, ordinary=True)[0]
+                               for level in (16, 17, 18)]
+                    self.assertGreater(rewards[0], 0)
+                    self.assertLess(rewards[0], rewards[1] / 2)
+                    self.assertEqual(rewards[1:], [10000, 10000])
+
     def test_janjaweed_room_ceiling_does_not_mutate_stats_or_pools(self):
         for location, type_id, actual in ((84, 299, 9), (86, 300, 8)):
             before = deepcopy(vars(mobs.stats(type_id)))

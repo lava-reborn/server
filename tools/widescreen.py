@@ -3450,6 +3450,9 @@ def injected(training=None):
     for name, params, body in inventory_controls['globals']:
         a.var('_global').push(name).function(params, body).op('setmember')
     wraps += inventory_controls['wraps']
+
+    from inventory_layout_client import patches as inventory_layout_patches
+    wraps += inventory_layout_patches(Asm, UNDEF)['wraps']
     from quest_window_client import patches as quest_window_patches
     wraps += quest_window_patches(Asm, UNDEF)['wraps']
     from eden_inventory_client import patches as eden_inventory_patches

@@ -22,7 +22,8 @@ class GoldDeath(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.shop_gold = {t for t, (_, level, _, tier) in shop_bands.wares().items()
-                         if tier == 1 and level <= items.PLAYER_GEAR_MAX_LEVEL}
+                         if tier == 1 and level <= items.PLAYER_GEAR_MAX_LEVEL
+                         and not items.premium(t)}
         cls.weapons = set(cls.shop_gold)
         for row in craft.rows().values():
             if row.get('family') == 'upgrade' and row['gun'] in cls.shop_gold:

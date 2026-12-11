@@ -18,13 +18,13 @@ Passable: **229088 of 241703 cells, 94.78%**. The rectangle is 473 by 511 cells,
 
 ## The checks
 
-**Settlements.** 232 of the 233 cells of `data/settlements.json` are passable in this photographic layer. No-map tunnel geometry is validated separately by `tools/test_boundary_snapshot.py`. 18 cells are forced open by settlement evidence (an icon sits on the cell, or the place is built against a scarp).
+**Settlements.** 235 of the 236 cells of `data/settlements.json` are passable in this photographic layer. No-map tunnel geometry is validated separately by `tools/test_boundary_snapshot.py`. 17 cells are forced open by settlement evidence (an icon sits on the cell, or the place is built against a scarp).
 
 **Map tooltips.** All 414 cells of `res/database/locations.xml` are passable, 12 of them forced the same way. Blocked after forcing: 0.
 
 Of the 30 cells forced open, 24 read as rock and 6 as water. The wet ones are shore: 5863,1946, 5879,2011, 5970,1727, 6017,2086, 6032,1951, 6185,1977 -- a place standing on the bank of the lake covers a cell whose 8x8 block is mostly water.
 
-**Connectivity.** From the start cell 6268,1819 (the black market of Wadi Halfa) 228892 cells are reachable on foot, 99.9% of the passable ground, and 231 of the 235 settlements. The world falls into 43 separate pieces of walkable ground; the main one holds everything but the pockets listed here.
+**Connectivity.** From the start cell 6268,1819 (the black market of Wadi Halfa) 228892 cells are reachable on foot, 99.9% of the passable ground, and 232 of the 236 settlements. The world falls into 43 separate pieces of walkable ground; the main one holds everything but the pockets listed here.
 
 | settlement | cell | location | pocket |
 | --- | --- | ---: | ---: |

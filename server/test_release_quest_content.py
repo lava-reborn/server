@@ -418,6 +418,186 @@ class ReleaseQuests(unittest.TestCase):
         self.assertIsNotNone(self.store.quest(qid))
         self.assertEqual(self.moves, [])
 
+    def test_amazon_transport_then_active_kill_step_advances_and_rewards_once(self):
+        self.done(472)
+        self.at(187, 1174)
+        trip = self.take(473, 1174)
+        self.assertEqual(self.hand_in(trip), [0])
+        self.assertEqual(travel.quest_way(self.s.loc, 473)['target_loc_id'], 193)
+        self.at(193, 1178)
+        qid = self.take(475, 1178)
+        self.assertEqual(self.hand_in(qid), [server.RES_NOT_READY])
+        self.assertIn(1177, [t for _cell, t in world.location(192).spawns])
+        frames = quests.kill_progress(self.store, self.cid, 1177)
+        self.assertTrue(frames)
+        self.assertEqual(self.hand_in(qid), [0])
+        self.assertEqual(self.s.inv.bag_pieces().get(7102), 1)
+        self.assertEqual(self.hand_in(qid), [server.RES_NO_SUCH])
+
+    def test_insar_uses_native_scene_and_only_level18_can_exchange_twenty_bag_hides(self):
+        self.assertEqual(world.location_at(6140, 1869), 63)
+        self.assertEqual(world.location_at(6140.9, 1869.9), 63)
+        self.assertEqual(world.cell_of(63), (6140, 1869))
+        self.assertTrue(world.passable(6140.5, 1869.5))
+        self.assertIn(86, [t for _cell, t in world.location(63).spawns])
+        self.at(63, 86)
+        for skill in range(progression.SKILLS):
+            self.s.char.set_skill(skill, 17)
+        quest = quests.get(1044)
+        self.assertFalse(self.s.quest_available(quest))
+        self.frames.clear()
+        self.s.cmd_q_st(dict(mob=1, q_idx=quests.given_by(86).index(1044)))
+        self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'],
+                         [server.RES_NOT_AVAILABLE])
+        self.s.char.set_skill(progression.SHOOTING, 18)
+        qid = self.take(1044, 86)
+        self.give(4964, 19)
+        bank = self.give(4964, 1, slot=inventory.BANK)
+        self.assertEqual(self.hand_in(qid), [server.RES_NOT_READY])
+        self.give(4964)
+        money = self.store.money(self.cid)
+        self.assertEqual(self.hand_in(qid), [0])
+        self.assertNotIn(4964, self.s.inv.bag_pieces())
+        self.assertEqual(self.store.item(bank['uniq'])['count'], 1)
+        self.assertEqual(self.s.inv.bag_pieces().get(1289), 1)
+        reward = next(row for row in self.s.inv.rows() if row['type_id'] == 1289)
+        self.assertEqual(reward['use_count'], 10)
+        self.assertEqual(self.store.money(self.cid), money)
+        self.assertEqual(self.hand_in(qid), [server.RES_NO_SUCH])
+        self.give(4964, 20)
+        again = self.take(1044, 86)
+        self.assertEqual(self.hand_in(again), [0])
+        self.assertEqual(self.s.inv.bag_pieces().get(1289), 2)
+
+    def test_insar_reward_failure_rolls_back_hides_and_keeps_the_quest(self):
+        self.at(63, 86)
+        qid = self.take(1044, 86)
+        self.give(4964, 20)
+        before = self.s.inv.rows(), self.store.money(self.cid)
+        with patch.object(self.s.inv, 'give_pieces', side_effect=RuntimeError('reward unavailable')):
+            self.assertNotEqual(self.hand_in(qid), [0])
+        self.assertEqual((self.s.inv.rows(), self.store.money(self.cid)), before)
+        self.assertIsNotNone(self.store.quest(qid))
+        self.assertNotIn(1289, self.s.inv.bag_pieces())
+
+    def test_husband_text_drops_for_high_level_active_quest_and_stops_when_owned(self):
+        self.done(122)
+        self.at(36, 48)
+        qid = self.take(1762, 48)
+        wanted = quests.wanted_things(self.store, self.cid, self.s.inv.bag_pieces())
+        self.assertIn(291, wanted)
+        for source in (110, 111):
+            self.assertIn(source, [t for _cell, t in world.location(65).spawns])
+            loot = mobs.loot_for(mobs.stats(source), random.Random(1), wanted,
+                                 killer_level=18, multiplier=0)
+            self.assertIn((291, 1), loot)
+        self.give(291)
+        self.assertNotIn(291, quests.wanted_things(self.store, self.cid, self.s.inv.bag_pieces()))
+        self.assertEqual(self.hand_in(qid), [0])
+        self.assertNotIn(291, self.s.inv.bag_pieces())
+        self.assertEqual(self.hand_in(qid), [server.RES_NO_SUCH])
+
+    def test_zuberi_all_four_grey_sources_remain_available_to_level18(self):
+        self.at(255, 6511)
+        qid = self.take(256, 6511)
+        sources = {3888: (313, 314, 1562), 3889: (327, 1563),
+                   3890: (360, 361, 1564), 3891: (328, 1565)}
+        for part, carriers in sources.items():
+            wanted = quests.wanted_things(self.store, self.cid, self.s.inv.bag_pieces())
+            self.assertIn(part, wanted)
+            for source in carriers:
+                with self.subTest(part=part, source=source):
+                    loot = mobs.loot_for(mobs.stats(source), random.Random(1), wanted,
+                                         killer_level=18, multiplier=0)
+                    self.assertIn((part, 1), loot)
+            self.give(part)
+        self.assertEqual(self.hand_in(qid), [0])
+        self.assertFalse(set(sources).intersection(self.s.inv.bag_pieces()))
+
+    def test_zuberi_level18_can_reach_standing_carriers_outside_protected_camp_events(self):
+        from datetime import datetime
+        import bosses
+        import combat
+        import event_access
+        quiet = datetime(2026, 12, 11, 1, 30, tzinfo=bosses.ZONE).timestamp()
+        protected = datetime(2026, 12, 11, 2, 30, tzinfo=bosses.ZONE).timestamp()
+        for loc, source in ((85, 1562), (88, 1563), (92, 1564), (93, 1565)):
+            with self.subTest(location=loc, source=source):
+                room = rooms.Room(world.location(loc), rooms.IdAllocator(), world.mob_types())
+                rc = combat.RoomCombat(room, None)
+                self.assertIn(source, {m.type_id for m in rc.mobs.values()})
+                self.assertFalse(bosses.keeps_hours(source, loc))
+                self.assertIsNone(event_access.denied(self.store, loc, 18, now=quiet))
+                # Quest access must not bypass the existing anti-farming
+                # protection of the timed gold boss for lower-level players.
+                self.assertIsNotNone(event_access.denied(self.store, loc, 18, now=protected))
+
+    def test_take_and_run_keeps_four_equal_random_parts_and_one_reward_per_hand_in(self):
+        self.done(699)
+        self.at(1009, 677)
+        q = quests.get(700)
+        self.assertEqual(q.rew_obj, [])
+        self.assertEqual(q.rew_random, [(t, 1, 1) for t in (1310, 1311, 1312, 1313)])
+        self.assertEqual({q.draw(random.Random(seed))[0] for seed in range(100)},
+                         {1310, 1311, 1312, 1313})
+        qid = self.take(700, 677)
+        before = self.s.inv.bag_pieces()
+        self.assertEqual(self.hand_in(qid), [0])
+        after = self.s.inv.bag_pieces()
+        self.assertEqual(sum(after.get(t, 0) - before.get(t, 0)
+                             for t in (1310, 1311, 1312, 1313)), 1)
+        self.assertEqual(len(self.moves), 1)
+        self.assertEqual(travel.quest_way(self.s.loc, 700)['target_loc_id'], 608)
+        self.assertEqual(self.hand_in(qid), [server.RES_NO_SUCH])
+        self.assertEqual(self.s.inv.bag_pieces(), after)
+
+    def test_hangman_rope_from_robber_has_exact_quarter_chance_and_rewards_once(self):
+        self.at(104, 1657)
+        qid = self.take(219, 1657)
+        self.assertIn(695, [t for _pos, t in world.location(120).spawns])
+        self.assertEqual(dict(mobs.quest_table(695))[6942], .25)
+        self.assertEqual(dict(mobs.quest_table(695))[3940], .30)
+        self.assertEqual(mobs.quest_roll(695, [6942], NS(random=lambda: .249999)), [(6942, 1)])
+        self.assertEqual(mobs.quest_roll(695, [6942], NS(random=lambda: .25)), [])
+        self.assertEqual(mobs.quest_roll(695, [], NS(random=lambda: 0)), [])
+        wanted = quests.wanted_things(self.store, self.cid, self.s.inv.bag_pieces())
+        self.assertIn(6942, wanted)
+        self.assertIn((6942, 1), mobs.loot_for(mobs.stats(695), random.Random(1), [6942],
+                                           killer_level=18, multiplier=0))
+        self.assertEqual(self.hand_in(qid), [server.RES_NOT_READY])
+        self.give(3940)
+        self.give(6942)
+        wanted = quests.wanted_things(self.store, self.cid, self.s.inv.bag_pieces())
+        self.assertNotIn(6942, wanted)
+        before = self.store.money(self.cid)[0]
+        self.assertEqual(self.hand_in(qid), [0])
+        self.assertEqual(self.s.inv.bag_pieces(), {})
+        self.assertEqual(self.store.money(self.cid)[0], before + 300)
+        self.assertEqual(self.hand_in(qid), [server.RES_NO_SUCH])
+        self.assertEqual(self.store.money(self.cid)[0], before + 300)
+
+    def test_till_gold_rush_charges_one_gold_and_gives_seventy_five_selected_rounds_once(self):
+        self.done(156)
+        self.at(102, 5)
+        self.s.char.gold = 100
+        self.s.char.save(self.store)
+        q = quests.get(157)
+        self.assertEqual(q.cost_gold, 100)
+        self.assertEqual(q.num_rew_obj, [75] * 6)
+        qid = self.take(157, 5)
+        self.s.char.gold = 99
+        self.s.char.save(self.store)
+        self.assertEqual(self.hand_in(qid), [server.RES_NO_MONEY])
+        self.assertEqual(self.s.inv.bag_pieces(), {})
+        self.assertEqual(self.store.money(self.cid)[1], 99)
+        self.s.char.gold = 100
+        self.s.char.save(self.store)
+        self.assertEqual(self.hand_in(qid), [0])
+        self.assertEqual(self.store.money(self.cid)[1], 0)
+        self.assertEqual(self.s.inv.bag_pieces(), {q.rew_obj[0]: 75})
+        self.assertEqual(self.hand_in(qid), [server.RES_NO_SUCH])
+        self.assertEqual(self.s.inv.bag_pieces(), {q.rew_obj[0]: 75})
+
 
 if __name__ == '__main__':
     run_cases(ReleaseQuests)

@@ -1279,11 +1279,54 @@ def ladder_pieces(plans):
     return {plan["variants"][v][s] for plan in plans for v in plan["variants"] for s in SLOTS}
 
 
+def refresh_armor(doc, *, strict=True):
+    """Owner-approved floors; P midpoints and all reworks derive from these."""
+    corrections = {11252: (2, 3), 10740: (3, 6)}
+    for row in doc['sets'].values():
+        for piece in row['members'].values():
+            if piece['type'] in corrections:
+                before, after = corrections.pop(piece['type'])
+                if piece['armor_class'] not in (before, after):
+                    raise ValueError('Unexpected armour value for %d' % piece['type'])
+                piece['armor_class'] = after
+    if corrections and strict:
+        raise ValueError('Missing armour correction types: %s' % sorted(corrections))
+    return doc
+
+
+def refresh_armor_text(text):
+    """Keep the existing hand-edited formatting in a targeted refresh."""
+    doc = refresh_armor(json.loads(text))
+    for row in doc['sets'].values():
+        for piece in row['members'].values():
+            if piece['type'] in (11252, 10740):
+                pattern = r'("type":\s*%d\b[^\r\n]*?"armor_class":\s*)\d+' % piece['type']
+                text, count = re.subn(pattern, lambda m: m[1] + str(piece['armor_class']), text)
+                if count != 1:
+                    raise ValueError('Expected one compact piece row: %d' % piece['type'])
+    if json.loads(text) != doc:
+        raise ValueError('Armour refresh changed unrelated data')
+    return text
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("layout")
+    ap.add_argument("layout", nargs='?')
+    ap.add_argument('--refresh-armor', action='store_true', help='refresh only the approved armour floors')
     ap.add_argument("--npcs", action="store_true", help="also write the list into data/npcs.json")
     args = ap.parse_args()
+    if args.refresh_armor:
+        if args.layout or args.npcs:
+            ap.error('--refresh-armor does not accept a layout or --npcs')
+        with io.open(OUT, encoding='utf-8') as fh:
+            text = refresh_armor_text(fh.read())
+        doc = json.loads(text)
+        sets.parse(doc)
+        with io.open(OUT, 'w', encoding='utf-8', newline='\n') as fh:
+            fh.write(text)
+        return
+    if not args.layout:
+        ap.error('a layout or --refresh-armor is required')
     res_dir = os.environ.get("LAVA_RES")
     if not res_dir or not os.path.isdir(os.path.join(res_dir, "personages")):
         raise SystemExit("LAVA_RES must point at the client's res/")
@@ -1310,6 +1353,7 @@ def main():
         ", ".join("%s %d" % (v, p["keys"][v]) for v in p["variants"]),
         "%s_LVL_%d" % (p["family"], p["series_level"])) for p in plans]
     doc_sets = {str(k): finish(dict(v)) for k, v in table.items()}
+    refresh_armor({'sets': doc_sets}, strict=False)
     # The server's own reader has the last word before anything is written.
     sets.parse({"sets": doc_sets})
     text = dump(meta, doc_sets)

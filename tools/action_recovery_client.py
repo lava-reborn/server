@@ -9,6 +9,7 @@ def __bfClearInput():
     _global.__bfInputTimerAt = None
     _global.__bfPendingInput = None
     _global.__bfRecoveryUntil = 0
+    _global.__bfNoRecovery = False
     _global.__bfOwnerFigure = None
     _global.__bfMoveIntent = None
     _global.__bfObservedFigure = None
@@ -20,6 +21,11 @@ def __bfWaiting(serverOnly):
     if figure and (figure.behavior == "fire" or figure.behavior == "fire_out") and figure.onEnterFrame and figure.animationEnabled != False and figure.isActive != False and figure.is_default != True:
         if figure.__bfBursts and len(figure.__bfBursts) > 0 and figure.__bfBursts[0].got > 0:
             bundle = figure.__bfBursts[0]
+            if _global.__bfNoRecovery and not serverWaiting:
+                # The impact is committed. Remaining animation is cosmetic;
+                # the next action still has its own server aim/strike timer.
+                _global.__bfObservedFigure = None
+                return False
             if serverOnly and not bundle.melee:
                 # A follow-up shot or movement follows the server deadline.
                 # Native playback is cosmetic and is never fast-forwarded.
@@ -104,7 +110,12 @@ def __bfDrainInput():
 
 def __bfRecovery(obj):
     p = obj.param
+    if not p.id and p.recovery_ms == 0:
+        _global.__bfNoRecovery = True
+        _global.__bfRecoveryUntil = 0
+        _global.__bfObservedFigure = None
     if not p.id and p.recovery_ms and p.recovery_ms > 0:
+        _global.__bfNoRecovery = False
         until = getTimer() + p.recovery_ms
         _global.__bfRecoveryUntil = Math.max(_global.__bfRecoveryUntil or 0, until)
         _global.__bfObservedFigure = None

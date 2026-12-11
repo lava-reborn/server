@@ -23,10 +23,11 @@ class CombatXpRamp(unittest.TestCase):
             self.assertAlmostEqual(p.combat_mob_xp(skill + 50, skill), base * 1.2)
 
     def test_full_rewards_match_approved_moderate_curve_at_every_base_skill_level(self):
-        expected = (20, 23.75, 30.0751, 38.2775, 50.1567, 66.1157, 86.8385, 115.2115, 153.11, 203.2552, 252.58061816, 363.0088964189, 512.1589986209, 712.3213673975, 885.1855761029, 1100.0, 1589.0, 1589.0)
+        expected = (20, 23.75, 30.0751, 38.2775, 50.1567, 66.1157, 86.8385, 115.2115, 153.11, 203.2552, 252.58061816, 363.0088964189, 512.1589986209, 712.3213673975, 885.1855761029, 1100.0, 1589.0, 2291.0, 2291.0)
         for skill, reward in enumerate(expected):
             with self.subTest(skill=skill):
-                self.assertAlmostEqual(p.combat_mob_xp(skill + 2, skill), reward)
+                # The cap retains the level-17 price for the same actual mob.
+                self.assertAlmostEqual(p.combat_mob_xp(min(skill, 17) + 2, skill), reward)
 
     def test_mob_multipliers_and_shares_apply_once(self):
         for skill in (0, 5, 12, 16):

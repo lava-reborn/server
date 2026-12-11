@@ -40,12 +40,11 @@ def categories(stats, loc_id=None, ambush_camp=None):
     """Fixed base rates; an unavailable category does not subsidise another."""
     parts = tuple(t for t in camp_loot.piece_types(stats, loc_id, ambush_camp)
                   if random_drop_allowed(t))
-    weapon = mob_weapon_loot.weapon_type(stats, loc_id)
+    weapon_types = mob_weapon_loot.weapon_types(stats, loc_id, ambush_camp)
     kind = getattr(stats, 'weapon_class', None) if getattr(stats, 'ranged', False) else 'knife'
-    pouch = POUCHES.get(kind) if weapon else None
+    pouch = POUCHES.get(kind) if weapon_types else None
     if pouch is not None and not random_drop_allowed(pouch):
         pouch = None
-    weapon_types = (weapon,) if weapon else ()
     weapon_chance = mob_weapon_loot.BASE_CHANCE
     import caravan_loot
     if getattr(stats, 'type_id', None) in caravan_loot.BROKEN_WEAPON_CARRIERS:

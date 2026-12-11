@@ -93,7 +93,8 @@ class EdenShopTests(unittest.TestCase):
     def test_missing_current_and_maximum_durability_use_factory_basis_in_quote_and_payment(self):
         # P/A/G firearms, P/A/G armour and a G blade. A fully repaired reduced
         # ceiling still pays only its remaining share of the factory resource.
-        for type_id in (25423, 25636, 26075, 11301, 11721, 10649, 6241):
+        for type_id in (25423, 25636, 26075, 11301, 11721, 10649, 6241,
+                        25055, 25056, 25057, 11409, 11419):
             si = items.params_of(type_id)
             factory = si['max_break_abs']
             nominal, gold = eden_shop.unit_price(type_id)
@@ -158,7 +159,7 @@ class EdenShopTests(unittest.TestCase):
 
     def test_a_p_g_repair_restore_and_nominal_sale_keep_exact_money_and_condition(self):
         import restore_policy
-        for type_id in (25636, 25423, 26075):
+        for type_id in (25636, 25423, 26075, 25055, 25056, 25057, 11409, 11419):
             with self.subTest(type_id=type_id):
                 si = items.params_of(type_id)
                 factory = si['max_break_abs']

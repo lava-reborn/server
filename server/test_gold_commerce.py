@@ -91,20 +91,21 @@ class GoldCommerce(unittest.TestCase):
         self.assertEqual({json.loads(letter['items_json'])[0]['type_id'] for letter in letters},
                          set(items.NO_NPC_BUYBACK))
 
-    def test_all_eleven_manuals_allow_auction_but_not_barter_or_player_mail(self):
+    def test_all_eleven_manuals_allow_auction_barter_and_player_mail(self):
         for t in range(4312, 4323):
             with self.subTest(book=t):
                 self.assertEqual(items.wiki()[t]['auction'], 1)
                 self.assertTrue(gold_trade.auctionable(t))
-                self.assertFalse(barter.tradable(t))
-                self.assertFalse(mail.postable(t))
+                self.assertTrue(barter.tradable(t))
+                self.assertTrue(mail.postable(t))
+                self.assertEqual(items.params_of(t)['exchang'], 1)
                 self.assertEqual(gold_trade.client_fields(t)['g_auction'], 1)
-                self.assertEqual(gold_trade.client_fields(t)['g_transfer'], 0)
+                self.assertEqual(gold_trade.client_fields(t)['g_transfer'], 1)
         for t in (234, 3941, 60027):
             self.assertFalse(gold_trade.auctionable(t))
         self.assertTrue(gold_trade.auctionable(5047))
 
-    def test_manual_can_be_listed_once_and_returned_without_opening_other_transfers(self):
+    def test_manual_can_be_listed_once_and_returned_by_mail(self):
         row = self.give(4312)
         house = auction.Auction(self.s, self.store, NS(by_pid=lambda pid: None))
         house.at_auctioneer = lambda p: True
@@ -121,7 +122,7 @@ class GoldCommerce(unittest.TestCase):
         self.assertEqual(len(letters), 1)
         snap = json.loads(letters[0]['items_json'])
         self.assertEqual([(r['type_id'], r['count']) for r in snap], [(4312, 1)])
-        self.assertFalse(mail.postable(4312))
+        self.assertTrue(mail.postable(4312))
 
     def quote(self, row, n=1):
         self.frames.clear()

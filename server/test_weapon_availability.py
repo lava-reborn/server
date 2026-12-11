@@ -66,7 +66,7 @@ class WeaponAvailability(unittest.TestCase):
                 t=mob_weapon_loot.weapon_type(stats,263)
                 if t is not None:
                     self.assertTrue(equipment_release.available(t),t)
-                    self.assertLessEqual(inventory.item_level(t),min(level,17))
+                    self.assertLessEqual(inventory.item_level(t),min(level,18))
                     self.assertFalse(items.acquisition_blocked(t))
         for t in (26692,26695,26698,26242,45278):
             self.assertFalse(equipment_release.available(t),t)
@@ -92,9 +92,10 @@ class WeaponAvailability(unittest.TestCase):
         with patch.object(equipment_release,'sellers_at',return_value=frozenset()):
             self.assertFalse(equipment_release.available_types())
 
-    def test_new_loot_tables_cannot_bypass_retail_or_the_level_17_ceiling(self):
-        for t in (26692,26695,26698,26242,45278,6270,11489):
+    def test_new_loot_tables_cannot_bypass_retail_or_the_release_ceiling(self):
+        for t in (26692,26695,26698,26242,45278,6275,11489):
             self.assertFalse(mob_equipment_loot.random_drop_allowed(t),t)
+        self.assertTrue(mob_equipment_loot.random_drop_allowed(6270))
         # Classifying old ordinary weapons must not lose paused types: this
         # filter suppresses legacy table drops before the new shared slot.
         self.assertEqual(mob_equipment_loot.without_equipment([(26698,1),(334,2)]),[(334,2)])
@@ -121,7 +122,8 @@ class WeaponAvailability(unittest.TestCase):
         for t in items.TEMPORARILY_DISABLED_WEAPONS:
             with self.assertRaisesRegex(ValueError,items.WEAPON_UNAVAILABLE):inv.create(t)
         store.create_item.assert_not_called()
-        for t in (6270,11489):
+        self.assertFalse(items.acquisition_blocked(6270))  # Released Kukri A18.
+        for t in (6275,11489):  # Kukri 20 and the unreleased high-level armour.
             self.assertTrue(items.acquisition_blocked(t))
             with self.assertRaises(ValueError):inv.create(t)
 

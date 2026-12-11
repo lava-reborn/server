@@ -26,6 +26,26 @@ class PatientSession:
 
 class HealingCompletion(unittest.IsolatedAsyncioTestCase):
 
+    async def test_insar_sleeping_bag_works_in_combat_and_consumes_one_of_ten_uses(self):
+        f, ch, room, used = self.fixture(1289)
+        row = f.store.item(1)
+        row['use_count'] = 10
+        f.store.update_item = lambda _uniq, **fields: row.update(fields)
+        f.sess.inv.push_di = lambda _row: None
+        room.ws = True
+        ch.hp = 1
+        ch.sp = 0
+        before = ch.vitals()
+        args = self.start(f)
+        self.assertEqual(row['use_count'], 10)
+        f.heal_now(*args)
+        after = ch.vitals()
+        self.assertEqual(row['use_count'], 9)
+        self.assertEqual(used, [])
+        self.assertEqual(f.ap, 94)
+        self.assertGreater(after['hcur'], before['hcur'])
+        self.assertGreater(after['scur'], before['scur'])
+
     def fixture(self, type_id=6043):
         return healing_fixture(type_id)
 

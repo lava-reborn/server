@@ -82,11 +82,11 @@ class BossRecovery(unittest.TestCase):
                 self.assertEqual(len(frames), 1)
                 self.assertEqual(mob.regen_at, 340)
 
-    def test_bosses_without_high_level_blueprints_keep_camp_recovery(self):
-        for loc, kind in ((132, 777), (274, 1038), (263, 1037)):
+    def test_high_level_boss_recovery_is_independent_of_blueprint_release(self):
+        for loc, kind, blueprint in ((132, 777, 1270), (274, 1038, None), (263, 1037, None)):
             with self.subTest(boss=kind):
                 rc, mob, frames = self.fixture(kind, loc)
-                self.assertIsNone(bosses.blueprint_for(loc, kind))
+                self.assertEqual(bosses.blueprint_for(loc, kind), blueprint)
                 rc.mob_recover(mob)
                 self.assertEqual((mob.hp, mob.sp), (100, 200))
                 gain = 50 + 15 * (mob.level - 1)

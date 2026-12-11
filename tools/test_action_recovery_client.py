@@ -248,6 +248,20 @@ class ActionRecoveryClient(unittest.TestCase):
         self.assertEqual(self.executed.count('fire'), 0)
         self.assertEqual(self.executed.count('swap'),1)
 
+    def test_explicit_zero_recovery_releases_medicine_without_waiting_for_visuals(self):
+        scene, figure = self.fx.scene()
+        figure.update(id=0, behavior='fire', animationEnabled=True, isActive=True,
+                      onEnterFrame=True, __bfScene=scene)
+        self.call('__bfAim', scene, dict(aim=0, num_shots=1, seq=1))
+        self.call('__bfFire', scene, dict(gunnerID=0, access=True, shot=True, seq=1))
+        self.call('__bfRecovery', None, dict(param=dict(id=0, recovery_ms=0)))
+        owner = dict(__bfRequestHealOrig=lambda *_args: self.executed.append('heal'))
+        self.call('__bfRequest4', owner)
+        self.assertEqual(self.executed.count('heal'), 1)
+        self.assertEqual(self.timers, [])
+        self.call('__bfDrainInput', None)
+        self.assertEqual(self.executed.count('heal'), 1)
+
     def test_deferred_medicine_runs_after_the_complete_attack_sequence(self):
         scene,figure=self.fx.scene()
         figure.update(id=0,behavior='fire',animationEnabled=True,isActive=True,

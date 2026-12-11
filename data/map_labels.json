@@ -1454,9 +1454,9 @@
   {
    "x": 6140,
    "y": 1869,
-   "was": "Пустыня <br>Стоянка Инсара",
-   "hide": true,
-   "why": "The owner's Абу-Хамед, 2026-10-14 («сделай потом абу хамед в таком же формате»): the camp of Инсар, the stop of «По следу одноногого», whose fifth part sends the player across the river, which is cut since 2026-10-13; the chain is cut (decision 30 of the plan) and no file stands under the name. Hidden, the cell is wasteland as before."
+   "why": "Restored 2026-12-11: Insar at his native campsite exchanges camel hides from level 18. Preserve the original caption.",
+   "text": "Пустыня <br>Стоянка Инсара",
+   "add": true
   },
   {
    "x": 6183,

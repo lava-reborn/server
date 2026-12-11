@@ -376,7 +376,8 @@ def _shop_stock(trader_type, loc_id):
     """Unallocated stock; shared by the displayed list and the location owner map."""
     chosen = shop_bands.apply(trader_type, loc_id, with_gold_pouches(_own_list(trader_type)))
     available = [t for t in chosen if (not premium(t) or t in residence_gear.COUNTERPARTS
-                                     or t in residence_gear.MEDICINES)
+                                     or t in residence_gear.MEDICINES
+                                     or t in residence_gear.STANDALONE_PRICES)
                  and not out_of_game(t) and not acquisition_blocked(t)
                  and not upgrade_blueprint_blocked(t) and t not in DISCOUNT_AMMO_COUPONS
                  and t not in REWARD_ONLY_EQUIPMENT]
@@ -552,7 +553,8 @@ def out_of_game(type_id):
 
 # Temporary content ceiling, owner 2026-10-27. This is NOT retirement:
 # existing items, their names, stats and saved ownership must survive.
-PLAYER_GEAR_MAX_LEVEL = 17
+PLAYER_GEAR_MAX_LEVEL = 18
+TRANSFERABLE_MANUALS = frozenset(range(4312, 4323))
 
 # Released quest equipment whose native models must not enter NPC retail or
 # random loot. This is not retirement or an ownership/equipping restriction.
@@ -606,6 +608,12 @@ def weapon_use_error(type_id):
     return WEAPON_UNAVAILABLE if type_id in TEMPORARILY_DISABLED_WEAPONS else None
 
 
+def wear_acquisition_blocked(type_id, level):
+    """Clothing release gate usable with raw set data, without static frames."""
+    return (level > PLAYER_GEAR_MAX_LEVEL
+            or level == 18 and type_id not in residence_gear.STANDALONE_TYPES)
+
+
 def acquisition_blocked(type_id):
     """Ordinary acquisition refuses private templates and unreleased equipment.
 
@@ -618,7 +626,7 @@ def acquisition_blocked(type_id):
     if root_of(type_id) == AMMO:
         return type_id not in player_ammunition()
     if type_id == 5269:
-        # Restored tomb weapon only; the ordinary >17 release ceiling stays.
+        # The tomb reward has its own release rule, separate from retail tiers.
         return False
     if root_of(type_id) not in (FIRE_ARM, COLD_ARM, WEAR):
         return False
@@ -626,10 +634,21 @@ def acquisition_blocked(type_id):
     level = max(si.get("need_skills") or [0])
     entry = catalogue().get(type_id)
     # Clothing art names do NOT define the owner's set level (e.g. Echo).
-    if entry and root_of(type_id) != WEAR:
+    if entry and (root_of(type_id) != WEAR or type_id not in sets.ITEMS):
         declared = re.search(r"_lvl_(\d+)(?:_|$)", entry[1], re.I)
         if declared:
             level = max(level, int(declared.group(1)))
+    if level == 18:
+        if root_of(type_id) == WEAR:
+            return wear_acquisition_blocked(type_id, level)
+        # Release only reviewed 18th-level families; collectible SVD/PKM wait.
+        # This acquisition gate never retires an already owned item.
+        modified = craft.mod_of(type_id)
+        source = modified[0] if modified else type_id
+        verified = source if type_id in residence_gear.MODIFICATIONS else type_id
+        return (source not in (25039, 25040, 25041, 25055, 25056, 25057,
+                               25819, 25820, 25821, 6270, 6271, 6272, 6273, 6274, 7071)
+                or max((wiki().get(verified) or {}).get('need_skills') or [0]) != 18)
     return level > PLAYER_GEAR_MAX_LEVEL
 
 
@@ -651,12 +670,12 @@ def player_ammunition():
 
 
 def upgrade_blueprint_blocked(type_id):
-    """Temporarily close level 18-20 upgrade blueprints, keeping owned items."""
+    """Temporarily close level 19-20 upgrade blueprints, keeping owned items."""
     entry = catalogue().get(type_id)
     if not entry or not entry[1].startswith(("bpg_", "bpb_")):
         return False
     level = re.search(r"_lvl(\d+)(?:_|$)", entry[1])
-    return bool(level and 18 <= int(level.group(1)) <= 20)
+    return bool(level and 19 <= int(level.group(1)) <= 20)
 
 
 BATTLE_HEAL_AP_MULTIPLIER = 2.5
@@ -1443,6 +1462,8 @@ def static_info(type_id):
         # refused whatever this says (Inventory.sell).
         if root_of(type_id) == TROPHY:
             info[1]["exchang"] = 1
+        if type_id in TRANSFERABLE_MANUALS:
+            info[1]["exchang"] = 1
         # A simple object is nothing but its name and its words: a dog's
         # fang, a quest's gun part, an ingot. One the wiki does not describe
         # takes the original's description where the game had one
@@ -1904,7 +1925,7 @@ def wiki_names():
     # Recovered objects without a wiki-to-type match still have a hand-made
     # record (loot_manual). Keep its words beside its numerical overlay,
     # without replacing an existing wiki or original name.
-    for t, rec in loot_manual().items():
+    for t, rec in {**heal_manual(), **loot_manual()}.items():
         if t in catalogue() and rec.get("name_ru"):
             out.setdefault(t, clean_text(rec["name_ru"]))
     return out
@@ -1929,7 +1950,7 @@ def wiki_descs():
     for t, text in craft.item_descs().items():         # as wiki_names
         if t in catalogue():
             out.setdefault(t, text)
-    for t, rec in loot_manual().items():
+    for t, rec in {**heal_manual(), **loot_manual()}.items():
         text = clean_text(rec.get("desc_ru", ""))
         if text and t in catalogue():
             out.setdefault(t, text)
@@ -1962,7 +1983,11 @@ def equipment_level_fields(type_id, si):
     level = max(si.get("need_skills") or [0]) if si.get("need_skills_m") else 0
     if level <= 0:
         return {}
-    return dict(equip_level=level, equip_allowance=equipment_level_allowance(type_id))
+    fields = dict(equip_level=level, equip_allowance=equipment_level_allowance(type_id))
+    if root_of(type_id) == WEAR:
+        import armor_policy
+        fields.update(armor_policy.fields(type_id, si, level))
+    return fields
 
 
 def equipment_level_text(type_id):
