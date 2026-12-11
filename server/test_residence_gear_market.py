@@ -505,6 +505,33 @@ class PWeaponCraft(unittest.TestCase):
         self.assertEqual(self.s.inv.rows(), before)
         self.assertIsNotNone(self.store.quest(qid))
 
+    def test_m60_p_range_upgrade_preserves_wear_and_returns_seven_loaded_rounds(self):
+        import craft, setcraft
+        for skill in range(progression.SKILLS):
+            self.s.char.set_skill(skill, 18)
+        self.s.char.save(self.store)
+        candidates = [r for r in self.recipes(25057)
+                      if r['craft']['effect'] == 'shotrange' and 758 in r['give']]
+        self.assertEqual(len(candidates), 1)
+        recipe = candidates[0]
+        c = recipe['craft']
+        ammo = items.params_of(c['gun'])['comp_array'][0]
+        gun = self.f.give(c['gun'], brk=725, max_break_cur=1450, ammo_count=7, ammo_type=ammo)
+        old = craft.wear_of(gun)
+        qid = self.f.take(recipe)
+        self.f.give(c['blueprint'])
+        self.s.cmd_q_co(dict(mob=1, q_id=qid, obj_idx=0))
+        self.assertEqual(self.f.acks(), [0])
+        result = next(r for r in self.s.inv.rows() if r['type_id'] == c['mod'])
+        self.assertEqual((result['brk'], result['max_break_cur']),
+                         setcraft.worn_as(old, items.params_of(c['mod'])['max_break_abs']))
+        self.assertTrue(items.premium(result['type_id']))
+        self.assertEqual(self.s.inv.bag_pieces(), {c['mod']: 1, ammo: 7})
+        self.f.frames.clear()
+        self.s.cmd_q_co(dict(mob=1, q_id=qid, obj_idx=0))
+        self.assertNotEqual(self.f.acks(), [0])
+        self.assertEqual(self.s.inv.bag_pieces(), {c['mod']: 1, ammo: 7})
+
     def test_personal_reward_keeps_binding_for_every_available_effect(self):
         import craft, setcraft
         for recipe in self.recipes(60055):

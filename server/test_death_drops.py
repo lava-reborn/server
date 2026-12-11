@@ -89,6 +89,7 @@ PREMIUM = 6069              # an "(P)" medicine
 GOLD_NAMED = 6196           # Ammo_stun_bolt_gold_10: "gold" in the name, sold for afro
 GOLD_BLUEPRINT = 37670      # bpg_damage_25_gold_lvl10: the gold line's, sold for gold
                             # alone (items.GOLD_LINE_BLUEPRINTS, 2026-09-28)
+SLEEPING_BAG = 1289          # Insar's camel-skin reward, retained on death.
 
 # --- in process: which things may fall at all --------------------------------
 wiki = items.wiki()
@@ -131,6 +132,10 @@ check("never falls: gold, premium, a quest's own, the admin gun",
        (KOLONIST_G["helm"], GOLD_GUN, GOLD_ROUNDS, GOLD_BELT, GOLD_BLUEPRINT, PREMIUM, QUEST,
         items.ADMIN_GUN)],
       [False] * 8)
+check("the camel-skin sleeping bag is retained without becoming gold, P or quest equipment",
+      (combat.drops_on_death(SLEEPING_BAG), combat.gold_item(SLEEPING_BAG),
+       items.params_of(SLEEPING_BAG)['premium'], items.params_of(SLEEPING_BAG)['quest']),
+      (False, False, 0, 0))
 check("may fall: afro clothing, guns, rounds, the sand, the mine's emeralds -- and"
       " a thing the wiki marks «нет», since the owner said each thing",
       [combat.drops_on_death(t) for t in
@@ -487,8 +492,11 @@ try:
     modified_hand = give(V, 25569, slot=inventory.SECONDARY)
     gold_rounds = give(V, GOLD_ROUNDS, 30)
     quest = give(V, QUEST)
+    sleeping_full = give(V, SLEEPING_BAG)
+    sleeping_used = give(V, SLEEPING_BAG)
     banked = give(V, SAND, 3, slot=BANK)
     st = accounts.Store(DB)
+    st.update_item(sleeping_used['uniq'], use_count=4)
     st.save_character_state(V, hp=1, sp=0)
     # At Колонист's level (2): below it the login would take the set off
     # into the bag (inventory.over_level_to_bag), and the body's own roll
@@ -500,7 +508,8 @@ try:
           (rounds["count"], rounds["slot"], pistol["slot"]), (20, BAG, PRIMARY))
     FALL_WHOLE = [body[p] for p in ("helm", "shirt", "armor", "pants", "boots")] + \
         [sand, ticket, afro_gun]
-    KEPT = [belt, pistol, gold_gun, gold_rounds, quest, banked, modified_bag, modified_hand]
+    KEPT = [belt, pistol, gold_gun, gold_rounds, quest, banked, modified_bag, modified_hand,
+            sleeping_full, sleeping_used]
 
     w = Client(connect())
     newcomer(w, CRED["witness"], "witness")
@@ -569,6 +578,9 @@ try:
           sorted((slot, wear_after[inventory.WEAR_SLOTS.index(slot)]) for slot in inventory.SET_SLOTS))
 
     now_v = rows(V)
+    check("a mob death retains both sleeping bags and their remaining uses",
+          [now_v.get(r['uniq'], {}).get('use_count') for r in (sleeping_full, sleeping_used)],
+          [10, 4])
     st = accounts.Store(DB)
     ground = {r["uniq"]: r for r in st.items_of(combat.LOOT_OWNER)}
     st.close()
@@ -599,7 +611,8 @@ try:
           " in hand, the rest of the backpack, no set figure",
           (wear, hands, bag, look),
           (wear_after, [oid(pistol), oid(modified_hand)],
-           sorted(oid(r) for r in (rounds, gold_gun, gold_rounds, quest, modified_bag)), None))
+           sorted(oid(r) for r in (rounds, gold_gun, gold_rounds, quest, modified_bag,
+                                    sleeping_full, sleeping_used)), None))
     check("and the bars without the set", vitals(v), (AFTER_HP, AFTER_SP))
     v.send("resurrect;res_type=0;")
     v.until(lambda f: f[0] == "lcall", 3)
@@ -620,12 +633,14 @@ try:
     q_gun = give(Q, AFRO_GUN)
     q_gold = give(Q, GOLD_GUN)
     q_modified = give(Q, 25572)
+    q_sleeping = give(Q, SLEEPING_BAG)
     # The quarry at Колонист's level (2), so the boots stay on for the body's
     # roll (inventory.over_level_to_bag), and the hunter three levels above: then
     # the kill leaves no trophy (trophies.falls, test_trophies), and the bag
     # holds what fell off the body and nothing else.
     leave(h)
     st = accounts.Store(DB)
+    st.update_item(q_sleeping['uniq'], use_count=4)
     st.save_character_state(Q, hp=1, sp=0)
     st.save_stats(Q, [("skill", progression.SHOOTING, 2, 0, progression.skill_xp_max(2))])
     st.save_character_state(Q, level=2)
@@ -703,7 +718,9 @@ try:
     check("the quarry keeps the gold helmet, the pistol in hand, the gold gun"
           " and thirteen rounds",
           (sorted(left), left.get(q_rounds["uniq"], {}).get("count")),
-          (sorted(r["uniq"] for r in (q_rounds, q_pistol, q_helm, q_gold, q_modified)), 13))
+          (sorted(r["uniq"] for r in (q_rounds, q_pistol, q_helm, q_gold, q_modified, q_sleeping)), 13))
+    check("a player kill retains the sleeping bag with the same uses",
+          left.get(q_sleeping['uniq'], {}).get('use_count'), 4)
     leave(q)
     q = Client(connect())
     come_back(q, CRED["quarry"])
@@ -711,7 +728,9 @@ try:
     check("and a relog shows the same",
           (wear, hands, bag),
           ([oid(q_helm), "0", "0", "0", "0", "0"], [oid(q_pistol), "0"],
-           sorted(oid(r) for r in (q_rounds, q_gold, q_modified))))
+           sorted(oid(r) for r in (q_rounds, q_gold, q_modified, q_sleeping))))
+    check("the sleeping bag's uses also survive reconnect",
+          rows(Q).get(q_sleeping['uniq'], {}).get('use_count'), 4)
     leave(q)
     leave(h)
 except Exception:

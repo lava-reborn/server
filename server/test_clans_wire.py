@@ -285,6 +285,31 @@ try:
           (named(got, "userMsg"),
            any("did not ask for its clan" in line for line in srv.log)),
           ([], True))
+    a.send("gg_info;det=1;")
+    a.frames()
+    a.send("userMsg;entry=@после переподключения@;group=2;")
+    check("after reconnect: clan chat reaches the reconnected member",
+          (shape(a.frames()), named(b.frames(), "userMsg")),
+          ([("cmdAck", 0)], [{"group": 2, "player": char_a,
+                               "nick": ALICE, "entry": "после переподключения"}]))
+    # Keep the existing dead-body restrictions intact; test sending from a
+    # live reconnect as well as receiving on the dead member above.
+    b.send("logout;")
+    b.frames()
+    b.close()
+    st = accounts.Store(DB)
+    st.save_character_state(char_b, death=0, hp=80)
+    st.close()
+    b = srv.connect()
+    enter(b, "bob", BOB, new=False)
+    b.send("gg_info;det=1;")
+    b.frames()
+    a.frames()
+    b.send("userMsg;entry=@ответ после переподключения@;group=2;")
+    check("after reconnect: the member can also send to his clan",
+          (shape(b.frames()), named(a.frames(), "userMsg")),
+          ([("cmdAck", 0)], [{"group": 2, "player": char_b,
+                               "nick": BOB, "entry": "ответ после переподключения"}]))
     a.close()
     b.close()
 finally:

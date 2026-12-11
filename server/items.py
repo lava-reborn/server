@@ -776,6 +776,8 @@ def heal_manual():
     They travel the way a wiki record does, through _overlay, so the frame
     keeps its shape; a wiki table for the same type, should one turn up,
     wins. Loaded like the wiki tables: unreadable means no start.
+    An explicit drop_on_death policy is read separately by combat; it is
+    not a static-info field and never changes the medicine's wire shape.
     """
     global _HEAL_MANUAL
     if _HEAL_MANUAL is None:

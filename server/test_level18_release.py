@@ -81,6 +81,8 @@ for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
         self.assertFalse(items.no_combat(1289))
         self.assertTrue(gold_trade.transferable(1289))
         self.assertTrue(gold_trade.auctionable(1289))
+        self.assertFalse(combat.drops_on_death(1289))
+        self.assertNotIn('drop_on_death', p)
         for other in (1535, 5341):
             self.assertNotIn(other, items.heal_manual())
 

@@ -503,8 +503,9 @@ def drops_on_death(type_id):
         to carry (quests.kept_on_death, the owner's decision of 2026-09-26):
         fallen into a bag on the ground, it would leave a delivery that
         can never be handed in;
-      * a thing whose hand-made record in data/loot_manual.json says
-        drop_on_death 0. None does today: the mine's emeralds, which the
+      * a thing whose hand-made record in data/loot_manual.json or
+        data/heal_manual.json says drop_on_death 0, including the sleeping
+        bag exchanged for camel skins. The mine's emeralds, which the
         game itself said could not be lost («Падающие в шахте изумруды
         нельзя потерять при гибели персонажа», texts.xml 59937), fall by
         the owner's rule («любой лут должен падать в том числе из шахты»),
@@ -522,9 +523,9 @@ def drops_on_death(type_id):
     decides nothing here.
     """
     type_id = int(type_id)
-    rec = items.loot_manual().get(type_id)
-    if rec is not None and "drop_on_death" in rec and not rec["drop_on_death"]:
-        return False
+    for rec in (items.loot_manual().get(type_id), items.heal_manual().get(type_id)):
+        if rec is not None and "drop_on_death" in rec and not rec["drop_on_death"]:
+            return False
     si = items.params_of(type_id)
     import caravan_cargo
     import craft
