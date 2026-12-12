@@ -57,7 +57,7 @@ def __restoreObjects():
                 item = item.item
             # Native getBreakedItems already supplied damaged things. Add only
             # repaired items with a lost ceiling, without changing bulk repair.
-            if _global.__restoreReady(item) and item.getProp("__break") == item.getProp("max_break_cur"):
+            if item != this.repair_slot.item_mc.item and _global.__restoreReady(item) and item.getProp("__break") == item.getProp("max_break_cur"):
                 this.bag_mc.addItem(item)
             i = i + 1
         group = group + 1

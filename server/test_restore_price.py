@@ -508,6 +508,12 @@ class RestoreClient(unittest.TestCase):
         spec = patches(widescreen.Asm, widescreen.UNDEF)
         self.assertTrue(all(path == ('gpui', 'RepairInterface') for path, *_ in spec['wraps']))
         self.assertFalse(any(method == 'getBreakedItems' for _, method, *_ in spec['wraps']))
+        # Switching icon/list view keeps the selected item in its repair slot;
+        # it must not also acquire a second card in the rebuilt list.
+        listed.clear()
+        panel['repair_slot'] = dict(item_mc=dict(item=head))
+        self.lifecycle['initObjects'].invoke(panel, [])
+        self.assertEqual(listed, [worn, hand, bagged])
 
     def test_repair_animation_keeps_restorable_item_selected_then_factory_restore_exits(self):
         for afro in (0, 81250):
