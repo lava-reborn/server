@@ -20,8 +20,11 @@ MAX_EFFECTS = 32
 # Transient combat conditions project the existing authoritative deadline;
 # they never become consumables, persistent buffs or character-stat bonuses.
 CAMEL_SPIT_EFFECT = 200_001
+BOSS_SWITCH_EFFECT = 200_002
 STATUS_EFFECTS = {CAMEL_SPIT_EFFECT: dict(name=8_200_001, text='Плевок верблюда',
-    deadline='immobile_until', duration=5, immob=1, stun=0, res_icon=1)}
+    deadline='immobile_until', duration=5, immob=1, stun=0, res_icon=1),
+    BOSS_SWITCH_EFFECT: dict(name=8_200_002, text='Ограничение участия в бою с боссом',
+    duration=180, immob=0, stun=0, res_icon=1)}
 
 
 def strings():
@@ -321,13 +324,13 @@ class Effects:
 
     def status_deadlines(self):
         fighter = self.session.combat
-        if getattr(fighter, 'dead', False):
-            return {}
-        deadlines = {kind: getattr(fighter, value['deadline'], 0)
-                     for kind, value in STATUS_EFFECTS.items()}
-        if not any(deadlines.values()):
-            return {}
         clock = asyncio.get_running_loop().time()
+        deadlines = {} if getattr(fighter, 'dead', False) else {
+            kind: getattr(fighter, value['deadline'], 0)
+            for kind, value in STATUS_EFFECTS.items() if 'deadline' in value}
+        remaining = getattr(self.session, 'boss_switch_until', 0) - time.time()
+        if remaining > 0:
+            deadlines[BOSS_SWITCH_EFFECT] = clock + remaining
         return {kind: deadline for kind, deadline in deadlines.items() if deadline > clock}
 
     def send_list(self):
@@ -372,7 +375,7 @@ class Effects:
             remaining = max(0, deadline - asyncio.get_running_loop().time())
             elapsed = max(0, round((status['duration'] - remaining) * 1000))
             self.session.send('e_di', mobi_id=0, type=effect_type, time=elapsed,
-                              immob=int(remaining > 0), stun=0)
+                              immob=int(remaining > 0 and status['immob']), stun=status['stun'])
             return True
         source = effect_type - FIRST
         if source not in definitions():

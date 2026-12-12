@@ -43,6 +43,8 @@ import clans
 import combat
 import craft
 import disconnected
+import boss_switch
+import login_history
 import encounters
 import caravans
 import transmutation
@@ -512,9 +514,7 @@ class Session:
         self.logged_in = False
         # Patched clients opt into the HUD counter in hello. Old clients
         # keep their original frame sequence, but still count as players.
-        # online=2 also asks for the names behind the count.
         self.online_counter = False
-        self.online_names = False
         self.account = None
         self.characters = []
         self.char_id = None
@@ -531,6 +531,7 @@ class Session:
         # characters table: Character.save does not carry these two columns,
         # so nothing overwrites a rental on the way out.
         self.transport = None
+        self.boss_switch_until = 0.0
         self.residence_timer = None
         self.loc = world.location(START_LOC)
         self.pos = self.loc.entry_cell()
@@ -738,8 +739,10 @@ class Session:
     def cmd_hello(self, p):
         # The client ignores these params; it only needs a frame named "hello"
         # within 20s, or Session.helloTimeOutFunction drops the connection.
+        if getattr(self, 'account', None) is not None:
+            self.send("hello", minor=2, major=0)
+            return
         self.online_counter = p.get("online") in (1, 2)
-        self.online_names = p.get("online") == 2
         self.via_gateway = DEVICE_GUARD.is_gateway_hello(self.peer_ip, p)
         self.effective_ip, self.device_id = DEVICE_GUARD.resolve_hello(self.peer_ip, p)
         self.send("hello", minor=2, major=0)
@@ -751,6 +754,11 @@ class Session:
         is nothing else to check it against: the digest identifies the account
         by itself. res=1 is what the client words as a wrong login, 2 as a ban.
         """
+        # A selected Fighter must keep the account it was authenticated for.
+        # Re-login on the same socket cannot rebind its future boss damage.
+        if self.char_id is not None or self.char is not None:
+            self.send("cmdAck", res=1)
+            return
         self.hash = p.get("hash") or ""
         row = STORE.by_credential(self.hash)
         if not row:
@@ -760,7 +768,18 @@ class Session:
         if row["banned"]:
             self.send("cmdAck", res=2)
             return
+        # A failed identity/history read during a second authentication must
+        # not leave the previous account's character list under the new owner.
+        boss_switch.unbind(STORE, self)
+        self.account, self.characters, self.logged_in = None, [], False
+        STORE.record_login(row['id'], time.time(), self.effective_ip,
+                           self.device_id, self.via_gateway)
         self.account = row
+        try:
+            boss_switch.bind(STORE, self, DEVICE_GUARD, history=True)
+        except Exception:
+            self.account = None
+            raise
         self.characters = [dict(r) for r in STORE.characters(row["id"])]
         self.logged_in = True
         log.info("  ..    %s logged in, %d character(s)",
@@ -820,6 +839,56 @@ class Session:
 
     def cmd_logout(self, p):
         self.close()
+
+    def refuse_boss_switch(self, char_id=None, *, with_ack=False, lock=None):
+        if not self.account:
+            return False
+        if lock is None:
+            lock = boss_switch.restriction(STORE, self, char_id)
+        if lock is None or lock.get('kind') == 'ip':
+            return False
+        seconds = max(1, math.ceil(lock['deadline'] - time.time()))
+        reason = ('После участия в бою с боссом смена персонажа недоступна ещё %d:%02d. '
+                  'Вы можете вернуться к прежнему персонажу.') % divmod(seconds, 60)
+        try:
+            if with_ack:
+                self.send('cmdAck', res=4)
+            self.send('sessionBlocked', reason=Str('boss_switch_lock'))
+            self.send('kickban', admin=Str('Сервер'), seconds=0, reason=Str(reason))
+        finally:
+            self.close()
+        return True
+
+    def boss_switch_updated(self, owner, lock):
+        # Identity subscribers include selected windows and historical devices.
+        # Unrelated sessions are never scanned, including on the first hit.
+        for sess in boss_switch.affected(STORE, self):
+            if not sess.char_id or sess.closed or not sess.account:
+                continue
+            try:
+                blocked = boss_switch.restriction(STORE, sess)
+                if blocked is not None and blocked['kind'] == 'strict':
+                    # The damage callback already resolved this account lock.
+                    # Do not retry an uncertain DB write for each recipient.
+                    sess.refuse_boss_switch(sess.char_id, lock=blocked)
+                else:
+                    was_active = sess.boss_switch_until > time.time()
+                    sess.boss_switch_until = boss_switch.deadline(STORE, sess)
+                    manager = getattr(sess, 'effects', None)
+                    if manager is not None:
+                        if not was_active or manager.status_timer is None:
+                            manager.send_list()
+                        else:
+                            # Flash requests fresh time only after e_list.
+                            # Coalesce renewals without unsolicited e_di, which
+                            # would decrement its outstanding-request counter.
+                            loop = asyncio.get_running_loop()
+                            refresh_at = loop.time() + boss_switch.STATUS_REFRESH_SECONDS
+                            if manager.status_timer.when() > refresh_at:
+                                manager.status_timer.cancel()
+                                manager.status_timer = loop.call_at(refresh_at, manager.send_list)
+            except Exception:
+                log.exception('Could not publish boss switch status to character %s', sess.char_id)
 
     def refuse_device_in_use(self, nick, conflict, *, with_ack=False):
         """Refuse entry when another account already holds this device or IP.
@@ -913,6 +982,8 @@ class Session:
         if self.closed and (not force or self.linger is None):
             return
         retain = not force and not self.closed and self.should_linger()
+        if not self.closed:
+            boss_switch.remember_disconnect(self)
         started = asyncio.get_running_loop().time() if retain else None
         # Freeze before any persistence work, not at the end of a route or
         # after a potentially slow database write of paused effect time.
@@ -964,6 +1035,7 @@ class Session:
             self.linger.cancel()
             self.linger = None
         self.closed = True
+        boss_switch.unbind(STORE, self)
         if getattr(self, "residence_timer", None) is not None:
             self.residence_timer.cancel()
             self.residence_timer = None
@@ -1118,6 +1190,9 @@ class Session:
         # The rental rides in the same row and is read in the same breath.
         row = STORE.character(char_id)
         self.combat.restore(row)
+        if not hasattr(self, '_boss_keys'):
+            boss_switch.bind(STORE, self, DEVICE_GUARD, history=True)
+        self.boss_switch_until = boss_switch.deadline(STORE, self)
         import effects
         previous = getattr(self, 'effects', None)
         if previous is not None:
@@ -1367,6 +1442,9 @@ class Session:
         if self.char_id is not None or self.char is not None:
             self.send("cmdAck", res=1)
             return
+        boss_switch.bind(STORE, self, DEVICE_GUARD, history=True)
+        if self.refuse_boss_switch(with_ack=True):
+            return
         name = (p.get("name") or "").strip()
         if not name:
             self.send("cmdAck", res=5)          # invalid characters in name
@@ -1416,7 +1494,12 @@ class Session:
         slot = int(p.get("num", 0))
         for c in self.characters:
             if c["slot"] == slot:
-                conflict = DEVICE_GUARD.conflict(self, ONLINE, STORE)
+                boss_switch.bind(STORE, self, DEVICE_GUARD, history=True)
+                if self.refuse_boss_switch(c['id']):
+                    return
+                lock = boss_switch.restriction(STORE, self, c['id'])
+                conflict = DEVICE_GUARD.conflict(self, ONLINE, STORE,
+                    allow_shared_ip=lock is not None and lock['kind'] == 'ip')
                 if conflict is not None:
                     self.refuse_device_in_use(c["name"], conflict)
                     return
@@ -1447,12 +1530,14 @@ class Session:
                         old.inv.shown.clear()
                         old.inv.acked.clear()
                         old.closed = False
+                        old.via_gateway = self.via_gateway
+                        boss_switch.adopt(STORE, old, self)
+                        old._boss_offline_anchor = old.loc.id if not old.on_map else None
                         # Reattach the absolute status deadline as well as the
                         # transport; a retained body never gains extra P time.
                         old.schedule_residence()
                         old.resume_loading = True
                         old.online_counter = self.online_counter
-                        old.online_names = self.online_names
                         old.clan_view = clans.View()
                         self.closed = True
                         self.resumed = old
@@ -1482,6 +1567,7 @@ class Session:
                     log.info("  ..    starter kit handed to %s", c["name"])
                 self.load_character(c["id"])
                 global_entry = self.restore(c)
+                self._boss_offline_anchor = self.loc.id if not self.on_map else None
                 break
         else:
             # A socket that never logged in, or names a slot it does not
@@ -1607,7 +1693,12 @@ class Session:
         if not self.char_id:
             self.send("cmdAck", res=1)
             return
-        conflict = DEVICE_GUARD.conflict(self, ONLINE, STORE)
+        boss_switch.bind(STORE, self, DEVICE_GUARD, history=True)
+        if self.refuse_boss_switch(self.char_id, with_ack=True):
+            return
+        lock = boss_switch.restriction(STORE, self)
+        conflict = DEVICE_GUARD.conflict(self, ONLINE, STORE,
+            allow_shared_ip=lock is not None and lock['kind'] == 'ip')
         if conflict is not None:
             self.refuse_device_in_use(self.nick, conflict, with_ack=True)
             return
@@ -1619,6 +1710,8 @@ class Session:
     def enforce_event_entry(self):
         if not self.char_id or self.loc is None:
             return False
+        if boss_switch.entering(self, STORE, ROOMS):
+            return True
         base = holdings.base_for(self.loc.id)
         if (base is not None and self.loc.id != base.loc
                 and holdings.paid_base_for(STORE, self.loc.id, self.char_id) is None):
@@ -1878,6 +1971,7 @@ class Session:
         if self.enforce_event_entry():
             return
         self.room.enter(self)
+        self._boss_offline_anchor = None
         self.combat.entered()
         # PlayerRegister keeps existing player entities between visits and
         # only reloads their gear. Refresh cached bars after the placements,
@@ -6046,6 +6140,7 @@ async def main():
     # Lots that ran out while the server was down are settled by the first
     # pass, before anybody can search for them.
     auction_task = asyncio.ensure_future(auction.run(STORE, ONLINE))
+    history_task = asyncio.ensure_future(login_history.maintain(STORE))
     if POLICY_PORT:
         try:
             pol = await asyncio.start_server(handle_policy, HOST, POLICY_PORT)
@@ -6084,6 +6179,7 @@ async def main():
     await stopping.wait()
     admin_task.cancel()
     auction_task.cancel()
+    history_task.cancel()
     prison_armbands.stop(STORE)
     await shutdown(servers)
 
@@ -6291,32 +6387,18 @@ def apply_admin_action(row):
 
 
 def broadcast_online_count():
-    """HUD presence: entered characters, including people on the map.
+    """Publish only the entered-player count, never a global roster.
 
     Directory membership survives room changes and excludes the login and
-    character creation screens. Only hello;online=1 or 2 clients receive this
-    unsolicited frame; it never participates in the cmdAck queue.
-
-    hello;online=2 clients get the same frame with the names as well, for
-    the list under the counter: names=|@a@|@b@|, raw (protocol.RawList),
-    ordered without regard to case. The client offers each name for a
-    private message, which the server routes by the exact nick, so an
-    item is the nick itself; clans.list_safe only stands in for the few
-    characters a raw list cannot carry, which no nick should have anyway.
+    character creation screens. Legacy hello;online=2 still opts into the
+    count, but cannot request names. Unpatched clients keep their original
+    frame sequence; this push never participates in the cmdAck queue.
     """
     connected = [s for s in ONLINE if not s.closed]
     count = len(connected)
-    names = None
     for sess in connected:
-        if not sess.online_counter or sess.closed:
-            continue
-        if not sess.online_names:
+        if sess.online_counter and not sess.closed:
             rooms.send_to(sess, "online", dict(count=count))
-            continue
-        if names is None:
-            names = RawList(sorted((clans.list_safe(s.nick) for s in connected),
-                                   key=lambda n: (n.casefold(), n)))
-        rooms.send_to(sess, "online", dict(count=count, names=names))
 
 
 def publish_online():

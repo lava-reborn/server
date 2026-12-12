@@ -79,7 +79,6 @@ async def in_process():
     server.PARTIES.answer(body, True)
     party = server.PARTIES.party_of(witness)
     witness.online_counter = True
-    witness.online_names = True
     witness.writer.frames.clear()
     fighter.ap = 3
     fighter.last_hit = combat.now()

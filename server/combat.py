@@ -45,6 +45,7 @@ import battle_medicine
 import accounts
 import battle_balance
 import bosses
+import boss_switch
 import coasts
 import mob_equipment_loot
 import eden
@@ -2291,6 +2292,10 @@ class Fighter:
         killed = False
         reach = (target is not None and target.present(rc)
                  and mobs.adjacent(self.cell, target.cell, loc))
+        if reach and boss_switch.damage_denied(self, rc.room, target):
+            Fighter.action_cancelled(self, stop_aim=True)
+            self.c_ap()
+            return
         hit = (reach and not holdings.defender_friendly(rc, target, self)
                and roll(melee_hit_chance(ch, spec) - target.dodge_melee()))
         capture = {}
@@ -2318,7 +2323,7 @@ class Fighter:
             rc.room.broadcast(("caHit", fields))
             rc.hit_landed(self, target, h, s)
             eden_harvest.before_native_damage(rc, target)
-            killed = target.apply_damage(h, s)
+            killed = RoomCombat.apply_damage(rc, self, target, h, s)
             rc.push_vitals(target)
         else:
             # Not adjacent, or the roll failed: the wiki makes no roll for a
@@ -3897,7 +3902,7 @@ class RoomCombat:
             for body, (h, s, hits, _sp) in struck.items():
                 pool = 0 if body.is_player else body.hp
                 eden_harvest.before_native_damage(self, body)
-                killed = body.apply_damage(h, s)
+                killed = RoomCombat.apply_damage(self, shooter, body, h, s)
                 if body is target:
                     result = (h, s, hits, killed)
                 elif others is not None:
@@ -4018,6 +4023,8 @@ class RoomCombat:
                 # no harm, including free aim and a penetrating round.
                 if holdings.defender_friendly(self, body, shooter, cache=friendly_defenders):
                     break
+                if boss_switch.damage_denied(shooter, self.room, body):
+                    break
                 # Reuse the one native scatter quantile; only player attacks
                 # receive this coefficient. Geometry, NPC attacks and crit rolls
                 # retain their original prepared weapon and independent state.
@@ -4071,6 +4078,19 @@ class RoomCombat:
                 fates.append((body, h, s, crit))
             pairs.append((None, fates))
         return pairs, struck
+
+    def apply_damage(self, attacker, target, hp_damage, sp_damage):
+        # Record actual loss immediately, before equipment writes or client
+        # notifications can fail. The XP ledger is not the switch-lock gate.
+        tracked = boss_switch.tracks_damage(attacker, self.room, target)
+        if tracked and boss_switch.damage_denied(attacker, self.room, target):
+            return False
+        before = (target.hp, target.sp_now()) if tracked else None
+        killed = target.apply_damage(hp_damage, sp_damage)
+        if before is not None:
+            dealt = max(0, before[0] - target.hp) + max(0, before[1] - target.sp_now())
+            boss_switch.damaged(attacker, target, dealt)
+        return killed
 
     def hit_landed(self, attacker, target, hp_damage=0, sp_damage=0):
         """A faHit or a caHit has just gone out: the exit timer restarts for

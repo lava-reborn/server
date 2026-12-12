@@ -524,6 +524,26 @@ CREATE TABLE IF NOT EXISTS event_reward_protection (
     loc_id INTEGER PRIMARY KEY,
     protected_until REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS login_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER NOT NULL,
+    at REAL NOT NULL,
+    ip TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    via_gateway INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS login_history_account_at ON login_history(account_id, at);
+CREATE INDEX IF NOT EXISTS login_history_ip_at ON login_history(ip, at);
+CREATE INDEX IF NOT EXISTS login_history_device_at ON login_history(device_id, at);
+CREATE INDEX IF NOT EXISTS login_history_at ON login_history(at);
+CREATE TABLE IF NOT EXISTS boss_switch_locks (
+    scope_kind TEXT NOT NULL,
+    scope_key TEXT NOT NULL,
+    char_id INTEGER NOT NULL,
+    deadline REAL NOT NULL,
+    PRIMARY KEY (scope_kind, scope_key)
+);
+CREATE INDEX IF NOT EXISTS boss_switch_deadline ON boss_switch_locks(deadline);
 CREATE TABLE IF NOT EXISTS holding_battles (
     site TEXT PRIMARY KEY,
     slot REAL NOT NULL,
@@ -929,6 +949,7 @@ def migrate(db):
     for row in orphans:
         seed_stats(db, row["id"])
     db.commit()
+    run_once(db, 'boss-switch-scopes-2026-12-12', preserve_boss_switch_locks)
     run_once(db, "trophy-drop-cooldown-2026-12-02", preserve_trophy_drop_times)
     run_once(db, "trophy-drop-pairs-2026-12-03", preserve_trophy_drop_pairs)
     run_once(db, "death-loot-finisher-marks-2026-12-06", preserve_finisher_marks)
@@ -1150,6 +1171,16 @@ def preserve_bert_exchanges(db):
 def ran(db, name):
     """Whether the fix of this name has run on this database (run_once)."""
     return db.execute("SELECT 1 FROM migrations WHERE name = ?", (name,)).fetchone() is not None
+
+
+def preserve_boss_switch_locks(db):
+    """Keep confirmed account deadlines when upgrading the first implementation."""
+    if not db.columns('account_boss_switch_locks'):
+        return
+    db.execute('''INSERT INTO boss_switch_locks(scope_kind, scope_key, char_id, deadline)
+                  SELECT 'account', CAST(account_id AS TEXT), char_id, deadline
+                  FROM account_boss_switch_locks WHERE 1=1
+                  ON CONFLICT(scope_kind, scope_key) DO NOTHING''')
 
 
 def run_once(db, name, fix):
@@ -1985,6 +2016,78 @@ class Store:
         self.money_source = None
         self.quest_revisions = {}
         self._combat_clans = {}
+
+    def boss_switch_lock(self, account_id):
+        row = self.db.execute(
+            "SELECT char_id, deadline FROM boss_switch_locks WHERE scope_kind='account' AND scope_key=?",
+            (str(account_id),)).fetchone()
+        return dict(row) if row is not None else None
+
+    def extend_boss_switch_lock(self, account_id, char_id, deadline, now):
+        row = self.extend_boss_scope_locks([('account', str(account_id))], char_id, deadline, now)[0]
+        return dict(char_id=row['char_id'], deadline=row['deadline'])
+
+    def boss_scope_locks(self, keys, now):
+        rows = []
+        # A long-lived account can have more devices than SQLite's binding
+        # limit. Do not silently drop old devices from the security check.
+        for offset in range(0, len(keys), 100):
+            batch = keys[offset:offset+100]
+            clauses = ' OR '.join('(scope_kind=? AND scope_key=?)' for _ in batch)
+            rows.extend(dict(row) for row in self.db.execute(
+                'SELECT scope_kind, scope_key, char_id, deadline FROM boss_switch_locks'
+                ' WHERE deadline>? AND (' + clauses + ')',
+                (now, *(part for key in batch for part in key))).fetchall())
+        return rows
+
+    def extend_boss_scope_locks(self, keys, char_id, deadline, now):
+        """Keep the active owner; an alternate cannot steal a live lock."""
+        if not keys:
+            return []
+        values = ','.join('(?, ?, ?, ?)' for _ in keys)
+        rows = self.db.execute('''
+            INSERT INTO boss_switch_locks(scope_kind, scope_key, char_id, deadline)
+            VALUES ''' + values + '''
+            ON CONFLICT(scope_kind, scope_key) DO UPDATE SET
+                char_id=CASE WHEN boss_switch_locks.deadline > ?
+                             THEN boss_switch_locks.char_id ELSE excluded.char_id END,
+                deadline=CASE WHEN boss_switch_locks.deadline > excluded.deadline
+                              THEN boss_switch_locks.deadline ELSE excluded.deadline END
+            RETURNING scope_kind, scope_key, char_id, deadline
+        ''', (*(part for key in keys for part in (*key, char_id, deadline)), now)).fetchall()
+        self.db.commit()
+        return [dict(row) for row in rows]
+
+    def record_login(self, account_id, at, ip, device_id, via_gateway, *, window=30):
+        """Coalesce rapid reconnects only for the same authenticated identity."""
+        cur = self.db.execute('''
+            INSERT INTO login_history(account_id, at, ip, device_id, via_gateway)
+            SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (
+                SELECT 1 FROM login_history WHERE account_id=? AND at>=?
+                AND ip=? AND device_id=? AND via_gateway=?)
+        ''', (account_id, at, ip, device_id, int(via_gateway), account_id,
+              at-window, ip, device_id, int(via_gateway)))
+        self.db.commit()
+        return cur.rowcount
+
+    def login_devices(self, account_id, since):
+        return [row['device_id'] for row in self.db.execute(
+            "SELECT DISTINCT device_id FROM login_history WHERE account_id=? AND at>=? AND device_id<>''",
+            (account_id, since)).fetchall()]
+
+    def prune_login_history(self, before, *, limit=500):
+        cur = self.db.execute('DELETE FROM login_history WHERE id IN ('
+                              'SELECT id FROM login_history WHERE at<? ORDER BY at, id LIMIT ?)',
+                              (before, limit))
+        self.db.commit()
+        return cur.rowcount
+
+    def prune_boss_switch_locks(self, now, *, limit=500):
+        cur = self.db.execute('DELETE FROM boss_switch_locks WHERE (scope_kind, scope_key) IN ('
+                              'SELECT scope_kind, scope_key FROM boss_switch_locks'
+                              ' WHERE deadline<=? ORDER BY deadline LIMIT ?)', (now, limit))
+        self.db.commit()
+        return cur.rowcount
 
     @classmethod
     def temporary(cls):
