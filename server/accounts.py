@@ -2278,19 +2278,31 @@ class Store:
 
     # --- who is in the game ----------------------------------------------
     def set_online(self, rows):
-        """Replace the snapshot. rows: dicts with the online columns."""
+        """Publish the complete current presence; stamp unchanged rows in place."""
         now = int(time.time())
+        snapshot = tuple(sorted(
+            (r["char_id"], r["nick"], r.get("login", ""), r.get("loc"),
+             r.get("title", ""), r.get("gx"), r.get("gy"), r.get("since", now))
+            for r in rows))
+        unchanged = getattr(self, '_online_snapshot', None) == snapshot
+        # A driver can lose the COMMIT acknowledgement after it took effect.
+        # Do not let a previous fingerprint survive that uncertain outcome.
+        self._online_snapshot = None
         with self.db:
-            self.db.execute("DELETE FROM online")
-            self.db.executemany(
-                "INSERT INTO online (char_id, nick, login, loc, title, gx, gy,"
-                " since, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [(r["char_id"], r["nick"], r.get("login", ""), r.get("loc"),
-                  r.get("title", ""), r.get("gx"), r.get("gy"),
-                  r.get("since", now), now) for r in rows])
+            if unchanged:
+                self.db.execute('UPDATE online SET seen_at=?', (now,))
+            else:
+                self.db.execute("DELETE FROM online")
+                self.db.executemany(
+                    "INSERT INTO online (char_id, nick, login, loc, title, gx, gy,"
+                    " since, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [(*row, now) for row in snapshot])
             self.db.execute(
                 "INSERT INTO heartbeat (id, at) VALUES (1, ?)"
                 " ON CONFLICT(id) DO UPDATE SET at = excluded.at", (now,))
+        # A surrounding transaction can still roll back this publication.
+        # A fresh process/store always replaces any previous server snapshot.
+        self._online_snapshot = None if getattr(self.db, '_atomic_depth', 0) else snapshot
 
     def online(self):
         """Who the game server last said was playing, and when it last said.
@@ -2547,7 +2559,7 @@ class Store:
     # One row per item instance; a stack of ammunition is one row with a
     # count. The wire id is derived from (uniq, type_id, root) by
     # inventory.oid, never stored, so the layout can change in one place.
-    def items_of(self, char_id, *, type_id=None, slots=None):
+    def items_of(self, char_id, *, type_id=None, slots=None, exclude_slot=None):
         """Current owned rows, optionally limited to a piece type and slots.
 
         Piece reclamation must not materialize the whole bank for each
@@ -2564,6 +2576,16 @@ class Store:
                 return []
             where.append("slot IN (%s)" % ", ".join("?" for _ in slots))
             values.extend(slots)
+        if exclude_slot is not None:
+            # Two indexed ranges skip the bank itself, including its index
+            # entries. A slot != predicate would still walk a large bank.
+            # Preserve unknown legacy slots and the oldest-first API order.
+            predicate = " AND ".join(where)
+            sql = ("SELECT * FROM items WHERE " + predicate + " AND slot < ?"
+                   " UNION ALL SELECT * FROM items WHERE " + predicate + " AND slot > ?"
+                   " ORDER BY uniq")
+            return [dict(r) for r in self.db.execute(
+                sql, [*values, exclude_slot, *values, exclude_slot]).fetchall()]
         # A multi-slot read follows the slot index instead of scanning a large
         # bank to satisfy ORDER BY uniq. Restore the API's oldest-first order
         # over the selected rows, never over the owner's unrelated inventory.
@@ -3660,7 +3682,16 @@ class Store:
                         raise _Stale(row["uniq"])
         except _Stale:
             return None
-        return [self.item(u) for u in placed]
+        # Keep the caller's order, fetching only the moved serials. A death
+        # with hundreds of separate equal items must not read each one with
+        # a separate round trip, or reread the victim's bank.
+        found = {}
+        for offset in range(0, len(placed), 200):
+            batch = placed[offset:offset + 200]
+            marks = ','.join('?' for _ in batch)
+            found.update((r['uniq'], dict(r)) for r in self.db.execute(
+                'SELECT * FROM items WHERE uniq IN (' + marks + ')', batch).fetchall())
+        return [found.get(uniq) for uniq in placed]
 
     # --- trophies (trophies.py) ------------------------------------------------
     # A trophy is an ordinary items row (root 6) while it is a thing, and its

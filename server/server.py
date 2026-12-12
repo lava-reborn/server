@@ -604,6 +604,17 @@ class Session:
 
     # --- plumbing --------------------------------------------------------
     def send(self, *_cmd, **params):
+        self._send(_cmd[0], params)
+
+    def send_batched(self, command, params, batch):
+        # Training clones and test/custom sinks override send; retain their
+        # ownership/filter policy rather than reaching their original writer.
+        if getattr(self.send, '__func__', None) is not Session.send:
+            self.send(command, **params)
+            return
+        self._send(command, params, batch)
+
+    def _send(self, command, params, batch=None):
         """Send one frame. The command name is positional, because several
         commands carry a parameter literally called "name".
 
@@ -612,13 +623,13 @@ class Session:
         the journal's own ask -- so a quest with a fee is complete on the
         client only while the purse covers it. skill_gate also keeps a
         talk incomplete until its base skill goals have been reached."""
-        if self.closed:
+        if self.closed or getattr(self, '_failed_fanout_writer', None) is self.writer:
             return
-        if _cmd[0] == "userMsg":
+        if command == "userMsg":
             restrictions = getattr(self, 'chat_blacklist', None)
             if restrictions is not None and restrictions.blocks_frame(params):
                 return
-        if _cmd[0] == "userMsg" and params.get("from"):
+        if command == "userMsg" and params.get("from"):
             confined = eden.confined(self)
             group = params.get("group")
             if confined and group not in (0, 2):
@@ -628,16 +639,18 @@ class Session:
                 if sender is not None and confined != eden.confined(sender):
                     return
         if getattr(self, 'training_ground', None) is not None:
-            params = training_ground.outgoing(self, _cmd[0], params)
+            params = training_ground.outgoing(self, command, params)
             if params is None:
                 return
-        if _cmd[0].startswith("q_di_"):
+        if command.startswith("q_di_"):
             params = self.fee_gate(params)
             params = self.skill_gate(params)
-        data = frame(_cmd[0], **params)
+        data = batch.frame(command, params) if batch is not None else frame(command, **params)
         import packetlog
-        packetlog.outgoing(_cmd[0], params, data)
+        packetlog.outgoing(command, params, data)
         self.writer.write(data)
+        import outbound
+        outbound.observe(self)
 
     def handle(self, cmd, params):
         import packetlog
@@ -905,6 +918,8 @@ class Session:
         row. A repeated transport close is a no-op; force finalizes a
         lingering body on timeout, death, kick or server shutdown.
         """
+        import outbound
+        outbound.cancel(self)
         training_ground.cancel_entry(self)
         was_training = getattr(self, 'training_ground', None) is not None
         if was_training:
@@ -956,7 +971,7 @@ class Session:
                 self._failed_location_entry = True
                 self.close(force=True)
             finally:
-                self.writer.close()
+                outbound.close_writer(self.writer)
             log.info("  ..    %s disconnected: ordinary %s seconds, maximum %s",
                      self.nick, duration, disconnected.MAX_DURATION)
             return
@@ -1005,7 +1020,7 @@ class Session:
             if self.char and not getattr(self, "_failed_entry_before_presence", False):
                 self.char.save(STORE)
         finally:
-            self.writer.close()
+            outbound.close_writer(self.writer)
 
     def shutdown(self):
         """The server is going: say so, then close as on logout.
@@ -1441,6 +1456,7 @@ class Session:
                         old.linger.cancel()
                         old.linger = None
                         old.writer, old.peer = self.writer, self.peer
+                        old._failed_fanout_writer = None
                         old.peer_ip = self.peer_ip
                         old.effective_ip = self.effective_ip
                         old.device_id = self.device_id
@@ -6324,8 +6340,8 @@ def publish_online():
 
     It cannot see the sessions -- they are objects in this one -- so the
     snapshot goes through the database with the rest of the traffic between
-    the two. Rewritten whole on every pass rather than patched, because a
-    session that ends abruptly leaves no event to patch it by.
+    the two. Each pass samples all sessions so an abrupt end needs no extra
+    event. Store replaces a changed snapshot and stamps an unchanged one.
     """
     rows = []
     for sess in list(SESSIONS):

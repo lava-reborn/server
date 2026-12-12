@@ -113,7 +113,7 @@ class HotpathOptimizations(unittest.TestCase):
             wa._coefficients([[1., .9], [2., .5]])
 
     def test_ordinary_dynamic_cards_do_not_reassemble_static_parameters(self):
-        types = (24989, 25303, 25803, 10649, 10651, 6092, 6055)
+        types = (24989, 25303, 25803, 10649, 10651, 6092)
         rows = [row_for(t) for t in types]
         expected = []
         for row in rows:
@@ -130,6 +130,16 @@ class HotpathOptimizations(unittest.TestCase):
             expected.append(result)
         with patch.object(items, 'params_of', side_effect=AssertionError('static card rebuilt')):
             self.assertEqual([inventory.di_params(row) for row in rows], expected)
+
+    def test_medicine_dynamic_weight_reads_one_card_and_preserves_static_factory(self):
+        row = row_for(6049, use_count=1)
+        original = copy.deepcopy(items.params_of(6049))
+        with patch.object(items, 'params_of', wraps=items.params_of) as params:
+            fields = inventory.di_params(row)
+        self.assertEqual(params.call_count, 1)
+        self.assertEqual(fields['weight'], 75)
+        self.assertEqual(fields['use_count'], 1)
+        self.assertEqual(items.params_of(6049), original)
 
     def test_all_scarce_models_and_private_sources_keep_live_ceiling_quotes(self):
         for type_id in sorted(repair_policy.SCARCE_EQUIPMENT):

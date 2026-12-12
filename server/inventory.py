@@ -357,6 +357,9 @@ def di_params(row, store=None):
     if root == items.HEAL:
         p["use_count"] = row["use_count"]
         p['size'] = row['count']
+        # Native updateProperties uses Heapable's weight setter. Publish the
+        # remaining unit weight once, rather than recalculate it on every UI read.
+        p['weight'] = weight_of(dict(row, count=1))
     elif items.heapable(row["type_id"]):
         p["size"] = row["count"]
     elif root == items.TROPHY:
@@ -533,11 +536,25 @@ def fill_offline_gifts(db):
                            (json.dumps(snaps), row["id"]))
 
 
-def weight_of(row):
-    """Grams, the way WeightPan reads it: per piece, times the stack."""
-    si = items.params_of(row["type_id"]) or {}
-    w = si.get("weight", 0)
-    return w * row["count"] if row["root"] == items.HEAL or items.heapable(row["type_id"]) else w
+def weight_of(row, *, unit_weights=None):
+    """Grams per remaining dose, rounded up per kit, then per physical stack."""
+    if unit_weights is not None:
+        key = row['type_id'], row['root']
+        if key not in unit_weights:
+            si = items.params_of(row['type_id']) or {}
+            unit_weights[key] = (si.get('weight', 0),
+                row['root'] == items.HEAL or items.heapable(row['type_id']),
+                max(1, si.get('use_count', 1)) if row['root'] == items.HEAL else 0)
+        w, multiply, uses = unit_weights[key]
+    else:
+        si = items.params_of(row["type_id"]) or {}
+        w = si.get("weight", 0)
+        multiply = row['root'] == items.HEAL or items.heapable(row['type_id'])
+        uses = max(1, si.get('use_count', 1)) if row['root'] == items.HEAL else 0
+    if uses:
+        remaining = max(0, min(uses, row.get('use_count', uses)))
+        w = math.ceil(w * remaining / uses)
+    return w * row['count'] if multiply else w
 
 
 def fits(row, slot):
@@ -1129,10 +1146,14 @@ class Inventory:
         self.acks += 1
         self.send("cmdAck", res=res)
 
-    def rows(self, char_id=None, *, slots=None):
+    def rows(self, char_id=None, *, slots=None, exclude_slot=None):
         """Fresh owned rows; hot equipment reads leave bag/bank rows in SQL."""
         char_id = self.char_id if char_id is None else char_id
-        return self.store.items_of(char_id, slots=slots) if char_id else []
+        if not char_id:
+            return []
+        if exclude_slot is not None:
+            return self.store.items_of(char_id, slots=slots, exclude_slot=exclude_slot)
+        return self.store.items_of(char_id, slots=slots)
 
     def _own_row(self, text):
         """The row behind a wire id, if it exists and is this character's,
@@ -1180,7 +1201,7 @@ class Inventory:
             if self.char_id else []
 
     def carried(self):
-        return [r for r in self.rows() if r["slot"] != BANK]
+        return self.rows(exclude_slot=BANK)
 
     def in_slot(self, slot):
         return next(iter(self.rows(slots=(slot,))), None)
@@ -1196,7 +1217,8 @@ class Inventory:
     def total_weight(self):
         """What the character carries: worn, held and the bag -- not the
         bank, or a full storage would stop them buying a single round."""
-        return sum(weight_of(r) for r in self.carried())
+        unit_weights = {}
+        return sum(weight_of(r, unit_weights=unit_weights) for r in self.carried())
 
     def normalize_magazines(self, rows, notify=False):
         """Conserve claimed legacy overflow before describing owned inventory."""
@@ -3182,7 +3204,8 @@ class Inventory:
         return BANK_BASE + steps * BANK_STEP
 
     def bank_weight(self):
-        return sum(weight_of(r) for r in self.banked())
+        unit_weights = {}
+        return sum(weight_of(r, unit_weights=unit_weights) for r in self.banked())
 
     # Bank.ss_upd reads obj as Number("0x" + obj), and the parser hands an
     # x-value over as the raw string (SCDataParser.getBigUINTData), so the

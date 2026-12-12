@@ -16,6 +16,7 @@ import combat
 import effects
 import names
 import inventory
+import items
 import mobs
 import movement
 import rooms
@@ -307,6 +308,64 @@ class CamelSpit(unittest.IsolatedAsyncioTestCase):
         combat.Fighter.use_heal(f,dict(obj='1'),inventory.USE_IDLE)
         self.assertIsNotNone(f.healing)
         combat.Fighter.cancel_pending(f)
+
+    async def test_all_kukri_variants_keep_swing_time_at_zero_ap_under_spit_and_spam(self):
+        fighter = self.s.combat
+        self.s.char.set_skill(combat.progression.MELEE, 18)
+        self.s.char.set_spec(combat.SPEC_BLADE, 5)
+        camel = self.camels[0]
+        self.room.ws = True
+        # Large HP keeps one target alive through a sustained timing test.
+        # Damage, inventory wear, action revision and AP paths remain native.
+        camel.hp = camel.sp = 1_000_000
+        request = dict(target='1%08x' % camel.eid)
+        impacts = []
+        original = fighter.strike_now
+
+        def landed(*args):
+            impacts.append(self.t)
+            return original(*args)
+
+        with patch.object(combat, 'RNG', random.Random(713)), \
+                patch.object(fighter, 'award_xp'), \
+                patch.object(fighter, 'strike_now', side_effect=landed):
+            for type_id in range(6270, 6275):
+                with self.subTest(type_id=type_id):
+                    blade = self.s.inv.create(type_id, slot=inventory.PRIMARY)
+                    request['obj'] = inventory.oid_of(blade)
+                    fighter.ap = 0
+                    delay = items.params_of(type_id)['strike_time'] / 1000
+                    self.assertEqual(delay, .6)
+                    for turn in range(30):
+                        started = self.t
+                        fighter.use_fire(request)
+                        timer = fighter.strike
+                        self.assertIsNotNone(timer)
+                        self.assertAlmostEqual(timer.when() - started, delay)
+                        callback, args, due = timer._callback, timer._args, timer.when()
+                        before = len(impacts)
+                        wear = self.store.item(blade['uniq'])['brk']
+                        # A spit between acceptance and impact must not reset
+                        # the swing, even when the network delivers a burst.
+                        self.t += .2
+                        camel_spit.immobilize(fighter, 3., self.t)
+                        for _ in range(20):
+                            fighter.use_fire(request)
+                            self.assertIs(fighter.strike, timer)
+                        self.assertEqual(len(impacts), before)
+                        self.assertEqual(self.store.item(blade['uniq'])['brk'], wear)
+                        self.t = due + (.4 if turn % 7 == 0 else 0)
+                        timer.cancel()
+                        callback(*args)
+                        self.assertEqual(len(impacts), before + 1)
+                        callback(*args)  # A stale callback must not hit twice.
+                        self.assertEqual(len(impacts), before + 1)
+                        self.assertEqual(fighter.ap, 0)
+                        self.assertEqual(self.store.item(blade['uniq'])['brk'], blade['brk'] - turn - 1)
+                        self.assertGreaterEqual(impacts[-1] - started + 1e-8, delay)
+                    self.store.update_item(blade['uniq'], slot=inventory.BAG)
+        self.assertEqual(len(impacts), 150)
+        self.assertTrue(all(b - a >= .6 - 1e-8 for a, b in zip(impacts, impacts[1:])))
 
     async def test_immobilisation_does_not_change_native_melee_range_or_bullet_reach(self):
         # An attempted out-of-range swing/shot is normally accepted and misses

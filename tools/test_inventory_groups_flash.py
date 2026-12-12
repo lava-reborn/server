@@ -1,0 +1,131 @@
+"""Opt-in hidden native Flash load probe with disposable items/account only.
+
+LAVA_GROUP_BASELINE=1 disables just visual grouping inside the probe process.
+Report real elapsed loading time, card count and charge/quantity separation;
+this is not a game balance or production network latency benchmark.
+"""
+import json
+import os
+from pathlib import Path
+
+from avm_codegen import Compiler
+import test_location_transition as host
+import widescreen as w
+
+
+SOURCE = '''
+def __groupProbe(url):
+    _root.tick = _root.tick + 1
+    report = new(LoadVars)
+    report.tick = _root.tick
+    report.state = lol.core.Master.getInstance().currentState
+    master = lol.core.Master.getInstance()
+    models = master.gamer.equipment.bag.getItems()
+    ready = 0
+    i = 0
+    while i < len(models):
+        item = models[i]
+        if item.typeID == 6067 and item.inited and item.getProp("use_count") != None:
+            ready = ready + 1
+        i = i + 1
+    report.ready_models = ready
+    if _root.groupDone and _global.__groupCloseAt and _root.tick == _global.__groupCloseAt:
+        lol.core.SceneShifter.closeWindow("equip", "all")
+        _root.groupClosed = True
+    if _root.groupClosed:
+        report.closed_views = len(_global.__igViews or [])
+        report.closed_weight_timer = Boolean(_global.__igWeightTimer)
+    if _root.tick >= 14 and not _root.groupStarted and ready == _global.__groupExpected and master.currentLocation.locInfo.locID and master.currentState == "loc":
+        if _global.__groupBaseline:
+            _global.__igKey = _global.__groupUniqueKey
+        _root.groupStarted = getTimer()
+        lol.core.SceneShifter.openNewSlideWindow("equip", lol.core.SceneShifter.locationScreen)
+    panel = lol.core.SceneShifter._ref.UIPanels.equip.instance.content
+    bag = panel.bag_mc
+    if bag:
+        report.cards = len(bag.itemList)
+        report.queue = len(bag.itemStack)
+        report.grouped = Boolean(bag.__igEnabled)
+        models = lol.core.Master.getInstance().gamer.equipment.bag.getItems()
+        ready = 0
+        i = 0
+        while i < len(models):
+            item = models[i]
+            if item.typeID == 6067 and item.inited and item.getProp("use_count") != None:
+                ready = ready + 1
+            i = i + 1
+        report.models = ready
+        report.other_models = len(models) - ready
+        if ready == _global.__groupExpected and len(bag.itemStack) == 0 and not _root.groupDone:
+            _root.groupDone = getTimer() - _root.groupStarted
+        report.load_ms = _root.groupDone
+        if _root.groupDone:
+            first = bag.itemList[0].item_mc
+            report.first_uses = first.item.getProp("use_count")
+            report.first_max_uses = first.item.getProp("max_use_count")
+            report.first_size = first.item.getProp("size")
+            report.badge = first.__igCountLabel.text
+            report.weight = panel.weightPan.curWeight
+    report.sendAndLoad(url, report, "POST")
+
+def __groupUniqueKey(item):
+    return "i" + String(item.id)
+
+'''
+
+
+def probe(url):
+    a = w.Asm()
+    for name, args, body in Compiler(w.Asm, w.UNDEF).functions(SOURCE):
+        a.var('_global').push(name).function(args, body).op('setmember')
+    a.var('_global').push('__groupExpected', int(os.environ.get('LAVA_GROUP_ITEMS', '1000'))).op('setmember')
+    a.var('_global').push('__groupBaseline', os.environ.get('LAVA_GROUP_BASELINE') == '1').op('setmember')
+    a.var('_global').push('__groupCloseAt', host.LAST - 3 if os.environ.get('LAVA_GROUP_CLOSE') == '1' else 0).op('setmember')
+    a.push(url, 1, '__groupProbe').op('callfunc').op('pop')
+    return a
+
+
+def prepare(store, cid):
+    import inventory
+    fields = inventory.new_fields(6067)
+    root = fields.pop('root')
+    for i in range(int(os.environ.get('LAVA_GROUP_ITEMS', '1000'))):
+        store.create_item(cid, 6067, root, **dict(fields, use_count=(1, 3, 5)[i % 3]))
+
+
+def main():
+    if not host.PLAYER or os.name != 'nt':
+        print('SKIP: set LAVA_FLASH_PLAYER and LAVA_RES on Windows')
+        return
+    baseline = os.environ.get('LAVA_GROUP_BASELINE') == '1'
+    expected = int(os.environ.get('LAVA_GROUP_ITEMS', '1000'))
+    host.probe, host.resize = probe, lambda *args: None
+    host.RESIZE_AT = 9999
+    host.LAST = int(os.environ.get('LAVA_GROUP_TICKS', str(max(35, expected // 20 + 30))))
+    host.RUN_TIMEOUT = host.LAST + 40
+    rows = host.run(True, prepare_store=prepare)
+    if os.environ.get('LAVA_GROUP_REPORT'):
+        Path(os.environ['LAVA_GROUP_REPORT']).write_text(json.dumps(rows, indent=2), encoding='utf-8')
+    complete = [row for row in rows if row.get('load_ms', '').isdigit()]
+    if not complete:
+        raise AssertionError(('native inventory never finished loading', rows[-3:]))
+    row = complete[-1]
+    assert int(row['models']) == expected, row
+    # Three states of one medicine type; unrelated starter items stay native.
+    assert int(row['cards']) == (expected if baseline else min(expected, 3)) + int(row['other_models']), row
+    assert row['grouped'] == 'true', row
+    assert row['first_size'] == '1', row
+    assert row['first_max_uses'] == '5', row
+    assert row['first_uses'] == '1', row
+    assert row['weight'] == str(sum((30, 90, 150)[i % 3] for i in range(expected))), row
+    if not baseline and expected > 3:
+        assert row['badge'] == '×' + str((expected + 2) // 3), row
+    if os.environ.get('LAVA_GROUP_CLOSE') == '1':
+        assert int(rows[-1]['tick']) == host.LAST, rows[-1]
+        assert rows[-1]['closed_views'] == '0', rows[-1]
+        assert rows[-1]['closed_weight_timer'] == 'false', rows[-1]
+    print(json.dumps(dict(baseline=baseline, items=expected, result=row), ensure_ascii=False))
+
+
+if __name__ == '__main__':
+    main()
