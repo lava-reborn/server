@@ -3327,7 +3327,7 @@ class RoomCombat:
 
     def ranged_critical(self, shooter, target, weapon, optimal):
         return battle_balance.ranged_critical(shooter, target, weapon, optimal, ordinary=True,
-                                              defence=self.ranged_defence(target))
+                                              defence=self.ranged_defence(target) if self is not None else None)
 
     def melee_critical(self, attacker, target, chance):
         return battle_balance.melee_critical(attacker, target, chance, ordinary=True)
@@ -3337,7 +3337,7 @@ class RoomCombat:
                  else getattr(shooter.stats, 'weapon_class', None) == 'rifle')
         return battle_balance.split(shooter, target, damage, weapon.piercing, critical,
                                     stamina_left, stamina_damage, rifle=rifle, ordinary=True,
-                                    defence=self.ranged_defence(target))
+                                    defence=self.ranged_defence(target) if self is not None else None)
 
     def melee_damage(self, attacker, target, damage, critical, stamina_left):
         return battle_balance.split(attacker, target, damage, 1, critical, stamina_left,

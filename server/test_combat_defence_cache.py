@@ -85,6 +85,29 @@ class CombatDefenceCache(unittest.IsolatedAsyncioTestCase):
                 self.rc.resolve(None,None,None,None,None)
         self.assertIsNone(self.rc._ranged_defences)
 
+    async def test_native_policies_without_room_context_keep_uncached_damage_and_rng(self):
+        # Existing callers also use these policies as pure functions with
+        # self=None. A room-local optimization must leave that API valid.
+        shooter, target = (p.combat for p in self.players[:2])
+        for spec in (6, combat.SPEC_OF_WEAPON[items.RIFLE]):
+            weapon = self.gun(spec)
+            for stamina in (0, 20, 1000):
+                for damage in (50, 100):
+                    for critical in (False, True):
+                        expected = battle_balance.split(
+                            shooter, target, damage, weapon.piercing, critical, stamina, 7,
+                            rifle=spec == combat.SPEC_OF_WEAPON[items.RIFLE], ordinary=True)
+                        self.assertEqual(combat.RoomCombat.bullet_damage(
+                            None, shooter, target, weapon, damage, 7, critical, stamina), expected)
+            for optimal in (False, True):
+                combat.RNG.seed(713)
+                expected = battle_balance.ranged_critical(shooter, target, weapon, optimal, ordinary=True)
+                state = combat.RNG.getstate()
+                combat.RNG.seed(713)
+                self.assertEqual(combat.RoomCombat.ranged_critical(
+                    None, shooter, target, weapon, optimal), expected)
+                self.assertEqual(combat.RNG.getstate(), state)
+
 
 if __name__ == '__main__':
     run_cases(CombatDefenceCache)
