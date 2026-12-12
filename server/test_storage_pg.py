@@ -42,7 +42,7 @@ import progression  # noqa: E402
 import storage  # noqa: E402
 
 checks = 0
-TABLES = ("account_boss_switch_locks", "ground_bag_marks", "eden_ground", "eden_palm_state", "char_eden", "char_eden_visits",
+TABLES = ("login_history", "boss_switch_locks", "account_boss_switch_locks", "ground_bag_marks", "eden_ground", "eden_palm_state", "char_eden", "char_eden_visits",
           "char_training_profiles", "mail", "map_marks", "items", "char_quests_done", "char_quests",
           "char_spec_access", "char_stats", "online", "heartbeat", "admin_actions", "auction_lots",
           "migrations", "trophies", "clan_ledger", "clan_relations", "clan_members",
@@ -1749,6 +1749,42 @@ store = accounts.Store()
 ok(store.boss_switch_lock(aid) == expected, 'boss lock survives a production DB reopen')
 ok(store.extend_boss_switch_lock(aid, alt, at+390, at+210)
    == dict(char_id=alt, deadline=at+390), 'expiry boundary permits the next character')
+keys = [('account', str(aid)), ('device', 'a'*32), ('ip', '2001:db8::/64')]
+rows = store.extend_boss_scope_locks(keys, first, at+600, at+400)
+ok(len(rows) == 3 and {row['char_id'] for row in rows} == {first},
+   'one scoped UPSERT creates account, device and IP locks')
+rows = store.extend_boss_scope_locks(keys, alt, at+650, at+410)
+ok({row['char_id'] for row in rows} == {first}, 'all live scope owners are retained')
+def rollback_boss_scopes():
+    with storage.atomic(store.db):
+        store.extend_boss_scope_locks(keys, alt, at+900, at+700)
+        raise ValueError('injected scope rollback')
+ok(raises(rollback_boss_scopes, ValueError), 'all scopes roll back together')
+ok({row['deadline'] for row in store.boss_scope_locks(keys, at+500)} == {at+650},
+   'scoped rollback preserves confirmed deadlines')
+ok(store.record_login(aid, at, '192.0.2.1', 'a'*32, True) == 1, 'login history is inserted')
+ok(store.record_login(aid, at+10, '192.0.2.1', 'a'*32, True) == 0, 'rapid exact reconnect is deduplicated')
+ok(store.record_login(aid, at+10, '192.0.2.2', 'b'*32, True) == 1, 'changed login identity is recorded')
+ok(set(store.login_devices(aid, at)) == {'a'*32, 'b'*32}, 'account device history uses the time boundary')
+indexes = {row['indexname'] for row in store.db.execute(
+    "SELECT indexname FROM pg_indexes WHERE tablename='login_history'").fetchall()}
+ok({'login_history_account_at', 'login_history_ip_at', 'login_history_device_at', 'login_history_at'} <= indexes,
+   'production login history has account, IP, device and retention indexes')
+ok(store.prune_login_history(at+10, limit=1) == 1, 'history pruning uses bounded deletion')
+ok(store.login_devices(aid, at) == ['b'*32], 'retention keeps the exact boundary')
+store.close()
+store = accounts.Store()
+ok(len(store.boss_scope_locks(keys, at+649)) == 3, 'all scopes survive a production connection reopen')
+ok(store.boss_scope_locks(keys, at+650) == [], 'all scopes expire exactly at deadline')
+ok(store.login_devices(aid, at) == ['b'*32], 'history survives a production connection reopen')
+ok(store.prune_boss_switch_locks(at+650, limit=2) == 2, 'expired scope pruning is bounded')
+ok(store.prune_boss_switch_locks(at+650, limit=2) == 1, 'expired scope pruning completes')
+store.db.execute('CREATE TABLE account_boss_switch_locks(account_id BIGINT PRIMARY KEY, char_id BIGINT, deadline DOUBLE PRECISION)')
+store.db.execute('INSERT INTO account_boss_switch_locks VALUES (?, ?, ?)', (aid, first, at+1000))
+accounts.preserve_boss_switch_locks(store.db)
+store.db.commit()
+ok(store.boss_switch_lock(aid) == dict(char_id=first, deadline=at+1000),
+   'legacy production account deadline migrates to the scoped table')
 store.close()
 
 print("storage(pg): %d проверок, все зелёные" % checks)

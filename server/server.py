@@ -44,6 +44,7 @@ import combat
 import craft
 import disconnected
 import boss_switch
+import login_history
 import encounters
 import caravans
 import transmutation
@@ -737,6 +738,9 @@ class Session:
     def cmd_hello(self, p):
         # The client ignores these params; it only needs a frame named "hello"
         # within 20s, or Session.helloTimeOutFunction drops the connection.
+        if getattr(self, 'account', None) is not None:
+            self.send("hello", minor=2, major=0)
+            return
         self.online_counter = p.get("online") in (1, 2)
         self.via_gateway = DEVICE_GUARD.is_gateway_hello(self.peer_ip, p)
         self.effective_ip, self.device_id = DEVICE_GUARD.resolve_hello(self.peer_ip, p)
@@ -763,7 +767,18 @@ class Session:
         if row["banned"]:
             self.send("cmdAck", res=2)
             return
+        # A failed identity/history read during a second authentication must
+        # not leave the previous account's character list under the new owner.
+        boss_switch.unbind(STORE, self)
+        self.account, self.characters, self.logged_in = None, [], False
+        STORE.record_login(row['id'], time.time(), self.effective_ip,
+                           self.device_id, self.via_gateway)
         self.account = row
+        try:
+            boss_switch.bind(STORE, self, DEVICE_GUARD, history=True)
+        except Exception:
+            self.account = None
+            raise
         self.characters = [dict(r) for r in STORE.characters(row["id"])]
         self.logged_in = True
         log.info("  ..    %s logged in, %d character(s)",
@@ -828,11 +843,11 @@ class Session:
         if not self.account:
             return False
         if lock is None:
-            lock = boss_switch.blocked(STORE, self.account['id'], char_id)
-        if lock is None:
+            lock = boss_switch.restriction(STORE, self, char_id)
+        if lock is None or lock.get('kind') == 'ip':
             return False
         seconds = max(1, math.ceil(lock['deadline'] - time.time()))
-        reason = ('После нанесения урона событийным боссам смена персонажа недоступна ещё %d:%02d. '
+        reason = ('После участия в бою с боссом смена персонажа недоступна ещё %d:%02d. '
                   'Вы можете вернуться к прежнему персонажу.') % divmod(seconds, 60)
         try:
             if with_ack:
@@ -844,26 +859,25 @@ class Session:
         return True
 
     def boss_switch_updated(self, owner, lock):
-        # A second window may have selected an alternate before the first hit.
-        # Do not let that loaded session enter or continue after the lock.
-        # While our lock is live, login/activation already refuses alternates.
-        # Only a new lock needs the global sweep for windows loaded beforehand.
-        renewing = (lock['char_id'] == self.char_id
-                    and self.boss_switch_until > time.time())
-        sessions = {self} if renewing else set(SESSIONS) | set(ONLINE) | {self}
-        for sess in sessions:
-            if (not sess.char_id or sess.closed
-                    or not sess.account or sess.account['id'] != owner):
+        # Identity subscribers include selected windows and historical devices.
+        # Unrelated sessions are never scanned, including on the first hit.
+        for sess in boss_switch.affected(STORE, self):
+            if not sess.char_id or sess.closed or not sess.account:
                 continue
             try:
-                if sess.char_id != lock['char_id']:
+                blocked = boss_switch.restriction(STORE, sess)
+                if blocked is not None and blocked['kind'] == 'strict':
                     # The damage callback already resolved this account lock.
                     # Do not retry an uncertain DB write for each recipient.
-                    sess.refuse_boss_switch(sess.char_id, lock=lock)
+                    sess.refuse_boss_switch(sess.char_id, lock=blocked)
                 else:
-                    sess.boss_switch_until = lock['deadline']
+                    was_active = sess.boss_switch_until > time.time()
+                    sess.boss_switch_until = boss_switch.deadline(STORE, sess)
                     manager = getattr(sess, 'effects', None)
-                    if manager is not None:
+                    # Dynamic status requests read the authoritative deadline.
+                    # Its existing expiry callback will re-arm if extended;
+                    # a boss burst need not resend HUD lists to every IP peer.
+                    if manager is not None and (not was_active or manager.status_timer is None):
                         manager.send_list()
             except Exception:
                 log.exception('Could not publish boss switch status to character %s', sess.char_id)
@@ -960,6 +974,8 @@ class Session:
         if self.closed and (not force or self.linger is None):
             return
         retain = not force and not self.closed and self.should_linger()
+        if not self.closed:
+            boss_switch.remember_disconnect(self)
         started = asyncio.get_running_loop().time() if retain else None
         # Freeze before any persistence work, not at the end of a route or
         # after a potentially slow database write of paused effect time.
@@ -1011,6 +1027,7 @@ class Session:
             self.linger.cancel()
             self.linger = None
         self.closed = True
+        boss_switch.unbind(STORE, self)
         if getattr(self, "residence_timer", None) is not None:
             self.residence_timer.cancel()
             self.residence_timer = None
@@ -1165,8 +1182,9 @@ class Session:
         # The rental rides in the same row and is read in the same breath.
         row = STORE.character(char_id)
         self.combat.restore(row)
-        lock = boss_switch.state(STORE, row['account_id'])
-        self.boss_switch_until = (lock['deadline'] if lock and lock['char_id'] == char_id else 0)
+        if not hasattr(self, '_boss_keys'):
+            boss_switch.bind(STORE, self, DEVICE_GUARD, history=True)
+        self.boss_switch_until = boss_switch.deadline(STORE, self)
         import effects
         previous = getattr(self, 'effects', None)
         if previous is not None:
@@ -1416,6 +1434,7 @@ class Session:
         if self.char_id is not None or self.char is not None:
             self.send("cmdAck", res=1)
             return
+        boss_switch.bind(STORE, self, DEVICE_GUARD, history=True)
         if self.refuse_boss_switch(with_ack=True):
             return
         name = (p.get("name") or "").strip()
@@ -1467,9 +1486,12 @@ class Session:
         slot = int(p.get("num", 0))
         for c in self.characters:
             if c["slot"] == slot:
+                boss_switch.bind(STORE, self, DEVICE_GUARD, history=True)
                 if self.refuse_boss_switch(c['id']):
                     return
-                conflict = DEVICE_GUARD.conflict(self, ONLINE, STORE)
+                lock = boss_switch.restriction(STORE, self, c['id'])
+                conflict = DEVICE_GUARD.conflict(self, ONLINE, STORE,
+                    allow_shared_ip=lock is not None and lock['kind'] == 'ip')
                 if conflict is not None:
                     self.refuse_device_in_use(c["name"], conflict)
                     return
@@ -1498,6 +1520,9 @@ class Session:
                         old.effective_ip = self.effective_ip
                         old.device_id = self.device_id
                         old.closed = False
+                        old.via_gateway = self.via_gateway
+                        boss_switch.adopt(STORE, old, self)
+                        old._boss_offline_anchor = old.loc.id if not old.on_map else None
                         # Reattach the absolute status deadline as well as the
                         # transport; a retained body never gains extra P time.
                         old.schedule_residence()
@@ -1532,6 +1557,7 @@ class Session:
                     log.info("  ..    starter kit handed to %s", c["name"])
                 self.load_character(c["id"])
                 global_entry = self.restore(c)
+                self._boss_offline_anchor = self.loc.id if not self.on_map else None
                 break
         else:
             # A socket that never logged in, or names a slot it does not
@@ -1657,9 +1683,12 @@ class Session:
         if not self.char_id:
             self.send("cmdAck", res=1)
             return
+        boss_switch.bind(STORE, self, DEVICE_GUARD, history=True)
         if self.refuse_boss_switch(self.char_id, with_ack=True):
             return
-        conflict = DEVICE_GUARD.conflict(self, ONLINE, STORE)
+        lock = boss_switch.restriction(STORE, self)
+        conflict = DEVICE_GUARD.conflict(self, ONLINE, STORE,
+            allow_shared_ip=lock is not None and lock['kind'] == 'ip')
         if conflict is not None:
             self.refuse_device_in_use(self.nick, conflict, with_ack=True)
             return
@@ -1671,6 +1700,8 @@ class Session:
     def enforce_event_entry(self):
         if not self.char_id or self.loc is None:
             return False
+        if boss_switch.entering(self, STORE, ROOMS):
+            return True
         base = holdings.base_for(self.loc.id)
         if (base is not None and self.loc.id != base.loc
                 and holdings.paid_base_for(STORE, self.loc.id, self.char_id) is None):
@@ -1930,6 +1961,7 @@ class Session:
         if self.enforce_event_entry():
             return
         self.room.enter(self)
+        self._boss_offline_anchor = None
         self.combat.entered()
         # PlayerRegister keeps existing player entities between visits and
         # only reloads their gear. Refresh cached bars after the placements,
@@ -6082,6 +6114,7 @@ async def main():
     # Lots that ran out while the server was down are settled by the first
     # pass, before anybody can search for them.
     auction_task = asyncio.ensure_future(auction.run(STORE, ONLINE))
+    history_task = asyncio.ensure_future(login_history.maintain(STORE))
     if POLICY_PORT:
         try:
             pol = await asyncio.start_server(handle_policy, HOST, POLICY_PORT)
@@ -6120,6 +6153,7 @@ async def main():
     await stopping.wait()
     admin_task.cancel()
     auction_task.cancel()
+    history_task.cancel()
     prison_armbands.stop(STORE)
     await shutdown(servers)
 

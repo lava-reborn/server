@@ -2289,6 +2289,10 @@ class Fighter:
         killed = False
         reach = (target is not None and target.present(rc)
                  and mobs.adjacent(self.cell, target.cell, loc))
+        if reach and boss_switch.damage_denied(self, rc.room, target):
+            Fighter.action_cancelled(self, stop_aim=True)
+            self.c_ap()
+            return
         hit = (reach and not holdings.defender_friendly(rc, target, self)
                and roll(melee_hit_chance(ch, spec) - target.dodge_melee()))
         capture = {}
@@ -4016,6 +4020,8 @@ class RoomCombat:
                 # no harm, including free aim and a penetrating round.
                 if holdings.defender_friendly(self, body, shooter, cache=friendly_defenders):
                     break
+                if boss_switch.damage_denied(shooter, self.room, body):
+                    break
                 # Reuse the one native scatter quantile; only player attacks
                 # receive this coefficient. Geometry, NPC attacks and crit rolls
                 # retain their original prepared weapon and independent state.
@@ -4074,6 +4080,8 @@ class RoomCombat:
         # Record actual loss immediately, before equipment writes or client
         # notifications can fail. The XP ledger is not the switch-lock gate.
         tracked = boss_switch.tracks_damage(attacker, self.room, target)
+        if tracked and boss_switch.damage_denied(attacker, self.room, target):
+            return False
         before = (target.hp, target.sp_now()) if tracked else None
         killed = target.apply_damage(hp_damage, sp_damage)
         if before is not None:

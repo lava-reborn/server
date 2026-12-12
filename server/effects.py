@@ -23,7 +23,7 @@ CAMEL_SPIT_EFFECT = 200_001
 BOSS_SWITCH_EFFECT = 200_002
 STATUS_EFFECTS = {CAMEL_SPIT_EFFECT: dict(name=8_200_001, text='Плевок верблюда',
     deadline='immobile_until', duration=5, immob=1, stun=0, res_icon=1),
-    BOSS_SWITCH_EFFECT: dict(name=8_200_002, text='Смена персонажа заблокирована',
+    BOSS_SWITCH_EFFECT: dict(name=8_200_002, text='Ограничение участия в бою с боссом',
     duration=180, immob=0, stun=0, res_icon=1)}
 
 

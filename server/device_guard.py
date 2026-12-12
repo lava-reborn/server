@@ -210,7 +210,7 @@ class Policy:
             return True
         return False
 
-    def conflict(self, sess, online_sessions, store=None):
+    def conflict(self, sess, online_sessions, store=None, *, allow_shared_ip=False):
         """Return a conflicting live Session of another account, or None."""
         if not self.enabled or not getattr(sess, "account", None):
             return None
@@ -243,6 +243,6 @@ class Policy:
             if my_dev and other_dev and my_dev == other_dev:
                 return other
             other_bucket = "" if (_is_loopback(other_ip) and not self.enforce_loopback) else addr_bucket(other_ip)
-            if my_bucket and other_bucket and my_bucket == other_bucket:
+            if not allow_shared_ip and my_bucket and other_bucket and my_bucket == other_bucket:
                 return other
         return None
