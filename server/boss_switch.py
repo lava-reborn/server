@@ -139,7 +139,8 @@ def refresh(store, sess):
 
 def adopt(store, sess, incoming):
     """A retained body takes the identity already checked before takeover."""
-    if (sess.account['id'] != incoming.account['id']
+    if (not getattr(sess, 'account', None) or not getattr(incoming, 'account', None)
+            or sess.account['id'] != incoming.account['id']
             or getattr(incoming, '_boss_preparation_failed', False)
             or not hasattr(incoming, '_boss_keys')):
         raise RuntimeError('Unverified boss identity takeover')

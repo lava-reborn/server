@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import accounts
+import boss_switch
 import combat
 import effects
 import progression
@@ -16,8 +17,19 @@ from testkit import run_cases
 
 
 class OnlineEffects(unittest.IsolatedAsyncioTestCase):
-    asyncSetUp = fixtures.TrainingGround.asyncSetUp
+    async def asyncSetUp(self):
+        await fixtures.TrainingGround.asyncSetUp(self)
+        self.s.account = self.store.by_credential(accounts.credential('training-test', 'test-only'))
+        boss_switch.bind(self.store, self.s, server.DEVICE_GUARD, history=True)
+
     asyncTearDown = fixtures.TrainingGround.asyncTearDown
+
+    def reconnect(self):
+        incoming = server.Session(fixtures.Writer(), 'reconnect')
+        incoming.cmd_login(dict(hash=accounts.credential('training-test', 'test-only')))
+        self.assertTrue(incoming.logged_in)
+        self.assertEqual(incoming.account['id'], self.s.account['id'])
+        return incoming
 
     def manager(self):
         self.now = 1000000.0
@@ -90,8 +102,7 @@ class OnlineEffects(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(manager.timer)
         self.assertEqual({r['source']: r for r in self.store.effects_for(self.s.char_id)},
                          {source: rows[source] for source in (3114, 3789)})
-        incoming = server.Session(fixtures.Writer(), 'reconnect')
-        incoming.characters = [dict(self.store.character(self.s.char_id))]
+        incoming = self.reconnect()
         with patch.dict(server.ONLINE.by_char, {self.s.char_id: self.s}):
             incoming.cmd_selPers(dict(num=incoming.characters[0]['slot']))
         self.assertIs(incoming.resumed, self.s)
@@ -456,8 +467,7 @@ class OnlineEffects(unittest.IsolatedAsyncioTestCase):
         for elapsed in (30, 600):
             with patch.object(self.s, 'should_linger', return_value=True):
                 self.s.close()
-            incoming = server.Session(fixtures.Writer(), 'reconnect')
-            incoming.characters = [dict(self.store.character(self.s.char_id))]
+            incoming = self.reconnect()
             self.now = active.started + elapsed
             with patch.dict(server.ONLINE.by_char, {self.s.char_id: self.s}):
                 incoming.cmd_selPers(dict(num=incoming.characters[0]['slot']))
@@ -492,8 +502,7 @@ class OnlineEffects(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.s, 'should_linger', return_value=True):
             self.s.close()
         old_writer, old_linger = self.s.writer, self.s.linger
-        incoming = server.Session(fixtures.Writer(), 'reconnect')
-        incoming.characters = [dict(self.store.character(self.s.char_id))]
+        incoming = self.reconnect()
         try:
             with patch.dict(server.ONLINE.by_char, {self.s.char_id: self.s}), \
                     patch.object(manager, 'resume', side_effect=RuntimeError('SQL failure')):

@@ -203,6 +203,25 @@ class BossSwitch(unittest.IsolatedAsyncioTestCase):
         self.assertIn(self.s, self.store._boss_sessions['device', 'b'*32])
         self.assertNotIn(fresh, self.store._boss_sessions['device', 'b'*32])
 
+    async def test_retained_body_rejects_unverified_identity_before_changing_subscriptions(self):
+        self.identity(self.s)
+        fresh = self.identity(self.session(self.owner), 'b'*32, '203.0.113.8')
+        original = (self.s._boss_identity, self.s._boss_primary, self.s._boss_keys)
+        invalid = ((self.s, 'account', None), (fresh, 'account', None),
+                   (fresh, 'account', dict(id=self.other_owner)),
+                   (fresh, '_boss_preparation_failed', True))
+        for actor, field, value in invalid:
+            with self.subTest(field=field, value=value), patch.object(actor, field, value):
+                with self.assertRaises(RuntimeError):
+                    boss_switch.adopt(self.store, self.s, fresh)
+            self.assertEqual((self.s._boss_identity, self.s._boss_primary, self.s._boss_keys), original)
+            self.assertIn(self.s, self.store._boss_sessions['device', 'a'*32])
+            self.assertIn(fresh, self.store._boss_sessions['device', 'b'*32])
+        del fresh._boss_keys
+        with self.assertRaises(RuntimeError):
+            boss_switch.adopt(self.store, self.s, fresh)
+        self.assertIn(self.s, self.store._boss_sessions['device', 'a'*32])
+
     async def test_real_damage_extends_three_scopes_in_one_write_without_history_queries(self):
         self.identity(self.s)
         sql = []
