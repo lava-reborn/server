@@ -109,7 +109,7 @@ class RareEquipmentRepair(unittest.TestCase):
             fields = gold_trade.client_fields(t)
             self.assertEqual((fields['g_restore_base'], fields['a_restore_base']), (0, 1500000))
             for top in sorted({factory, factory-1, factory//2, 1, 0}):
-                item = dict(si, **fields, max_break_cur=top)
+                item = dict(si, **fields, max_break_cur=top, __break=top)
                 item['getProp'] = lambda key: item.get(key)
                 panel = dict(repair_slot=dict(item_mc=dict(item=item)), restoreGold_btn={},
                     restoreGoldCost_txt={}, __restoreGoldIcon={}, __restoreAfroIcon={})
@@ -129,16 +129,16 @@ class RareEquipmentRepair(unittest.TestCase):
             with self.subTest(type=t):
                 si = items.params_of(t)
                 factory = si['max_break_abs']
-                row = self.worn(t, factory//2)
+                row = self.worn(t, factory//2, brk=factory//2)
                 self.store.update_item(row['uniq'], ammo_count=3, ammo_type=6190, cur_mode=0)
                 expected = restore_policy.quote(t, si, factory//2)[1]
                 before = self.store.money(self.cid)
                 self.assertEqual(self.service(row, inventory.UPD_RESTORE), [0])
                 after = self.store.item(row['uniq'])
-                self.assertEqual((after['brk'], after['max_break_cur']), (0, factory))
+                self.assertEqual((after['brk'], after['max_break_cur']), (factory, factory))
                 self.assertEqual((after['type_id'], after['ammo_count'], after['ammo_type']), (t, 3, 6190))
                 self.assertEqual(self.store.money(self.cid), (before[0]-expected, before[1]))
-                self.assertEqual(self.service(row, inventory.UPD_RESTORE), [inventory.RES_REFUSED])
+                self.assertEqual(self.service(row, inventory.UPD_RESTORE), [0])
                 self.assertEqual(self.store.money(self.cid), (before[0]-expected, before[1]))
 
     def test_restore_full_loss_and_exhausted_ceiling_cannot_revive_for_free(self):
@@ -158,7 +158,7 @@ class RareEquipmentRepair(unittest.TestCase):
             self.assertEqual(self.store.money(self.cid), before)
 
     def test_persisted_funds_bank_foreign_and_locked_items_refuse_without_mutation(self):
-        row = self.worn(1547, 5000)
+        row = self.worn(1547, 5000, brk=5000)
         self.store.set_money(self.cid, 749999, 10000)
         self.s.char.afro = 9999999
         self.assertEqual(self.service(row, inventory.UPD_RESTORE), [inventory.RES_NO_MONEY])
@@ -183,7 +183,7 @@ class RareEquipmentRepair(unittest.TestCase):
         self.assertEqual(self.store.money(self.cid), (10000000, 10000))
 
     def test_write_and_commit_failures_keep_item_charge_atomic(self):
-        row = self.worn(1569, 5000)
+        row = self.worn(1569, 5000, brk=5000)
         before = self.store.item(row['uniq'])
         purse = self.store.money(self.cid)
         with patch.object(self.store, 'update_item', side_effect=RuntimeError('injected')):
@@ -201,7 +201,7 @@ class RareEquipmentRepair(unittest.TestCase):
             self.assertEqual(self.service(row, inventory.UPD_RESTORE), [])
         self.assertTrue(self.s.closed)
         self.assertEqual((self.store.item(row['uniq'])['brk'],
-                          self.store.item(row['uniq'])['max_break_cur']), (0, 10000))
+                          self.store.item(row['uniq'])['max_break_cur']), (10000, 10000))
         self.assertEqual(self.store.money(self.cid), (purse[0]-750000, purse[1]))
 
     def test_healer_and_other_excluded_rewards_keep_existing_rules(self):

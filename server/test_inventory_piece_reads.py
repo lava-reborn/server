@@ -98,6 +98,41 @@ class InventoryPieceReads(unittest.TestCase):
         self.assertLessEqual(max(sizes), 6)
         self.assertEqual(len([r for r in self.inv.rows() if r['type_id'] == 24989]), 1500)
 
+    def test_carried_read_skips_bank_ranges_and_keeps_legacy_slots_and_fresh_state(self):
+        self.unrelated(2000)
+        self.give(slot=-1)
+        changing = self.give(slot=inventory.BANK + 1)
+        self.give(owner=self.other)
+        all_rows = self.inv.rows()
+        expected = [r for r in all_rows if r['slot'] != inventory.BANK]
+        with patch.object(self.store.db, 'execute', wraps=self.store.db.execute) as reads:
+            self.assertEqual(self.inv.carried(), expected)
+        self.assertEqual(reads.call_count, 1)
+        sql, args = reads.call_args.args
+        self.assertIn('UNION ALL', sql)
+        # Inspect the SQLite plan explicitly; the functional assertions above
+        # and below still exercise whichever backend the suite is running on.
+        plan_db = storage.SqliteDB(':memory:')
+        try:
+            plan_db.raw.executescript(accounts.SCHEMA)
+            plan = list(plan_db.execute('EXPLAIN QUERY PLAN ' + sql, args))
+        finally:
+            plan_db.close()
+        ranges = [r['detail'] for r in plan if 'SEARCH items' in r['detail']]
+        self.assertEqual(len(ranges), 2)
+        self.assertTrue(all('slot<?' in r or 'slot>?' in r for r in ranges), ranges)
+        self.store.update_item(changing['uniq'], slot=inventory.BANK)
+        self.assertNotIn(changing['uniq'], {r['uniq'] for r in self.inv.carried()})
+        for type_id in (None, 6101, 24989, -1):
+            for slots in (None, (), (inventory.BAG,), (inventory.BANK,),
+                          (inventory.BANK, inventory.BAG, -1)):
+                current = self.inv.rows()
+                expected = [r for r in current if r['slot'] != inventory.BANK
+                            and (type_id is None or r['type_id'] == type_id)
+                            and (slots is None or r['slot'] in slots)]
+                self.assertEqual(self.store.items_of(self.cid, type_id=type_id,
+                                 slots=slots, exclude_slot=inventory.BANK), expected)
+
     def test_multi_slot_reads_keep_serial_order_for_interleaved_equipment_and_stacks(self):
         first = self.give(slot=inventory.PRIMARY)
         second = self.give(count=7)

@@ -47,6 +47,32 @@ class PrisonArmbands(unittest.TestCase):
         self.frames.clear()
         return result
 
+    def test_collection_and_death_do_not_materialize_bank_items(self):
+        self.give(10)
+        fields = inventory.new_fields(6930)
+        root = fields.pop('root')
+        bank = [self.store.create_item(self.cid, 6930, root,
+                **dict(fields, slot=inventory.BANK)) for _ in range(64)]
+        before = [dict(self.store.item(row['uniq'])) for row in bank]
+        original = self.inv.rows
+        loaded = []
+
+        def bag_only(*args, **kwargs):
+            self.assertEqual(kwargs.get('slots'), (inventory.BAG,))
+            rows = original(*args, **kwargs)
+            loaded.extend(rows)
+            return rows
+
+        with patch.object(self.inv, 'rows', side_effect=bag_only):
+            self.assertEqual(bands.take_pieces(self.inv, 3, (inventory.BAG,)), 3)
+            plan, ground = bands.death_drop(self.inv, [])
+        # Seven remain after the hand-in; death drops floor(7 * 30%) = 2.
+        self.assertEqual(sum(r['count'] if n is None else n for r, n in plan), 2)
+        self.assertEqual(sum(r['count'] for r in ground), 2)
+        self.assertTrue(loaded)
+        self.assertTrue(all(r['slot'] == inventory.BAG for r in loaded))
+        self.assertEqual([dict(self.store.item(row['uniq'])) for row in bank], before)
+
     def depart(self, reason=bands.DEATH_RESPAWN, dest=41):
         origin=self.s.loc.id
         self.place(dest,0)

@@ -50,6 +50,41 @@ class BankStacks(unittest.TestCase):
         self.move(rows[0], 150, False)
         self.assertEqual(sorted(r['count'] for r in self.store.items_of(self.cid)), [50,100])
 
+    def test_transfer_reuses_static_weights_but_next_command_reads_fresh_parameters(self):
+        for _ in range(25):
+            self.make(1,inventory.BANK)
+        incoming = self.make(1)
+        original = items.params_of
+        with patch.object(items,'params_of',wraps=original) as params:
+            result = self.move(incoming,1)
+        self.assertLessEqual(params.call_count,3)
+        self.assertEqual(result.bank_weight,26*original(2258)['weight'])
+        changed = dict(original(2258),weight=10)
+        incoming = self.make(1)
+        with patch.object(items,'params_of',return_value=changed):
+            self.assertEqual(self.move(incoming,1).bank_weight,270)
+
+    def test_cached_weights_match_legacy_for_each_root_stack_and_legacy_root_mismatch(self):
+        weights = {}
+        for type_id in (2258,6097,7104,6067,25026,10019):
+            for root in (items.root_of(type_id),items.HEAL,items.TRASH):
+                for count in (1,5,100):
+                    row = dict(type_id=type_id,root=root,count=count)
+                    self.assertEqual(inventory.weight_of(row,unit_weights=weights),inventory.weight_of(row))
+
+    def test_inventory_weight_passes_keep_slots_and_read_new_units_on_the_next_pass(self):
+        self.make(2,inventory.BANK)
+        self.make(3,inventory.BANK)
+        self.make(7)
+        unit=items.params_of(2258)['weight']
+        with patch.object(items,'params_of',wraps=items.params_of) as params:
+            self.assertEqual(self.inv.bank_weight(),5*unit)
+        self.assertEqual(params.call_count,1)
+        self.assertEqual(self.inv.total_weight(),7*unit)
+        with patch.object(items,'params_of',return_value=dict(weight=10)):
+            self.assertEqual(self.inv.bank_weight(),50)
+            self.assertEqual(self.inv.total_weight(),70)
+
     def test_every_timed_buff_consolidates_in_bank_and_returns_as_individual_bag_items(self):
         import effects
         for type_id in effects.definitions():
@@ -310,17 +345,38 @@ class BankStacks(unittest.TestCase):
         self.make(20,inventory.BANK)
         self.make(30,inventory.BANK)
         before=self.store.items_of(self.cid)
-        real=self.store.delete_item
-        deleted=[]
-        def fail_second(uniq):
-            deleted.append(uniq)
-            if len(deleted)==2:
-                raise RuntimeError('injected after first delete')
-            real(uniq)
-        with patch.object(self.store,'delete_item',side_effect=fail_second):
+        execute=self.store.db.execute
+        def fail_delete(sql,args=()):
+            result=execute(sql,args)
+            if sql.startswith('DELETE FROM items'):
+                raise RuntimeError('injected after donor batch delete')
+            return result
+        with patch.object(self.store.db,'execute',side_effect=fail_delete):
             with self.assertRaises(RuntimeError):
                 bank_storage.consolidate(self.store,self.cid,inventory.BANK)
         self.assertEqual(self.store.items_of(self.cid),before)
+
+    def test_large_consolidation_batches_deletes_and_rolls_back_a_later_batch_failure(self):
+        for _ in range(402):
+            self.make(1,inventory.BANK)
+        before=self.store.items_of(self.cid)
+        execute=self.store.db.execute
+        deletes=[]
+        def fail_second_batch(sql,args=()):
+            result=execute(sql,args)
+            if sql.startswith('DELETE FROM items'):
+                deletes.append(1)
+                if len(deletes)==2:
+                    raise RuntimeError('second donor batch failed after deletion')
+            return result
+        with patch.object(self.store.db,'execute',side_effect=fail_second_batch):
+            with self.assertRaises(RuntimeError):
+                bank_storage.consolidate(self.store,self.cid,inventory.BANK)
+        self.assertEqual(self.store.items_of(self.cid),before)
+        with patch.object(self.store.db,'execute',wraps=execute) as queries:
+            bank_storage.consolidate(self.store,self.cid,inventory.BANK)
+        self.assertEqual(sum(call.args[0].startswith('DELETE FROM items') for call in queries.call_args_list),3)
+        self.assertEqual([(r['uniq'],r['count']) for r in self.store.items_of(self.cid)],[(before[0]['uniq'],402)])
 
     def test_consolidation_preserves_integer_boundaries_and_row_identity(self):
         first=self.make(bank_storage.MAX_COUNT-5,inventory.BANK)
@@ -513,14 +569,13 @@ class BankStacks(unittest.TestCase):
         for _ in range(3):
             self.make(1, type_id=type_id)
         before = self.store.items_of(self.cid)
-        delete = self.store.delete_item
-        deleted = []
-        def fail_second(uniq):
-            deleted.append(uniq)
-            if len(deleted) == 2:
-                raise RuntimeError('second figure donor delete failed')
-            delete(uniq)
-        with patch.object(self.store, 'delete_item', side_effect=fail_second):
+        execute = self.store.db.execute
+        def fail_delete(sql,args=()):
+            result=execute(sql,args)
+            if sql.startswith('DELETE FROM items'):
+                raise RuntimeError('figure donor batch delete failed')
+            return result
+        with patch.object(self.store.db,'execute',side_effect=fail_delete):
             with self.assertRaises(RuntimeError):
                 self.inv.normalize_transmutation_figures()
         self.assertEqual(self.store.items_of(self.cid), before)

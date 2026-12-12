@@ -85,9 +85,11 @@ def viewer_frame(cmd, params):
     return fn
 
 
-def send_to(sess, command, params):
+def send_to(sess, command, params, *, batch=None):
     """Fanout delivery: a stale recipient cannot abort another player's action."""
-    return _deliver_to(sess, lambda: sess.send(command, **params))
+    shared = getattr(type(sess), 'send_batched', None) if batch is not None else None
+    return _deliver_to(sess, lambda: shared(sess, command, params, batch) if shared is not None
+                       else sess.send(command, **params))
 
 
 def send_npc_info_to(sess, npc_id):
@@ -244,12 +246,14 @@ class Room:
         receiver's own id reads as 0.
         """
         fn = frame if callable(frame) else viewer_frame(*frame)
+        from protocol import FrameBatch
+        batch = FrameBatch()
         for sess in list(self.players):
             if sess is exclude:
                 continue
             out = fn(sess)
             if out:
-                send_to(sess, out[0], out[1])
+                send_to(sess, out[0], out[1], batch=batch)
 
     def snapshot_for(self, sess):
         """Everything already here, for someone who just arrived.

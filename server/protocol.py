@@ -156,6 +156,35 @@ def frame(*_cmd, **params):
     return encode(_cmd[0], **params).encode(ENCODING, "replace") + TERM
 
 
+class FrameBatch:
+    """Immutable bytes shared only within one broadcast, after recipient filters."""
+    def __init__(self):
+        self.frames = {}
+        self.bytes = 0
+
+    def frame(self, command, params):
+        if len(params) > 32:
+            return frame(command, **params)
+        parts = []
+        for key, value in params.items():
+            kind = type(value)
+            if kind not in (int, float, bool, str, Str, BigUInt, Hex):
+                return frame(command, **params)
+            if isinstance(value, str) and len(value) > 4096:
+                return frame(command, **params)
+            # bool/int and Hex/BigUInt/Str have different wire encodings.
+            # Float hex also distinguishes negative zero from positive zero.
+            parts.append((key, kind, value.hex() if kind is float else value))
+        key = command, tuple(parts)
+        data = self.frames.get(key)
+        if data is None:
+            data = frame(command, **params)
+            if len(self.frames) < 64 and self.bytes + len(data) <= 256 * 1024:
+                self.frames[key] = data
+                self.bytes += len(data)
+        return data
+
+
 # --- decoding ------------------------------------------------------------
 def _dec_list(src, i):
     """src[i] == '|'. Returns (value, index just past the closing '|;')."""

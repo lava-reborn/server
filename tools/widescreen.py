@@ -1139,13 +1139,8 @@ def fn_progress_snapshot():
 
 
 def refresh_weight_panels(a):
-    """Recount open controls only, after item data is actually available."""
-    for panel in ("equip", "trade", "bank", "barter", "mail"):
-        a.push("pan").var("lol").member("core", "SceneShifter", "_ref", "UIPanels",
-                                      panel, "instance", "content", "weightPan").op("definelocal")
-        a.var("pan").op("not").iftrue("skip_" + panel)
-        a.push(0).var("pan").push("count").op("callmethod").op("pop")
-        a.label("skip_" + panel)
+    """One deferred recount for a burst of item packets; never per-frame polling."""
+    a.push(0).var('_global').push('__igScheduleWeight').op('callmethod').op('pop')
 
 
 def fn_weight_item_info(dynamic=False):
@@ -1153,7 +1148,9 @@ def fn_weight_item_info(dynamic=False):
     a = Asm()
     if dynamic:
         a.var("obj").push(1).var("this").push("__weightDynamicOrig").op("callmethod").op("pop")
-        a.var("obj").member("param", "size").push(UNDEF).op("equals2").iftrue("out")
+        a.var('obj').member('param', 'size').push(UNDEF).op('equals2').op('not').iftrue('weight_changed')
+        a.var('obj').member('param', 'use_count').push(UNDEF).op('equals2').iftrue('out')
+        a.label('weight_changed')
     else:
         a.var("rootID").var("obj").push(2).var("this").push("__weightStaticOrig").op("callmethod").op("pop")
         a.var("obj").member("param", "weight").push(UNDEF).op("equals2").iftrue("out")
@@ -3470,6 +3467,11 @@ def injected(training=None):
 
     from inventory_layout_client import patches as inventory_layout_patches
     wraps += inventory_layout_patches(Asm, UNDEF)['wraps']
+    from inventory_groups_client import patches as inventory_group_patches
+    inventory_groups = inventory_group_patches(Asm, UNDEF)
+    for name, params, body in inventory_groups['globals']:
+        a.var('_global').push(name).function(params, body).op('setmember')
+    wraps += inventory_groups['wraps']
     from quest_window_client import patches as quest_window_patches
     wraps += quest_window_patches(Asm, UNDEF)['wraps']
     from eden_inventory_client import patches as eden_inventory_patches

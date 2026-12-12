@@ -1,0 +1,91 @@
+"""One fanout shares immutable wire bytes without sharing recipient permissions."""
+from types import SimpleNamespace as NS
+import unittest
+from unittest.mock import patch
+
+import protocol
+import server
+from test_release_battle import BattleFixes
+from testkit import run_cases
+
+
+class FrameBatches(unittest.TestCase):
+    def test_exact_wire_types_order_negative_zero_and_mutable_fallback(self):
+        batch = protocol.FrameBatch()
+        values = (0,1,True,False,0.,-0.,float('inf'),float('nan'),
+                  '1',protocol.Str('1'),protocol.Hex(1),protocol.BigUInt('1'),
+                  ['a','b'],[1,2],None)
+        for value in values:
+            for params in (dict(id=value,pos=1),dict(pos=1,id=value)):
+                self.assertEqual(batch.frame('sample',params),protocol.frame('sample',**params))
+        changed = dict(path=[1,2])
+        first = batch.frame('userMove',changed)
+        changed['path'].append(3)
+        self.assertNotEqual(batch.frame('userMove',changed),first)
+        self.assertEqual(batch.frame('userMove',changed),protocol.frame('userMove',**changed))
+
+    def test_cache_is_local_bounded_and_does_not_change_returned_bytes(self):
+        batch = protocol.FrameBatch()
+        saved = batch.frame('faHit',dict(id=1,dmg=10))
+        self.assertIs(batch.frame('faHit',dict(id=1,dmg=10)),saved)
+        for i in range(1000):
+            params = dict(id=i,dmg=i)
+            self.assertEqual(batch.frame('faHit',params),protocol.frame('faHit',**params))
+        self.assertEqual(len(batch.frames),64)
+        budget = protocol.FrameBatch()
+        for i in range(100):
+            budget.frame('userMsg',dict(id=i,entry=protocol.Str('x'*4096)))
+        self.assertLessEqual(budget.bytes,256*1024)
+        self.assertEqual(saved,protocol.frame('faHit',id=1,dmg=10))
+        self.assertEqual(protocol.FrameBatch().frames,{})
+        batch.frame('userMsg',dict(entry='x'*5000))
+        batch.frame('large',{str(i):i for i in range(33)})
+        self.assertEqual(len(batch.frames),64)
+
+
+class BroadcastFrames(unittest.IsolatedAsyncioTestCase):
+    asyncSetUp = BattleFixes.asyncSetUp
+    asyncTearDown = BattleFixes.asyncTearDown
+
+    async def test_native_fanout_encodes_only_self_and_remote_variants(self):
+        actor = self.players[0]
+        for peer in self.players:
+            peer.writer.frames.clear()
+        with patch.object(protocol,'frame',wraps=protocol.frame) as encode:
+            self.room.broadcast(('faShot',dict(id=actor.pid,status=1)))
+        self.assertEqual(encode.call_count,2)
+        for peer in self.players:
+            self.assertEqual(peer.writer.frames,[('faShot',dict(id=0 if peer is actor else actor.pid,status=1))])
+
+    async def test_blacklist_and_private_filters_are_checked_for_each_recipient(self):
+        a,b,c = self.players
+        b.chat_blacklist = NS(blocks_frame=lambda params:True)
+        for peer in self.players:
+            peer.writer.frames.clear()
+        self.room.broadcast(('userMsg',dict(group=0,entry=protocol.Str('hello'))))
+        self.assertEqual(b.writer.frames,[])
+        self.assertEqual(len(a.writer.frames),1)
+        self.assertEqual(len(c.writer.frames),1)
+        for peer in self.players:
+            peer.writer.frames.clear()
+        self.room.broadcast(lambda viewer: ('faShot',dict(id=1)) if viewer is c else None)
+        self.assertEqual(a.writer.frames,[])
+        self.assertEqual(b.writer.frames,[])
+        self.assertEqual(c.writer.frames,[('faShot',dict(id=1))])
+
+    async def test_training_transform_and_overridden_send_do_not_bypass_their_policy(self):
+        a,b,c = self.players
+        a.training_ground = object()
+        self.addCleanup(setattr,a,'training_ground',None)
+        b.send = lambda command,**params: b.writer.frames.append(('custom',params))
+        for peer in self.players:
+            peer.writer.frames.clear()
+        with patch.object(server.training_ground,'outgoing',return_value=dict(id=42,status=9)):
+            self.room.broadcast(('faShot',dict(id=c.pid,status=1)))
+        self.assertEqual(a.writer.frames,[('faShot',dict(id=42,status=9))])
+        self.assertEqual(b.writer.frames,[('custom',dict(id=c.pid,status=1))])
+        self.assertEqual(c.writer.frames,[('faShot',dict(id=0,status=1))])
+
+
+if __name__ == '__main__':
+    run_cases(FrameBatches,BroadcastFrames)

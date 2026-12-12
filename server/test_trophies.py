@@ -316,8 +316,8 @@ class _Inv(object):
     def __init__(self, sess):
         self.sess, self.store = sess, st
 
-    def rows(self):
-        return st.items_of(self.sess.char_id)
+    def rows(self, *, slots=None):
+        return st.items_of(self.sess.char_id, slots=slots)
 
     def forget_reload(self, uniq):
         pass

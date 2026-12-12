@@ -32,7 +32,7 @@ import zlib
 HERE = Path(__file__).resolve().parent
 SERVER = HERE.parent / "server"
 sys.path.insert(0, str(SERVER))
-from testkit import check, fails
+from testkit import check, connect, fails
 import widescreen as w
 
 PLAYER = os.environ.get("LAVA_FLASH_PLAYER", "")
@@ -225,8 +225,13 @@ def run(patched, prepare_store=None):
     startup = subprocess.STARTUPINFO()
     startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     startup.wShowWindow = 0
-    player = subprocess.Popen([PLAYER, url + "/res/main.swf?logged=1&vversion=1"], startupinfo=startup)
+    player = None
     try:
+        # Under a concurrent full run, startup can outlast Flash's first
+        # connection attempt. Start the projector only after the server listens.
+        with connect(port, proc=server, log=str(work / "server.log")):
+            pass
+        player = subprocess.Popen([PLAYER, url + "/res/main.swf?logged=1&vversion=1"], startupinfo=startup)
         resized = [False, False]
         deadline = time.time() + RUN_TIMEOUT
         while time.time() < deadline:
@@ -242,8 +247,9 @@ def run(patched, prepare_store=None):
                 break
         return reports
     finally:
-        player.terminate()
-        player.wait(timeout=5)
+        if player is not None:
+            player.terminate()
+            player.wait(timeout=5)
         server.terminate()
         server.wait(timeout=5)
         http.shutdown()

@@ -593,6 +593,10 @@ def death_losses(rows, locked=(), rng=None):
     """
     out = []
     for row in rows:
+        # Storage and hands never lose items here. Exclude them before the
+        # static death-protection lookup, especially for a large bank.
+        if row['slot'] not in inventory.WEAR_SLOTS and row['slot'] != inventory.BAG:
+            continue
         if row["uniq"] in locked or not drops_on_death(row["type_id"]):
             continue
         if row["slot"] in inventory.WEAR_SLOTS:
@@ -2825,7 +2829,7 @@ class Fighter:
         if rc is None or not self.sess.char_id:
             return
         inv = self.sess.inv
-        rows = inv.rows()
+        rows = inv.rows(slots=inventory.BODY_SLOTS + (inventory.BAG,))
         losses = death_losses(rows, inv.locked)
         # None moves the row whole; a number splits that many pieces off.
         plan = [(row, None if n >= pieces_of(row) else n) for row, n in losses]
@@ -3312,8 +3316,18 @@ class RoomCombat:
         self.ap_last = 0.0
 
     # --- pure target-resolution policies ------------------------------------------
+    def ranged_defence(self, target):
+        cache = getattr(self, '_ranged_defences', None)
+        if cache is None or not isinstance(target, Fighter):
+            return None
+        # A P entitlement may expire even during a synchronous pull. Keep its
+        # live clock gate; no defence survives this resolve or an entitlement edge.
+        key = target, target.character().premium_level()
+        return cache.setdefault(key, {})
+
     def ranged_critical(self, shooter, target, weapon, optimal):
-        return battle_balance.ranged_critical(shooter, target, weapon, optimal, ordinary=True)
+        return battle_balance.ranged_critical(shooter, target, weapon, optimal, ordinary=True,
+                                              defence=self.ranged_defence(target) if self is not None else None)
 
     def melee_critical(self, attacker, target, chance):
         return battle_balance.melee_critical(attacker, target, chance, ordinary=True)
@@ -3322,7 +3336,8 @@ class RoomCombat:
         rifle = (weapon.spec == SPEC_OF_WEAPON[items.RIFLE] if shooter.is_player
                  else getattr(shooter.stats, 'weapon_class', None) == 'rifle')
         return battle_balance.split(shooter, target, damage, weapon.piercing, critical,
-                                    stamina_left, stamina_damage, rifle=rifle, ordinary=True)
+                                    stamina_left, stamina_damage, rifle=rifle, ordinary=True,
+                                    defence=self.ranged_defence(target) if self is not None else None)
 
     def melee_damage(self, attacker, target, damage, critical, stamina_left):
         return battle_balance.split(attacker, target, damage, 1, critical, stamina_left,
@@ -3910,6 +3925,16 @@ class RoomCombat:
         return result
 
     def resolve(self, shooter, target, aim, weapon, live):
+        previous = getattr(self, '_ranged_defences', None)
+        self._ranged_defences = {}
+        try:
+            return self._resolve(shooter, target, aim, weapon, live)
+        finally:
+            # Damage/wear is applied by burst afterwards. Re-entrant policies
+            # restore their caller; exceptions cannot retain players or gear.
+            self._ranged_defences = previous
+
+    def _resolve(self, shooter, target, aim, weapon, live):
         """Where each round of a burst went, nothing sent and nothing
         applied yet: (pairs, struck). A pair is (the faMiss or faWall it
         ends in, or None, and its fates: (body, hp, sp, crit) for each body

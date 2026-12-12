@@ -76,8 +76,15 @@ def consolidate(store, char_id, slot, *, type_ids=None, limit=MAX_COUNT, locked=
         # Write each surviving stack once, rather than once for every donor.
         for uniq, count in totals.items():
             store.update_item(uniq, count=count)
-        for uniq in donors:
-            store.delete_item(uniq)
+        # All donors are already locked. Delete in bounded batches instead of
+        # a database round trip for every legacy row; keep the same atomic unit.
+        for offset in range(0, len(donors), 200):
+            batch = donors[offset:offset + 200]
+            marks = ','.join('?' for _ in batch)
+            deleted = store.db.execute('DELETE FROM items WHERE char_id=? AND slot=? AND uniq IN ('+marks+')',
+                                      (char_id, slot, *batch)).rowcount
+            if deleted != len(batch):
+                raise Refused('Содержимое хранилища изменилось')
 
 
 def _update(store, changes, row, **fields):
@@ -104,11 +111,12 @@ def transfer(inv, text, count, expected, putting):
             raise Refused('Предмет уже перемещён или недоступен')
         rows = _locked_rows(store, inv.char_id)
         row = None
+        unit_weights = {}  # Static units only, discarded with this locked transfer.
         bank_weight, carry_weight = 0, 0
         for candidate in rows:
             if candidate['uniq'] == parsed[0]:
                 row = candidate
-            grams = inventory.weight_of(candidate)
+            grams = inventory.weight_of(candidate, unit_weights=unit_weights)
             if candidate['slot'] == inventory.BANK:
                 bank_weight += grams
             else:
@@ -124,7 +132,7 @@ def transfer(inv, text, count, expected, putting):
         group = key(row)
         if group is None and count != 1:
             raise Refused('Этот предмет нельзя разделить')
-        weight = inventory.weight_of(dict(row, count=count))
+        weight = inventory.weight_of(dict(row, count=count), unit_weights=unit_weights)
         if putting:
             if bank_weight + weight > inv.bank_max():
                 raise Refused('Недостаточно места в хранилище')

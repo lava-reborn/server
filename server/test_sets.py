@@ -1075,11 +1075,11 @@ check("  ..with 50 000 afro: mended for 22 500, to nine"
 rstore.update_item(row["uniq"], brk=0)
 check("  ..broken again, for gold: 0.45 G, a tenth off the ceiling it had",
       mend(inventory.UPD_REPAIR_GOLD), ([0], twice, twice, 27500, 955))
-check("  ..restored for 19% lost ceiling (0.57 G), current wear unchanged",
-      mend(inventory.UPD_RESTORE), ([0], twice, top, 27500, 898))
-# Replayed requests at a full ceiling cannot fill current wear or charge again.
-check("  ..with full ceiling, restore refuses without charging or healing",
-      mend(inventory.UPD_RESTORE), ([inventory.RES_REFUSED], twice, top, 27500, 898))
+check("  ..restored for 19% lost ceiling (0.57 G), both current and maximum factory fresh",
+      mend(inventory.UPD_RESTORE), ([0], top, top, 27500, 898))
+# A replay at factory condition is an idle success, without a second charge.
+check("  ..with factory condition, restore succeeds without charging",
+      mend(inventory.UPD_RESTORE), ([0], top, top, 27500, 898))
 rstore.close()
 
 # --- a table that is wrong stops the server ------------------------------------

@@ -239,7 +239,15 @@ def prepare_world_boss_defence(rc, target=None):
         mob._world_boss_defence_ceiling = ceiling
 
 
-def split(shooter, target, damage, piercing, critical, stamina_left, stamina_damage=0, melee=False, rifle=False, ordinary=False):
+def _defence_value(target, name, values):
+    if values is None:
+        return getattr(target, name)()
+    if name not in values:
+        values[name] = getattr(target, name)()
+    return values[name]
+
+
+def split(shooter, target, damage, piercing, critical, stamina_left, stamina_damage=0, melee=False, rifle=False, ordinary=False, defence=None):
     pressure_stamina = 0
     if ordinary_attacker(shooter, target, ordinary) and not getattr(shooter.stats, 'plain_weapon', False):
         pressure = ordinary_mob_pressure()
@@ -297,7 +305,7 @@ def split(shooter, target, damage, piercing, critical, stamina_left, stamina_dam
     if critical:
         stamina = 0 if melee else min(damage, left)
         return damage, stamina + min(pressure_stamina, max(0, left - stamina))
-    raw_armour = max(0, target.armor())
+    raw_armour = max(0, _defence_value(target, 'armor', defence))
     ceiling = world_boss_defence(target, ordinary) if shooter.is_player else None
     armour = (min(raw_armour, ceiling[1]) if ceiling is not None else raw_armour) / max(.5, piercing)
     if rifle and not melee:
@@ -374,9 +382,9 @@ def pvp_critical_chance(cp, ce, temporary_cp=0, temporary_ce=0, optimal=True):
     return chance if optimal else chance / 2
 
 
-def ranged_critical_chance(shooter, target, weapon, optimal, *, ordinary=False):
+def ranged_critical_chance(shooter, target, weapon, optimal, *, ordinary=False, defence=None):
     """Use the same probability for live shots and analytic balance reports."""
-    evade = target.crit_evade_ranged()
+    evade = _defence_value(target, 'crit_evade_ranged', defence)
     if ordinary and shooter.is_player and target.is_player and weapon.base_crit is not None:
         temporary_evade = progression.temporary_crit(target.character())[1]
         return pvp_critical_chance(weapon.base_crit, evade - temporary_evade,
@@ -384,11 +392,11 @@ def ranged_critical_chance(shooter, target, weapon, optimal, *, ordinary=False):
     return critical_chance(shooter, target, weapon.crit - evade, optimal, ordinary=ordinary)
 
 
-def ranged_critical(shooter, target, weapon, optimal, *, ordinary=False):
+def ranged_critical(shooter, target, weapon, optimal, *, ordinary=False, defence=None):
     if shooter.is_player and not optimal and not ordinary:
         return False
     import combat
-    chance = ranged_critical_chance(shooter, target, weapon, optimal, ordinary=ordinary)
+    chance = ranged_critical_chance(shooter, target, weapon, optimal, ordinary=ordinary, defence=defence)
     if ordinary and shooter.is_player and target.is_player and weapon.base_crit is not None:
         return combat.roll_fractional(chance)
     return combat.roll(chance)
