@@ -413,12 +413,21 @@ class RestoreClient(unittest.TestCase):
         for name, params, body in spec['globals']:
             self.env['_global'][name] = Function(params, body.assemble(), self.env)
         self.methods = {method: Function(params, body.assemble(), self.env)
-                        for _, method, _, params, body in spec['wraps']}
+                        for _, method, _, params, body in spec['wraps']
+                        if method in ('init', 'repairCostCount', 'onDoubleClick', 'drop')}
+        self.lifecycle = {method: Function(params, body.assemble(), self.env)
+                          for _, method, _, params, body in spec['wraps']
+                          if method in ('initObjects', 'itemOut')}
+        self.bulk = {method: Function(params, body.assemble(), self.env)
+                     for _, method, _, params, body in spec['wraps']
+                     if method in ('_repairAllItemByAfro', '_repairAllItemByGold', 'repAllAck')}
 
     def panel(self, base, factory, ceiling, afro=0, current=None):
         props = dict(__break=ceiling if current is None else current, g_restore_base=base, a_restore_base=afro, max_break_abs=factory, max_break_cur=ceiling)
         return dict(repair_slot=dict(item_mc=dict(item=dict(getProp=lambda key: props.get(key)))),
                     restoreGold_btn=dict(enabled=False), restoreGoldCost_txt=dict(text='old'),
+                    repairByAfro_btn=dict(enabled=True), repairByGold_btn=dict(enabled=True),
+                    repairAfroCost_txt=dict(text='1'), repairGoldCost_txt=dict(text='.01'),
                     __restoreGoldIcon=dict(_visible=True), __restoreAfroIcon=dict(_visible=False),
                     __restoreInitOrig=lambda: None,
                     __restoreCountOrig=lambda: None, __restoreDoubleClickOrig=lambda: None,
@@ -481,6 +490,76 @@ class RestoreClient(unittest.TestCase):
         panel['repair_slot']['item_mc']['item'] = None
         self.methods['repairCostCount'].invoke(panel, [])
         self.assertFalse(panel['restoreGold_btn']['enabled'])
+
+    def test_reopening_repair_lists_repaired_items_without_changing_bulk_repair_candidates(self):
+        def item(current, ceiling, base=1037):
+            return self.panel(base, 1500, ceiling, current=current)['repair_slot']['item_mc']['item']
+        worn, head, hand, bagged, fresh, excluded = (
+            item(100, 750), item(750, 750), item(1000, 1000), item(0, 0),
+            item(1500, 1500), item(750, 750, 0))
+        listed = []
+        panel = dict(master=dict(gamer=dict(equipment=dict(
+            slots_arr=[dict(item=head), dict(item=fresh), dict(item=excluded), dict(item=None)],
+            action_arr=[dict(item=hand)], bag=dict(itemList=[worn, bagged])))),
+            bag_mc=dict(addItem=listed.append), __restoreObjectsOrig=lambda: listed.append(worn))
+        self.lifecycle['initObjects'].invoke(panel, [])
+        self.assertEqual(listed, [worn, head, hand, bagged])
+        self.assertEqual(len({id(value) for value in listed}), 4)
+        spec = patches(widescreen.Asm, widescreen.UNDEF)
+        self.assertTrue(all(path == ('gpui', 'RepairInterface') for path, *_ in spec['wraps']))
+        self.assertFalse(any(method == 'getBreakedItems' for _, method, *_ in spec['wraps']))
+
+    def test_repair_animation_keeps_restorable_item_selected_then_factory_restore_exits(self):
+        for afro in (0, 81250):
+            panel = self.panel(1037 if not afro else 0, 1500, 750, afro)
+            out = []
+            panel['__restoreItemOutOrig'] = lambda: out.append('native animation')
+            panel['repairCostCount'] = lambda: self.methods['repairCostCount'].invoke(panel, [])
+            self.lifecycle['itemOut'].invoke(panel, [])
+            self.assertEqual(out, [])
+            self.assertEqual(panel['repair_slot']['_alpha'], 100)
+            self.assertTrue(panel['restoreGold_btn']['enabled'])
+            self.assertFalse(panel['repairByAfro_btn']['enabled'])
+            self.assertFalse(panel['repairByGold_btn']['enabled'])
+            self.assertEqual(panel['repairAfroCost_txt']['text'], '')
+            # The next explicit restoration's DI makes the item factory fresh.
+            panel['repair_slot']['item_mc']['item'] = self.panel(
+                1037 if not afro else 0, 1500, 1500, afro)['repair_slot']['item_mc']['item']
+            self.lifecycle['itemOut'].invoke(panel, [])
+            self.assertEqual(out, ['native animation'])
+
+    def test_bulk_repair_counts_real_requests_and_refreshes_restore_only_cards_once(self):
+        for method, original in (('_repairAllItemByAfro', '__restoreBulkAfroOrig'),
+                                 ('_repairAllItemByGold', '__restoreBulkGoldOrig')):
+            calls, removed, cleared, later = [], [], [], []
+            panel = dict(master=dict(gamer=dict(equipment=dict(getBreakedItems=lambda: [1, 2, 3]))),
+                dropTarget=dict(removeEventListener=lambda *args: removed.append(args)),
+                clearObjects=lambda: cleared.append(True), doLater=later.append,
+                repAllAck='handler', __restoreBulkAckOrig=lambda event: calls.append(event))
+            panel[original] = lambda event: calls.append(('native request path', event))
+            self.bulk[method].invoke(panel, [dict(success=False)])
+            self.assertIsNone(panel['__restoreBulkLeft'])
+            self.bulk[method].invoke(panel, [dict(success=True)])
+            self.assertEqual(panel['__restoreBulkLeft'], 3)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(removed, [])
+            for remaining in (2, 1, None):
+                self.bulk['repAllAck'].invoke(panel, [dict(param=dict(res='0'))])
+                self.assertEqual(panel['__restoreBulkLeft'], remaining)
+            self.assertEqual(len(removed), 1)
+            self.assertEqual(cleared, [True])
+            self.assertEqual(later, ['initObjects'])
+            # A later single repair's ACK cannot trigger the old bulk refresh.
+            self.bulk['repAllAck'].invoke(panel, [dict(param=dict(res='0'))])
+            self.assertEqual(later, ['initObjects'])
+            panel['__restoreBulkLeft'] = 3
+            self.bulk['repAllAck'].invoke(panel, [dict(param=dict(res='21'))])
+            self.assertIsNone(panel['__restoreBulkLeft'])
+            self.assertEqual(len(removed), 2)
+            self.assertEqual(later, ['initObjects', 'initObjects'])
+            panel['master']['gamer']['equipment']['getBreakedItems'] = lambda: []
+            self.bulk[method].invoke(panel, [dict(success=True)])
+            self.assertIsNone(panel['__restoreBulkLeft'])
 
 
 if __name__ == '__main__':

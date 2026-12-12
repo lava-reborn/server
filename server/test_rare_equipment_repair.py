@@ -99,10 +99,11 @@ class RareEquipmentRepair(unittest.TestCase):
                         self.assertEqual((slot[0], bulk[0]), (price or 1, price), (t, top, brk, rate))
 
     def test_native_restore_quote_and_server_tariff_match_without_gold(self):
-        _, params, body = patches(widescreen.Asm, widescreen.UNDEF)['globals'][0]
         env = dict(lol=dict(core=dict(GConstatns=dict(gold_restore_price_mod=1))),
-                   String=str, Math=dict(max=max, round=lambda n: math.floor(n+.5)))
-        native = Function(list(params), body.assemble(), env)
+                   _global={}, String=str, Math=dict(max=max, round=lambda n: math.floor(n+.5)))
+        for name, params, body in patches(widescreen.Asm, widescreen.UNDEF)['globals']:
+            env['_global'][name] = Function(list(params), body.assemble(), env)
+        native = env['_global']['__restorePrice']
         for t in repair_policy.SCARCE_EQUIPMENT:
             si = items.params_of(t)
             factory = si['max_break_abs']
@@ -112,7 +113,9 @@ class RareEquipmentRepair(unittest.TestCase):
                 item = dict(si, **fields, max_break_cur=top, __break=top)
                 item['getProp'] = lambda key: item.get(key)
                 panel = dict(repair_slot=dict(item_mc=dict(item=item)), restoreGold_btn={},
-                    restoreGoldCost_txt={}, __restoreGoldIcon={}, __restoreAfroIcon={})
+                    restoreGoldCost_txt={}, __restoreGoldIcon={}, __restoreAfroIcon={},
+                    repairByAfro_btn={}, repairByGold_btn={},
+                    repairAfroCost_txt={}, repairGoldCost_txt={})
                 native.invoke(None, [panel])
                 expected = restore_policy.quote(t, si, top)
                 self.assertEqual(expected[0], 'afro')

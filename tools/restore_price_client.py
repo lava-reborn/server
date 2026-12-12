@@ -24,16 +24,81 @@ def __restorePrice(panel):
         panel.__restoreAfroIcon._visible = True
     factory = item.getProp("max_break_abs")
     ceiling = item.getProp("max_break_cur")
-    current = item.getProp("__break")
-    if not base or not factory or ceiling < 0 or ceiling >= factory:
-        return
-    if current < 0 or current > ceiling:
-        return
-    if current != ceiling and not (current == 0 and ceiling == 1):
+    if not _global.__restoreReady(item):
         return
     price = Math.max(1, Math.round(base * modifier * (factory - ceiling) / factory))
     panel.restoreGoldCost_txt.text = String(price / divisor)
     panel.restoreGold_btn.enabled = True
+    panel.repairByAfro_btn.enabled = False
+    panel.repairByGold_btn.enabled = False
+    panel.repairAfroCost_txt.text = ""
+    panel.repairGoldCost_txt.text = ""
+
+def __restoreReady(item):
+    if not item:
+        return False
+    factory = item.getProp("max_break_abs")
+    ceiling = item.getProp("max_break_cur")
+    current = item.getProp("__break")
+    base = item.getProp("g_restore_base") or item.getProp("a_restore_base")
+    return base and factory and ceiling >= 0 and ceiling < factory and current >= 0 and current <= ceiling and (current == ceiling or (current == 0 and ceiling == 1))
+
+def __restoreObjects():
+    this.__restoreObjectsOrig()
+    equipment = this.master.gamer.equipment
+    groups = [equipment.slots_arr, equipment.action_arr, equipment.bag.itemList]
+    group = 0
+    while group < len(groups):
+        entries = groups[group]
+        i = 0
+        while i < len(entries):
+            item = entries[i]
+            if group < 2:
+                item = item.item
+            # Native getBreakedItems already supplied damaged things. Add only
+            # repaired items with a lost ceiling, without changing bulk repair.
+            if _global.__restoreReady(item) and item.getProp("__break") == item.getProp("max_break_cur"):
+                this.bag_mc.addItem(item)
+            i = i + 1
+        group = group + 1
+
+def __restoreItemOut():
+    # Native repair plays an animation then removes the selected item. Keep
+    # the repaired item selected so restoration is the next explicit action.
+    if _global.__restoreReady(this.repair_slot.item_mc.item):
+        this.repair_slot._alpha = 100
+        this.repairCostCount()
+        return
+    this.__restoreItemOutOrig()
+
+def __restoreBulkAfro(event):
+    this.__restoreBulkLeft = None
+    if event.success:
+        count = len(this.master.gamer.equipment.getBreakedItems())
+        if count:
+            this.__restoreBulkLeft = count
+    this.__restoreBulkAfroOrig(event)
+
+def __restoreBulkGold(event):
+    this.__restoreBulkLeft = None
+    if event.success:
+        count = len(this.master.gamer.equipment.getBreakedItems())
+        if count:
+            this.__restoreBulkLeft = count
+    this.__restoreBulkGoldOrig(event)
+
+def __restoreBulkAck(event):
+    this.__restoreBulkAckOrig(event)
+    if this.__restoreBulkLeft == None:
+        return
+    this.__restoreBulkLeft = this.__restoreBulkLeft - 1
+    if event.param.res != "0" or this.__restoreBulkLeft <= 0:
+        # Restoration-only cards are not bulk repair requests. Finish by the
+        # request count, not the longer visible list; rebuild that list once.
+        this.__restoreBulkLeft = None
+        this.dropTarget.removeEventListener("repAck", this, this.repAllAck)
+        this.clearObjects()
+        this.doLater("initObjects")
 
 def __restoreInit():
     this.__restoreInitOrig()
@@ -62,11 +127,16 @@ def patches(Asm, undef):
         ('repairCostCount', '__restoreCountOrig', '__restoreCount'),
         ('onDoubleClick', '__restoreDoubleClickOrig', '__restoreDoubleClick'),
         ('drop', '__restoreDropOrig', '__restoreDrop'),
+        ('initObjects', '__restoreObjectsOrig', '__restoreObjects'),
+        ('itemOut', '__restoreItemOutOrig', '__restoreItemOut'),
+        ('_repairAllItemByAfro', '__restoreBulkAfroOrig', '__restoreBulkAfro'),
+        ('_repairAllItemByGold', '__restoreBulkGoldOrig', '__restoreBulkGold'),
+        ('repAllAck', '__restoreBulkAckOrig', '__restoreBulkAck'),
     ):
         params, body = bodies[helper]
         wraps.append((('gpui', 'RepairInterface'), method, keep, params, body))
     return dict(globals=[(name, params, body) for name, params, body in functions
-                         if name == '__restorePrice'], wraps=tuple(wraps))
+                         if name in ('__restorePrice', '__restoreReady')], wraps=tuple(wraps))
 
 
 def artwork(tags):
