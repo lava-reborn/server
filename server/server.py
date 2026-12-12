@@ -874,11 +874,18 @@ class Session:
                     was_active = sess.boss_switch_until > time.time()
                     sess.boss_switch_until = boss_switch.deadline(STORE, sess)
                     manager = getattr(sess, 'effects', None)
-                    # Dynamic status requests read the authoritative deadline.
-                    # Its existing expiry callback will re-arm if extended;
-                    # a boss burst need not resend HUD lists to every IP peer.
-                    if manager is not None and (not was_active or manager.status_timer is None):
-                        manager.send_list()
+                    if manager is not None:
+                        if not was_active or manager.status_timer is None:
+                            manager.send_list()
+                        else:
+                            # Flash requests fresh time only after e_list.
+                            # Coalesce renewals without unsolicited e_di, which
+                            # would decrement its outstanding-request counter.
+                            loop = asyncio.get_running_loop()
+                            refresh_at = loop.time() + boss_switch.STATUS_REFRESH_SECONDS
+                            if manager.status_timer.when() > refresh_at:
+                                manager.status_timer.cancel()
+                                manager.status_timer = loop.call_at(refresh_at, manager.send_list)
             except Exception:
                 log.exception('Could not publish boss switch status to character %s', sess.char_id)
 

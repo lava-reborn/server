@@ -10,6 +10,7 @@ import login_history
 
 
 DURATION = 180
+STATUS_REFRESH_SECONDS = 1.0
 log = logging.getLogger('lava')
 # A failed/uncertain commit must not permit an immediate alternate login.
 # Retry these exact deadlines on the next access, never now + DURATION.

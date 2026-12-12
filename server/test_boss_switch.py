@@ -240,6 +240,51 @@ class BossSwitch(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.lock()['deadline'], self.epoch+180)
         self.assertEqual(sum(name == 'e_list' for name, _ in self.s.writer.frames), 1)
 
+    async def test_renewals_refresh_native_timer_without_per_hit_lists_or_unsolicited_di(self):
+        self.hit()
+        manager = self.s.effects
+        first = manager.status_timer
+        self.epoch += 60
+        self.hit()
+        refresh = manager.status_timer
+        self.assertTrue(first.cancelled())
+        self.assertLessEqual(refresh.when(), asyncio.get_running_loop().time() + 1)
+        for _ in range(10):
+            self.epoch += .01
+            self.hit()
+            self.assertIs(manager.status_timer, refresh)
+        self.assertEqual(sum(n == 'e_list' for n, _ in self.s.writer.frames), 1)
+        self.assertFalse(any(n == 'e_di' for n, _ in self.s.writer.frames))
+        callback, args = refresh._callback, refresh._args
+        refresh.cancel()
+        callback(*args)
+        self.assertEqual(sum(n == 'e_list' for n, _ in self.s.writer.frames), 2)
+        # Native EffectsFactory requests DI after the refreshed list. No
+        # unsolicited DI can corrupt its request counter or clone timing.
+        manager.dynamic(effects.BOSS_SWITCH_EFFECT)
+        dynamic = [p for n, p in self.s.writer.frames if n == 'e_di'][-1]
+        self.assertEqual(dynamic['time'], 0)
+        self.assertIn(effects.BOSS_SWITCH_EFFECT, self.shown())
+        expiry = manager.status_timer
+        self.epoch += 180
+        callback, args = expiry._callback, expiry._args
+        expiry.cancel()
+        callback(*args)
+        self.assertNotIn(effects.BOSS_SWITCH_EFFECT, self.shown())
+        self.assertIsNone(manager.status_timer)
+
+    async def test_boss_timer_refresh_does_not_postpone_an_earlier_status_expiry(self):
+        self.hit()
+        self.s.combat.immobile_until = asyncio.get_running_loop().time() + .1
+        self.s.effects.send_list()
+        earlier = self.s.effects.status_timer
+        self.epoch += 1
+        self.hit()
+        self.assertIs(self.s.effects.status_timer, earlier)
+        self.assertFalse(earlier.cancelled())
+        self.s.effects.pause()
+        self.assertTrue(earlier.cancelled())
+
     async def test_shared_current_device_blocks_another_account_before_loading(self):
         self.identity(self.s)
         self.hit()
