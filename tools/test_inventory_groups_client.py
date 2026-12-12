@@ -209,6 +209,29 @@ class InventoryGroups(unittest.TestCase):
         self.update(members[1], size=3)
         self.assertEqual(card['__igCountLabel']['value'], '4')
 
+    def test_counter_paint_failure_does_not_leave_other_groups_permanently_queued(self):
+        bag = self.bag()
+        members = [self.item(i+1, use_count=1 if i < 2 else 3) for i in range(4)]
+        for item in members:
+            self.add(bag, item)
+        self.drain(bag)
+        first, second = [entry['item_mc'] for entry in bag['itemList']]
+        paint = first['__igCountLabel']['showValue']
+        first['__igCountLabel']['showValue'] = lambda value: (_ for _ in ()).throw(RuntimeError('glyph unavailable'))
+        def updates():
+            self.update(members[1], size=7)
+            self.update(members[3], size=7)
+        bag['__igPumpOrig'] = updates
+        with self.assertRaisesRegex(RuntimeError, 'glyph unavailable'):
+            self.call('BagInterface', '_addItem', bag)
+        self.assertFalse(bag['__igPumping'])
+        self.assertIsNone(bag['__igPaintQueue'])
+        self.assertTrue(all(not group['paintQueued'] for group in bag['__igGroups'].values()))
+        first['__igCountLabel']['showValue'] = paint
+        bag['__igPumpOrig'] = lambda: self.update(members[3], size=9)
+        self.call('BagInterface', '_addItem', bag)
+        self.assertEqual(second['__igCountLabel']['value'], '10')
+
     def test_different_physical_heap_sizes_sum_without_changing_action_target(self):
         for root in (2, 3, 4):
             with self.subTest(root=root):

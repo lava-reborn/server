@@ -191,9 +191,13 @@ def __igEndPump(bag):
     bag.__igPaintQueue = None
     i = 0
     while i < len(pending):
-        group = pending[i]
-        group.paintQueued = False
-        _global.__igPaint(bag, group)
+        # Clear every marker before painting: one failed glyph must not keep
+        # the remaining groups out of all later batches.
+        pending[i].paintQueued = False
+        i = i + 1
+    i = 0
+    while i < len(pending):
+        _global.__igPaint(bag, pending[i])
         i = i + 1
 
 def __igChanged(event):
