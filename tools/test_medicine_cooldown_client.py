@@ -109,6 +109,13 @@ class MedicineCooldownClient(unittest.TestCase):
         self.call('__bfMedAmount', card, '1/1')
         self.assertEqual(drawn, ['7'])
 
+    def test_grouped_medicine_keeps_native_uses_when_quantity_has_its_own_badge(self):
+        drawn = []
+        card = dict(item=dict(rootID=2, getProp=lambda key: dict(size=7, max_count=10).get(key)),
+                    __igBag={'enabled': True}, __bfMedAmountOrig=drawn.append)
+        self.call('__bfMedAmount', card, '1/20')
+        self.assertEqual(drawn, ['1/20'])
+
 
     def setUp(self):
         self.now=1000

@@ -41,26 +41,27 @@ class RestorePrice(unittest.TestCase):
             self.store.set_money(self.cid, 10000000, 10000)
             self.s.char.afro, self.s.char.gold = 10000000, 10000
             row = self.give(type_id)
-            self.store.update_item(row['uniq'], brk=0, max_break_cur=ceiling)
+            self.store.update_item(row['uniq'], brk=ceiling, max_break_cur=ceiling)
             row = self.store.item(row['uniq'])
             self.assertEqual(self.restore(row), [0])
             self.assertEqual(self.store.money(self.cid), (10000000 - expected, 10000))
             self.assertEqual(self.store.item(row['uniq'])['max_break_cur'], factory)
-            self.assertEqual(self.store.item(row['uniq'])['brk'], 0)
-            self.assertEqual(self.restore(row), [inventory.RES_REFUSED])
+            self.assertEqual(self.store.item(row['uniq'])['brk'], factory)
+            self.assertEqual(self.restore(row), [0])
             self.assertEqual(self.store.money(self.cid), (10000000 - expected, 10000))
 
     def setUp(self):
         fixtures.MortimerSales.setUp(self)
         self.s.room.loc = self.s.loc
+        self.s.say = lambda text: self.frames.append(('userMsg', dict(entry=text)))
         self.inv.trade = inventory.TradeSession(1, 123, 36)
         self.store.set_money(self.cid, 12345, 10000)
         self.s.char.gold = 10000
 
-    def worn(self, type_id=26075):
+    def repaired(self, type_id=26075):
         row = self.give(type_id)
         factory = items.params_of(type_id)['max_break_abs']
-        self.store.update_item(row['uniq'], brk=0, max_break_cur=factory // 2)
+        self.store.update_item(row['uniq'], brk=factory // 2, max_break_cur=factory // 2)
         return self.store.item(row['uniq'])
 
     def restore(self, row):
@@ -82,7 +83,7 @@ class RestorePrice(unittest.TestCase):
                     if name == 'armor_Set_M_LVL_8_G_mod00')
         for type_id in (26075, 25804, 26062, vest, 6232):
             with self.subTest(type_id=type_id):
-                row = self.worn(type_id)
+                row = self.repaired(type_id)
                 ammo = 3 if row['root'] == items.FIRE_ARM else 0
                 self.store.update_item(row['uniq'], ammo_count=ammo)
                 row = self.store.item(row['uniq'])
@@ -92,10 +93,10 @@ class RestorePrice(unittest.TestCase):
                 self.assertEqual(self.restore(row), [0])
                 after = self.store.item(row['uniq'])
                 self.assertEqual((after['brk'], after['max_break_cur']),
-                                 (0, params['max_break_abs']))
+                                 (params['max_break_abs'], params['max_break_abs']))
                 self.assertEqual((after['type_id'], after['ammo_count']), (type_id, ammo))
                 self.assertEqual(self.store.money(self.cid), (before[0], before[1] - expected))
-                self.assertEqual(self.restore(row), [inventory.RES_REFUSED])
+                self.assertEqual(self.restore(row), [0])
                 self.assertEqual(self.store.money(self.cid), (before[0], before[1] - expected))
 
     def test_golden_khopesh_restores_with_gold_at_repair_npc_without_reopening_cashout(self):
@@ -107,19 +108,19 @@ class RestorePrice(unittest.TestCase):
         for ceiling, expected in ((factory // 2, 400), (factory * 9 // 10, 80), (0, 800)):
             with self.subTest(ceiling=ceiling):
                 row = self.give(type_id)
-                self.store.update_item(row['uniq'], brk=0, max_break_cur=ceiling)
+                self.store.update_item(row['uniq'], brk=ceiling, max_break_cur=ceiling)
                 self.store.set_money(self.cid, 12345, 10000)
                 self.s.char.afro, self.s.char.gold = 12345, 10000
                 self.assertEqual(restore_policy.quote(type_id, params, ceiling), ('gold', expected))
                 self.assertEqual(self.restore(row), [0])
                 restored = self.store.item(row['uniq'])
-                self.assertEqual((restored['brk'], restored['max_break_cur']), (0, factory))
+                self.assertEqual((restored['brk'], restored['max_break_cur']), (factory, factory))
                 self.assertEqual(self.store.money(self.cid), (12345, 10000 - expected))
-                self.assertEqual(self.restore(restored), [inventory.RES_REFUSED])
+                self.assertEqual(self.restore(restored), [0])
                 self.assertEqual(self.store.money(self.cid), (12345, 10000 - expected))
                 self.assertEqual(gold_trade.sale_unit(type_id, params), 0)
         row = self.give(type_id)
-        self.store.update_item(row['uniq'], brk=0, max_break_cur=factory // 2)
+        self.store.update_item(row['uniq'], brk=factory // 2, max_break_cur=factory // 2)
         row = self.store.item(row['uniq'])
         self.store.set_money(self.cid, 10000000, 399)
         self.assertEqual(self.restore(row), [inventory.RES_NO_MONEY])
@@ -139,7 +140,7 @@ class RestorePrice(unittest.TestCase):
         self.assertEqual(self.store.item(row['uniq'])['brk'], 1)
         self.assertEqual(self.store.money(self.cid), (12345, 10000))
 
-    def test_one_lost_ceiling_point_never_heals_or_increases_eden_buyback(self):
+    def test_one_lost_ceiling_point_requires_repair_without_money_or_buyback_changes(self):
         import eden_shop
         for type_id in (25421, 25422, 25423, 60055, 60058, 6230, 6232, 10069):
             params = items.params_of(type_id)
@@ -154,18 +155,73 @@ class RestorePrice(unittest.TestCase):
                     value = eden_shop.sale_price(row, 1)
                     currency, price = restore_policy.quote(type_id, params, ceiling)
                     purse = self.store.money(self.cid)
+                    ledger = list(self.store.ledger(self.cid))
                     self.assertGreater(price, 0)
+                    if current != ceiling:
+                        self.assertEqual(self.restore(row), [inventory.RES_REFUSED])
+                        self.assertEqual(self.store.item(row['uniq']), row)
+                        self.assertEqual(self.store.money(self.cid), purse)
+                        self.assertEqual(list(self.store.ledger(self.cid)), ledger)
+                        self.assertEqual(eden_shop.sale_price(self.store.item(row['uniq']), 1), value)
+                        self.assertTrue(any('сначала отремонтируйте' in p.get('entry', '')
+                                            for cmd, p in self.frames if cmd == 'userMsg'))
+                        continue
                     self.assertEqual(self.restore(row), [0])
-                    restored = dict(row, max_break_cur=factory)
+                    restored = dict(row, brk=factory, max_break_cur=factory)
                     self.assertEqual(self.store.item(row['uniq']), restored)
-                    self.assertEqual(eden_shop.sale_price(restored, 1), value)
                     expected = (purse[0] - price, purse[1]) if currency == 'afro' else (
                         purse[0], purse[1] - price)
                     self.assertEqual(self.store.money(self.cid), expected)
-                    # A second request cannot charge again or heal at a full ceiling.
-                    self.assertEqual(self.restore(restored), [inventory.RES_REFUSED])
+                    self.assertEqual(self.restore(restored), [0])
                     self.assertEqual(self.store.item(row['uniq']), restored)
                     self.assertEqual(self.store.money(self.cid), expected)
+
+    def test_repair_then_restore_factory_condition_survives_another_repair(self):
+        for type_id in (25027, 25421, 25422, 25423, 60055, 60058, 6230, 6232, 10069):
+            with self.subTest(type_id=type_id):
+                self.store.set_money(self.cid, 10**9, 10**7)
+                factory = items.params_of(type_id)['max_break_abs']
+                row = self.give(type_id)
+                self.store.update_item(row['uniq'], brk=factory//3, max_break_cur=factory*9//10)
+                row = self.store.item(row['uniq'])
+                self.assertEqual(self.restore(row), [inventory.RES_REFUSED])
+                self.frames.clear()
+                self.inv.repair(dict(obj=inventory.oid_of(row)), inventory.UPD_REPAIR)
+                self.assertEqual([p['res'] for cmd, p in self.frames if cmd == 'cmdAck'], [0])
+                repaired = self.store.item(row['uniq'])
+                self.assertEqual(repaired['brk'], repaired['max_break_cur'])
+                purse = self.store.money(self.cid)
+                currency, price = restore_policy.quote(type_id, items.params_of(type_id), repaired['max_break_cur'])
+                self.assertEqual(self.restore(row), [0])
+                restored = dict(repaired, brk=factory, max_break_cur=factory)
+                self.assertEqual(self.store.item(row['uniq']), restored)
+                expected = (purse[0]-price, purse[1]) if currency == 'afro' else (purse[0], purse[1]-price)
+                self.assertEqual(self.store.money(self.cid), expected)
+                self.frames.clear()
+                self.inv.repair(dict(obj=inventory.oid_of(row)), inventory.UPD_REPAIR)
+                self.assertEqual(self.store.item(row['uniq']), restored)
+                self.assertEqual(self.store.money(self.cid), expected)
+
+    def test_only_exhausted_zero_of_one_bypasses_repair_prerequisite(self):
+        for type_id in (25421, 25422, 25423, 60055, 6230, 6232, 10069):
+            for current, ceiling in ((0, 0), (0, 1), (0, 2), (1, 2), (-1, 1), (2, 1)):
+                with self.subTest(type_id=type_id, current=current, ceiling=ceiling):
+                    self.store.set_money(self.cid, 10**9, 10**7)
+                    row = self.give(type_id)
+                    self.store.update_item(row['uniq'], brk=current, max_break_cur=ceiling)
+                    row = self.store.item(row['uniq'])
+                    purse = self.store.money(self.cid)
+                    allowed = (current, ceiling) in ((0, 0), (0, 1))
+                    self.assertEqual(self.restore(row), [0 if allowed else inventory.RES_REFUSED])
+                    if allowed:
+                        factory = items.params_of(type_id)['max_break_abs']
+                        self.assertEqual(self.store.item(row['uniq']), dict(row, brk=factory, max_break_cur=factory))
+                        currency, price = restore_policy.quote(type_id, items.params_of(type_id), ceiling)
+                        self.assertEqual(self.store.money(self.cid),
+                            (purse[0]-price, purse[1]) if currency == 'afro' else (purse[0], purse[1]-price))
+                    else:
+                        self.assertEqual(self.store.item(row['uniq']), row)
+                        self.assertEqual(self.store.money(self.cid), purse)
 
     def test_afro_standard_and_blueprint_prices_for_players_without_status(self):
         import craft
@@ -177,7 +233,7 @@ class RestorePrice(unittest.TestCase):
             with self.subTest(type_id=type_id):
                 self.store.set_money(self.cid, 1000000, 10000)
                 self.s.char.premium = 0
-                row = self.worn(type_id)
+                row = self.repaired(type_id)
                 params = dict(items.params_of(type_id), g_cost=1037)
                 expected = math.floor(params['cost'] * modifier * .5 + .5)
                 with patch.object(items, 'params_of', wraps=items.params_of) as lookup:
@@ -186,23 +242,23 @@ class RestorePrice(unittest.TestCase):
                     self.assertEqual(self.restore(row), [0])
                 after = self.store.item(row['uniq'])
                 self.assertEqual((after['brk'], after['max_break_cur']),
-                                 (0, params['max_break_abs']))
+                                 (params['max_break_abs'], params['max_break_abs']))
                 self.assertEqual(after['type_id'], type_id)
                 self.assertEqual(self.store.money(self.cid), (1000000 - expected, 10000))
-                self.assertEqual(self.restore(row), [inventory.RES_REFUSED])
+                self.assertEqual(self.restore(row), [0])
                 self.assertEqual(self.store.money(self.cid), (1000000 - expected, 10000))
                 self.assertEqual(gold_trade.client_fields(type_id)['g_restore_base'], 0)
                 self.assertEqual(gold_trade.client_fields(type_id)['a_restore_base'],
                                  params['cost'] * modifier)
 
     def test_afro_insufficient_funds_and_rollback_preserve_item_and_gold(self):
-        row = self.worn(26061)
+        row = self.repaired(26061)
         quote = restore_policy.quote(26061, items.params_of(26061), row['max_break_cur'])
         self.assertEqual(quote, ('afro', 40625))
         self.store.set_money(self.cid, 40624, 10000)
         self.s.char.afro = 999999
         self.assertEqual(self.restore(row), [inventory.RES_NO_MONEY])
-        self.assertEqual(self.store.item(row['uniq'])['brk'], 0)
+        self.assertEqual(self.store.item(row['uniq'])['brk'], row['max_break_cur'])
         self.assertEqual(self.s.char.afro, 40624)
         self.store.set_money(self.cid, 100000, 10000)
         with patch.object(self.store, 'update_item', side_effect=RuntimeError('injected')):
@@ -220,11 +276,11 @@ class RestorePrice(unittest.TestCase):
         self.assertEqual(self.store.money(self.cid), (12345, 10000))
 
     def test_insufficient_persisted_balance_does_not_change_item(self):
-        row = self.worn()
+        row = self.repaired()
         self.store.set_money(self.cid, 12345, 518)
         self.s.char.gold = 999999
         self.assertEqual(self.restore(row), [inventory.RES_NO_MONEY])
-        self.assertEqual(self.store.item(row['uniq'])['brk'], 0)
+        self.assertEqual(self.store.item(row['uniq'])['brk'], row['max_break_cur'])
         self.assertEqual(self.store.money(self.cid), (12345, 518))
         self.assertEqual(self.s.char.gold, 518)
 
@@ -233,7 +289,7 @@ class RestorePrice(unittest.TestCase):
         self.frames.clear()
         server.Session.cmd_ss_get_si(self.s, dict(type=26075))
         self.assertEqual(self.frames[-1][1]['g_restore_base'], 1037)
-        row = self.worn()
+        row = self.repaired()
         self.s.char.gold = 0
         self.assertEqual(self.restore(row), [0])
         self.assertEqual(self.s.char.gold, 9481)
@@ -243,7 +299,7 @@ class RestorePrice(unittest.TestCase):
         self.assertEqual([r['gold'] for r in paid], [-519])
 
     def test_item_write_failure_rolls_back_money_and_ledger(self):
-        row = self.worn()
+        row = self.repaired()
         with patch.object(self.store, 'update_item', side_effect=RuntimeError('injected')):
             self.assertEqual(self.restore(row), [inventory.RES_REFUSED])
         self.assertEqual(self.store.money(self.cid), (12345, 10000))
@@ -254,13 +310,13 @@ class RestorePrice(unittest.TestCase):
         self.assertEqual(paid, [])
 
     def test_bank_item_cannot_be_restored_by_forged_request(self):
-        row = self.worn()
+        row = self.repaired()
         self.store.update_item(row['uniq'], slot=inventory.BANK)
         self.assertEqual(self.restore(row), [inventory.RES_NOT_FOUND])
         self.assertEqual(self.store.money(self.cid), (12345, 10000))
 
     def test_uncertain_commit_reloads_balance_before_exit(self):
-        row = self.worn()
+        row = self.repaired()
         original = storage.atomic
 
         @contextlib.contextmanager
@@ -275,7 +331,7 @@ class RestorePrice(unittest.TestCase):
         self.assertEqual(self.store.money(self.cid), (12345, 9481))
         self.assertEqual(self.s.char.gold, 9481)
         self.assertEqual((self.store.item(row['uniq'])['brk'],
-                          self.store.item(row['uniq'])['max_break_cur']), (0, 1500))
+                          self.store.item(row['uniq'])['max_break_cur']), (1500, 1500))
 
 
     def test_named_quest_rewards_refuse_max_restore_in_both_tariffs_without_consumption(self):
@@ -290,7 +346,7 @@ class RestorePrice(unittest.TestCase):
                 self.assertEqual((fields['a_restore_base'], fields['g_restore_base']), (0, 0))
                 row = self.give(type_id)
                 factory = params.get('max_break_abs') or 1750
-                self.store.update_item(row['uniq'], brk=0, max_break_cur=factory // 2)
+                self.store.update_item(row['uniq'], brk=factory // 2, max_break_cur=factory // 2)
                 row = self.store.item(row['uniq'])
                 purse = self.store.money(self.cid)
                 codes = self.restore(row)
@@ -319,6 +375,8 @@ class RestorePrice(unittest.TestCase):
                 params = items.params_of(type_id)
                 self.assertEqual((row['brk'], row['max_break_cur']),
                                  (0, params['max_break_abs'] // 2))
+                self.store.update_item(row['uniq'], brk=row['max_break_cur'])
+                row = self.store.item(row['uniq'])
                 currency, price = restore_policy.quote(type_id, params, row['max_break_cur'])
                 self.assertEqual(currency, 'afro' if type_id in (25274, 25296, 25430, 25812) else 'gold')
                 purse = self.store.money(self.cid)
@@ -332,9 +390,9 @@ class RestorePrice(unittest.TestCase):
                     purse[0], purse[1] - price)
                 self.assertEqual(self.store.money(self.cid), expected)
                 self.assertEqual((self.s.char.afro, self.s.char.gold), expected)
-                restored = dict(row, max_break_cur=params['max_break_abs'])
+                restored = dict(row, brk=params['max_break_abs'], max_break_cur=params['max_break_abs'])
                 self.assertEqual(self.store.item(row['uniq']), restored)
-                self.assertEqual(self.restore(row), [inventory.RES_REFUSED])
+                self.assertEqual(self.restore(row), [0])
                 self.assertEqual(self.store.money(self.cid), expected)
                 self.assertEqual(self.store.item(row['uniq']), restored)
         ledger = self.store.db.execute("SELECT afro,gold FROM money_ledger WHERE char_id=? AND source='repair'",
@@ -357,8 +415,8 @@ class RestoreClient(unittest.TestCase):
         self.methods = {method: Function(params, body.assemble(), self.env)
                         for _, method, _, params, body in spec['wraps']}
 
-    def panel(self, base, factory, ceiling, afro=0):
-        props = dict(g_restore_base=base, a_restore_base=afro, max_break_abs=factory, max_break_cur=ceiling)
+    def panel(self, base, factory, ceiling, afro=0, current=None):
+        props = dict(__break=ceiling if current is None else current, g_restore_base=base, a_restore_base=afro, max_break_abs=factory, max_break_cur=ceiling)
         return dict(repair_slot=dict(item_mc=dict(item=dict(getProp=lambda key: props.get(key)))),
                     restoreGold_btn=dict(enabled=False), restoreGoldCost_txt=dict(text='old'),
                     __restoreGoldIcon=dict(_visible=True), __restoreAfroIcon=dict(_visible=False),
@@ -401,6 +459,19 @@ class RestoreClient(unittest.TestCase):
                     function.invoke(panel, [])
                     self.assertFalse(panel['__restoreAfroIcon']['_visible'])
                     self.assertFalse(panel['restoreGold_btn']['enabled'])
+
+    def test_worn_items_disable_restore_in_every_slot_path_except_exhausted_zero_of_one(self):
+        for method, function in self.methods.items():
+            for afro in (0, 81250):
+                for ceiling in (0, 1, 2, 750, 1499, 1500):
+                    for current in sorted({-1, 0, max(0, ceiling-1), ceiling, ceiling+1}):
+                        with self.subTest(method=method, afro=afro, ceiling=ceiling, current=current):
+                            panel = self.panel(1037 if not afro else 0, 1500, ceiling, afro, current)
+                            function.invoke(panel, [])
+                            expected = ceiling < 1500 and restore_policy.ready(current, ceiling)
+                            self.assertEqual(panel['restoreGold_btn']['enabled'], expected)
+                            if not expected:
+                                self.assertEqual(panel['restoreGoldCost_txt']['text'], '')
 
     def test_empty_and_invalid_slot_do_not_enable_restore(self):
         for base, factory, ceiling in ((0, 1500, 750), (1037, 0, 0), (1037, 1500, -1), (1037, 1500, 1501)):

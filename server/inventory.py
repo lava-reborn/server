@@ -2513,10 +2513,11 @@ class Inventory:
                 from a purse that holds its price, and in «Отремонтировать
                 все» the client's «Некоторые предметы не удалось
                 отремонтировать» says the truth.
-          7     A/G restoration: server-selected price times the lost factory share
-                lost through repairs, rounded to hundredths (minimum 0.01 G
+          7     A/G/P restoration: server-selected price times the lost factory share
+                lost through repairs, rounded to the currency unit (minimum one
                 for positive loss). Durability and ceiling both become factory
-                fresh. With no lost ceiling, ordinary damage is not restored.
+                fresh after ordinary repair. Only exhausted 0/1 bypasses that
+                prerequisite. With no lost ceiling, ordinary damage is not restored.
 
         The window lists what is worn and held (getBreakedItems); a thing in
         the bag is mended by the same rule if a frame names it. Only a
@@ -2633,7 +2634,7 @@ class Inventory:
         return row
 
     def restore(self, p):
-        """Restore only the factory ceiling; current wear still needs ordinary repair."""
+        """Restore repaired equipment to factory condition without a cheap repair bypass."""
         try:
             with storage.atomic(self.store.db):
                 if not self.store.lock_quest_character(self.char_id):
@@ -2669,6 +2670,10 @@ class Inventory:
                         or (not price and row["brk"] != factory)):
                     self.ack(RES_REFUSED)
                     return
+                if not restore_policy.ready(row["brk"], row["max_break_cur"]):
+                    self.ack(RES_REFUSED)
+                    self.sess.say("Перед восстановлением сначала отремонтируйте предмет")
+                    return
                 owner = self.store.character(self.char_id)
                 afro, gold = owner["afro"], owner["gold"]
                 if (gold if currency == "gold" else afro) < price:
@@ -2683,7 +2688,7 @@ class Inventory:
                         afro -= price
                     with self.booked("repair", row["type_id"]):
                         self.store.set_money(self.char_id, afro, gold)
-                    self.store.update_item(row["uniq"], max_break_cur=factory)
+                    self.store.update_item(row["uniq"], brk=factory, max_break_cur=factory)
         except storage.CommitError:
             self.close_after_uncertain_commit()
             return

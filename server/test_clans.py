@@ -182,7 +182,9 @@ async def main():
     alice = login("alice", nick("Alice"))
     bob = login("bob", nick("Bob"))
     eve = login("eve", nick("Eve"))
-    oneil_name = "O'Neil&50%" + RUN
+    # Literal escape-looking text is valid too. Previously a random RUN
+    # starting with 26/27 made a correct raw name fail a substring check.
+    oneil_name = "O'Neil&50%26%27" + RUN
     odd_name = "Semi;co=lon|x@y" + RUN
     for s in (alice, bob, eve):
         take(s)
@@ -397,7 +399,7 @@ async def main():
     run(alice, "gg_info;det=1;")
     lines = [t for t in raw(alice) if t.startswith("gg_list;")]
     check("the roster's names arrive as they are, not %-escaped: O'Neil&50% whole",
-          ("@%s@" % oneil_name) in lines[0] and "%27" not in lines[0] and "%26" not in lines[0],
+          ("@%s@" % oneil_name) in lines[0],
           True)
     res, _ = one_ack(alice, "admit;char=@%s@;perm=2;post=@@;" % escape(odd_name), "odd name")
     run(odd, "apply;number=0;action=2;")

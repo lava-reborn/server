@@ -1,8 +1,10 @@
-"""One card per equal state in personal bags; item models and OIDs stay native.
+"""Group equal consumables/resources in personal bags; OIDs stay native.
 
 Groups own lightweight linked members, not extra MovieClips. Actions still use
 one real representative. No quantity, durability or ownership is written here.
 """
+import struct
+
 from avm_codegen import Compiler
 
 
@@ -12,7 +14,9 @@ def __igKey(item, bag):
     root = item.rootID
     if not item.inited:
         return "w" + String(item.id)
-    if root == 6 or root < 0:
+    # Weapons, clothing (including pouches) and personal identities stay
+    # individually selectable. Only consumables/ammunition/resources group.
+    if root == 0 or root == 1 or root == 5 or root == 6 or root < 0:
         return unique
     typeKey = "t" + String(item.typeID)
     meta = bag.__igTypes[typeKey]
@@ -29,51 +33,64 @@ def __igKey(item, bag):
     if root == 2:
         if item.use_count == None:
             return "w" + String(item.id)
-        return key + ":" + String(item.use_count) + ":" + String(item.max_use_count or meta.uses) + ":" + String(item.size or 1)
-    if root == 0 or root == 1 or root == 5:
-        if item.__break == None or item.max_break_cur == None:
+        return key + ":" + String(item.use_count) + ":" + String(item.max_use_count or meta.uses)
+    if root == 3 or root == 4:
+        if item.size == None:
             return "w" + String(item.id)
-        key = key + ":" + String(item.__break) + ":" + String(item.max_break_cur)
-        if root == 0:
-            if item.ammo_count == None or item.cur_mode == None:
-                return "w" + String(item.id)
-            key = key + ":" + String(item.ammo_count) + ":" + String(item.ammo_type) + ":" + String(item.cur_mode)
         return key
-    # Existing physical heaps keep their own quantity/split UI. Special
-    # objects and trophies may carry hidden identities; keep their cards.
+    # Special objects and trophies may carry hidden identities; keep their cards.
     return unique
 
+def __igUnits(item):
+    root = item.rootID
+    if root == 2 or root == 3 or root == 4:
+        return item.getProp("size") or 1
+    return 1
+
+def __igQuantityOnly(item):
+    root = item.rootID
+    return root == 3 or root == 4 or (root == 2 and item.getProp("max_use_count") == 1)
+
 def __igPaint(bag, group):
+    if not group.head:
+        return
     card = group.head.card
     if not card:
         return
-    count = group.count
-    if group.head.item.rootID == 2:
-        count = count * (group.head.item.getProp("size") or 1)
-    if group.count > 1:
+    if bag.__igPumping:
+        if not group.paintQueued:
+            group.paintQueued = True
+            bag.__igPaintQueue.push(group)
+        return
+    count = group.units
+    if _global.__igQuantityOnly(group.head.item):
+        # Single-dose buffs/medicine use the same counter as native A medicine.
+        # Only charged kits need a second row to keep their uses fraction.
+        card.showAmount(String(count))
+        return
+    if count > 1:
         if not card.__igCountLabel:
-            card.createTextField("__igCountLabel", card.getNextHighestDepth(), 105, 2, 55, 17)
+            card.attachMovie("textCharCreate", "__igCountLabel", card.getNextHighestDepth())
             label = card.__igCountLabel
-            label.selectable = False
-            label.embedFonts = False
-            label.background = True
-            label.backgroundColor = 3355443
-            label.textColor = 16777215
-            style = new(TextFormat)
-            style.font = "_sans"
-            style.size = 11
-            style.bold = True
-            style.align = "right"
-            label.setNewTextFormat(style)
-        card.__igCountLabel.text = "×" + String(count)
-        card.__igCountLabel._visible = True
+            label.attachText = "numChar"
+            label.alignText = "right"
+            label.letterSpace = 0 - 3
+        label = card.__igCountLabel
+        # Reuse the game's bitmap digits, one row above the native uses/ammo
+        # counter. Artwork and late item updates must not cover the quantity.
+        label._x = card.amount_mc._x
+        label._y = card.amount_mc._y - 12
+        label.swapDepths(card.getNextHighestDepth())
+        if label.value != String(count):
+            label.showValue(String(count))
+        label._visible = True
     elif card.__igCountLabel:
         card.__igCountLabel._visible = False
 
 def __igJoin(bag, node, queued):
     group = bag.__igGroups[node.key]
     if not group:
-        group = {"head":None, "tail":None, "count":0}
+        group = {"head":None, "tail":None, "count":0, "units":0}
         bag.__igGroups[node.key] = group
     node.group = group
     node.prev = group.tail
@@ -84,6 +101,8 @@ def __igJoin(bag, node, queued):
         group.head = node
     group.tail = node
     group.count = group.count + 1
+    node.units = _global.__igUnits(node.item)
+    group.units = group.units + node.units
     if not queued and group.head == node and node.key.substring(0, 1) != "w":
         bag.__igQueueOrig(node.item, node.pos)
     _global.__igPaint(bag, group)
@@ -100,6 +119,7 @@ def __igDetach(bag, node):
     else:
         group.tail = node.prev
     group.count = group.count - 1
+    group.units = group.units - node.units
     if node.card:
         node.card.__igBag = None
         bag.__igRemoveOrig(node.item)
@@ -155,12 +175,26 @@ def __igPump():
     # entries need no artwork, and can drain in a bounded batch.
     i = 0
     began = getTimer()
+    this.__igPumping = True
+    this.__igPaintQueue = []
     while i < 64:
         this.__igCreated = False
         this.__igPumpOrig()
         i = i + 1
         if this.__igCreated or len(this.itemStack) == 0 or getTimer() - began >= 8:
-            return
+            break
+def __igEndPump(bag):
+    if not bag.__igPumping:
+        return
+    bag.__igPumping = False
+    pending = bag.__igPaintQueue
+    bag.__igPaintQueue = None
+    i = 0
+    while i < len(pending):
+        group = pending[i]
+        group.paintQueued = False
+        _global.__igPaint(bag, group)
+        i = i + 1
 
 def __igChanged(event):
     item = event.target
@@ -171,6 +205,11 @@ def __igChanged(event):
         return
     key = _global.__igKey(item, this)
     if key == node.key:
+        units = _global.__igUnits(item)
+        if units != node.units:
+            node.group.units = node.group.units + units - node.units
+            node.units = units
+            _global.__igPaint(this, node.group)
         return
     _global.__igDetach(this, node)
     node.key = key
@@ -339,6 +378,25 @@ def __igCardKill():
     this.__igBag = None
     return this.__igCardKillOrig()
 
+def __igCardUpdate(event):
+    result = this.__igCardUpdateOrig(event)
+    bag = this.__igBag
+    if bag and this.item:
+        node = bag.__igItems["i" + String(this.item.id)]
+        if node and node.card == this:
+            _global.__igPaint(bag, node.group)
+    return result
+
+def __igShowAmount(value):
+    bag = this.__igBag
+    if bag and this.item:
+        if _global.__igQuantityOnly(this.item):
+            node = bag.__igItems["i" + String(this.item.id)]
+            if node and node.card == this:
+                value = String(node.group.units)
+    # Deferred native paints must not overwrite the aggregate with the leader's size.
+    return this.__igShowAmountOrig(value)
+
 def __igAddHeal(item):
     if not item.inited:
         return this.__igAddHealOrig(item)
@@ -427,6 +485,17 @@ def patches(Asm, undef):
                    '    _global.__igDisposeWeight(this.weightPan)\n'
                    '    return this.__ig%sKillOrig()\n' % (cls, cls))
     functions = Compiler(Asm, undef).functions(source)
+    for i, (name, args, body) in enumerate(functions):
+        if name == '__igPump':
+            # Native artwork creation can throw. Release the paint batch even
+            # then, so subsequent item updates never remain permanently paused.
+            final = (Asm().var('this').push(1).var('_global')
+                     .push('__igEndPump').op('callmethod').op('pop').assemble())
+            native = body.assemble()
+            header = bytes((2,)) + struct.pack('<HHH', len(native), 0, len(final)) + b'unused\0'
+            guarded = Asm()
+            guarded.parts.append(b'\x8f' + struct.pack('<H', len(header)) + header + native + final)
+            functions[i] = (name, args, guarded)
     bodies = {name: (args, body) for name, args, body in functions}
     delete = Asm().var('mapping').var('key').op('delete').op('pop')
     functions.append(('__igDelete', ('mapping', 'key'), delete))
@@ -443,6 +512,8 @@ def patches(Asm, undef):
         ('gpui', 'EquipInterface', 'init', '__igEquipInitOrig', '__igEquipInit'),
         ('gpui', 'BankInterface', 'init', '__igBankInitOrig', '__igBankInit'),
         ('gpui', 'ItemContainer', 'kill', '__igCardKillOrig', '__igCardKill'),
+        ('gpui', 'ItemContainer', 'itemUpdate', '__igCardUpdateOrig', '__igCardUpdate'),
+        ('gpui', 'ItemContainer', 'showAmount', '__igShowAmountOrig', '__igShowAmount'),
         ('core.objects', 'Item', 'itemUpdate', '__igItemUpdateOrig', '__igItemUpdate'),
         ('core.player', 'PersEquip', 'addHealItem', '__igAddHealOrig', '__igAddHeal'),
         ('core.player', 'PersEquip', 'parseBag', '__igParseBagOrig', '__igParseBag'),

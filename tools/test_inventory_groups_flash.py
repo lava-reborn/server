@@ -64,8 +64,25 @@ def __groupProbe(url):
             report.first_uses = first.item.getProp("use_count")
             report.first_max_uses = first.item.getProp("max_use_count")
             report.first_size = first.item.getProp("size")
-            report.badge = first.__igCountLabel.text
+            report.badge = first.__igCountLabel.value
+            report.badge_visible = first.__igCountLabel._visible
+            report.badge_font = first.__igCountLabel.attachText
             report.weight = panel.weightPan.curWeight
+            report.native_amount = first.amount_mc.value
+            if _global.__groupMixed:
+                quantities = []
+                separate = 0
+                i = 0
+                while i < len(bag.itemList):
+                    card = bag.itemList[i].item_mc
+                    root = card.item.rootID
+                    if root == 0 or root == 1 or root == 5:
+                        separate = separate + 1
+                    elif card.item.typeID != 6067:
+                        quantities.push(String(card.item.typeID) + ":" + String(card.amount_mc.value) + ":" + String(card.__igCountLabel.value or 0))
+                    i = i + 1
+                report.quantities = quantities.join(";")
+                report.separate_gear = separate
     report.sendAndLoad(url, report, "POST")
 
 def __groupUniqueKey(item):
@@ -80,6 +97,7 @@ def probe(url):
         a.var('_global').push(name).function(args, body).op('setmember')
     a.var('_global').push('__groupExpected', int(os.environ.get('LAVA_GROUP_ITEMS', '1000'))).op('setmember')
     a.var('_global').push('__groupBaseline', os.environ.get('LAVA_GROUP_BASELINE') == '1').op('setmember')
+    a.var('_global').push('__groupMixed', os.environ.get('LAVA_GROUP_MIXED') == '1').op('setmember')
     a.var('_global').push('__groupCloseAt', host.LAST - 3 if os.environ.get('LAVA_GROUP_CLOSE') == '1' else 0).op('setmember')
     a.push(url, 1, '__groupProbe').op('callfunc').op('pop')
     return a
@@ -91,6 +109,18 @@ def prepare(store, cid):
     root = fields.pop('root')
     for i in range(int(os.environ.get('LAVA_GROUP_ITEMS', '1000'))):
         store.create_item(cid, 6067, root, **dict(fields, use_count=(1, 3, 5)[i % 3]))
+    if os.environ.get('LAVA_GROUP_MIXED') == '1':
+        for type_id, counts in ((6043, (3, 5)), (3112, (1,) * 7),
+                                (2258, (7, 100, 3)), (6097, (7, 100, 3))):
+            state = inventory.new_fields(type_id)
+            kind = state.pop('root')
+            for count in counts:
+                store.create_item(cid, type_id, kind, **dict(state, count=count))
+        for type_id in (25566, 11289, 3577):
+            state = inventory.new_fields(type_id)
+            kind = state.pop('root')
+            for _ in range(2):
+                store.create_item(cid, type_id, kind, **state)
 
 
 def main():
@@ -99,6 +129,8 @@ def main():
         return
     baseline = os.environ.get('LAVA_GROUP_BASELINE') == '1'
     expected = int(os.environ.get('LAVA_GROUP_ITEMS', '1000'))
+    mixed = os.environ.get('LAVA_GROUP_MIXED') == '1'
+    assert not (mixed and baseline), 'The mixed regression requires grouping'
     host.probe, host.resize = probe, lambda *args: None
     host.RESIZE_AT = 9999
     host.LAST = int(os.environ.get('LAVA_GROUP_TICKS', str(max(35, expected // 20 + 30))))
@@ -112,14 +144,24 @@ def main():
     row = complete[-1]
     assert int(row['models']) == expected, row
     # Three states of one medicine type; unrelated starter items stay native.
-    assert int(row['cards']) == (expected if baseline else min(expected, 3)) + int(row['other_models']), row
+    assert int(row['cards']) == (min(expected, 3) + 4 + 6 if mixed else
+                                (expected if baseline else min(expected, 3)) + int(row['other_models'])), row
     assert row['grouped'] == 'true', row
     assert row['first_size'] == '1', row
     assert row['first_max_uses'] == '5', row
     assert row['first_uses'] == '1', row
-    assert row['weight'] == str(sum((30, 90, 150)[i % 3] for i in range(expected))), row
+    if not mixed:
+        assert row['weight'] == str(sum((30, 90, 150)[i % 3] for i in range(expected))), row
+    else:
+        quantities = {int(parts[0]): parts[1:] for cell in row['quantities'].split(';')
+                      if (parts := cell.split(':'))}
+        assert quantities == {6043: ['8', '0'], 3112: ['7', '0'],
+                              2258: ['110', '0'], 6097: ['110', '0']}, row
+        assert row['separate_gear'] == '6', row
+    assert row['native_amount'] == '1/5', row
     if not baseline and expected > 3:
-        assert row['badge'] == '×' + str((expected + 2) // 3), row
+        assert row['badge'] == str((expected + 2) // 3), row
+        assert row['badge_visible'] == 'true' and row['badge_font'] == 'numChar', row
     if os.environ.get('LAVA_GROUP_CLOSE') == '1':
         assert int(rows[-1]['tick']) == host.LAST, rows[-1]
         assert rows[-1]['closed_views'] == '0', rows[-1]

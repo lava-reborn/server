@@ -1,0 +1,234 @@
+"""Opt-in native Flash death/respawn soak, using a disposable localhost server.
+
+The fixture triggers real Fighter.die/resurrect and native scene replacement;
+it does not alter production combat or install an admin command in the game.
+"""
+import json
+import os
+from pathlib import Path
+import tempfile
+
+from avm_codegen import Compiler
+import test_location_transition as host
+import widescreen as w
+
+
+SOURCE = '''
+def __deathProbe(url):
+    _root.tick = _root.tick + 1
+    master = lol.core.Master.getInstance()
+    report = new(LoadVars)
+    report.tick = _root.tick
+    report.state = master.currentState
+    report.deaths = _root.probeDeaths or 0
+    report.primary_listeners = len(master.gamer.equipment.__q_changePrimary or [])
+    report.party_listeners = len(lol.core.party.PartyManager.getInstance().__q_PARTY_LIST_REFRESH or [])
+    report.now = getTimer()
+    report.frames = _root.probeFrames or 0
+    report.swaps = _root.probeSwaps or 0
+    report.swap_last_ms = _root.probeSwapLast or 0
+    report.swap_max_ms = _root.probeSwapMax or 0
+    report.transfers = len(master.gamer.equipment.transferStack or [])
+    if not _root.probeActivated and master.gamer.playerInfo.name and master.persGen.xmlInfoLoaded:
+        _root.probeActivated = True
+        master.persGen.activatePlayer(0)
+    if master.currentState == "dead" and not _root.probeResurrecting:
+        _root.probeResurrecting = True
+        # Stray bullets can kill the observer between scripted deaths too.
+        # Count each actual resurrection request once, not only /probe-death.
+        _root.probeDeaths = (_root.probeDeaths or 0) + 1
+        master.resurrector.resurrect(0)
+    if master.currentState == "loc" and master.currentLocation.locInfo.locID and _root.tick >= 14:
+        _root.probeResurrecting = False
+        if _root.probeWaiting:
+            _root.probeWaiting = False
+        if not _root.probeSwapInstalled:
+            _root.probeSwapInstalled = True
+            master.gamer.equipment.addEventListener("changePrimary", _global, _global.__deathSwapped)
+        if _root.tick % 3 == 2 and not _root.probeWaiting and len(master.gamer.equipment.transferStack) == 0:
+            _root.probeSwapAt = getTimer()
+            master.gamer.equipment.changePrimary()
+        if _root.tick % 3 == 0 and not _root.probeWaiting and (_root.probeDeaths or 0) < _global.__deathExpected:
+            _root.probeWaiting = True
+            master.chat.sendMessage({"group":0, "mess":"/probe-death"})
+    report.sendAndLoad(url, report, "POST")
+
+def __deathFrame():
+    _root.probeFrames = (_root.probeFrames or 0) + 1
+
+def __deathSwapped(event):
+    if _root.probeSwapAt:
+        elapsed = getTimer() - _root.probeSwapAt
+        _root.probeSwaps = (_root.probeSwaps or 0) + 1
+        _root.probeSwapLast = elapsed
+        _root.probeSwapMax = Math.max(_root.probeSwapMax or 0, elapsed)
+        _root.probeSwapAt = None
+'''
+
+
+def probe(url):
+    a = w.Asm()
+    for name, args, body in Compiler(w.Asm, w.UNDEF).functions(SOURCE):
+        a.var('_global').push(name).function(args, body).op('setmember')
+    a.var('_global').push('__deathExpected', int(os.environ.get('LAVA_DEATH_CYCLES', '20'))).op('setmember')
+    a.var('_root').push('onEnterFrame').var('_global').member('__deathFrame').op('setmember')
+    a.push(url, 1, '__deathProbe').op('callfunc').op('pop')
+    return a
+
+
+def prepare(store, cid):
+    import progression
+    ch = progression.Character.load(store, cid)
+    ch.set_skill(progression.SHOOTING, 17)
+    ch.save(store)
+    store.db.execute('UPDATE characters SET home_loc=128,home_gx=6183,home_gy=1976 WHERE id=?', (cid,))
+    store.save_position(cid, 128, 0, 6183, 1976, False)
+    store.db.commit()
+
+
+def server_fixture():
+    """Test-only damage/death driver; never copied to a served installation."""
+    import asyncio
+    import inventory
+    import items
+    import progression
+    import server
+    from collections import Counter
+    original = server.Session.cmd_userMsg
+    peers = []
+    counts = Counter()
+    send = server.Session.send
+
+    def measured_send(self, command, **params):
+        if self.nick == 'Probe' and command in ('faHit','faShot','ss_obj_move'):
+            counts[command] += 1
+        return send(self, command, **params)
+
+    server.Session.send = measured_send
+
+    class Sink:
+        def write(self, data):
+            pass
+        def close(self):
+            pass
+        def is_closing(self):
+            return False
+
+    def message(self, p):
+        if str(p.get('entry', '')) == '/probe-death':
+            self.send('cmdAck', res=0)
+            if not self.combat.dead:
+                self.combat.rc.kill(self.combat, peers[0].combat if peers else None)
+            return
+        return original(self, p)
+
+    server.Session.cmd_userMsg = message
+
+    async def drive():
+        while True:
+            observer = next((s for s in server.ONLINE if s.nick == 'Probe' and s.room), None)
+            if observer:
+                break
+            await asyncio.sleep(.1)
+        store, loc = server.STORE, observer.loc
+        free = sorted(set(range(loc.width * loc.height)) - loc.obstacles)
+        kinds = (('gun', 25026, inventory.PRIMARY, 1), ('ammo', 6097, inventory.BAG, 100000))
+        for i in range(int(os.environ.get('LAVA_DEATH_PEERS', '0'))):
+            aid, _ = store.register('soak-%d' % i, 'local-only')
+            cid, _ = store.create_character(aid, 'Soak%d' % i, 0, '1', home=(128, 6183, 1976))
+            ch = progression.Character.load(store, cid)
+            ch.set_skill(progression.SHOOTING, 17)
+            ch.set_spec(6, 5)
+            ch.save(store)
+            ids = {}
+            for label, kind, slot, count in kinds:
+                fields = inventory.new_fields(kind, count)
+                root = fields.pop('root')
+                fields['slot'] = slot
+                if label == 'gun':
+                    fields.update(ammo_count=7, ammo_type=6097, cur_mode=1)
+                ids[label] = inventory.oid_of(store.create_item(cid, kind, root, **fields))
+            s = server.Session(Sink(), 'local-soak')
+            s.char_id, s.active = cid, store.character(cid)
+            s.load_character(cid)
+            s.loc, s.pos, s.gx, s.gy, s.on_map = loc, free[i + 1], 6183, 1976, False
+            server.ONLINE.add(s)
+            s.enter_room()
+            s.probe_items = ids
+            peers.append(s)
+        turn = 0
+        while True:
+            for s in peers:
+                if not s.combat.dead:
+                    # Endurance only: prevent unscripted deaths from ending
+                    # the load. Every scripted death uses native kill/respawn.
+                    s.char.hp = s.char.sp = 1000000
+                    s.combat.ap = s.combat.ap_max
+            for i, s in enumerate(peers):
+                target = peers[(i + 1) % len(peers)]
+                gun = store.item(inventory.parse_oid(s.probe_items['gun'])[0])
+                if gun['ammo_count'] == 0:
+                    s.cmd_ss_use(dict(type=1,obj=s.probe_items['gun'],target=s.probe_items['ammo']))
+                    counts['reload_requests'] += 1
+                else:
+                    s.cmd_ss_use(dict(type=16, obj=s.probe_items['gun'],
+                                      target='1%08x' % target.pid))
+                    counts['fire_requests'] += 1
+            if peers:
+                victim = peers[turn % len(peers)]
+                victim.combat.rc.kill(victim.combat, peers[(turn + 1) % len(peers)].combat)
+                victim.combat.resurrect(dict(res_type=0))
+                victim.cmd_lenter(dict(accept=1))
+                counts['peer_deaths'] += 1
+            turn += 1
+            if os.environ.get('LAVA_DEATH_SERVER_REPORT'):
+                Path(os.environ['LAVA_DEATH_SERVER_REPORT']).write_text(json.dumps(dict(counts)), encoding='utf-8')
+            await asyncio.sleep(2)
+
+    async def run():
+        driver = asyncio.create_task(drive())
+        try:
+            await server.main()
+        finally:
+            driver.cancel()
+            await asyncio.gather(driver, return_exceptions=True)
+            for s in peers:
+                s.close(force=True)
+
+    asyncio.run(run())
+
+
+def main():
+    if not host.PLAYER or os.name != 'nt':
+        print('SKIP: set LAVA_FLASH_PLAYER and LAVA_RES on Windows')
+        return
+    # Keep the host unchanged: its subprocess runs this isolated entry point.
+    server = host.SERVER
+    fixture = Path(tempfile.mkdtemp(prefix='lava_death_fixture_'))
+    (fixture / 'bootstrap_http.py').write_bytes((server / 'bootstrap_http.py').read_bytes())
+    (fixture / 'server.py').write_text(
+        'import sys\n'
+        f'sys.path.insert(0, {str(server)!r})\n'
+        f'sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})\n'
+        'from test_respawn_flash import server_fixture\n'
+        'server_fixture()\n', encoding='utf-8')
+    host.SERVER = fixture
+    host.probe, host.resize = probe, lambda *args: None
+    host.RESIZE_AT = 99999
+    cycles = int(os.environ.get('LAVA_DEATH_CYCLES', '20'))
+    host.LAST, host.RUN_TIMEOUT = 20 + cycles * 3, 70 + cycles * 4
+    rows = host.run(True, prepare_store=prepare)
+    if os.environ.get('LAVA_DEATH_REPORT'):
+        Path(os.environ['LAVA_DEATH_REPORT']).write_text(json.dumps(rows, indent=2), encoding='utf-8')
+    settled = [r for r in rows if r.get('state') == 'loc' and int(r.get('tick', 0)) >= 14]
+    assert settled and int(settled[-1]['deaths']) >= cycles, rows[-5:]
+    counts = [int(r['primary_listeners']) for r in settled]
+    assert max(counts) <= counts[0] + 1, ('retired weapon listeners accumulate', counts)
+    assert int(settled[-1]['swaps']) >= cycles // 2, ('weapon swaps stalled', settled[-1])
+    assert int(settled[-1]['transfers']) == 0, settled[-1]
+    print(json.dumps(dict(cycles=cycles, first=settled[0], last=settled[-1],
+                          max_primary_listeners=max(counts)), ensure_ascii=False))
+
+
+if __name__ == '__main__':
+    main()

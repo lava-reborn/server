@@ -74,10 +74,17 @@ class InventoryGroups(unittest.TestCase):
         def draw(item, pos=None):
             bag['created'] += 1
             bag['layouts'] += 1
-            card = dict(item=item, getNextHighestDepth=lambda: 1)
-            def label(name, *args):
-                card[name] = dict(setNewTextFormat=lambda style: None)
-            card['createTextField'] = label
+            card = dict(item=item, amount_mc=dict(_x=135, _y=64), getNextHighestDepth=lambda: 1)
+            def label(linkage, name, depth):
+                self.assertEqual(linkage, 'textCharCreate')
+                counter = dict(swapDepths=lambda depth: counter.update(depth=depth))
+                def paint(value):
+                    counter.update(value=value, paints=counter.get('paints', 0) + 1)
+                counter['showValue'] = paint
+                card[name] = counter
+            card['attachMovie'] = label
+            card['__igShowAmountOrig'] = lambda value: card.update(amount=value)
+            card['showAmount'] = lambda value: self.call('ItemContainer', 'showAmount', card, value)
             bag['itemList'].push(dict(item=item, item_mc=card))
             bag['bagPan']['content']['item'+str(item['id'])] = card
         def pump():
@@ -118,17 +125,22 @@ class InventoryGroups(unittest.TestCase):
         kits = [self.item(i, use_count=1, max_use_count=10) for i in range(100)]
         for item in kits:
             self.add(bag, item)
-        self.assertLessEqual(self.drain(bag), 3)
+        frames = self.drain(bag)
+        self.assertLessEqual(frames, 3)
         self.assertEqual(bag['created'], 1)
         card = bag['itemList'][0]['item_mc']
-        self.assertEqual(card['__igCountLabel']['text'], '×100')
+        self.assertEqual(card['__igCountLabel']['value'], '100')
+        self.assertEqual(card['__igCountLabel']['attachText'], 'numChar')
+        self.assertLessEqual(card['__igCountLabel']['paints'], frames)
+        self.assertIsNone(bag['__igPaintQueue'])
+        self.assertEqual((card['__igCountLabel']['_x'], card['__igCountLabel']['_y']), (135, 52))
         self.assertEqual(card['item']['getProp']('use_count'), 1)
         self.assertEqual(card['item']['getProp']('max_use_count'), 10)
         self.assertEqual({i['props']['size'] for i in kits}, {1})
         self.assertEqual(len({i['id'] for i in kits}), 100)
 
     def test_differing_uses_durability_ceiling_ammo_modes_and_types_never_mix(self):
-        for root, field in ((2, 'use_count'), (2, 'max_use_count'), (2, 'size'),
+        for root, field in ((2, 'use_count'), (2, 'max_use_count'),
                             (0, '__break'), (1, 'max_break_cur'), (5, '__break'),
                             (0, 'ammo_count'), (0, 'ammo_type'), (0, 'cur_mode')):
             with self.subTest(root=root, field=field):
@@ -148,9 +160,125 @@ class InventoryGroups(unittest.TestCase):
         self.drain(bag)
         self.assertEqual(bag['created'], 6)
 
-    def test_use_repair_and_reloading_split_only_changed_instance_then_rejoin(self):
-        for root, field in ((2, 'use_count'), (1, '__break'), (1, 'max_break_cur'),
-                            (0, 'ammo_count'), (0, 'cur_mode'), (5, '__break')):
+    def test_one_physical_medicine_heap_shows_quantity_separately_from_uses(self):
+        bag = self.bag()
+        kit = self.item(1, use_count=1, max_use_count=20, size=7)
+        self.add(bag, kit)
+        self.drain(bag)
+        card = bag['itemList'][0]['item_mc']
+        self.assertEqual(card['__igCountLabel']['value'], '7')
+        self.assertEqual((kit['use_count'], kit['max_use_count'], kit['size']), (1, 20, 7))
+        self.update(kit, size=1)
+        self.drain(bag)
+        single = bag['itemList'][0]['item_mc']
+        self.assertFalse(single.get('__igCountLabel', {}).get('_visible', False))
+
+    def test_late_native_card_update_keeps_quantity_above_artwork(self):
+        bag = self.bag()
+        for i in range(2):
+            self.add(bag, self.item(i))
+        self.drain(bag)
+        card = bag['itemList'][0]['item_mc']
+        calls = []
+        card['__igCardUpdateOrig'] = lambda event: calls.append(event) or 'native'
+        card['getNextHighestDepth'] = lambda: 10
+        card['amount_mc']['_y'] = 18
+        self.assertEqual(self.call('ItemContainer', 'itemUpdate', card, 'late'), 'native')
+        label = card['__igCountLabel']
+        self.assertEqual((label['value'], label['depth'], label['_y']), ('2', 10, 6))
+        self.assertEqual(calls, ['late'])
+
+    def test_native_pump_failure_releases_paint_batch_and_later_updates_work(self):
+        bag = self.bag()
+        members = [self.item(i + 1) for i in range(2)]
+        for item in members:
+            self.add(bag, item)
+        self.drain(bag)
+        original = bag['__igPumpOrig']
+        def fail():
+            self.update(members[1], size=7)
+            raise RuntimeError('artwork unavailable')
+        bag['__igPumpOrig'] = fail
+        with self.assertRaisesRegex(RuntimeError, 'artwork unavailable'):
+            self.call('BagInterface', '_addItem', bag)
+        card = bag['itemList'][0]['item_mc']
+        self.assertFalse(bag['__igPumping'])
+        self.assertIsNone(bag['__igPaintQueue'])
+        self.assertEqual(card['__igCountLabel']['value'], '8')
+        bag['__igPumpOrig'] = original
+        self.update(members[1], size=3)
+        self.assertEqual(card['__igCountLabel']['value'], '4')
+
+    def test_different_physical_heap_sizes_sum_without_changing_action_target(self):
+        for root in (2, 3, 4):
+            with self.subTest(root=root):
+                bag = self.bag()
+                members = [self.item(i + 1, root=root, size=size)
+                           for i, size in enumerate((7, 100, 3))]
+                for item in members:
+                    self.add(bag, item)
+                self.drain(bag)
+                self.assertEqual(len(bag['itemList']), 1)
+                card = bag['itemList'][0]['item_mc']
+                counter = lambda c: c['__igCountLabel']['value'] if root == 2 else c['amount']
+                self.assertEqual(counter(card), '110')
+                self.assertIs(card['item'], members[0])
+                self.assertEqual(card['item']['size'], 7)
+                self.update(members[1], size=20)
+                self.assertEqual(counter(card), '30')
+                # A deferred native repaint still reports the aggregate.
+                if root != 2:
+                    card['showAmount']('7')
+                    self.assertEqual(counter(card), '30')
+                self.call('BagInterface', 'removeItem', bag, members[0])
+                self.drain(bag)
+                card = bag['itemList'][0]['item_mc']
+                self.assertIs(card['item'], members[1])
+                self.assertEqual(counter(card), '23')
+                self.assertEqual([item['size'] for item in members], [7, 20, 3])
+
+    def test_large_visual_quantity_has_no_physical_heap_limit_and_uses_stay_separate(self):
+        bag = self.bag()
+        members = [self.item(i + 1, size=9999, use_count=1, max_use_count=20)
+                   for i in range(120)]
+        for item in members:
+            self.add(bag, item)
+        self.drain(bag)
+        card = bag['itemList'][0]['item_mc']
+        self.assertEqual(card['__igCountLabel']['value'], str(120 * 9999))
+        self.update(members[50], use_count=2)
+        self.drain(bag)
+        self.assertEqual(len(bag['itemList']), 2)
+        self.assertEqual(card['__igCountLabel']['value'], str(119 * 9999))
+        self.assertEqual((card['item']['use_count'], card['item']['max_use_count']), (1, 20))
+
+    def test_single_dose_buffs_and_afro_medicine_use_native_quantity_row(self):
+        for type_id in (3112, 6043):
+            bag = self.bag()
+            for ident, size in enumerate((1, 3, 1)):
+                self.add(bag, self.item(ident + 1, type_id=type_id, size=size,
+                                       use_count=1, max_use_count=1))
+            self.drain(bag)
+            card = bag['itemList'][0]['item_mc']
+            self.assertEqual(card['amount'], '5')
+            self.assertNotIn('__igCountLabel', card)
+            card['showAmount']('1/1')
+            self.assertEqual(card['amount'], '5')
+            self.assertEqual(card['item']['size'], 1)
+
+    def test_special_identities_and_non_inventory_actions_keep_native_quantities(self):
+        bag = self.bag()
+        for ident, root, quest in ((1, 4, 1), (2, 4, 1), (3, 6, 0), (4, 6, 0),
+                                   (5, -2, 0), (6, -2, 0)):
+            self.add(bag, self.item(ident, root=root, quest=quest))
+        self.drain(bag)
+        self.assertEqual(len(bag['itemList']), 6)
+        native = dict(item=self.item(7, root=4, size=3),
+                      __igShowAmountOrig=lambda value: value)
+        self.assertEqual(self.call('ItemContainer', 'showAmount', native, '3'), '3')
+
+    def test_using_medicine_splits_only_changed_instance_then_rejoins_equal_uses(self):
+        for root, field in ((2, 'use_count'),):
             with self.subTest(root=root, field=field):
                 bag = self.bag()
                 a, b, c = [self.item(i, root=root) for i in range(3)]
@@ -166,7 +294,25 @@ class InventoryGroups(unittest.TestCase):
                 self.update(b, **{field: original})
                 self.drain(bag)
                 self.assertEqual(len(bag['itemList']), 1)
-                self.assertEqual(bag['itemList'][0]['item_mc']['__igCountLabel']['text'], '×3')
+                self.assertEqual(bag['itemList'][0]['item_mc']['__igCountLabel']['value'], '3')
+
+    def test_weapons_armour_pouches_and_melee_always_have_individual_cards(self):
+        for root, type_id in ((0, 25516), (0, 60055), (1, 11289),
+                              (1, 3577), (1, 5613), (5, 5615)):
+            with self.subTest(root=root, type_id=type_id):
+                bag = self.bag()
+                members = [self.item(i + 1, type_id=type_id, root=root) for i in range(3)]
+                for item in members:
+                    self.add(bag, item)
+                self.drain(bag)
+                self.assertEqual([entry['item']['id'] for entry in bag['itemList']], [1, 2, 3])
+                self.update(members[1], __break=50, max_break_cur=90, ammo_count=7)
+                self.drain(bag)
+                self.assertEqual([entry['item']['id'] for entry in bag['itemList']], [1, 2, 3])
+                self.assertTrue(all(not entry['item_mc'].get('__igCountLabel')
+                                    for entry in bag['itemList']))
+                self.assertEqual(members[0]['__break'], 100)
+                self.assertEqual(members[2]['__break'], 100)
 
     def test_removal_death_and_takeover_promote_one_real_oid_without_ghosts(self):
         bag = self.bag()
@@ -179,7 +325,7 @@ class InventoryGroups(unittest.TestCase):
         self.drain(bag)
         self.assertEqual(len(bag['itemList']), 1)
         self.assertEqual(bag['itemList'][0]['item']['id'], 1)
-        self.assertEqual(bag['itemList'][0]['item_mc']['__igCountLabel']['text'], '×3')
+        self.assertEqual(bag['itemList'][0]['item_mc']['__igCountLabel']['value'], '3')
         for i in (1, 2, 5):
             self.call('BagInterface', 'removeItem', bag, items[i])
         self.drain(bag)
@@ -413,7 +559,7 @@ class InventoryGroups(unittest.TestCase):
             self.update(item)
         self.drain(bag)
         self.assertEqual(bag['created'], 1)
-        self.assertEqual(bag['itemList'][0]['item_mc']['__igCountLabel']['text'], '×100')
+        self.assertEqual(bag['itemList'][0]['item_mc']['__igCountLabel']['value'], '100')
         bag = self.bag()
         for i in range(1, 101): self.add(bag, self.item(i))
         self.call('BagInterface', '_addItem', bag)
@@ -431,7 +577,7 @@ class InventoryGroups(unittest.TestCase):
 
         def create():
             nonlocal next_id
-            root = rng.choice((0, 1, 2, 5))
+            root = rng.choice((0, 1, 2, 3, 4, 5))
             # Different source/personal types cannot share a card.
             item = self.item(next_id, type_id=60000 + root * 10 + rng.randrange(2), root=root)
             next_id += 1
@@ -449,10 +595,12 @@ class InventoryGroups(unittest.TestCase):
                 living[item['id']] = item, 1 - source
                 self.add(views[1-source], item)
             elif action == 1:
-                field = 'use_count' if item['rootID'] == 2 else '__break'
+                field = ('size' if item['rootID'] in (3, 4) else
+                         'use_count' if item['rootID'] == 2 else '__break')
                 self.update(item, **{field: rng.randrange(1, 6)})
             elif action == 2:
-                field = 'ammo_count' if item['rootID'] == 0 else 'max_break_cur'
+                field = ('size' if item['rootID'] in (2, 3, 4) else
+                         'ammo_count' if item['rootID'] == 0 else 'max_break_cur')
                 self.update(item, **{field: rng.randrange(5, 8)})
             elif action == 3:
                 self.call('BagInterface', 'removeItem', views[source], item)
@@ -468,15 +616,16 @@ class InventoryGroups(unittest.TestCase):
                 for member in owned:
                     key = (member['typeID'], member['rootID'])
                     if member['rootID'] == 2:
-                        key += (member['use_count'], member['max_use_count'], member['size'])
-                    else:
-                        key += (member['__break'], member['max_break_cur'])
-                        if member['rootID'] == 0:
-                            key += (member['ammo_count'], member['ammo_type'], member['cur_mode'])
+                        key += (member['use_count'], member['max_use_count'])
+                    elif member['rootID'] in (0, 1, 5):
+                        key += (member['id'],)
                     expected.add(key)
                 self.assertEqual(len(view['itemList']), len(expected), (step, index))
                 self.assertEqual(len(view['__igItems']), len(owned))
                 self.assertEqual(sum(g['count'] for g in view['__igGroups'].values()), len(owned))
+                self.assertEqual(sum(g['units'] for g in view['__igGroups'].values()),
+                                 sum(item['size'] if item['rootID'] in (2, 3, 4) else 1
+                                     for item in owned))
         for view in views:
             self.call('BagInterface', 'kill', view)
         self.assertIsNone(self.global_['__igViews'])

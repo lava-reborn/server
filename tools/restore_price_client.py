@@ -24,7 +24,12 @@ def __restorePrice(panel):
         panel.__restoreAfroIcon._visible = True
     factory = item.getProp("max_break_abs")
     ceiling = item.getProp("max_break_cur")
+    current = item.getProp("__break")
     if not base or not factory or ceiling < 0 or ceiling >= factory:
+        return
+    if current < 0 or current > ceiling:
+        return
+    if current != ceiling and not (current == 0 and ceiling == 1):
         return
     price = Math.max(1, Math.round(base * modifier * (factory - ceiling) / factory))
     panel.restoreGoldCost_txt.text = String(price / divisor)
