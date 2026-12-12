@@ -650,7 +650,7 @@ class Session:
         packetlog.outgoing(command, params, data)
         self.writer.write(data)
         import outbound
-        outbound.observe(self)
+        outbound.observe(self, len(data))
 
     def handle(self, cmd, params):
         import packetlog

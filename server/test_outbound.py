@@ -69,6 +69,47 @@ class Outbound(unittest.IsolatedAsyncioTestCase):
         transport.abort.assert_not_called()
         self.assertIsNotNone(guard.timer)
 
+    async def test_steady_backlog_with_real_outgoing_progress_is_not_a_stall(self):
+        import server
+        sess, transport = self.peer(outbound.SOFT_LIMIT+100)
+        sess.writer.write = Mock()
+        outbound.observe(sess)
+        guard = sess._output_guard
+        start = guard.progress_at
+        for step in range(1, 4):
+            guard.timer.cancel()
+            # The receiver drains each new frame, leaving the old backlog
+            # unchanged. Looking at buffer size alone mistakes this for no I/O.
+            server.Session._send(sess, 'faHit', dict(id=1, dmg=10))
+            instant = start + step*outbound.STALL_SECONDS
+            with patch.object(guard.loop, 'time', return_value=instant):
+                guard.check()
+            transport.abort.assert_not_called()
+            self.assertEqual(guard.progress_at, instant)
+            self.assertIs(sess._output_guard, guard)
+        # Past progress must not mask a later complete stall.
+        guard.timer.cancel()
+        with patch.object(guard.loop, 'time', return_value=start+4*outbound.STALL_SECONDS):
+            guard.check()
+        transport.abort.assert_called_once()
+        self.assertIsNone(sess._output_guard)
+
+    async def test_new_frames_without_any_drain_cannot_keep_stalled_socket_alive(self):
+        import server
+        sess, transport = self.peer(outbound.SOFT_LIMIT+100)
+        def enqueue(data):
+            transport.get_write_buffer_size.return_value += len(data)
+        sess.writer.write = enqueue
+        outbound.observe(sess)
+        guard = sess._output_guard
+        guard.timer.cancel()
+        for _ in range(10):
+            server.Session._send(sess, 'faHit', dict(id=1, dmg=10))
+        with patch.object(guard.loop, 'time', return_value=guard.progress_at+outbound.STALL_SECONDS):
+            guard.check()
+        transport.abort.assert_called_once()
+        self.assertIsNone(sess._output_guard)
+
     async def test_hard_limit_is_bounded_even_while_an_owner_keeps_sending(self):
         sess, transport = self.peer(outbound.HARD_LIMIT)
         outbound.observe(sess)

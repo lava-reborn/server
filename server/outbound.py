@@ -48,7 +48,7 @@ def abort(sess, writer, size):
     writer.transport.abort()
 
 
-def observe(sess):
+def observe(sess, written=0):
     writer = sess.writer
     transport = getattr(writer, 'transport', None)
     if transport is None:
@@ -60,6 +60,8 @@ def observe(sess):
     size = transport.get_write_buffer_size()
     if not isinstance(size, int):
         return
+    if guard is not None:
+        guard.written += written
     if size >= HARD_LIMIT:
         abort(sess, writer, size)
     elif size >= SOFT_LIMIT and guard is None:
@@ -71,6 +73,7 @@ class Guard:
         self.sess, self.writer = sess, sess.writer
         self.loop = asyncio.get_running_loop()
         self.size, self.progress_at = size, self.loop.time()
+        self.written = 0
         self.timer = self.loop.call_later(CHECK_SECONDS, self.check)
 
     def cancel(self):
@@ -94,8 +97,11 @@ class Guard:
             cancel(sess)
             return
         instant = self.loop.time()
-        if size < self.size:
+        # A steady backlog can still drain while new frames replenish it.
+        # Count accepted writes only inside this guard, resetting each check.
+        if size < self.size + self.written:
             self.progress_at = instant
+        self.written = 0
         self.size = size
         if size >= HARD_LIMIT or instant - self.progress_at >= STALL_SECONDS:
             abort(sess, writer, size)
