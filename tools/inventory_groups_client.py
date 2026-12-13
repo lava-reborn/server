@@ -303,6 +303,7 @@ def __igClear():
     return this.__igClearOrig()
 
 def __igKill():
+    _global.__igDetachPan(this.bagPan)
     if this.__igEnabled:
         this.removeAllItems()
     return this.__igKillOrig()
@@ -321,7 +322,18 @@ def __igInitBag(target):
         bag.__igEnabled = True
     return this.__igInitBagOrig(target)
 
+def __igDetachPan(pan):
+    # Both the scroll pane and its nested ViewFrame subscribe to Key.
+    if pan:
+        Key.removeListener(pan)
+        if pan.frame:
+            Key.removeListener(pan.frame)
+        if pan.mouseListener:
+            Mouse.removeListener(pan.mouseListener)
+
 def __igReleaseBag(bag):
+    if bag:
+        _global.__igDetachPan(bag.bagPan)
     if bag and bag.__igEnabled and bag.__igItems:
         bag.removeAllItems()
 

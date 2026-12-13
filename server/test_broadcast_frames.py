@@ -10,6 +10,19 @@ from testkit import run_cases
 
 
 class FrameBatches(unittest.TestCase):
+    def test_viewer_replacements_do_not_leak_between_recipients(self):
+        import rooms
+        source = dict(id=protocol.Hex(42), target=42, other=43, flag=True, recovery_ms=42)
+        shape = rooms.viewer_frame('event', source)
+        first = shape(NS(pid=42))[1]
+        self.assertEqual(first, dict(id=0, target=0, other=43, flag=True, recovery_ms=42))
+        first['other'] = -1
+        second = shape(NS(pid=43))[1]
+        self.assertEqual(second, dict(source, other=0))
+        self.assertIs(type(second['id']), protocol.Hex)
+        self.assertIs(shape(NS(pid=1))[1]['flag'], True)
+        self.assertEqual(rooms.viewer_frame('message', dict(text='hello'))(NS())[1], dict(text='hello'))
+
     def test_exact_wire_types_order_negative_zero_and_mutable_fallback(self):
         batch = protocol.FrameBatch()
         values = (0,1,True,False,0.,-0.,float('inf'),float('nan'),
@@ -46,6 +59,16 @@ class FrameBatches(unittest.TestCase):
 class BroadcastFrames(unittest.IsolatedAsyncioTestCase):
     asyncSetUp = BattleFixes.asyncSetUp
     asyncTearDown = BattleFixes.asyncTearDown
+
+    async def test_list_payload_skips_batch_and_still_uses_viewer_ids(self):
+        a, b, c = self.players
+        for peer in self.players:
+            peer.writer.frames.clear()
+        with patch.object(protocol.FrameBatch, 'frame', side_effect=AssertionError('mutable frame')):
+            self.room.broadcast(('userMove', dict(id=a.pid, path=[1, 2])), exclude=c)
+        self.assertEqual(a.writer.frames, [('userMove', dict(id=0, path=[1, 2]))])
+        self.assertEqual(b.writer.frames, [('userMove', dict(id=a.pid, path=[1, 2]))])
+        self.assertFalse(c.writer.frames)
 
     async def test_native_fanout_encodes_only_self_and_remote_variants(self):
         actor = self.players[0]

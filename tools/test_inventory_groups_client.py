@@ -13,6 +13,17 @@ import widescreen as w
 
 
 class InventoryGroups(unittest.TestCase):
+    def test_bag_and_staff_close_detach_nested_input_listeners(self):
+        keys, mouse = [], []
+        self.env['Key']['removeListener'] = keys.append
+        self.env['Mouse']['removeListener'] = mouse.append
+        pan = dict(frame=dict(active=True), mouseListener=dict(active=True))
+        bag = dict(bagPan=pan, __igKillOrig=lambda: None)
+        self.call('BagInterface', 'kill', bag)
+        self.helper('__igReleaseBag', None, bag)
+        self.assertEqual(keys, [pan, pan['frame']] * 2)
+        self.assertEqual(mouse, [pan['mouseListener']] * 2)
+
     def setUp(self):
         spec = patches(w.Asm, w.UNDEF)
         self.global_ = {}
@@ -22,6 +33,7 @@ class InventoryGroups(unittest.TestCase):
             self.timers[ident] = (callback, args)
             return ident
         env = dict(_global=self.global_, String=lambda value: str(value), Number=float, getTimer=lambda: 0,
+                   Key=dict(removeListener=lambda owner: None), Mouse=dict(removeListener=lambda owner: None),
                    setInterval=schedule, clearInterval=lambda ident: self.timers.pop(ident, None),
                    TextFormat=lambda: {}, lol={}, Math=dict(max=max, min=min, ceil=math.ceil, floor=math.floor))
         self.env = env

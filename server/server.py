@@ -83,6 +83,8 @@ import world
 import weapon_durability_migration
 import location_entry
 from training import api as training_ground
+import outbound
+import packetlog
 from protocol import BigUInt, FrameReader, FrameTooLarge, RawList, decode, frame, Str
 
 HOST = os.environ.get("LAVA_HOST", "0.0.0.0")
@@ -646,14 +648,11 @@ class Session:
             params = self.fee_gate(params)
             params = self.skill_gate(params)
         data = batch.frame(command, params) if batch is not None else frame(command, **params)
-        import packetlog
         packetlog.outgoing(command, params, data)
         self.writer.write(data)
-        import outbound
         outbound.observe(self, len(data))
 
     def handle(self, cmd, params):
-        import packetlog
         packetlog.incoming(cmd, params)
         # A closed session acts on nothing. Its socket can still hold frames
         # that arrived before the close -- the same character logging in on
@@ -918,7 +917,6 @@ class Session:
         row. A repeated transport close is a no-op; force finalizes a
         lingering body on timeout, death, kick or server shutdown.
         """
-        import outbound
         outbound.cancel(self)
         training_ground.cancel_entry(self)
         was_training = getattr(self, 'training_ground', None) is not None
@@ -5921,7 +5919,6 @@ async def handle_client(reader, writer):
                 try:
                     name, params = decode(raw)
                 except Exception as exc:
-                    import packetlog
                     packetlog.malformed(raw, exc)
                     # One answer to every command the client waits on, even
                     # one that cannot be read (a modified client's
@@ -5990,7 +5987,6 @@ async def main():
     # shows (errlog, README «Журнал ошибок»). What goes to stderr stays as
     # it is: the deploy gate reads it.
     errlog.install()
-    import packetlog
     packetlog.configure()
     # Content is read before the first socket is open, never inside a
     # handler: a lazy load of the wiki tables once stalled the loop for two

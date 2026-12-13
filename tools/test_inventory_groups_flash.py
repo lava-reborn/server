@@ -18,6 +18,9 @@ def __groupProbe(url):
     _root.tick = _root.tick + 1
     report = new(LoadVars)
     report.tick = _root.tick
+    report.keys = len(Key._listeners or [])
+    report.resize = len(lol.core.SceneShifter._ref.__q_resizeStage or [])
+    report.chatResize = len(lol.core.SceneShifter.chat.__q_chatRes or [])
     report.state = lol.core.Master.getInstance().currentState
     master = lol.core.Master.getInstance()
     models = master.gamer.equipment.bag.getItems()
@@ -29,9 +32,14 @@ def __groupProbe(url):
             ready = ready + 1
         i = i + 1
     report.ready_models = ready
-    if _root.groupDone and _global.__groupCloseAt and _root.tick == _global.__groupCloseAt:
-        lol.core.SceneShifter.closeWindow("equip", "all")
+    if _root.groupDone and (_root.tick == _global.__groupCloseAt or _root.tick == _global.__groupFirstClose):
+        # Use the same sliding window and teardown as the inventory hotkey.
+        lol.core.SceneShifter.locationScreen.equip_key()
         _root.groupClosed = True
+    if _global.__groupFirstClose and _root.groupClosed and _root.tick == _global.__groupFirstClose + 3:
+        _root.groupClosed = False
+        _root.groupDone = None
+        _root.groupStarted = None
     if _root.groupClosed:
         report.closed_views = len(_global.__igViews or [])
         report.closed_weight_timer = Boolean(_global.__igWeightTimer)
@@ -39,7 +47,7 @@ def __groupProbe(url):
         if _global.__groupBaseline:
             _global.__igKey = _global.__groupUniqueKey
         _root.groupStarted = getTimer()
-        lol.core.SceneShifter.openNewSlideWindow("equip", lol.core.SceneShifter.locationScreen)
+        lol.core.SceneShifter.locationScreen.equip_key()
     panel = lol.core.SceneShifter._ref.UIPanels.equip.instance.content
     bag = panel.bag_mc
     if bag:
@@ -135,7 +143,10 @@ def probe(url):
     a.var('_global').push('__groupExpected', int(os.environ.get('LAVA_GROUP_ITEMS', '1000'))).op('setmember')
     a.var('_global').push('__groupBaseline', os.environ.get('LAVA_GROUP_BASELINE') == '1').op('setmember')
     a.var('_global').push('__groupMixed', os.environ.get('LAVA_GROUP_MIXED') == '1').op('setmember')
-    a.var('_global').push('__groupCloseAt', host.LAST - 3 if os.environ.get('LAVA_GROUP_CLOSE') == '1' else 0).op('setmember')
+    repeat = os.environ.get('LAVA_GROUP_REPEAT') == '1'
+    a.var('_global').push('__groupFirstClose', host.LAST - 16 if repeat else 0).op('setmember')
+    close = host.LAST - 3 if repeat or os.environ.get('LAVA_GROUP_CLOSE') == '1' else 0
+    a.var('_global').push('__groupCloseAt', close).op('setmember')
     a.push(url, 1, '__groupProbe').op('callfunc').op('pop')
     return a
 
@@ -171,6 +182,9 @@ def main():
     host.probe, host.resize = probe, lambda *args: None
     host.RESIZE_AT = 9999
     host.LAST = int(os.environ.get('LAVA_GROUP_TICKS', str(max(35, expected // 20 + 30))))
+    repeat = os.environ.get('LAVA_GROUP_REPEAT') == '1'
+    if repeat:
+        host.LAST += 13
     host.RUN_TIMEOUT = host.LAST + 40
     rows = host.run(True, prepare_store=prepare)
     if os.environ.get('LAVA_GROUP_REPORT'):
@@ -201,7 +215,13 @@ def main():
     if not baseline and expected > 3:
         assert row['badge'] == str((expected + 2) // 3), row
         assert row['badge_visible'] == 'true' and row['badge_font'] == 'numChar', row
-    if os.environ.get('LAVA_GROUP_CLOSE') == '1':
+    if repeat or os.environ.get('LAVA_GROUP_CLOSE') == '1':
+        before = next(r for r in rows if r.get('tick') == '14')
+        if repeat:
+            assert any(int(r['tick']) < host.LAST - 16 for r in complete)
+            assert any(int(r['tick']) > host.LAST - 13 for r in complete)
+        for key in ('keys', 'resize', 'chatResize'):
+            assert rows[-1][key] == before[key], (key, before, rows[-1])
         assert int(rows[-1]['tick']) == host.LAST, rows[-1]
         assert rows[-1]['closed_views'] == '0', rows[-1]
         assert rows[-1]['closed_weight_timer'] == 'false', rows[-1]

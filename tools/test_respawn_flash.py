@@ -25,6 +25,7 @@ def __deathProbe(url):
     report.loc = master.currentLocation.locInfo.locID
     report.resize = len(lol.core.SceneShifter._ref.__q_resizeStage or [])
     report.chatResize = len(lol.core.SceneShifter.chat.__q_chatRes or [])
+    report.keys = len(Key._listeners or [])
     report.deaths = _root.probeDeaths or 0
     report.primary_listeners = len(master.gamer.equipment.__q_changePrimary or [])
     report.party_listeners = len(lol.core.party.PartyManager.getInstance().__q_PARTY_LIST_REFRESH or [])
@@ -246,7 +247,7 @@ def main():
             start = travel + i * 5
             visits = [r for r in settled if start < int(r['tick']) < start + 5]
             assert visits and visits[-1].get('loc') == ('102' if i % 2 == 0 else '128'), (i, visits)
-    for key in ('resize', 'chatResize'):
+    for key in ('resize', 'chatResize', 'keys'):
         assert int(settled[-1][key]) <= int(settled[0][key]) + 1, (key, settled[0], settled[-1])
     print(json.dumps(dict(cycles=cycles, first=settled[0], last=settled[-1],
                           max_primary_listeners=max(counts)), ensure_ascii=False))

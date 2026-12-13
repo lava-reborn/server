@@ -175,7 +175,21 @@ def __lcCursorKill():
     # moveHexCursor starts this clock over an exit. Native kill removes
     # mouse/key listeners but leaves the repeating timer and scene alive.
     _global.__lcStopTimer(this, "exitTimer")
+    # TargetList subscribes independently, even when it has no current target.
+    if this.targetList:
+        Key.removeListener(this.targetList)
     return this.__lcCursorKillOrig()
+
+def __lcSlideKill():
+    # Native SlideWindowContainer kills only the contents. Calling each
+    # SimpleWindow.kill as well would run the content destructor twice.
+    i = 0
+    while this.windowList and i < len(this.windowList):
+        panel = this.windowList[i]
+        if panel:
+            lol.core.SceneShifter._ref.removeEventListener("resizeStage", panel)
+        i = i + 1
+    return this.__lcSlideKillOrig()
 
 def __lcModalRemove():
     # Native closeWindow may reuse this clip's path before onUnload runs.
@@ -210,6 +224,12 @@ def __lcMiniKill():
     return this.__lcMiniKillOrig()
 
 def __lcGlobalKill():
+    Key.removeListener(this)
+    Mouse.removeListener(this)
+    if this.globalMapFrame:
+        Key.removeListener(this.globalMapFrame)
+    if this.tStopMove:
+        this.tStopMove.Clear()
     lol.core.SceneShifter._ref.removeEventListener("resizeStage", this)
     this.master.removeEventListener("changeWorld", this, this.chWAck)
     walker = this.globalMap.gamer.walker
@@ -312,6 +332,7 @@ def patches(Asm, undef):
         (('core', 'location', 'DisplayLocScene'), 'init', '__lcSceneInitOrig', '__lcSceneInit'),
         (('core', 'location', 'DisplayLocScene'), 'kill', '__lcSceneKillOrig', '__lcSceneKill'),
         (('core', 'location', 'CursorManager'), 'kill', '__lcCursorKillOrig', '__lcCursorKill'),
+        (('gpui', 'view', 'SlideWindowContainer'), 'kill', '__lcSlideKillOrig', '__lcSlideKill'),
         (('gpui', 'MiniMapPan'), 'init', '__lcMiniInitOrig', '__lcMiniInit'),
         (('gpui', 'MiniMapPan'), 'showMM', '__lcMiniShowOrig', '__lcMiniShow'),
         (('gpui', 'MiniMapPan'), 'kill', '__lcMiniKillOrig', '__lcMiniKill'),

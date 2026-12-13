@@ -30,7 +30,7 @@ import travel
 import world
 import mobs
 import movement
-from protocol import Str
+from protocol import FrameBatch, Str
 
 log = logging.getLogger("lava")
 
@@ -77,11 +77,20 @@ def viewer_frame(cmd, params):
     Integer references matching the viewer become 0 (Gamer.as:31). Timing
     metadata is a duration, even when it happens to match that id.
     """
+    # Find candidate fields once per fact. Give each viewer a fresh mapping
+    # because quest and training filters can change the outgoing parameters.
+    fields = dict(params)
+    references = {}
+    for key, value in fields.items():
+        if isinstance(value, int) and not isinstance(value, bool) and key != 'recovery_ms':
+            references.setdefault(value, []).append(key)
+
     def fn(viewer):
-        return cmd, {k: (0 if isinstance(v, int) and not isinstance(v, bool)
-                         and k != 'recovery_ms'
-                         and v == viewer.pid else v)
-                     for k, v in params.items()}
+        result = fields.copy()
+        if references:
+            for key in references.get(viewer.pid, ()):
+                result[key] = 0
+        return cmd, result
     return fn
 
 
@@ -245,9 +254,13 @@ class Room:
         (cmd, params) pair, which then goes through viewer_frame so the
         receiver's own id reads as 0.
         """
-        fn = frame if callable(frame) else viewer_frame(*frame)
-        from protocol import FrameBatch
-        batch = FrameBatch()
+        if callable(frame):
+            fn, batch = frame, FrameBatch()
+        else:
+            fn = viewer_frame(*frame)
+            # List-valued paths cannot be reused by FrameBatch. Avoid building
+            # and rejecting their cache key separately for every recipient.
+            batch = None if any(isinstance(v, list) for v in frame[1].values()) else FrameBatch()
         for sess in list(self.players):
             if sess is exclude:
                 continue
