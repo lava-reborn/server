@@ -224,10 +224,10 @@ class Policy:
             return None
 
         db_cache = self._db_whitelist(store)
-        if self.is_whitelisted(my_login, my_ip, store, _db_cache=db_cache):
-            return None
-
-        my_bucket = "" if (_is_loopback(my_ip) and not self.enforce_loopback) else addr_bucket(my_ip)
+        # Family exceptions waive the network collision only. Direct Flash
+        # clients can lack device IDs, so keep their existing IP-only policy.
+        exempt_ip = self.is_whitelisted(my_login, my_ip, store, _db_cache=db_cache)
+        my_bucket = "" if exempt_ip or (_is_loopback(my_ip) and not self.enforce_loopback) else addr_bucket(my_ip)
         for other in list(online_sessions):
             if other is sess:
                 continue
@@ -238,15 +238,15 @@ class Policy:
                 continue
             other_ip = getattr(other, "effective_ip", "") or ""
             other_dev = getattr(other, "device_id", "") or ""
-            if self.is_whitelisted(other_acc_row["login"], other_ip, store, _db_cache=db_cache):
-                continue
             if my_dev and other_dev and my_dev == other_dev:
                 return other
+            if not my_bucket or self.is_whitelisted(other_acc_row["login"], other_ip, store, _db_cache=db_cache):
+                continue
             other_bucket = "" if (_is_loopback(other_ip) and not self.enforce_loopback) else addr_bucket(other_ip)
             # An offline combat body still owns its device, but no longer an
             # active network window. Boss IP locks independently protect event
             # participation after disconnect, without blocking ordinary play.
             if (not getattr(other, "closed", False)
-                    and my_bucket and other_bucket and my_bucket == other_bucket):
+                    and my_bucket == other_bucket):
                 return other
         return None
