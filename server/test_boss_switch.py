@@ -645,6 +645,27 @@ class BossSwitch(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(self.s._boss_offline_anchor)
             self.assertIn('lcall', [name for name, _ in self.s.writer.frames])
 
+    async def test_disconnect_before_battle_does_not_grant_or_reuse_grace(self):
+        boss = self.target()
+        rc = self.damage_room(boss)
+        directory = NS(rooms={34: rc.room})
+        for previous in (False, True):
+            with self.subTest(previous=previous):
+                if previous:
+                    boss.target = self.s.combat
+                    boss_switch.remember_disconnect(self.s)
+                    self.assertTrue(boss_switch.reconnect_allowed(self.s, rc.room))
+                boss.target = None
+                self.assertFalse(boss_switch.live_battle(rc.room))
+                boss_switch.remember_disconnect(self.s)
+                self.epoch += 180
+                boss.target = self.s.combat
+                fresh = self.session(self.owner, self.first)
+                fresh.loc, fresh._boss_offline_anchor = rc.room.loc, 34
+                fresh.leave_restricted_location = Mock()
+                self.assertTrue(boss_switch.entering(fresh, self.store, directory))
+                fresh.leave_restricted_location.assert_called_once()
+
     async def test_same_character_reconnect_grace_is_exact_and_bound_to_boss_cycle(self):
         boss = self.target()
         rc = self.damage_room(boss)

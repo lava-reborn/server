@@ -376,21 +376,28 @@ def _bosses(room):
                  and (m.alive or not getattr(m, '_corpse_done', True)))
 
 
+def _in_battle(m):
+    return (m.target is not None or m.aim is not None
+            or bool(getattr(m, 'capture_harm', None)) or not m.alive
+            or getattr(m, 'hp', 0) < getattr(m, 'hp_max', 0)
+            or getattr(m, 'sp', 0) < getattr(m, 'sp_max', 0))
+
+
 def live_battle(room):
-    return any(m.target is not None or m.aim is not None
-               or bool(getattr(m, 'capture_harm', None)) or not m.alive
-               or getattr(m, 'hp', 0) < getattr(m, 'hp_max', 0)
-               or getattr(m, 'sp', 0) < getattr(m, 'sp_max', 0)
-               for m in _bosses(room))
+    return any(_in_battle(m) for m in _bosses(room))
 
 
 def remember_disconnect(sess):
     room = getattr(sess, 'room', None)
-    bosses = _bosses(room)
-    if not bosses or not sess.char_id or sess.on_map:
+    if room is None or not sess.char_id or sess.on_map:
+        return
+    visits = getattr(room, '_boss_reconnects', {})
+    # A new logout supersedes any previous grace, even during a quiet interval.
+    visits.pop(sess.char_id, None)
+    bosses = [mob for mob in _bosses(room) if _in_battle(mob)]
+    if not bosses:
         return
     now = time.time()
-    visits = getattr(room, '_boss_reconnects', {})
     room._boss_reconnects = {cid: entry for cid, entry in visits.items() if entry[0] > now}
     # Keep the actual capture ledger objects: reset/full regeneration replaces
     # them, so an old grace period never grants entry to a new boss cycle.
@@ -403,7 +410,7 @@ def reconnect_allowed(sess, room):
     if entry is None or entry[0] <= time.time():
         return False
     current = _bosses(room)
-    return any(mob in current and mob.slot == slot
+    return any(mob in current and _in_battle(mob) and mob.slot == slot
                and getattr(mob, 'capture_harm', None) is ledger
                for mob, ledger, slot in entry[1])
 
