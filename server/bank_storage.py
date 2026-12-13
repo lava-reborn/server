@@ -173,7 +173,8 @@ def transfer(inv, text, count, expected, putting, *, grouped=False):
             limit = MAX_COUNT if putting else int(items.params_of(row['type_id'])['max_count'])
             remaining = count
             for dest in rows:
-                if dest['slot'] == dest_slot and key(dest) == group and dest['count'] < limit:
+                if (dest['slot'] == dest_slot and dest['uniq'] not in inv.locked
+                        and key(dest) == group and dest['count'] < limit):
                     n = min(remaining, limit - dest['count'])
                     _update(store, changes, dest, count=dest['count'] + n)
                     remaining -= n

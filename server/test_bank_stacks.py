@@ -149,6 +149,13 @@ class BankStacks(unittest.TestCase):
             move()
         self.assertEqual(self.store.items_of(self.cid), rows)
 
+    def test_withdrawal_skips_stack_reserved_for_trade(self):
+        reserved = self.make(10)
+        self.inv.locked.add(reserved['uniq'])
+        self.move(self.make(20, inventory.BANK), 20, False)
+        self.assertEqual(self.store.item(reserved['uniq']), reserved)
+        self.assertEqual(sorted(r['count'] for r in self.inv.rows(slots=(inventory.BAG,))), [10, 20])
+
     def test_put_merges_and_get_splits_to_bag_limit_without_loss(self):
         a = self.make(100, inventory.BANK)
         b = self.make(50)
