@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import patch
 
@@ -195,6 +196,61 @@ class DeviceGuardCases(unittest.IsolatedAsyncioTestCase):
         alice_flash_2 = self._enter("alice", ("203.0.113.10", 50033))
         self.assertTrue(alice_flash_2.closed)
         self.assertIn(("sessionBlocked", {"reason": "device_in_use"}), alice_flash_2.writer.frames)
+
+    async def test_ip_counts_active_windows_but_retained_body_still_owns_device(self):
+        for ip, other_ip in (("203.0.113.10", "::ffff:203.0.113.10"),
+                             ("2001:db8:1:2::10", "2001:db8:1:2::99")):
+            for device, other_device in (("", ""), (DEV_A, DEV_B), (DEV_A, DEV_A)):
+                for closed, retained in ((False, False), (True, False), (True, True)):
+                    with self.subTest(ip=ip, device=device, other_device=other_device,
+                                      closed=closed, retained=retained):
+                        current = NS(account=dict(id=1, login="alice"),
+                                     effective_ip=ip, device_id=device)
+                        other = NS(account=dict(id=2, login="bob"),
+                                   effective_ip=other_ip, device_id=other_device,
+                                   closed=closed, linger=object() if retained else None)
+                        conflict = self.policy.conflict(current, [other], self.store)
+                        blocked = not closed or retained and device and device == other_device
+                        self.assertIs(conflict, other if blocked else None)
+
+    async def test_offline_body_does_not_hide_another_active_window_or_shared_device(self):
+        current = NS(account=dict(id=1, login="alice"),
+                     effective_ip="203.0.113.10", device_id=DEV_A)
+        offline = NS(account=dict(id=2, login="bob"),
+                     effective_ip=current.effective_ip, device_id=DEV_B,
+                     closed=True, linger=object())
+        active = NS(account=dict(id=3, login="carol"),
+                    effective_ip=current.effective_ip, device_id="", closed=False)
+        device_body = NS(account=dict(id=4, login="dave"),
+                         effective_ip="198.51.100.1", device_id=DEV_A,
+                         closed=True, linger=object())
+        for guarded in (active, device_body):
+            for sessions in ([offline, guarded], [guarded, offline]):
+                self.assertIs(self.policy.conflict(current, sessions, self.store), guarded)
+
+    async def test_real_logout_retains_body_but_releases_ip_window_without_taking_body_over(self):
+        self._register_with_char("alice", "Alice")
+        self._register_with_char("bob", "Bob")
+        alice = self._enter("alice", ("203.0.113.10", 50033))
+        alice.handle("lenter", dict(accept=1))
+        original_char, original_room = alice.char_id, alice.room
+        with patch.object(server, "COMBAT_LINGER", 180):
+            alice.handle("logout", {})
+        self.assertTrue(alice.closed)
+        self.assertIsNotNone(alice.linger)
+        self.assertIs(self.online.by_char.get(original_char), alice)
+        self.assertIn(alice, original_room.players)
+        bob = self._enter("bob", ("172.17.0.2", 50034),
+                          hello_extra={"client_ip": "203.0.113.10", "device": DEV_B})
+        self.assertFalse(bob.closed)
+        self.assertNotEqual(bob.char_id, original_char)
+        self.assertIs(self.online.by_char.get(original_char), alice)
+        self.assertTrue(alice.closed)
+        # A retained body cannot mask Bob's genuinely active window.
+        returning = self._enter("alice", ("203.0.113.10", 50035))
+        self.assertTrue(returning.closed)
+        self.assertFalse(bob.closed)
+        self.assertIs(self.online.by_char.get(original_char), alice)
 
     async def test_same_device_cookie_blocks_second_account_on_actPlayer_even_different_ip(self):
         self._register_with_char("alice", "Alice")

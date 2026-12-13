@@ -211,7 +211,7 @@ class Policy:
         return False
 
     def conflict(self, sess, online_sessions, store=None):
-        """Return a conflicting live Session of another account, or None."""
+        """Block active shared-IP windows and retained bodies on the same device."""
         if not self.enabled or not getattr(sess, "account", None):
             return None
         my_acc = sess.account["id"]
@@ -243,6 +243,10 @@ class Policy:
             if my_dev and other_dev and my_dev == other_dev:
                 return other
             other_bucket = "" if (_is_loopback(other_ip) and not self.enforce_loopback) else addr_bucket(other_ip)
-            if my_bucket and other_bucket and my_bucket == other_bucket:
+            # An offline combat body still owns its device, but no longer an
+            # active network window. Boss IP locks independently protect event
+            # participation after disconnect, without blocking ordinary play.
+            if (not getattr(other, "closed", False)
+                    and my_bucket and other_bucket and my_bucket == other_bucket):
                 return other
         return None
