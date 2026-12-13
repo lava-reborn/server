@@ -2559,6 +2559,16 @@ class Store:
     # One row per item instance; a stack of ammunition is one row with a
     # count. The wire id is derived from (uniq, type_id, root) by
     # inventory.oid, never stored, so the layout can change in one place.
+    def owned_types(self, char_id, types):
+        """Check event loans across all slots without loading the bank."""
+        if not types:
+            return set()
+        marks = ", ".join("?" for _ in types)
+        rows = self.db.execute(
+            "SELECT DISTINCT type_id FROM items WHERE char_id = ? AND type_id IN (%s)" % marks,
+            [char_id, *types]).fetchall()
+        return {row["type_id"] for row in rows}
+
     def items_of(self, char_id, *, type_id=None, slots=None, exclude_slot=None, root=None):
         """Current owned rows, optionally limited to a piece type and slots.
 

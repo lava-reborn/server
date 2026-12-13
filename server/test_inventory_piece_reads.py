@@ -288,6 +288,7 @@ class InventoryPieceReads(unittest.TestCase):
             return rows
         with patch.object(self.store, 'items_of', side_effect=read):
             self.assertEqual(events.take_back(self.s), 0)
+        self.assertLessEqual(len(materialized), 3)
         self.assertLessEqual(sum(materialized), 10)
         self.assertEqual(self.inv.rows(), before)
         self.assertFalse(self.frames)
