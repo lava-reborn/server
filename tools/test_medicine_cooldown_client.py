@@ -164,6 +164,32 @@ class MedicineCooldownClient(unittest.TestCase):
         self.call('__bfMedNotify',self.connection,dict(messID='medCooldown',
                   params=dict(time_ms=remaining,description='Усталость после использования боевой медицины')))
 
+    def test_full_vitals_use_native_top_notice_and_never_close_a_later_alert(self):
+        opened, closed, timers = [], [], []
+        top = dict(close=lambda: closed.append(True))
+        def show(name):
+            opened.append(name)
+            top['content'] = dict(label='')
+            return top['content']
+        def timeout(owner, callback, delay):
+            timers.append((owner, callback, delay))
+            return dict(Clear=lambda: timers.clear())
+        self.env['lol']['core']['SceneShifter'] = dict(
+            _ref=dict(currentScene=dict(topWindow=top)), openNewAlert=show)
+        self.env['lol']['utils'] = dict(Timeout=timeout)
+        for text in ('Здоровье уже полностью восстановлено.', 'Выносливость уже полностью восстановлена.'):
+            self.call('__bfMedNotify', self.connection, dict(messID='medicineNotice', params=dict(message=text)))
+            self.assertEqual(top['content']['label'], text)
+        self.assertEqual(opened, ['topSimple'])
+        self.assertEqual(len(timers), 1)
+        owner, callback, delay = timers[0]
+        self.assertEqual(delay, 2000)
+        callback.invoke(owner, [])
+        self.assertEqual(closed, [True])
+        top['content'] = dict(label='other')
+        callback.invoke(owner, [])
+        self.assertEqual(closed, [True])
+
     def test_buff_icons_expire_independently_and_share_the_medicine_timer(self):
         names = {1003470: 'Ментостимулятор III', 1003476: 'Репарин III'}
         self.env['lol']['utils'] = dict(StringCollector=dict(getInstance=lambda: dict(getString=lambda key: dict(string=names[key]))))

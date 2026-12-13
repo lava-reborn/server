@@ -78,7 +78,14 @@ class BattleMedicineCooldown(unittest.IsolatedAsyncioTestCase):
                                 self.assertEqual(used, [1])
                                 continue
                             self.assertIn(('actionCancel', dict(release=1)), f.frames)
-                        self.assertTrue(messages)
+                        notices = [p['message'] for cmd, p in f.frames if cmd == 'medicineNotice']
+                        if case in ('full', 'topped_up'):
+                            self.assertFalse(messages)
+                            self.assertEqual(len(notices), 1)
+                            self.assertIn('полностью', notices[0])
+                        else:
+                            self.assertTrue(messages)
+                            self.assertFalse(notices)
                         self.assertEqual((used, f.ap), ([], 100))
                         self.assertEqual(battle_medicine.remaining_ms(f.store, 1, combat.now()), 0)
 

@@ -153,6 +153,9 @@ class MedicineConsumptionWeight(unittest.IsolatedAsyncioTestCase):
         s.char.set_skill(progression.MEDICINE, 8)
         s.char.hp, s.char.sp = s.char.hp_max, s.char.sp_max
         self.assertEqual(use(), [inventory.RES_UNWORDED])
+        self.assertFalse(any(cmd == 'userMsg' for cmd, _ in s.writer.frames))
+        self.assertEqual([p['message'] for cmd, p in s.writer.frames if cmd == 'medicineNotice'],
+                         ['Здоровье и выносливость уже полностью восстановлены.'])
         self.assertEqual((counts(), s.combat.ap, s.combat.healing), ([10, 3], 100, None))
         s.char.sp = 1
         self.assertEqual(use(), [inventory.RES_OK])

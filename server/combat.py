@@ -638,6 +638,14 @@ def lost_line(plan):
             % text)
 
 
+def notify_medicine_refusal(session, refusal):
+    code, message = refusal
+    if code == inventory.RES_UNWORDED:
+        session.send("medicineNotice", message=message)
+    else:
+        session.answer(message)
+
+
 def medicine_refusal(healer, vitals, params):
     """Normal healing only. Recheck both the user and patient before spending."""
     mask = params.get("need_skills_m", 0)
@@ -2477,7 +2485,7 @@ class Fighter:
             refusal = medicine_refusal(self, target.character().vitals(), si)
             if refusal:
                 self.ack(refusal[0])
-                sess.answer(refusal[1])
+                notify_medicine_refusal(sess, refusal)
                 return
         Fighter.settle_walk(self)
         if rc is not None and rc.room.ws and self.ap < cost:
@@ -2569,7 +2577,7 @@ class Fighter:
         refusal = medicine_refusal(self, v, si)
         if refusal:
             self.sess.send("actionCancel", release=1)
-            self.sess.answer(refusal[1])
+            notify_medicine_refusal(self.sess, refusal)
             return
         if self.ap < ap_cost:
             self.sess.send("actionCancel", release=1)

@@ -233,9 +233,31 @@ def __bfMedTick():
         icon.__bfSeconds = seconds
         icon.EstimateTime.text = "00:0" + String(seconds)
 
+def __bfNoticeClose():
+    # A later hotkey or another panel may have replaced our notice.
+    if this.content and this.content.__bfMedicineNotice:
+        this.close()
+    this.__bfNoticeTimer = None
+
+def __bfNotice(message):
+    shifter = lol.core.SceneShifter
+    top = shifter._ref.currentScene.topWindow
+    if not top or not message:
+        return
+    if top.__bfNoticeTimer:
+        top.__bfNoticeTimer.Clear()
+    alert = top.content
+    if not alert or not alert.__bfMedicineNotice:
+        alert = shifter.openNewAlert("topSimple")
+        alert.__bfMedicineNotice = True
+    alert.label = message
+    top.__bfNoticeTimer = new(lol.utils.Timeout, top, _global.__bfNoticeClose, 2000)
+
 def __bfMedNotify(cmd):
     this.__bfMedNotifyOrig(cmd)
-    if cmd.messID == "buffCooldown":
+    if cmd.messID == "medicineNotice":
+        _global.__bfNotice(cmd.params.message)
+    elif cmd.messID == "buffCooldown":
         _global.__bfBuffNotify(cmd.params)
     elif cmd.messID == "medCooldown":
         _global.__bfMedUntil = getTimer() + Math.min(6000, Math.max(0, cmd.params.time_ms * 1))
