@@ -75,6 +75,8 @@ def __groupProbe(url):
                 i = 0
                 while i < len(bag.itemList):
                     card = bag.itemList[i].item_mc
+                    if card.item.typeID == 3470:
+                        buff = card
                     root = card.item.rootID
                     if root == 0 or root == 1 or root == 5:
                         separate = separate + 1
@@ -83,6 +85,41 @@ def __groupProbe(url):
                     i = i + 1
                 report.quantities = quantities.join(";")
                 report.separate_gear = separate
+                if not _root.dragChecks:
+                    # Release on empty bag chrome (e.g. beside the scrollbar).
+                    # Exercise the native drag and target handlers, then the
+                    # transfer branch of onMouseUp without moving the OS cursor.
+                    cards = bag.itemList.slice()
+                    _root.dragChecks = 0
+                    i = 0
+                    while i < len(cards):
+                        card = cards[i].item_mc
+                        panel.startDragNDrop({"target":bag, "item_mc":card, "item_arr":[card]})
+                        if panel.ddFlag:
+                            panel.dropItem({"target":bag})
+                            panel.ddFlag = False
+                            panel.dragItemMc.kill()
+                            panel.dragItemMc.removeMovieClip()
+                            panel.sendTransferToServer()
+                            panel.onMouseMove = None
+                            panel.outfitInterface.clearSelect()
+                            if not card.blockFlag and not panel.currDDOperation and not len(panel.ddOperation_arr) and not len(panel.equipment.transferStack):
+                                _root.dragChecks = _root.dragChecks + 1
+                        i = i + 1
+                report.drag_checks = _root.dragChecks
+                if not _root.buffUsed:
+                    _root.buffUsed = True
+                    buff.onPressBg()
+                    buff.onReleaseBg()
+                    buff.onPressBg()
+                    buff.onReleaseBg()
+                elif not _root.buffDragged and buff.amount_mc.value == "7":
+                    buff.onPressBg()
+                    buff.startDragNDrop()
+                    _root.buffDragged = panel.ddFlag and panel.currDDOperation.fromItem == buff.item
+                    _global.__icCancelDrag(panel)
+                    panel.outfitInterface.clearSelect()
+                report.buff_dragged = _root.buffDragged
     report.sendAndLoad(url, report, "POST")
 
 def __groupUniqueKey(item):
@@ -110,7 +147,7 @@ def prepare(store, cid):
     for i in range(int(os.environ.get('LAVA_GROUP_ITEMS', '1000'))):
         store.create_item(cid, 6067, root, **dict(fields, use_count=(1, 3, 5)[i % 3]))
     if os.environ.get('LAVA_GROUP_MIXED') == '1':
-        for type_id, counts in ((6043, (3, 5)), (3112, (1,) * 7),
+        for type_id, counts in ((6043, (3, 5)), (3112, (1,) * 7), (3470, (1,) * 8),
                                 (2258, (7, 100, 3)), (6097, (7, 100, 3))):
             state = inventory.new_fields(type_id)
             kind = state.pop('root')
@@ -144,7 +181,7 @@ def main():
     row = complete[-1]
     assert int(row['models']) == expected, row
     # Three states of one medicine type; unrelated starter items stay native.
-    assert int(row['cards']) == (min(expected, 3) + 4 + 6 if mixed else
+    assert int(row['cards']) == (min(expected, 3) + 5 + 6 if mixed else
                                 (expected if baseline else min(expected, 3)) + int(row['other_models'])), row
     assert row['grouped'] == 'true', row
     assert row['first_size'] == '1', row
@@ -155,9 +192,11 @@ def main():
     else:
         quantities = {int(parts[0]): parts[1:] for cell in row['quantities'].split(';')
                       if (parts := cell.split(':'))}
-        assert quantities == {6043: ['8', '0'], 3112: ['7', '0'],
+        assert quantities == {6043: ['8', '0'], 3112: ['7', '0'], 3470: ['7', '0'],
                               2258: ['110', '0'], 6097: ['110', '0']}, row
         assert row['separate_gear'] == '6', row
+        assert row['buff_dragged'] == 'true', row
+        assert row['drag_checks'] == row['cards'], row
     assert row['native_amount'] == '1/5', row
     if not baseline and expected > 3:
         assert row['badge'] == str((expected + 2) // 3), row

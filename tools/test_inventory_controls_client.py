@@ -377,6 +377,51 @@ class InventoryControls(unittest.TestCase):
                 self.assertIs(self.calls[0]['item_mc'],card)
                 self.assertNotIn('currDDOperation',panel)
 
+    def test_consumed_card_is_not_dragged_instead_of_next_stack_member(self):
+        old, fresh = self.card(), self.card()
+        fresh['item']['id'] = 'two'
+        bag = dict(itemList=Arr([dict(item_mc=old)]), currSelectItem=old,
+                   selectItem_arr=Arr([old]), __icRemoveItemOrig=lambda i: None)
+        bag['clearSelectList'] = lambda: bag.pop('selectItem_arr', None)
+        self.call('BagInterface', '__removeItem', bag, 0)
+        self.assertIsNone(bag.get('currSelectItem'))
+        self.assertIsNone(bag.get('selectItem_arr'))
+        self.assertIsNone(old.get('__icBag'))
+
+        def drag(event):
+            self.calls.append(bag.get('selectItem_arr') or [event['target']])
+        bag['__icBagDragOrig'] = drag
+        for selected in ([old], [old, fresh], [fresh], []):
+            bag['selectItem_arr'] = Arr(selected)
+            self.call('BagInterface', 'startDragNDrop', bag, dict(target=fresh))
+            self.assertEqual(self.calls[-1], selected if fresh in selected else [fresh])
+
+    def test_cancel_empty_self_and_missing_target_without_enqueuing_a_transfer(self):
+        for root in range(8):
+            bag = dict(id='bag')
+            item = dict(rootID=root, id=100)
+            for target, hit in ((bag, None), (bag, item), (None, None)):
+                with self.subTest(root=root, target=target, hit=hit):
+                    self.calls.clear()
+                    op = dict(fromSlot=bag, fromItem=item, toSlot=target, toItem=hit,
+                              failedOperation=lambda: self.calls.append('unblock'))
+                    panel = dict(currDDOperation=op, ddOperation_arr=Arr(),
+                                 __icEquipSendOrig=lambda: self.calls.append('send'))
+                    self.call('EquipInterface', 'sendTransferToServer', panel)
+                    self.assertEqual(self.calls, ['unblock'])
+                    self.assertIsNone(panel['currDDOperation'])
+                    self.assertFalse(panel['ddOperation_arr'])
+
+    def test_real_targets_keep_native_transfer_and_item_interactions(self):
+        bag, slot = dict(id='bag'), dict(id='primary')
+        for source, target, hit in ((bag, slot, None), (slot, bag, None),
+                                    (bag, bag, dict(id=102)), (bag, slot, dict(id=103))):
+            self.calls.clear()
+            op = dict(fromSlot=source, fromItem=dict(id=101), toSlot=target, toItem=hit)
+            panel = dict(currDDOperation=op, __icEquipSendOrig=lambda: self.calls.append('send'))
+            self.call('EquipInterface', 'sendTransferToServer', panel)
+            self.assertEqual(self.calls, ['send'])
+
     def test_equipment_rejection_releases_pointer_but_waiting_warning_keeps_it(self):
         operation = dict(item='weapon')
         panel = dict(currDDOperation=operation, __icEquipSendOrig=lambda: self.calls.append('native-send'))

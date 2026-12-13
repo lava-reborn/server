@@ -2466,7 +2466,14 @@ class Fighter:
             self.ack(inventory.RES_NOT_READY)
             Fighter.send_medicine_cooldown(self, remaining)
             return
-        if effects.definition(row["type_id"]) is None:
+        effect = effects.definition(row["type_id"])
+        if effect is not None:
+            wait = effects.reuse_remaining(target, effect)
+            if wait:
+                self.ack(inventory.RES_UNWORDED)
+                sess.answer("Повторное применение этого эффекта доступно через %d сек." % wait)
+                return
+        else:
             refusal = medicine_refusal(self, target.character().vitals(), si)
             if refusal:
                 self.ack(refusal[0])

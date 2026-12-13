@@ -191,6 +191,7 @@ class InstantBuffs(unittest.IsolatedAsyncioTestCase):
         manager = self.manager()
         fighter = self.s.combat
         self.request(self.s.inv.create(3476))
+        self.now += effects.REUSE_SECONDS  # exercise potency rejection after the reuse window
         row = self.s.inv.create(3474)
         active = copy.deepcopy(manager.active)
         saved = self.store.effects_for(self.s.char_id)
@@ -214,6 +215,44 @@ class InstantBuffs(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(dict(self.store.item(row['uniq'])), before_row)
         self.assertNotIn('heal', [name for name, _ in packets])
         self.assert_no_action(packets)
+
+    async def test_family_reuse_guard_survives_reload_without_blocking_other_buffs(self):
+        manager = self.manager()
+        fighter = self.s.combat
+        fighter.rc.room.ws = True
+        fighter.ap = fighter.ap_max
+        self.request(self.s.inv.create(3470))
+        second = self.s.inv.create(3470)
+        before = fighter.ap
+        saved = self.store.effects_for(self.s.char_id)
+        manager.load()
+        for delta in (0, 0.999, 1.0):
+            self.now += delta
+            self.s.writer.frames.clear()
+            self.request(second)
+            self.assertEqual([p['res'] for n, p in self.packets() if n == 'cmdAck'],
+                             [inventory.RES_UNWORDED])
+            self.assertEqual(fighter.ap, before)
+            self.assertIsNotNone(self.store.item(second['uniq']))
+            self.assertEqual(self.store.effects_for(self.s.char_id), saved)
+        other = self.s.inv.create(3476)
+        self.request(other)
+        self.assertIsNone(self.store.item(other['uniq']))
+        self.now += 0.001
+        self.request(second)
+        self.assertIsNone(self.store.item(second['uniq']))
+
+    async def test_reuse_window_for_every_family_and_rank_including_periodic_refresh(self):
+        manager = self.manager()
+        for source, value in effects.definitions().items():
+            with self.subTest(source=source):
+                manager.active = {value['family']: effects.Active(
+                    source, self.now - 100, self.now + value['duration'])}
+                for candidate in effects.definitions().values():
+                    expected = 2 if value['family'] == candidate['family'] else 0
+                    self.assertEqual(effects.reuse_remaining(self.s.combat, candidate), expected)
+                self.now += 2
+                self.assertEqual(effects.reuse_remaining(self.s.combat, value), 0)
 
     async def test_sql_failure_after_effect_insert_rolls_back_effect_dose_and_ap(self):
         manager = self.manager()

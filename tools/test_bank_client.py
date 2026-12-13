@@ -27,6 +27,24 @@ class BankClient(unittest.TestCase):
     def call(self,name,obj,*args):
         return self.functions[name].invoke(obj,args)
 
+    def test_release_over_bank_or_bag_scrollbar_cancels_once_without_transfer(self):
+        for source in (dict(id='bag'), dict(id='bank')):
+            for target in (source, None):
+                for group in (False, True):
+                    self.calls.clear()
+                    op = dict(fromSlot=source, toSlot=target, group=group, fromItem=dict(heapSize=20),
+                              failedOperation=lambda: self.calls.append('unblock'))
+                    panel = dict(ddFlag=True, currDDOperation=op, onMouseMove=True,
+                                 dragItemMc=dict(kill=lambda: None, removeMovieClip=lambda: None),
+                                 sendTransferToServer=lambda: self.calls.append('send'),
+                                 createExchangePan=lambda *args: self.calls.append('dialogue'))
+                    self.call('__bkMouseUp', panel)
+                    self.call('__bkMouseUp', panel)
+                    self.assertEqual(self.calls, ['unblock'])
+                    self.assertIsNone(panel['currDDOperation'])
+                    self.assertFalse(panel['ddFlag'])
+                    self.assertIsNone(panel['onMouseMove'])
+
     def test_f_selects_all_without_submitting_or_using_medicine(self):
         pan = dict(__bkQuantity=True,maxValue=1234,right_txt=dict(text='1'),changedRight=lambda: self.calls.append('changed'))
         self.call('__bkSelectAll',pan,dict(code=70))
