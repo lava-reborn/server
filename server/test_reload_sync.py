@@ -201,6 +201,7 @@ class ReloadSync(unittest.IsolatedAsyncioTestCase):
         combat.Fighter.use_heal(self.f, dict(obj='invalid'), inventory.USE_IDLE)
         self.assertIsNotNone(self.f.reloading)
         medicine = self.give(6055)
+        self.s.char.hp = 1
         combat.Fighter.use_heal(self.f, dict(obj=inventory.oid_of(medicine)), inventory.USE_IDLE)
         self.assertIsNone(self.f.reloading)
         self.assertIsNotNone(self.f.healing)

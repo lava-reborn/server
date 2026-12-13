@@ -691,6 +691,7 @@ check("peace-only medicines: the 24 of the Med_Pacific_ series and nothing else"
 
 async def _heals():
     ms = _MedicSession(_scratch, _cid)
+    ms.char.hp = ms.char.sp = 1
     medic = _Medic(ms)
     peace_only = inventory.oid_of(_scratch.create_item(
         _cid, 6904, items.HEAL, slot=inventory.BAG, use_count=1))

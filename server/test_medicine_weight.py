@@ -135,6 +135,34 @@ class MedicineConsumptionWeight(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(charges(), [4] + [5]*19)
         self.assertEqual(s.combat.ap, before - items.params_of(6072)['heal_cost'])
 
+    async def test_bandage_stack_requires_eight_and_only_spends_for_missing_vitals(self):
+        s = self.s
+        s.room.ws = True
+        s.combat.ap = 100
+        stacks = [s.inv.create(6059, n) for n in (10, 3)]
+        def counts():
+            return [self.fixture.store.item(row['uniq'])['count'] for row in stacks]
+        def use():
+            s.writer.frames.clear()
+            s.handle('ss_use', dict(type=inventory.USE_IDLE, obj=inventory.oid_of(stacks[0])))
+            return [p['res'] for cmd, p in s.writer.frames if cmd == 'cmdAck']
+        s.char.set_skill(progression.MEDICINE, 7)
+        self.assertEqual(use(), [inventory.RES_LEVEL])
+        self.assertTrue(any('«Медицина» 8' in p['entry'] for cmd, p in s.writer.frames if cmd == 'userMsg'))
+        self.assertEqual((counts(), s.combat.ap, s.combat.healing), ([10, 3], 100, None))
+        s.char.set_skill(progression.MEDICINE, 8)
+        s.char.hp, s.char.sp = s.char.hp_max, s.char.sp_max
+        self.assertEqual(use(), [inventory.RES_UNWORDED])
+        self.assertEqual((counts(), s.combat.ap, s.combat.healing), ([10, 3], 100, None))
+        s.char.sp = 1
+        self.assertEqual(use(), [inventory.RES_OK])
+        timer = s.combat.healing
+        callback, args = timer._callback, timer._args
+        timer.cancel()
+        callback(*args)
+        self.assertGreater(s.char.sp, 1)
+        self.assertEqual((counts(), s.combat.ap), ([9, 3], 100 - items.params_of(6059)['heal_cost']))
+
     async def test_real_heal_consumes_one_dose_and_updates_weight_and_dynamic_uses(self):
         row = self.s.inv.create(6049)
         before = self.s.inv.total_weight()

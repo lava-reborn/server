@@ -225,6 +225,7 @@ class ActionRecovery(unittest.IsolatedAsyncioTestCase):
                 self.case.store.update_item(self.gun['uniq'],ammo_count=0)
                 with self.case.at(100):
                     if kind=='heal':
+                        self.a.char.hp = 1
                         self.a.combat.use_heal(dict(obj=inventory.oid_of(medicine)),inventory.USE_IDLE)
                         timer=self.a.combat.healing
                     else:

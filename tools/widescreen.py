@@ -2472,10 +2472,10 @@ def fn_quick_med_pick():
     a.var("item").push(1).var("equip").member("bag").push("chekExist").op("callmethod").op("not").iftrue("compare")
     a.push("rank").var("rank").push(1).op("add2").op("definelocal")
     a.label("compare")
-    # Only P medicine has the server's residence + Medicine gate. Item
-    # expands the skill mask into an array indexed by skill ID.
-    a.push("premium", 1).var("item").push("getProp").op("callmethod").op("not").iftrue("eligible")
+    # Residence is P-only. All medicines can require a skill level.
+    a.push("premium", 1).var("item").push("getProp").op("callmethod").op("not").iftrue("skill")
     a.var("gamer").member("premium").op("not").iftrue("next")
+    a.label("skill")
     a.push("required", "need_skills", 1).var("item").push("getProp").op("callmethod")
     a.push(2).op("getmember").op("definelocal")
     a.var("required").op("not").iftrue("eligible")

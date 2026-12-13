@@ -638,6 +638,28 @@ def lost_line(plan):
             % text)
 
 
+def medicine_refusal(healer, vitals, params):
+    """Normal healing only. Recheck both the user and patient before spending."""
+    mask = params.get("need_skills_m", 0)
+    if mask and mask & (1 << progression.MEDICINE):
+        required = inventory.unpacked(mask, params.get("need_skills"),
+                                      progression.SKILLS)[progression.MEDICINE]
+        if healer.character().skill_level(progression.MEDICINE) < required:
+            return inventory.RES_LEVEL, f"Для применения нужен навык «Медицина» {required}."
+    hp = params.get("max_h_rest", 0) > 0
+    sp = params.get("max_st_rest", 0) > 0
+    if hp or sp:
+        if ((hp and vitals["hcur"] < vitals["hmax"]) or
+                (sp and vitals["scur"] < vitals["smax"])):
+            return None
+        if hp and sp:
+            return inventory.RES_UNWORDED, "Здоровье и выносливость уже полностью восстановлены."
+        if hp:
+            return inventory.RES_UNWORDED, "Здоровье уже полностью восстановлено."
+        return inventory.RES_UNWORDED, "Выносливость уже полностью восстановлена."
+    return None
+
+
 def parse_target(value):
     """(target type, id) from the ss_use target BigUINT: one hex digit of
     type, then the id padded to eight (MDString.createBigUINT). 1 is an
@@ -2444,6 +2466,12 @@ class Fighter:
             self.ack(inventory.RES_NOT_READY)
             Fighter.send_medicine_cooldown(self, remaining)
             return
+        if effects.definition(row["type_id"]) is None:
+            refusal = medicine_refusal(self, target.character().vitals(), si)
+            if refusal:
+                self.ack(refusal[0])
+                sess.answer(refusal[1])
+                return
         Fighter.settle_walk(self)
         if rc is not None and rc.room.ws and self.ap < cost:
             self.refuse_no_ap()
@@ -2525,6 +2553,11 @@ class Fighter:
         v = patient.vitals()
         if v["hcur"] <= 0:
             self.sess.send("actionCancel", release=1)
+            return
+        refusal = medicine_refusal(self, v, si)
+        if refusal:
+            self.sess.send("actionCancel", release=1)
+            self.sess.answer(refusal[1])
             return
         if self.ap < ap_cost:
             self.sess.send("actionCancel", release=1)

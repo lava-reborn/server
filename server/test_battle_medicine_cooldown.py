@@ -32,6 +32,7 @@ class BattleMedicineCooldown(unittest.IsolatedAsyncioTestCase):
             for war in (True, False):
                 with self.subTest(type_id=type_id, war=war):
                     f, ch, room, consumed = self.fixture(type_id)
+                    ch.set_skill(progression.MEDICINE, 10)
                     room.ws = war
                     ch.sp = 1
                     row = f.store.item(1)
@@ -47,6 +48,39 @@ class BattleMedicineCooldown(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(remaining, count * uses - 1)
                     self.assertEqual(battle_medicine.remaining_ms(f.store, 1, 100),
                                      int(1000 * battle_medicine.duration(type_id)) if war else 0)
+
+    async def test_skill_gate_and_full_patient_at_start_and_completion(self):
+        for type_id in (6047, 6059, 6902, 6071):
+            for war in (False, True) if items.battle_medicine(type_id) else (False,):
+                for case in ('low', 'skill_drop', 'full', 'topped_up', 'stamina_only'):
+                    with self.subTest(type_id=type_id, war=war, case=case):
+                        f, ch, room, used = self.fixture(type_id)
+                        room.ws = war
+                        ch.set_skill(progression.MEDICINE, 7 if case == 'low' else 8)
+                        ch.hp = ch.hp_max if case in ('full', 'stamina_only') else 1
+                        ch.sp = 1 if case == 'stamina_only' else ch.sp_max
+                        acks, messages = [], []
+                        f.ack, f.sess.answer = acks.append, messages.append
+                        if case in ('low', 'full'):
+                            combat.Fighter.use_heal(f, dict(obj='1'), inventory.USE_IDLE)
+                            self.assertIsNone(f.healing)
+                            self.assertEqual(acks, [inventory.RES_LEVEL if case == 'low'
+                                                    else inventory.RES_UNWORDED])
+                        else:
+                            args = self.use(f)
+                            if case == 'skill_drop':
+                                ch.set_skill(progression.MEDICINE, 7)
+                            if case == 'topped_up':
+                                ch.hp = ch.hp_max
+                            f.heal_now(*args)
+                            if case == 'stamina_only':
+                                self.assertGreater(ch.sp, 1)
+                                self.assertEqual(used, [1])
+                                continue
+                            self.assertIn(('actionCancel', dict(release=1)), f.frames)
+                        self.assertTrue(messages)
+                        self.assertEqual((used, f.ap), ([], 100))
+                        self.assertEqual(battle_medicine.remaining_ms(f.store, 1, combat.now()), 0)
 
     async def test_afro_dose_sets_three_seconds_and_switching_to_gold_cannot_bypass_it(self):
         f, ch, room, used = self.fixture(6055)
