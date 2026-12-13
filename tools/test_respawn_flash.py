@@ -58,7 +58,12 @@ def __deathProbe(url):
         if _root.tick % _global.__deathEvery == 0 and not _root.probeWaiting and (_root.probeDeaths or 0) < _global.__deathExpected:
             _root.probeWaiting = True
             master.chat.sendMessage({"group":0, "mess":"/probe-death"})
-        if _global.__travelAfter and _root.tick >= _global.__travelAfter and (_root.tick - _global.__travelAfter) % 5 == 0:
+        # A stray death can occupy the scheduled tick. Send the next trip
+        # after resurrection and measure its deadline from the actual send.
+        if _global.__travelAfter and _root.tick >= (_root.nextTrip or _global.__travelAfter) and (_root.trips or 0) < 10:
+            _root.trips = (_root.trips or 0) + 1
+            _root.nextTrip = _root.tick + 5
+            report.trip = _root.trips
             if master.currentLocation.locInfo.locID == 128:
                 master.chat.sendMessage({"group":0, "mess":"/goto 102"})
             else:
@@ -242,7 +247,7 @@ def main():
     cycles = int(os.environ.get('LAVA_DEATH_CYCLES', '20'))
     travel = int(os.environ.get('LAVA_DEATH_TRAVEL_AFTER', '0'))
     every = int(os.environ.get('LAVA_DEATH_EVERY', '3'))
-    host.LAST = travel + 48 if travel else 20 + cycles * every
+    host.LAST = travel + 60 if travel else 20 + cycles * every
     host.RUN_TIMEOUT = host.LAST + 60 + cycles
     rows = host.run(True, prepare_store=prepare)
     if os.environ.get('LAVA_DEATH_REPORT'):
@@ -254,8 +259,11 @@ def main():
     assert int(settled[-1]['swaps']) >= cycles // 2, ('weapon swaps stalled', settled[-1])
     assert int(settled[-1]['transfers']) == 0, settled[-1]
     if travel:
-        for i in range(10):
-            start = travel + i * 5
+        trips = [r for r in settled if 'trip' in r]
+        assert [int(r['trip']) for r in trips] == list(range(1, 11)), trips
+        for i, trip in enumerate(trips):
+            start = int(trip['tick'])
+            assert trip['loc'] == ('128' if i % 2 == 0 else '102'), trip
             visits = [r for r in settled if start < int(r['tick']) < start + 5]
             assert visits and visits[-1].get('loc') == ('102' if i % 2 == 0 else '128'), (i, visits)
     for key in ('resize', 'chatResize', 'keys'):
