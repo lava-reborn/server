@@ -41,6 +41,28 @@ class BankStacks(unittest.TestCase):
     def move(self, row, n, putting=True):
         return bank_storage.transfer(self.inv, inventory.oid_of(row), n, row['count'], putting)
 
+    def test_reopen_after_failure_merges_once_and_reads_current_weight(self):
+        self.make(3, inventory.BANK)
+        self.make(4, inventory.BANK)
+        self.make(1, inventory.BANK, type_id=6072, use_count=4)
+        with patch.object(self.inv, 'bank_weight', side_effect=RuntimeError('missing data')):
+            self.inv.open_bank(dict(target=1))
+        self.assertIsNone(self.inv.bank)
+        self.assertEqual(self.frames, [('cmdAck', dict(res=inventory.RES_REFUSED))])
+        for count in range(1, 13):
+            self.make(count, inventory.BANK)
+            grams = self.inv.bank_weight()
+            self.frames.clear()
+            with patch.object(self.inv, 'banked', side_effect=AssertionError('second read')):
+                self.inv.open_bank(dict(target=1))
+            self.assertEqual(self.frames, [
+                ('cmdAck', dict(res=inventory.RES_OK)),
+                ('ss_upd', dict(s_status=inventory.BANK_MAX, obj=inventory.BigUInt('%x' % self.inv.bank_max()))),
+                ('ss_upd', dict(s_status=inventory.BANK_CUR, obj=inventory.BigUInt('%x' % grams))),
+            ])
+            self.assertEqual(len(self.inv.banked()), 2)
+            self.inv.bank_upd(dict(s_status=inventory.BANK_CLOSE))
+
     def test_multi_selection_capacity_refuses_only_the_group_that_does_not_fit(self):
         full = [self.make(1, type_id=6072) for _ in range(20)]
         partial = [self.make(1, type_id=6072, use_count=4) for _ in range(13)]

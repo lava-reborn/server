@@ -49,7 +49,7 @@ def _locked_rows(store, char_id, slot=None, *, type_ids=None):
 
 
 def consolidate(store, char_id, slot, *, type_ids=None, limit=MAX_COUNT, locked=()):
-    """Merge whole compatible rows before their IDs are published.
+    """Merge whole compatible rows and return the surviving selected rows.
 
     The bank keeps its existing integer limit. A typed login caller may use
     the bag's catalogue cap; oversized legacy rows remain untouched.
@@ -60,7 +60,8 @@ def consolidate(store, char_id, slot, *, type_ids=None, limit=MAX_COUNT, locked=
         if not store.lock_quest_character(char_id):
             raise Refused('Персонаж не найден')
         groups, totals, donors = {}, {}, []
-        for row in _locked_rows(store, char_id, slot, type_ids=type_ids):
+        rows = _locked_rows(store, char_id, slot, type_ids=type_ids)
+        for row in rows:
             if row['uniq'] in locked or not 1 <= row['count'] <= limit:
                 continue
             group = key(row)
@@ -85,6 +86,10 @@ def consolidate(store, char_id, slot, *, type_ids=None, limit=MAX_COUNT, locked=
                                       (char_id, slot, *batch)).rowcount
             if deleted != len(batch):
                 raise Refused('Содержимое хранилища изменилось')
+    if not donors:
+        return rows
+    removed = set(donors)
+    return [row for row in rows if row['uniq'] not in removed]
 
 
 def _update(store, changes, row, **fields):

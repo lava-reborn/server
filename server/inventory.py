@@ -3237,9 +3237,11 @@ class Inventory:
         steps = (row["bank_steps"] or 0) if row is not None else 0
         return BANK_BASE + steps * BANK_STEP
 
-    def bank_weight(self):
+    def bank_weight(self, rows=None):
         unit_weights = {}
-        return sum(weight_of(r, unit_weights=unit_weights) for r in self.banked())
+        if rows is None:
+            rows = self.banked()
+        return sum(weight_of(r, unit_weights=unit_weights) for r in rows)
 
     # Bank.ss_upd reads obj as Number("0x" + obj), and the parser hands an
     # x-value over as the raw string (SCDataParser.getBigUINTData), so the
@@ -3303,12 +3305,16 @@ class Inventory:
         if not self.npc_reachable(target):
             self.ack(progression.ERR_TOO_FAR)
             return
+        # Prepare both counters before telling Flash to open the window.
+        # Reuse the committed rows only for this command.
+        capacity = self.bank_max()
+        rows = bank_storage.consolidate(self.store, self.char_id, BANK)
+        grams = self.bank_weight(rows)
         self.trade = None
-        bank_storage.consolidate(self.store, self.char_id, BANK)
         self.bank = target
         self.ack(RES_OK)
-        self.push_bank_max()
-        self.push_bank_cur()
+        self.send("ss_upd", s_status=BANK_MAX, obj=BigUInt("%x" % capacity))
+        self.send("ss_upd", s_status=BANK_CUR, obj=BigUInt("%x" % grams))
 
     def bank_upd(self, p):
         """An operation in the open bank. False when none is open, so the
