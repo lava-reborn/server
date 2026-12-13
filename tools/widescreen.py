@@ -3476,6 +3476,8 @@ def injected(training=None):
         a.var('_global').push(name).function(params, body).op('setmember')
     wraps += inventory_controls['wraps']
 
+    from string_preload_client import patches as string_preload_patches
+    wraps += string_preload_patches(Asm, UNDEF)
     from inventory_layout_client import patches as inventory_layout_patches
     wraps += inventory_layout_patches(Asm, UNDEF)['wraps']
     from inventory_groups_client import patches as inventory_group_patches

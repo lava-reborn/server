@@ -27,7 +27,8 @@ def __deathProbe(url):
     report.chatResize = len(lol.core.SceneShifter.chat.__q_chatRes or [])
     report.keys = len(Key._listeners or [])
     report.deaths = _root.probeDeaths or 0
-    report.primary_listeners = len(master.gamer.equipment.__q_changePrimary or [])
+    report.first_loc_ms = _root.probeFirstLoc or 0
+    report.startup_gap_ms = _root.probeStartupGap or 0
     report.party_listeners = len(lol.core.party.PartyManager.getInstance().__q_PARTY_LIST_REFRESH or [])
     report.now = getTimer()
     report.frames = _root.probeFrames or 0
@@ -62,10 +63,20 @@ def __deathProbe(url):
                 master.chat.sendMessage({"group":0, "mess":"/goto 102"})
             else:
                 master.chat.sendMessage({"group":0, "mess":"/goto 128"})
+    # Include the probe's own listener in the baseline as well as later samples.
+    report.primary_listeners = len(master.gamer.equipment.__q_changePrimary or [])
     report.sendAndLoad(url, report, "POST")
 
 def __deathFrame():
     _root.probeFrames = (_root.probeFrames or 0) + 1
+    if not _root.probeFirstLoc:
+        now = getTimer()
+        if _root.probeLastFrame:
+            _root.probeStartupGap = Math.max(_root.probeStartupGap or 0, now - _root.probeLastFrame)
+        _root.probeLastFrame = now
+        master = lol.core.Master.getInstance()
+        if master.currentState == "loc" and master.currentLocation.locInfo.locID:
+            _root.probeFirstLoc = now
 
 def __deathSwapped(event):
     if _root.probeSwapAt:
