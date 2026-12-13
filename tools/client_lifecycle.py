@@ -192,6 +192,93 @@ def __lcMapKill():
     this.__lcMapKillOrig()
     this.__lcMapModel = None
 
+def __lcSort():
+    # Native zSort visits scenery in display-list order. A candidate whose
+    # horizontal extent misses the current front cannot affect its depth.
+    rows = this.objectList
+    if len(rows) < 96:
+        return this.__lcSortOrig()
+    bins = {}
+    i = 0
+    while i < len(rows):
+        obj = rows[i]
+        i = i + 1
+        if not obj.left or not obj.right:
+            continue
+        first = Math.floor(obj.left.x / 4)
+        last = Math.floor(obj.right.x / 4)
+        if not (first <= last and last - first <= 32):
+            return this.__lcSortOrig()
+        # Query objects may extend into the next bin. Include each candidate
+        # once in the preceding bin too, preserving the original traversal.
+        k = first - 1
+        while k <= last:
+            if not bins[k]:
+                bins[k] = []
+            bins[k].push(obj)
+            k = k + 1
+    this.__lcPass = {}
+    this.__lcBins = bins
+    this.__lcRows = rows
+    this.__lcSortOrig()
+    this.__lcPass = None
+    this.__lcBins = None
+    this.__lcRows = None
+
+def __lcFind(obj):
+    if not this.__lcBins:
+        return this.__lcFindOrig(obj)
+    saved = this.objectList
+    first = Math.floor(obj.left.x / 4)
+    if Math.floor(obj.right.x / 4) <= first + 1 and this.__lcBins[first]:
+        this.objectList = this.__lcBins[first]
+    else:
+        this.objectList = this.__lcRows
+    # findCollisions can recurse. Restore the caller's exact list on return.
+    this.__lcFindOrig(obj)
+    this.objectList = saved
+
+def __lcTurned(obj):
+    if not this.__lcBins:
+        return this.__lcTurnedOrig(obj)
+    # Native findCollisions marks each visited object immediately after this
+    # check. The per-sort marker avoids scanning that array on every call.
+    if obj.__lcVisited == this.__lcPass:
+        return True
+    obj.__lcVisited = this.__lcPass
+    return False
+
+def __lcDisplay(name, url):
+    src = lol.display.SourceLibrary._lib.store_arr[name]
+    # Only reuse a fully preloaded, single-frame scenery image. Keep the
+    # native MovieClipLoader for animations, missing assets and URL changes.
+    if (src and src.status == "loaded" and src.sourceURL == url and src.cont_mc._totalframes == 1
+            and url.indexOf("/locations/libs/sprite/") >= 0 and url.indexOf(".png.swf") >= 0):
+        bitmap = src.getBitmap(1)
+        if bitmap and bitmap.width > 0 and bitmap.height > 0:
+            bounds = src.cont_mc.getRect(src.cont_mc)
+            this.display_mc = this.createEmptyMovieClip("display_mc", 0)
+            this.display_mc.attachBitmap(bitmap, 0)
+            this.display_mc._x = bounds.xMin
+            this.display_mc._y = bounds.yMin
+            this.onLoadSource(this.display_mc)
+            return
+    this.__lcDisplayOrig(name, url)
+
+def __lcLoadError(event):
+    # Retry a transient failure once per shared image, before any individual
+    # scenery clips fall back to their own loaders. clearList detaches us.
+    src = event.target
+    url = src.sourceURL
+    if (src and src.mcl and not src.__lcRetried and event.httpStatus != 404
+            and url and url.indexOf("/locations/libs/sprite/") >= 0):
+        src.__lcRetried = True
+        src.mcl.removeListener(src.mcl_list)
+        src.status = None
+        src.loadSource(url)
+        return
+    this.__lcErrorOrig(event)
+
 def __lcLoaderClear():
     sources = this.sourceList
     i = 0
@@ -273,6 +360,11 @@ def patches(Asm, undef):
         (('core', 'location', 'CursorManager'), 'kill', '__lcCursorKillOrig', '__lcCursorKill'),
         (('core', 'globmap', 'DisplayGlobalMap'), 'init', '__lcMapInitOrig', '__lcMapInit'),
         (('core', 'globmap', 'DisplayGlobalMap'), 'kill', '__lcMapKillOrig', '__lcMapKill'),
+        (('core', 'location', 'LDepthManager'), 'zSort', '__lcSortOrig', '__lcSort'),
+        (('core', 'location', 'LDepthManager'), 'findCollisions', '__lcFindOrig', '__lcFind'),
+        (('core', 'location', 'LDepthManager'), 'turned', '__lcTurnedOrig', '__lcTurned'),
+        (('display', 'AnimationSprite'), 'display', '__lcDisplayOrig', '__lcDisplay'),
+        (('core', 'location', 'LocSourceLoader'), 'onLoadError', '__lcErrorOrig', '__lcLoadError'),
         (('core', 'location', 'LocSourceLoader'), 'clearList', '__lcLoaderClearOrig', '__lcLoaderClear'),
         (('core', 'location', 'LocSourceLoader'), 'unloadAllSources', '__lcUnloadOrig', '__lcUnloadSources'),
         (('core', 'effects', 'DisplayFX'), 'init', '__lcEffectsInitOrig', '__lcEffectsInit'),

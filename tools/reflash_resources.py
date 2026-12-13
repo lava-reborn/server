@@ -67,7 +67,36 @@ def __rfRetrySource(source):
 def __rfAFFailed(obj):
     this.__rfXmlFailed = True
 
+def __rfBodySource(kind, action):
+    # Some scenery actors (e.g. flags) have no movement sequence. Use
+    # the native loading fallback without requesting an undefined file.
+    record = this.AnimationList[kind][action]
+    if (not record.action or not len(record.sequence)
+            or (len(record.sequence) == 1 and record.sequence[0] == "")):
+        return lol.display.SourceLibrary.getSource("default")
+    return this.__rfBodyOrig(kind, action)
+
+def __rfItemSource(kind, action, name, tid, root):
+    # Unarmed poses are body-only, even with an item equipped.
+    pose = this.AnimationList[kind][action].action
+    if not pose or pose.indexOf("fist_") == 0:
+        return None
+    if root == 5 and pose == "pistol_in-out":
+        # The body uses the shared sequence but the item has its own layer.
+        # Keep the original animation table intact for the body and peers.
+        records = {}
+        records[action] = {"action":"knife_in-out"}
+        table = {}
+        table[kind] = records
+        view = {"AnimationList":table, "aName":this.aName, "persName":this.persName}
+        return this.__rfItemOrig.apply(view, [kind, action, name, tid, root])
+    return this.__rfItemOrig(kind, action, name, tid, root)
+
 def __rfAFInit():
+    # Char asks for its default frame before the mob type has arrived.
+    # A resolved type gets its own factory on the next getAF lookup.
+    if this.pType == "mob" and this.persName == None:
+        return
     this.__rfXmlStarted = getTimer()
     this.__rfXmlFailed = False
     this.__rfAFInitOrig()
@@ -126,7 +155,10 @@ def __rfRetryPlayerResources(player):
                 if record and record.action:
                     _global.__rfRetrySource(library.store_arr[af.aName + record.action])
                     if af.composite and weaponName:
-                        _global.__rfRetrySource(library.store_arr[af.aName + weaponName + record.action])
+                        pose = record.action
+                        if weapon.rootID == 5 and pose == "pistol_in-out":
+                            pose = "knife_in-out"
+                        _global.__rfRetrySource(library.store_arr[af.aName + weaponName + pose])
                 j = j + 1
         i = i + 1
 '''
@@ -142,6 +174,8 @@ def patches(Asm, undef):
         (('display','ExternalSource'),'loadSource','__rfSourceLoadOrig','__rfSourceLoad'),
         (('display','SpriteSource'),'onLoadError','__rfSourceErrorOrig','__rfSourceError'),
         (('display','SpriteSource'),'onLoadProgress','__rfSourceProgressOrig','__rfSourceProgress'),
+        (('display','AnimationFactory'),'getSource','__rfBodyOrig','__rfBodySource'),
+        (('display','AnimationFactory'),'getItemSource','__rfItemOrig','__rfItemSource'),
         (('display','AnimationFactory'),'init','__rfAFInitOrig','__rfAFInit'),
         (('display','AnimationFactory'),'killHR','__rfAFKillOrig','__rfAFKill'),
     ):

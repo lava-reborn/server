@@ -452,6 +452,40 @@ class Lifecycle(unittest.TestCase):
         self.assertFalse(pending)
         self.call('__lcTimeoutFire', None, timer)
 
+    def test_scenery_retry_is_shared_and_bounded(self):
+        calls = []
+        url = '/res/locations/libs/sprite/plant.png.swf'
+        src = dict(sourceURL=url, mcl=dict(removeListener=lambda _: None), loadSource=calls.append)
+        loader = dict(__lcErrorOrig=lambda event: calls.append(event['httpStatus']))
+        for status in (503, 503):
+            self.call('__lcLoadError', loader, dict(target=src, httpStatus=status))
+        self.assertEqual(calls, [url, 503])
+
+    def test_depth_candidates_preserve_order_and_restore_recursive_lists(self):
+        import math
+        for name in ('__lcSort', '__lcFind'):
+            self.functions[name].closure['Math'] = math
+        rows = Arr(dict(left=dict(x=i - 2), right=dict(x=i + 1)) for i in range(96))
+        manager = dict(objectList=rows)
+
+        def visit(obj):
+            current = manager['objectList']
+
+            def overlaps(row):
+                return row['right']['x'] >= obj['left']['x'] and row['left']['x'] <= obj['right']['x']
+
+            self.assertEqual(list(filter(overlaps, current)), list(filter(overlaps, rows)))
+            self.assertLess(len(current), len(rows))
+            if obj is rows[0]:
+                self.call('__lcFind', manager, rows[-1])
+                self.assertIs(manager['objectList'], current)
+
+        manager['__lcFindOrig'] = visit
+        manager['__lcSortOrig'] = lambda: self.call('__lcFind', manager, rows[0])
+        self.call('__lcSort', manager)
+        self.assertIs(manager['objectList'], rows)
+        self.assertIsNone(manager['__lcBins'])
+
 
 if __name__ == '__main__':
     run_cases(Lifecycle)
