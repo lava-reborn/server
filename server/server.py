@@ -3389,24 +3389,27 @@ class Session:
             self.combat.sync_ap_ceiling()
         self.skill_recount()
 
-    def send_other_player_info(self, pid):
-        """Answer getInfo;type=0 about another player.
-
-        The asking client just built a Player entity for an id it saw in
-        lch;newUser or on the map, and the entity asked by itself
-        (Entity.as:38-41). Whoever it is may stand in this room or anywhere
-        on the map, so the lookup is by who is online, not by room. The
-        health bars over the figure are filled only by usrUp, so it follows
-        at once.
-        """
+    def _visible_player(self, pid):
+        """Use the same visibility boundary for player cards and equipment."""
         other = ONLINE.by_pid(pid)
-        if other is None and CHEATS and self.room is not None:
+        if other is None or other.active is None or self.closed:
+            return None
+        if self.on_map:
+            return other if GMAP.can_see(self, other) else None
+        if (self.room is not None and other.room is self.room and not other.on_map
+                and self in self.room.players and other in self.room.players):
+            return other
+        return None
+
+    def send_other_player_info(self, pid):
+        """Only describe players visible in this room or on the map."""
+        other = self._visible_player(pid)
+        if other is None and CHEATS and not self.on_map and self.room is not None:
             candidate = self.room.player(pid)
             if candidate is not None and candidate.peer == 'local-test-bot':
                 training_ground.local_player_info(self, candidate)
                 return
-        if other is None or other.active is None:
-            log.info("  ..    getInfo about %d, who is not online", pid)
+        if other is None:
             return
         self.send("userInfo_Player", **rooms.player_info(other))
         self.send("usrUp", **rooms.player_health(other))
@@ -3421,12 +3424,11 @@ class Session:
         (ss_get;target=<id>;slot=3) so it can draw them. None for anything
         that is not a player -- the location's own inhabitants included --
         and the answer is then bare hands, which is what the client draws
-        for a creature anyway. Another player's gear comes from their own
-        character, wherever they stand.
+        for a creature anyway. Hidden players receive the same empty answer.
         """
         if not rooms.is_player_id(entity_id):
             return None
-        other = ONLINE.by_pid(entity_id)
+        other = self._visible_player(entity_id)
         return other.char_id if other is not None else None
 
     def send_npc_info(self, npc_id):
