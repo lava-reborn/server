@@ -27,6 +27,16 @@ class BoundaryWorld(unittest.TestCase):
         self.assertIn(b'library="Mountains"',xml);self.assertIn(b'<obstacles>00001</obstacles>',xml)
         self.assertIn(b'<outzones>0100b01034</outzones>',xml)
         self.assertIn(b'<mobs>01010062</mobs>',xml)
+    def test_eden_keeps_peaceful_rule_on_shared_terrain(self):
+        raw = b'<location width="4" pvp="1"><outzones>01034</outzones><mobs></mobs></location>'
+        record = self.doc['cells']['4,4']
+        self.assertIn(b'pvp="1"', b.xml_bytes(record, raw))
+        record['id'] = 264
+        for template in (raw, raw.replace(b' pvp="1"', b'')):
+            xml = b.xml_bytes(record, template)
+            self.assertIn(b'pvp="0"', xml)
+            self.assertEqual(xml.count(b'pvp='), 1)
+
     def test_client_definitions_replace_native_and_add_packed_unique_instance(self):
         record=self.doc['cells']['4,4'];record.update(md5='a'*32,size=123)
         raw=b'<data><file href="locations/static/6.xml" hash="native" size="10" /></data>'
