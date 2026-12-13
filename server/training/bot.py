@@ -1,6 +1,7 @@
 """One bounded decision per server combat tick, using ordinary player actions."""
 import asyncio
 import copy
+from contextlib import ExitStack
 from types import SimpleNamespace
 import accounts
 import battle_medicine
@@ -40,6 +41,13 @@ def local_equipment(viewer, actor, params):
     reader.ss_get(params)
 
 
+def copied_equipment(owner):
+    worn = owner.inv.rows(slots=inventory.BODY_SLOTS)
+    ammo = owner.inv.store.items_of(owner.char_id, slots=(inventory.BAG,), root=items.AMMO)
+    return sorted(worn + ammo, key=lambda r: (r['slot'] not in inventory.BODY_SLOTS,
+                                              r['slot'], r['type_id'], r['uniq']))
+
+
 class LocalOpponent:
     """A disposable native player; only the local cheat command creates one."""
     def __init__(self, owner, ally=False, index=0, *, controller=None):
@@ -49,7 +57,8 @@ class LocalOpponent:
         self.owner = self.clone = owner
         self.ally = ally
         self.controller, self.index = controller, index
-        self.room = owner.room
+        endurance = controller is not None and controller.endurance
+        self.room = controller.room if endurance else owner.room
         self.closed = False
         self.timer = None
         self.deadline = combat.now() + (1800 if ally else 300)
@@ -86,28 +95,29 @@ class LocalOpponent:
             enemy.send = lambda *args, **kwargs: None
             enemy.send_npc_info = lambda eid: None
             enemy.inv = inventory.Inventory(enemy, self.store)
-            enemy.char = copy.deepcopy(owner.character())
+            enemy.char = copy.deepcopy(controller.character if endurance else owner.character())
             enemy.char.char_id, enemy.char.name = cid, enemy.nick
             enemy.char.afro = enemy.char.gold = 0
             level = controller.level(index) if controller is not None else None
             if level is not None:
                 for skill in range(progression.SKILLS):
                     enemy.char.set_skill(skill, level)
-            for row in sorted(owner.inv.rows(slots=inventory.BODY_SLOTS + (inventory.BAG,)), key=lambda r: (r['slot'] not in inventory.BODY_SLOTS,
-                                                               r['slot'], r['type_id'], r['uniq'])):
-                if row['slot'] not in inventory.BODY_SLOTS and row['root'] != items.AMMO:
-                    continue
+            for row in (controller.equipment if endurance else copied_equipment(owner)):
                 fields = {key: row[key] for key in accounts.ITEM_FIELDS if key != 'char_id'}
                 self.store.create_item(cid, row['type_id'], row['root'], **fields)
             # One finite G pack of the character's tier, in the private store.
             medicine = (7100, 7101, 7102, 7103, 7104, 7105)[min(5, enemy.char.level // 4)]
             enemy.inv.create(medicine)
-            enemy.char.set_gear(inventory.gear_bonus(enemy.inv.rows(), enemy.char),
-                               inventory.card_repeat(enemy.inv.rows()))
+            gear = enemy.inv.rows(slots=inventory.BODY_SLOTS)
+            enemy.char.set_gear(inventory.gear_bonus(gear, enemy.char), inventory.card_repeat(gear))
             enemy.char.hp, enemy.char.sp = enemy.char.hp_max, enemy.char.sp_max
             enemy.char.save(self.store)
             enemy.combat = LocalFighter(enemy)
-            enemy.loc, enemy.room = owner.loc, self.room
+            enemy.loc, enemy.room = self.room.loc, self.room
+            if endurance:
+                from training.load_profile import populate
+                populate(self.store, cid, enemy.nick, enemy.char.level)
+                self.heal_below = (45, 55, 65)[(index // 2) % 3]
             origin = controller.spawn_cell(index) if controller is not None else owner.live_cell()
             enemy.pos = movement.get(self.room).free_cell(origin)
             enemy.combat.ap = enemy.combat.amax_sent = enemy.char.ap_ceiling
@@ -176,20 +186,26 @@ class LocalOpponent:
             self.timer.cancel()
             self.timer = None
         enemy = getattr(self, 'enemy', None)
-        if enemy is not None:
-            enemy.combat.close()
-            enemy.combat.end_duels()
-            enemy.inv.close()
-            enemy.stop_walk()
-            self.room.leave(enemy)
-            enemy.room = None
-        self.store.close()
-        self.room.combat.calm()
         if getattr(self.owner, 'local_test_bot', None) is self:
             self.owner.local_test_bot = None
         allies = getattr(self.owner, 'local_test_allies', [])
         if self in allies:
             allies.remove(self)
+        # Failed construction or a bad movement callback must not leave a
+        # player in the room or strand its private SQLite connection.
+        with ExitStack() as cleanup:
+            cleanup.callback(self.room.combat.calm)
+            cleanup.callback(self.store.close)
+            if enemy is not None:
+                cleanup.callback(setattr, enemy, 'room', None)
+                cleanup.callback(self.room.leave, enemy)
+                if getattr(enemy, 'room', None) is self.room:
+                    cleanup.callback(enemy.stop_walk)
+                if getattr(enemy, 'inv', None) is not None:
+                    cleanup.callback(enemy.inv.close)
+                if getattr(enemy, 'combat', None) is not None:
+                    cleanup.callback(enemy.combat.end_duels)
+                    cleanup.callback(enemy.combat.close)
 
 
 class LocalFighter(combat.Fighter):
@@ -278,8 +294,8 @@ def heal(ground):
     sp_low = vitals['scur'] < vitals['smax'] * threshold
     if not (hp_low or sp_low):
         return False
-    for row in enemy.inv.rows():
-        if row['root'] != items.HEAL or not items.battle_medicine(row['type_id']):
+    for row in enemy.inv.store.items_of(enemy.char_id, slots=(inventory.BAG,), root=items.HEAL):
+        if not items.battle_medicine(row['type_id']):
             continue
         si = items.params_of(row['type_id'])
         useful = (hp_low and si.get('max_h_rest', 0) > 0) or (sp_low and si.get('max_st_rest', 0) > 0)
@@ -303,8 +319,8 @@ def turn(ground):
         si = items.params_of(gun['type_id'])
         if fighter.ap < si['reload_cost']:
             return
-        stack = next((row for row in enemy.inv.rows() if row['root'] == items.AMMO
-                      and row['type_id'] in si['comp_array']), None)
+        ammo = enemy.inv.store.items_of(enemy.char_id, slots=(inventory.BAG,), root=items.AMMO)
+        stack = next((row for row in ammo if row['type_id'] in si['comp_array']), None)
         if stack:
             enemy.inv.use_load(dict(obj=inventory.oid_of(gun), target=inventory.oid_of(stack)))
         return

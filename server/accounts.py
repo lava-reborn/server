@@ -2559,7 +2559,7 @@ class Store:
     # One row per item instance; a stack of ammunition is one row with a
     # count. The wire id is derived from (uniq, type_id, root) by
     # inventory.oid, never stored, so the layout can change in one place.
-    def items_of(self, char_id, *, type_id=None, slots=None, exclude_slot=None):
+    def items_of(self, char_id, *, type_id=None, slots=None, exclude_slot=None, root=None):
         """Current owned rows, optionally limited to a piece type and slots.
 
         Piece reclamation must not materialize the whole bank for each
@@ -2567,6 +2567,9 @@ class Store:
         inventory snapshot retained across commands.
         """
         where, values = ["char_id = ?"], [char_id]
+        if root is not None:
+            where.append("root = ?")
+            values.append(root)
         if type_id is not None:
             where.append("type_id = ?")
             values.append(type_id)

@@ -918,6 +918,9 @@ class Session:
         lingering body on timeout, death, kick or server shutdown.
         """
         outbound.cancel(self)
+        match = getattr(self, 'local_test_skirmish', None)
+        if match is not None:
+            match.exit()
         training_ground.cancel_entry(self)
         was_training = getattr(self, 'training_ground', None) is not None
         if was_training:
@@ -1058,7 +1061,7 @@ class Session:
 
     def leave_room(self):
         match = getattr(self, 'local_test_skirmish', None)
-        if match is not None:
+        if match is not None and not match.endurance:
             match.exit()
         # A barter is between two people standing side by side, so it ends
         # with the room, whichever way out this is.
@@ -2237,10 +2240,16 @@ class Session:
                                              "/skill", "/spec", "/base-respawn", "/boss-now",
                                              "/base-now", "/boss-spawn", "/test-bot", "/test-bot-stop", "/test-time-reset",
                                              "/test-allies", "/test-allies-stop", "/lab-respawn", "/box-now", "/test-contact",
-                                             "/test-skirmish", "/test-skirmish-stop"):
+                                             "/test-skirmish", "/test-skirmish-stop", "/test-load", "/test-load-stop"):
             args = text.split()[1:]
             try:
-                if text.split()[0] in ('/test-skirmish', '/test-skirmish-stop'):
+                if text.split()[0] in ('/test-load', '/test-load-stop'):
+                    stop = text.split()[0] == '/test-load-stop'
+                    out = ('Используйте /test-load [пары 1–8] [минуты 1–30] или /test-load-stop.'
+                           if len(args) > 2 or stop and args else self.admin_test_skirmish(
+                               int(args[0]) if args else 5, int(args[1]) if len(args) == 2 else 20,
+                               stop=stop, endurance=True))
+                elif text.split()[0] in ('/test-skirmish', '/test-skirmish-stop'):
                     stop = text.split()[0] == '/test-skirmish-stop'
                     out = ('Используйте /test-skirmish [пары 1–8] [минуты 1–30] [мин. уровень] [макс. уровень] или /test-skirmish-stop.'
                            if len(args) > 4 or stop and args else self.admin_test_skirmish(
@@ -2699,7 +2708,8 @@ class Session:
         return ('Босс появился рядом со штатной охраной этой локации. '
                 'Часы тестового сервера переведены к его окну появления.')
 
-    def admin_test_skirmish(self, pairs=5, minutes=10, stop=False, *, min_level=None, max_level=None):
+    def admin_test_skirmish(self, pairs=5, minutes=10, stop=False, *, min_level=None, max_level=None,
+                            endurance=False):
         if not CHEATS:
             return 'Команда доступна только в локальном тестовом комплекте.'
         previous = getattr(self, 'local_test_skirmish', None)
@@ -2723,7 +2733,9 @@ class Session:
         # Reserve respawn slots too: a dead actor may already have left the
         # room while its match is still active and about to recreate it.
         matches = {id(match): match for actor in self.room.players
-                   if (match := getattr(actor, 'local_test_skirmish', None)) is not None}
+                   if (match := getattr(actor, 'local_test_skirmish', None)) is not None
+                   and getattr(match, 'room', self.room) is self.room}
+        matches.update((id(m), m) for m in getattr(self.room, '_load_matches', ()))
         reserved = sum(len(match.actors) for match in matches.values()
                        if match is not previous and not match.closed)
         reserved += sum(getattr(actor, 'peer', None) == 'local-test-bot'
@@ -2733,7 +2745,11 @@ class Session:
             return 'На локации допускается не больше 16 тестовых ботов.'
         if previous is not None:
             previous.exit()
-        training_ground.local_skirmish(self, pairs, minutes, levels=levels)
+        training_ground.local_skirmish(self, pairs, minutes, levels=levels, endurance=endurance)
+        if endurance:
+            return ('Нагрузочный бой %d на %d в локации %d на %d мин. Боты ответят на атаку. '
+                    'Бой продолжится после смерти и ухода. Остановка — /test-load-stop.'
+                    % (pairs, pairs, self.loc.id, minutes))
         return ('Начат тестовый бой: %d против %d на %d минут. Боты копируют ваше снаряжение, '
                 'сражаются между собой и возвращаются через 5 секунд после смерти. '
                 'Для остановки: /test-skirmish-stop.') % (pairs, pairs, minutes)
