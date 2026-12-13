@@ -2069,10 +2069,14 @@ class Store:
         self.db.commit()
         return cur.rowcount
 
-    def login_devices(self, account_id, since):
-        return [row['device_id'] for row in self.db.execute(
-            "SELECT DISTINCT device_id FROM login_history WHERE account_id=? AND at>=? AND device_id<>''",
-            (account_id, since)).fetchall()]
+    def login_devices(self, account_id, since, *, last_seen=False):
+        rows = self.db.execute(
+            "SELECT device_id, MAX(at) AS seen FROM login_history"
+            " WHERE account_id=? AND at>=? AND device_id<>'' GROUP BY device_id",
+            (account_id, since)).fetchall()
+        if last_seen:
+            return {row['device_id']: row['seen'] for row in rows}
+        return [row['device_id'] for row in rows]
 
     def prune_login_history(self, before, *, limit=500):
         cur = self.db.execute('DELETE FROM login_history WHERE id IN ('

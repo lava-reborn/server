@@ -1527,7 +1527,9 @@ class Session:
                         old.closed = False
                         old.via_gateway = self.via_gateway
                         boss_switch.adopt(STORE, old, self)
-                        old._boss_offline_anchor = old.loc.id if not old.on_map else None
+                        # This body never left combat. Only a fresh load from
+                        # storage needs the offline spawn/grace check.
+                        old._boss_offline_anchor = None
                         # Reattach the absolute status deadline as well as the
                         # transport; a retained body never gains extra P time.
                         old.schedule_residence()

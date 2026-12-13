@@ -309,6 +309,36 @@ class BossSwitch(unittest.IsolatedAsyncioTestCase):
         self.epoch += 180
         self.assertIsNone(boss_switch.restriction(self.store, fresh, self.peer))
 
+    async def test_expired_history_does_not_close_open_window_or_extend_status(self):
+        key = ('device', 'a'*32)
+        self.store.record_login(self.other_owner, self.epoch-30*86400+10, '', key[1], True)
+        self.identity(self.s)
+        old = self.identity(self.session(self.other_owner, self.peer), 'b'*32, '203.0.113.8')
+        self.epoch += 10
+        self.assertIn(key, boss_switch._live_keys(self.store, old, self.epoch))
+        self.epoch += .01
+        with patch.object(self.store, 'login_devices', side_effect=AssertionError('history in combat')):
+            self.hit()
+            self.assertFalse(old.closed)
+            self.assertIsNone(boss_switch.restriction(self.store, old))
+            self.assertEqual(boss_switch.deadline(self.store, old), 0)
+            self.assertNotIn(old, self.store._boss_sessions[key])
+        self.assertIn(key, self.s._boss_keys)
+
+    async def test_repeat_history_refresh_extends_peer_and_survives_takeover(self):
+        key = ('device', 'a'*32)
+        self.store.record_login(self.other_owner, self.epoch-30*86400+1, '', key[1], True)
+        old = self.identity(self.session(self.other_owner, self.peer), 'b'*32, '203.0.113.8')
+        self.store.record_login(self.other_owner, self.epoch, '', key[1], True)
+        fresh = self.identity(self.session(self.other_owner), 'b'*32, '203.0.113.8')
+        self.epoch += 2
+        self.assertIn(key, boss_switch._live_keys(self.store, old, self.epoch))
+        boss_switch.adopt(self.store, old, fresh)
+        self.assertEqual(old._boss_history_until[key], self.epoch-2+30*86400)
+        self.identity(self.s)
+        self.hit()
+        self.assertTrue(old.closed)
+
     async def test_history_outside_retention_does_not_link_another_account(self):
         self.store.record_login(self.other_owner, self.epoch-31*86400, '', 'a'*32, True)
         self.identity(self.s)
@@ -589,6 +619,31 @@ class BossSwitch(unittest.IsolatedAsyncioTestCase):
         # A normal map arrival is immediately eligible from the edge.
         other.on_map = False
         self.assertFalse(boss_switch.entering(other, self.store, directory))
+
+    async def test_retained_body_is_not_an_offline_spawn_after_grace_or_reset(self):
+        boss = self.target()
+        rc = self.damage_room(boss)
+        rc.room.players = {self.s: True}
+        self.online.add(self.s)
+        self.s.leave_restricted_location = Mock()
+        for reset in (False, True):
+            boss_switch.remember_disconnect(self.s)
+            if reset:
+                boss.reset()
+            else:
+                self.epoch += 301
+            boss.target = self.s.combat
+            self.s.closed, self.s.linger = True, Mock()
+            incoming = self.session(self.owner)
+            with patch.dict(server.ROOMS.rooms, {34: rc.room}), \
+                    patch.object(event_access, 'denied', return_value=None), \
+                    patch.object(server.travel, 'geo_id', return_value=0):
+                incoming.cmd_selPers(dict(num=0))
+            self.assertIs(incoming.resumed, self.s)
+            self.assertTrue(self.s.presence_in_combat())
+            self.s.leave_restricted_location.assert_not_called()
+            self.assertIsNone(self.s._boss_offline_anchor)
+            self.assertIn('lcall', [name for name, _ in self.s.writer.frames])
 
     async def test_same_character_reconnect_grace_is_exact_and_bound_to_boss_cycle(self):
         boss = self.target()

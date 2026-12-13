@@ -47,7 +47,7 @@ def bind(store, sess, policy=None, *, history=False):
         return _bind(store, sess, policy, history=history)
     except Exception:
         unbind(store, sess)
-        for field in ('_boss_identity', '_boss_primary', '_boss_keys'):
+        for field in ('_boss_identity', '_boss_primary', '_boss_keys', '_boss_history_until'):
             if hasattr(sess, field):
                 delattr(sess, field)
         sess._boss_preparation_failed = True
@@ -76,9 +76,13 @@ def _bind(store, sess, policy, *, history):
     if ip and not exempt:
         primary.append(('ip', ip))
     keys = set(primary)
+    devices = {}
     if history:
-        keys.update(('device', value) for value in store.login_devices(
-            owner, time.time() - login_history.RETENTION) if device_guard.is_valid_device_id(value))
+        seen = store.login_devices(owner, time.time() - login_history.RETENTION, last_seen=True)
+        devices = {('device', value): at + login_history.RETENTION
+                   for value, at in seen.items() if device_guard.is_valid_device_id(value)}
+    sess._boss_history_until = {key: until for key, until in devices.items() if key not in keys}
+    keys.update(devices)
     unbind(store, sess)
     sess._boss_identity = identity
     sess._boss_primary = tuple(primary)
@@ -96,11 +100,13 @@ def _bind(store, sess, policy, *, history):
     # and keep fighting after a related device acquires a boss lock.
     changed = False
     if history:
-        devices = {key for key in keys if key[0] == 'device'}
         for peer in tuple(store._boss_sessions.get(('account', str(owner)), ())):
             if peer is sess:
                 continue
-            extra = devices.difference(peer._boss_keys)
+            for key, until in devices.items():
+                if key not in peer._boss_primary:
+                    peer._boss_history_until[key] = max(until, peer._boss_history_until.get(key, 0))
+            extra = devices.keys() - peer._boss_keys
             if extra:
                 peer._boss_keys = tuple(sorted(set(peer._boss_keys) | extra))
                 for key in extra:
@@ -147,7 +153,7 @@ def adopt(store, sess, incoming):
         raise RuntimeError('Unverified boss identity takeover')
     unbind(store, sess)
     unbind(store, incoming)
-    for field in ('_boss_identity', '_boss_primary', '_boss_keys'):
+    for field in ('_boss_identity', '_boss_primary', '_boss_keys', '_boss_history_until'):
         setattr(sess, field, getattr(incoming, field))
     sess._boss_preparation_failed = False
     for key in sess._boss_keys:
@@ -172,6 +178,23 @@ def _retry_pending(store, keys, at):
                 PENDING.pop(_pending_key(key), None)
 
 
+def _live_keys(store, sess, now):
+    # Match the inclusive SQL history boundary even between hourly prunes.
+    history = getattr(sess, '_boss_history_until', None)
+    if history:
+        expired = {key for key, until in history.items() if until < now}
+        if expired:
+            sess._boss_keys = tuple(key for key in sess._boss_keys if key not in expired)
+            for key in expired:
+                del history[key]
+                watchers = store._boss_sessions.get(key)
+                if watchers is not None:
+                    watchers.discard(sess)
+                    if not watchers:
+                        store._boss_sessions.pop(key, None)
+    return getattr(sess, '_boss_keys', ())
+
+
 def restriction(store, sess, char_id=None):
     """No SQL after session preparation; shared scopes publish into this cache."""
     if not getattr(sess, 'account', None):
@@ -182,7 +205,7 @@ def restriction(store, sess, char_id=None):
     cache = _cache(store)
     at = time.time()
     strict, soft = [], []
-    for key in sess._boss_keys:
+    for key in _live_keys(store, sess, at):
         row = cache.get(key)
         if row and row['deadline'] > at and (row['char_id'] is None or row['char_id'] != char_id):
             (soft if key[0] == 'ip' else strict).append(row)
@@ -194,7 +217,7 @@ def restriction(store, sess, char_id=None):
 def deadline(store, sess):
     cache = _cache(store)
     now = time.time()
-    return max((cache[key]['deadline'] for key in getattr(sess, '_boss_keys', ())
+    return max((cache[key]['deadline'] for key in _live_keys(store, sess, now)
                 if key in cache and cache[key]['deadline'] > now), default=0)
 
 
