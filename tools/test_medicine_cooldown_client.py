@@ -164,6 +164,39 @@ class MedicineCooldownClient(unittest.TestCase):
         self.call('__bfMedNotify',self.connection,dict(messID='medCooldown',
                   params=dict(time_ms=remaining,description='Усталость после использования боевой медицины')))
 
+    def test_buff_icons_expire_independently_and_share_the_medicine_timer(self):
+        names = {1003470: 'Ментостимулятор III', 1003476: 'Репарин III'}
+        self.env['lol']['utils'] = dict(StringCollector=dict(getInstance=lambda: dict(getString=lambda key: dict(string=names[key]))))
+        def notify(source, ms):
+            self.call('__bfMedNotify', self.connection, dict(messID='buffCooldown',
+                      params=dict(source=source, time_ms=ms)))
+        self.call('__bfMedInit', self.view)
+        notify(3470, 2000)
+        self.now += 500
+        notify(3470, 1500)
+        notify(3476, 2000)
+        self.assertEqual(len(self.created), 2)
+        first, second = self.created
+        self.assertEqual([i['_y'] for i in self.created], [80, 120])
+        self.call('__bfMedHover', first)
+        self.assertIn(names[1003470], self.hints[0][0])
+        self.notify(4000)
+        self.assertEqual([i['_y'] for i in self.created], [120, 160, 80])
+        self.assertEqual(len(self.timers), 1)
+        self.now += 1500
+        self.call('__bfMedTick')
+        self.assertEqual(self.removed, [first])
+        self.assertEqual(self.hints[-1], 'closed')
+        self.assertEqual(second['_y'], 120)
+        self.assertEqual(second['EstimateTime']['text'], '00:01')
+        self.now += 500
+        self.call('__bfMedTick')
+        self.assertEqual(self.removed, [first, second])
+        self.assertFalse(self.cleared)
+        self.now += 2000
+        self.call('__bfMedTick')
+        self.assertEqual(len(self.cleared), 1)
+
     def test_single_native_shortcut_counts_down_and_removes_itself_without_polling(self):
         self.call('__bfMedInit',self.view)
         self.notify()

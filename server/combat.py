@@ -2468,10 +2468,10 @@ class Fighter:
             return
         effect = effects.definition(row["type_id"])
         if effect is not None:
-            wait = effects.reuse_remaining(target, effect)
+            wait = effects.reuse_status(target, effect)
             if wait:
                 self.ack(inventory.RES_UNWORDED)
-                sess.answer("Повторное применение этого эффекта доступно через %d сек." % wait)
+                sess.send("buffCooldown", **wait)
                 return
         else:
             refusal = medicine_refusal(self, target.character().vitals(), si)
@@ -2489,11 +2489,16 @@ class Fighter:
         peace_damage = (getattr(self, "damage_revision", 0) + getattr(self, "hit_revision", 0),
                         getattr(target, "damage_revision", 0) + getattr(target, "hit_revision", 0)) if peace else None
         self.healing_peace = peace
-        if effects.definition(row["type_id"]) is not None:
+        if effect is not None:
             # Finish in this request, including AP correction on refusal.
             # Do not publish a healing bar or queue a zero-delay callback.
             Fighter.finish_action(self, revision, "healing", self.heal_now,
                                   (row["uniq"], target, peace_damage, ap_cost))
+            # Only a committed effect has a new deadline. Never start a
+            # countdown on an unsuccessful activation or from the ACK alone.
+            status = effects.reuse_status(target, effect)
+            if status:
+                sess.send("buffCooldown", **status)
             return
         # Recreate the accepted medicine's bar after old-action cancellation.
         # The item id avoids relying on ItemActivator's mutable __usedItem.
