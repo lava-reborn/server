@@ -204,6 +204,27 @@ class BattleMedicineCooldown(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((ch.hp,f.ap,used),(hp,ap,[]),mode)
             self.assertEqual(battle_medicine.remaining_ms(f.store,1,combat.now()),0)
 
+    async def test_committed_dose_keeps_cooldown_after_notification_failure(self):
+        for stage in ('broadcast', 'push_di', 'push_status'):
+            with self.subTest(stage=stage):
+                f, ch, room, used = self.fixture(6072)
+                room.ws = True
+                row = f.store.item(1)
+                row['use_count'] = 1 if stage == 'push_status' else 5
+                f.store.update_item = lambda _, **fields: row.update(fields)
+                hp = ch.hp
+                args = self.use(f)
+                recipient = room if stage == 'broadcast' else f.sess.inv
+                with patch.object(recipient, stage, create=True, side_effect=ConnectionError), \
+                        patch.object(combat, 'now', return_value=100):
+                    with self.assertRaises(ConnectionError):
+                        f.heal_now(*args)
+                self.assertGreater(ch.hp, hp)
+                self.assertEqual(f.ap, 100 - items.params_of(6072)['heal_cost'])
+                self.assertEqual((used, row['use_count']),
+                                 ([1], 1) if stage == 'push_status' else ([], 4))
+                self.assertEqual(battle_medicine.remaining_ms(f.store, 1, 100), 4500)
+
     async def test_p_failed_dose_write_grants_no_healing_ap_cost_or_cooldown(self):
         f,ch,room,used=self.fixture(6070)
         room.ws=True

@@ -39,7 +39,7 @@ for t in blocked:
                                   ap=60, healing=None, ack=acks.append)
         combat.Fighter.use_heal(fighter, dict(obj="item", target="other"), kind)
         if (row != before or fighter.ap != 60 or fighter.healing is not None
-                or acks != [inventory.RES_REFUSED] or messages != [items.STIMULANT_UNAVAILABLE]
+                or acks != [inventory.RES_UNWORDED] or messages != [items.STIMULANT_UNAVAILABLE]
                 or frames):
             errors.append((t, kind, war))
         # No consumption even if an old scheduled callback reaches heal_now.
@@ -47,7 +47,7 @@ for t in blocked:
         fighter.dead = False
         combat.Fighter.heal_now(fighter, 1, None)
         if (row != before or len(messages) != 2 or fighter.ap != 60
-                or acks != [inventory.RES_REFUSED]
+                or acks != [inventory.RES_UNWORDED]
                 or frames != [("actionCancel", {"release": 1})]):
             errors.append((t, "callback"))
 check("all %d blocked types preserve doses/AP on self and target, in/out of battle, including callbacks" % len(blocked), errors, [])

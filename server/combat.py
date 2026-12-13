@@ -2399,7 +2399,7 @@ class Fighter:
                 sess.answer(error)
                 return
         if items.stimulant_unavailable(row["type_id"]):
-            self.ack(inventory.RES_REFUSED)
+            self.ack(inventory.RES_UNWORDED)
             sess.answer(items.STIMULANT_UNAVAILABLE)
             return
         if row["use_count"] <= 0:
@@ -2425,12 +2425,12 @@ class Fighter:
                 return
             target = other
         if getattr(target, "dead", False):
-            self.ack(inventory.RES_REFUSED)
+            self.ack(inventory.RES_NOT_FOUND)
             return
         si = items.params_of(row["type_id"]) or {}
         error = effects.use_error(self, target, row['type_id'])
         if error:
-            self.ack(inventory.RES_REFUSED)
+            self.ack(inventory.RES_UNWORDED)
             sess.answer(error)
             return
         cost = si.get("heal_cost", 0)
@@ -2568,6 +2568,10 @@ class Fighter:
             log.exception("Medicine consumption failed for character %s", self.sess.char_id)
             self.sess.send("actionCancel", release=1)
             return
+        # A committed dose must start its cooldown even if a later send fails.
+        if cooldown is not None:
+            remaining = battle_medicine.start(
+                self.store, self.sess.char_id, now(), cooldown)
         patient.hp = v["hcur"] + max(0, healed)
         patient.sp = v["scur"] + max(0, rested)
         if ap_cost:
@@ -2586,8 +2590,6 @@ class Fighter:
         else:
             self.sess.inv.push_di(self.store.item(uniq))
         if cooldown is not None:
-            remaining = battle_medicine.start(
-                self.store, self.sess.char_id, now(), cooldown)
             Fighter.send_medicine_cooldown(self, remaining)
         if healed > 0 and hi:
             # Wiki: experience = healed * min(2, patient's max HP / the

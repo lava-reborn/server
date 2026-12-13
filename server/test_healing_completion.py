@@ -66,6 +66,17 @@ class HealingCompletion(unittest.IsolatedAsyncioTestCase):
         f.rc.actor = lambda eid: target if eid == target.eid else None
         return target, patient
 
+    async def test_self_only_buff_on_other_player_explains_refusal_without_timeout(self):
+        f, ch, room, used = self.fixture(3112)
+        target, patient = self.other_patient(f)
+        replies = []
+        f.ack = f.sess.answer = replies.append
+        combat.Fighter.use_heal(f, dict(obj='1', target=str(100000000 + target.eid)),
+                                inventory.USE_TARGET)
+        self.assertEqual(replies, [inventory.RES_UNWORDED,
+                                   'Этот предмет можно применить только к себе.'])
+        self.assertEqual((used, f.ap, f.healing), ([], 100, None))
+
     def start_other(self, f, target):
         combat.Fighter.use_heal(f, dict(obj='1', target=str(100000000 + target.eid)),
                                 inventory.USE_TARGET)
