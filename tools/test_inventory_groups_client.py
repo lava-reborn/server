@@ -120,6 +120,68 @@ class InventoryGroups(unittest.TestCase):
             self.assertLess(frames, 10001)
         return frames
 
+    def open_panel(self, slots):
+        owner = dict(slots=slots)
+        for key, bag in slots.items():
+            owner[key + '_mc'] = bag
+        def populate(target):
+            for item in target['items']:
+                self.add(slots[target['id']], item)
+        owner.update(__igInitBagOrig=populate, __igStaffKillOrig=lambda: 'closed',
+                     __igMailPageKillOrig=lambda: 'page closed')
+        return owner
+
+    def test_loot_both_sides_promote_real_items_and_clear_pending_draws(self):
+        for root, type_id in ((2, 6067), (2, 6043), (3, 2258), (4, 6097)):
+            with self.subTest(root=root):
+                left, right = self.bag(False), self.bag(False)
+                panel = self.open_panel(dict(bag=left, lootBag=right))
+                items = [self.item(i, type_id, root) for i in range(10)]
+                for key, rows in (('bag', items[:7]), ('lootBag', items[7:])):
+                    self.call('StaffInterface', 'initBag', panel, dict(id=key, items=rows))
+                    self.drain(panel['slots'][key])
+                def counts():
+                    self.assertEqual([len(v['itemList']) for v in (left, right)], [1, 1])
+                    return [v['__igFirst']['group']['units'] for v in (left, right)]
+                self.assertEqual(counts(), [7, 3])
+                self.call('BagInterface', 'removeItem', right, items[7])
+                self.add(left, items[7])
+                self.add(left, items[7])  # equipment and loot may both notify
+                self.drain(left)
+                self.drain(right)
+                self.assertEqual(counts(), [8, 2])
+                self.assertIs(right['itemList'][0]['item'], items[8])
+                self.call('BagInterface', 'removeItem', right, items[8])
+                self.assertEqual(self.call('StaffInterface', 'kill', panel), 'closed')
+                self.assertIsNone(self.global_['__igViews'])
+                for view in (left, right):
+                    self.drain(view)
+                    self.assertEqual(view['itemList'], [])
+
+    def test_empty_personal_bag_groups_later_items_but_offers_stay_individual(self):
+        for key in ('visavisBag', 'myBarterList', 'visavisBarterList', 'attachments'):
+            bag, other = self.bag(False), self.bag(False)
+            panel = self.open_panel({'bag': bag, key: other})
+            for name, view in panel['slots'].items():
+                self.call('StaffInterface', 'initBag', panel, dict(id=name, items=[]))
+                for i in range(3):
+                    self.add(view, self.item(i))
+                self.drain(view)
+            self.assertEqual([len(view['itemList']) for view in (bag, other)], [1, 3])
+            self.assertEqual(self.call('MailInterface', 'killNewLetterPage', panel), 'page closed')
+            self.assertIsNone(self.global_['__igViews'])
+
+    def test_registration_close_releases_bag_without_grouping_trophies(self):
+        bag = self.bag(False)
+        panel = self.open_panel(dict(bag=bag))
+        panel['__igTrophyKillOrig'] = lambda: 'closed'
+        items = [self.item(i, 9000, 6) for i in range(2)]
+        self.call('StaffInterface', 'initBag', panel, dict(id='bag', items=items))
+        self.drain(bag)
+        self.assertEqual(len(bag['itemList']), 2)
+        self.assertEqual(self.call('RegTrophyInterface', 'kill', panel), 'closed')
+        self.assertIsNone(self.global_['__igViews'])
+
     def test_equal_kits_load_one_icon_and_show_count_separately_from_uses(self):
         bag = self.bag()
         kits = [self.item(i, use_count=1, max_use_count=10) for i in range(100)]

@@ -313,6 +313,34 @@ def __igClearBag(target):
         return bag.removeAllItems()
     return this.__igClearBagOrig(target)
 
+def __igInitBag(target):
+    # Enable before the native loop, even for an initially empty bag.
+    # Merchant stock, trade offers and attachments have independent identities.
+    bag = this.slots[target.id]
+    if bag and (target.id == "bag" or target.id == "lootBag"):
+        bag.__igEnabled = True
+    return this.__igInitBagOrig(target)
+
+def __igReleaseBag(bag):
+    if bag and bag.__igEnabled and bag.__igItems:
+        bag.removeAllItems()
+
+def __igStaffKill():
+    # Loot and bank close via StaffInterface without calling BagInterface.kill.
+    _global.__igReleaseBag(this.bag_mc)
+    _global.__igReleaseBag(this.lootBag_mc)
+    _global.__igReleaseBag(this.visavisBag_mc)
+    return this.__igStaffKillOrig()
+
+def __igTrophyKill():
+    # Registration skips both the staff and bag destructors.
+    _global.__igReleaseBag(this.bag_mc)
+    return this.__igTrophyKillOrig()
+
+def __igMailPageKill():
+    _global.__igReleaseBag(this.bag_mc)
+    return this.__igMailPageKillOrig()
+
 def __igEquipInit():
     this.bag_mc.__igEnabled = True
     return this.__igEquipInitOrig()
@@ -539,6 +567,10 @@ def patches(Asm, undef):
         ('gpui', 'BagInterface', 'kill', '__igKillOrig', '__igKill'),
         ('gpui', 'BagInterface', 'getTotalItemWeight', '__igWeightOrig', '__igWeight'),
         ('gpui', 'WeightPan', 'count', '__igCountWeightOrig', '__igCountWeight'),
+        ('gpui', 'StaffInterface', 'initBag', '__igInitBagOrig', '__igInitBag'),
+        ('gpui', 'StaffInterface', 'kill', '__igStaffKillOrig', '__igStaffKill'),
+        ('gpui', 'RegTrophyInterface', 'kill', '__igTrophyKillOrig', '__igTrophyKill'),
+        ('gpui', 'MailInterface', 'killNewLetterPage', '__igMailPageKillOrig', '__igMailPageKill'),
         ('gpui', 'StaffInterface', 'clearBag', '__igClearBagOrig', '__igClearBag'),
         ('gpui', 'EquipInterface', 'init', '__igEquipInitOrig', '__igEquipInit'),
         ('gpui', 'BankInterface', 'init', '__igBankInitOrig', '__igBankInit'),
