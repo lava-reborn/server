@@ -33,6 +33,45 @@ class Publisher(dict):
 
 
 class Lifecycle(unittest.TestCase):
+    def test_map_and_modal_retirement(self):
+        self.shifter['chat'] = self.chat
+        location, walker = Publisher(), Publisher()
+        survivor = dict(resizeStage=lambda: None)
+        self.state.addEventListener('resizeStage', survivor)
+        calls = []
+        for _ in range(50):
+            pan = dict(locationMap=location, onEnterFrame=True,
+                       openEQ=dict(run=True, Break=lambda: calls.append('stop')),
+                       closeEQ=dict(run=False, Break=lambda: self.fail('idle animation')),
+                       __lcMiniKillOrig=lambda: calls.append('kill'),
+                       __lcMiniInitOrig=lambda: self.fail('late init'),
+                       __lcMiniShowOrig=lambda show: self.fail('late show'))
+            modal = dict(chatRes=lambda: None, __lcRemoveOrig=lambda: calls.append('remove'))
+            world = dict(master=self.master, globalMap=dict(gamer=dict(walker=walker)),
+                         __lcGlobalKillOrig=lambda: calls.append('world'),
+                         chWAck=lambda: None, stopMoveGamer=lambda: None, startMoveGamer=lambda: None)
+            for owner in (pan, modal, world):
+                owner['resizeStage'] = lambda: None
+                self.state.addEventListener('resizeStage', owner)
+            location.addEventListener('position', pan)
+            self.chat.addEventListener('chatRes', modal)
+            self.master.addEventListener('changeWorld', world, world['chWAck'])
+            for event in ('stopMove', 'startMove'):
+                walker.addEventListener(event, world, world[event + 'Gamer'])
+            self.call('__lcMiniKill', pan)
+            self.call('__lcMiniKill', pan)
+            self.call('__lcMiniInit', pan)
+            self.call('__lcMiniShow', pan, True)
+            self.call('__lcModalRemove', modal)
+            self.assertFalse(self.chat.listeners)
+            self.call('__lcModalUnload', modal)
+            self.call('__lcGlobalKill', world)
+            self.assertIsNone(pan['onEnterFrame'])
+            self.assertEqual(self.state.listeners, [('resizeStage', survivor, survivor['resizeStage'])])
+            for source in (location, walker, self.master, self.chat):
+                self.assertFalse(source.listeners)
+        self.assertEqual(calls, ['stop', 'kill', 'remove', 'world'] * 50)
+
     def test_asset_unload_keeps_current_scenery_and_prunes_old_null_names(self):
         released = []
         sources = {'lib': object(), 'background': object(), 'palm': object(),

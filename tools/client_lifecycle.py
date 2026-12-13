@@ -177,6 +177,47 @@ def __lcCursorKill():
     _global.__lcStopTimer(this, "exitTimer")
     return this.__lcCursorKillOrig()
 
+def __lcModalRemove():
+    # Native closeWindow may reuse this clip's path before onUnload runs.
+    _global.__lcModalUnload.apply(this, [])
+    return this.__lcRemoveOrig()
+
+def __lcModalUnload():
+    lol.core.SceneShifter._ref.removeEventListener("resizeStage", this)
+    lol.core.SceneShifter.chat.removeEventListener("chatRes", this)
+
+def __lcMiniInit():
+    if not this.__lcMiniDisposed:
+        return this.__lcMiniInitOrig()
+
+def __lcMiniShow(show):
+    # Both doLater and the slide queues can finish after a scene switch.
+    if not this.__lcMiniDisposed:
+        return this.__lcMiniShowOrig(show)
+
+def __lcMiniKill():
+    if this.__lcMiniDisposed:
+        return
+    this.__lcMiniDisposed = True
+    this.onEnterFrame = None
+    if this.openEQ.run:
+        this.openEQ.Break()
+    if this.closeEQ.run:
+        this.closeEQ.Break()
+    if this.locationMap:
+        this.locationMap.removeEventListener("position", this)
+    lol.core.SceneShifter._ref.removeEventListener("resizeStage", this)
+    return this.__lcMiniKillOrig()
+
+def __lcGlobalKill():
+    lol.core.SceneShifter._ref.removeEventListener("resizeStage", this)
+    this.master.removeEventListener("changeWorld", this, this.chWAck)
+    walker = this.globalMap.gamer.walker
+    if walker:
+        walker.removeEventListener("stopMove", this, this.stopMoveGamer)
+        walker.removeEventListener("startMove", this, this.startMoveGamer)
+    return this.__lcGlobalKillOrig()
+
 def __lcMapInit():
     this.__lcMapDisposed = False
     this.__lcMapModel = this.globalMap
@@ -271,6 +312,10 @@ def patches(Asm, undef):
         (('core', 'location', 'DisplayLocScene'), 'init', '__lcSceneInitOrig', '__lcSceneInit'),
         (('core', 'location', 'DisplayLocScene'), 'kill', '__lcSceneKillOrig', '__lcSceneKill'),
         (('core', 'location', 'CursorManager'), 'kill', '__lcCursorKillOrig', '__lcCursorKill'),
+        (('gpui', 'MiniMapPan'), 'init', '__lcMiniInitOrig', '__lcMiniInit'),
+        (('gpui', 'MiniMapPan'), 'showMM', '__lcMiniShowOrig', '__lcMiniShow'),
+        (('gpui', 'MiniMapPan'), 'kill', '__lcMiniKillOrig', '__lcMiniKill'),
+        (('gpui', 'GlobalMapInterface'), 'kill', '__lcGlobalKillOrig', '__lcGlobalKill'),
         (('core', 'globmap', 'DisplayGlobalMap'), 'init', '__lcMapInitOrig', '__lcMapInit'),
         (('core', 'globmap', 'DisplayGlobalMap'), 'kill', '__lcMapKillOrig', '__lcMapKill'),
         (('core', 'location', 'LocSourceLoader'), 'clearList', '__lcLoaderClearOrig', '__lcLoaderClear'),

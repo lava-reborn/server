@@ -616,8 +616,7 @@ try:
     check("broken: without the resize hook the widened frame keeps the old box, "
           "the drag rectangle inside out",
           (stale[0], left < right), ([], False))
-    # The map gone (GlobalMapInterface.kill deletes displayMap, and its
-    # resizeStage listener stays registered): the original, and nothing more.
+    # A resize already queued before GlobalMapInterface.kill deleted displayMap.
     gone = []
     execute(w.fn_map_resize().assemble(),
             dict(this=dict(__mapResizeOrig=gone.append), obj=dict(w=2560, h=1440)),
@@ -700,6 +699,10 @@ def check_container(label, version, body):
         # Both ceilings are normalized to the same value; everything else
         # except our marked DoAction and new bitmap must remain identical.
         w.patch_ceiling(original, 3840, 2160)
+        w.modal_cleanup(original)
+        if label == "real client":
+            check("only one modal background unload hook is installed",
+                  sum(t[1].count(b"__lcModalUnload") for t in actual if t[0] == 39), 1)
         from reflash_art import without_artwork as without_reflash_artwork
         from reflash_art import artwork as reflash_artwork
         from blacklist_client import artwork as blacklist_artwork

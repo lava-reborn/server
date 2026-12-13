@@ -2,6 +2,8 @@
 
 The fixture triggers real Fighter.die/resurrect and native scene replacement;
 it does not alter production combat or install an admin command in the game.
+Set LAVA_DEATH_TRAVEL_AFTER=315, LAVA_DEATH_EVERY=33, LAVA_DEATH_CYCLES=8
+and LAVA_DEATH_PEERS=7 to exercise ten transitions after five minutes.
 """
 import json
 import os
@@ -20,6 +22,9 @@ def __deathProbe(url):
     report = new(LoadVars)
     report.tick = _root.tick
     report.state = master.currentState
+    report.loc = master.currentLocation.locInfo.locID
+    report.resize = len(lol.core.SceneShifter._ref.__q_resizeStage or [])
+    report.chatResize = len(lol.core.SceneShifter.chat.__q_chatRes or [])
     report.deaths = _root.probeDeaths or 0
     report.primary_listeners = len(master.gamer.equipment.__q_changePrimary or [])
     report.party_listeners = len(lol.core.party.PartyManager.getInstance().__q_PARTY_LIST_REFRESH or [])
@@ -48,9 +53,14 @@ def __deathProbe(url):
         if _root.tick % 3 == 2 and not _root.probeWaiting and len(master.gamer.equipment.transferStack) == 0:
             _root.probeSwapAt = getTimer()
             master.gamer.equipment.changePrimary()
-        if _root.tick % 3 == 0 and not _root.probeWaiting and (_root.probeDeaths or 0) < _global.__deathExpected:
+        if _root.tick % _global.__deathEvery == 0 and not _root.probeWaiting and (_root.probeDeaths or 0) < _global.__deathExpected:
             _root.probeWaiting = True
             master.chat.sendMessage({"group":0, "mess":"/probe-death"})
+        if _global.__travelAfter and _root.tick >= _global.__travelAfter and (_root.tick - _global.__travelAfter) % 5 == 0:
+            if master.currentLocation.locInfo.locID == 128:
+                master.chat.sendMessage({"group":0, "mess":"/goto 102"})
+            else:
+                master.chat.sendMessage({"group":0, "mess":"/goto 128"})
     report.sendAndLoad(url, report, "POST")
 
 def __deathFrame():
@@ -71,6 +81,8 @@ def probe(url):
     for name, args, body in Compiler(w.Asm, w.UNDEF).functions(SOURCE):
         a.var('_global').push(name).function(args, body).op('setmember')
     a.var('_global').push('__deathExpected', int(os.environ.get('LAVA_DEATH_CYCLES', '20'))).op('setmember')
+    a.var('_global').push('__deathEvery', int(os.environ.get('LAVA_DEATH_EVERY', '3'))).op('setmember')
+    a.var('_global').push('__travelAfter', int(os.environ.get('LAVA_DEATH_TRAVEL_AFTER', '0'))).op('setmember')
     a.var('_root').push('onEnterFrame').var('_global').member('__deathFrame').op('setmember')
     a.push(url, 1, '__deathProbe').op('callfunc').op('pop')
     return a
@@ -216,7 +228,10 @@ def main():
     host.probe, host.resize = probe, lambda *args: None
     host.RESIZE_AT = 99999
     cycles = int(os.environ.get('LAVA_DEATH_CYCLES', '20'))
-    host.LAST, host.RUN_TIMEOUT = 20 + cycles * 3, 70 + cycles * 4
+    travel = int(os.environ.get('LAVA_DEATH_TRAVEL_AFTER', '0'))
+    every = int(os.environ.get('LAVA_DEATH_EVERY', '3'))
+    host.LAST = travel + 48 if travel else 20 + cycles * every
+    host.RUN_TIMEOUT = host.LAST + 60 + cycles
     rows = host.run(True, prepare_store=prepare)
     if os.environ.get('LAVA_DEATH_REPORT'):
         Path(os.environ['LAVA_DEATH_REPORT']).write_text(json.dumps(rows, indent=2), encoding='utf-8')
@@ -226,6 +241,13 @@ def main():
     assert max(counts) <= counts[0] + 1, ('retired weapon listeners accumulate', counts)
     assert int(settled[-1]['swaps']) >= cycles // 2, ('weapon swaps stalled', settled[-1])
     assert int(settled[-1]['transfers']) == 0, settled[-1]
+    if travel:
+        for i in range(10):
+            start = travel + i * 5
+            visits = [r for r in settled if start < int(r['tick']) < start + 5]
+            assert visits and visits[-1].get('loc') == ('102' if i % 2 == 0 else '128'), (i, visits)
+    for key in ('resize', 'chatResize'):
+        assert int(settled[-1][key]) <= int(settled[0][key]) + 1, (key, settled[0], settled[-1])
     print(json.dumps(dict(cycles=cycles, first=settled[0], last=settled[-1],
                           max_primary_listeners=max(counts)), ensure_ascii=False))
 

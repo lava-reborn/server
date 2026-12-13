@@ -3645,10 +3645,31 @@ def online_art(tags):
     return [bitmap, export] + online_list_art(tags, used)
 
 
+def modal_cleanup(tags):
+    # modeBackground registers both callbacks directly in its first frame.
+    # Its parent can disappear without ever calling closeWindow.
+    ids = {payload[2:4] for code, payload, _ in tags if code == 56
+           and payload[:2] == b"\x01\0" and payload[4:] == b"modeBackground\0"}
+    for i, (code, payload, long_header) in enumerate(tags):
+        if code != 39 or payload[:2] not in ids:
+            continue
+        frames = split_tags(b"\x08\0\0\0\0\0" + payload[4:])
+        a = Asm()
+        a.var("this").push("__lcRemoveOrig").var("this").member("removeMovieClip").op("setmember")
+        for event, helper in (("removeMovieClip", "__lcModalRemove"), ("onUnload", "__lcModalUnload")):
+            a.var("this").push(event).var("_global").member(helper).op("setmember")
+        hook = a.assemble()
+        frames = [t for t in frames if not (t[0] == 12 and b"__lcModalUnload" in t[1])]
+        at = next(k for k, t in enumerate(frames) if t[0] == 1)
+        frames.insert(at, (12, hook + b"\0", True))
+        tags[i] = (code, join_tags(payload[:4], frames), long_header)
+
+
 def inject(tags, training=None):
     """Put the DoAction before the first ShowFrame, replacing an earlier one."""
     tags = [t for t in tags if not (t[0] == 12 and MARK.encode() in t[1])]
     tags = without_online_art(tags)
+    modal_cleanup(tags)
     from reflash_art import without_artwork as without_reflash_artwork
     tags = without_reflash_artwork(tags)
     from chat_tabs import artwork as private_tab_artwork

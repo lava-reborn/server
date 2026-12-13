@@ -39,7 +39,7 @@ SERVER = HERE.parent / "server"
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(SERVER))
 import widescreen as w  # noqa: E402
-from testkit import check, fails  # noqa: E402
+from testkit import check, connect, fails  # noqa: E402
 
 
 # --- a small AVM1 executor ---------------------------------------------------
@@ -284,7 +284,8 @@ def run(patched):
     http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     url = "http://127.0.0.1:%d" % http.server_port
     version, body = w.read_swf(SRC)
-    tags = [t for t in w.split_tags(body) if t[0] not in (12, 26)] if SRC.name == "main.swf" else w.split_tags(body)
+    # Keep native loadDefault and scene placement. inject replaces its own patch.
+    tags = w.split_tags(body)
     w.patch_ceiling(tags, 3840, 2160)
     keep = w.fn_sublocation_init, w.fn_sublocation_global
 
@@ -319,8 +320,11 @@ def run(patched):
     startup = subprocess.STARTUPINFO()
     startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     startup.wShowWindow = 0
-    player = subprocess.Popen([PLAYER, url + "/res/main.swf?logged=1&vversion=1"], startupinfo=startup)
+    player = None
     try:
+        with connect(port, proc=server, log=str(work / "server.log")):
+            pass
+        player = subprocess.Popen([PLAYER, url + "/res/main.swf?logged=1&vversion=1"], startupinfo=startup)
         deadline = time.time() + 150
         while time.time() < deadline:
             time.sleep(.2)
@@ -328,8 +332,9 @@ def run(patched):
                 break
         return {r["phase"]: r for r in reports if "phase" in r}
     finally:
-        player.terminate()
-        player.wait(timeout=5)
+        if player is not None:
+            player.terminate()
+            player.wait(timeout=5)
         server.terminate()
         server.wait(timeout=5)
         http.shutdown()
