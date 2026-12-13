@@ -90,7 +90,8 @@ class GroundTransfers(unittest.TestCase):
         self.assertEqual(self.store.item(row['uniq']), row)
         self.assertEqual(self.store.on_ground(combat.LOOT_OWNER), [])
         self.assertEqual(self.rc.loot, {})
-        self.assertEqual(self.frames, [('cmdAck', dict(res=inventory.RES_REFUSED))])
+        self.assertEqual(self.frames, [('cmdAck', dict(
+            res=inventory.RES_REFUSED, loot_error='Не удалось выбросить предмет. Попробуйте ещё раз.'))])
         self.assertEqual(self.store.clear_ground(combat.LOOT_OWNER), 0)
         self.assertEqual(self.store.item(row['uniq']), row)
 
@@ -197,7 +198,8 @@ class GroundTransfers(unittest.TestCase):
         self.assertEqual(self.store.item(row['uniq']), row)
         self.assertEqual(self.store.on_ground(combat.LOOT_OWNER), [])
         self.assertEqual(self.rc.loot, {})
-        self.assertEqual(self.frames, [('cmdAck', dict(res=inventory.RES_REFUSED))])
+        self.assertEqual(self.frames, [('cmdAck', dict(
+            res=inventory.RES_REFUSED, loot_error='Этот предмет нельзя оставить на земле.'))])
 
     def test_partial_five_gold_ingot_drop_keeps_existing_policy_and_exact_counts(self):
         row = self.give(source=4796)
@@ -230,7 +232,8 @@ class GroundTransfers(unittest.TestCase):
         self.assertEqual(self.store.item(row['uniq']), row)
         self.assertEqual(self.rc.loot[0].uniqs, [row['uniq']])
         self.assertEqual(len(self.store.on_ground(combat.LOOT_OWNER)), 1)
-        self.assertEqual(self.frames, [('cmdAck', dict(res=inventory.RES_REFUSED))])
+        self.assertEqual(self.frames, [('cmdAck', dict(
+            res=inventory.RES_REFUSED, loot_error='Не удалось забрать добычу. Попробуйте ещё раз.'))])
 
     def test_pickup_commits_before_success_and_closes_bag_after_the_ack(self):
         row = self.ground()
@@ -277,7 +280,8 @@ class GroundTransfers(unittest.TestCase):
         self.assertEqual(len(self.store.on_ground(combat.LOOT_OWNER)), 2)
         self.assertEqual(self.rc.loot[0].uniqs, [first['uniq'], second['uniq']])
         self.assertEqual(self.fighter.ran_out, [expired])
-        self.assertEqual(self.frames, [('cmdAck', dict(res=inventory.RES_REFUSED))])
+        self.assertEqual(self.frames, [('cmdAck', dict(
+            res=inventory.RES_REFUSED, loot_error='Не удалось забрать добычу. Попробуйте ещё раз.'))])
 
     def test_take_all_expired_card_removal_follows_committed_success(self):
         first, second = self.ground(), self.ground()

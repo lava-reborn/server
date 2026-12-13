@@ -275,7 +275,8 @@ class TrophyPickup(unittest.TestCase):
         row = self.drop()
         self.actor(self.thief)
         self.pickup(row)
-        self.assertEqual(self.game.frames, [('cmdAck', dict(res=inventory.RES_REFUSED))])
+        self.assertEqual(self.game.frames, [('cmdAck', dict(
+            res=inventory.RES_REFUSED, loot_error='Трофей пока может забрать только победитель.'))])
         self.assertEqual(self.store.item(row['uniq'])['char_id'], 0)
         self.assertEqual(self.game.rc.loot[0].uniqs, [row['uniq']])
         self.assertEqual(self.store.trophy(row['uniq'])['pickup_until'], NOW+900)
@@ -298,7 +299,8 @@ class TrophyPickup(unittest.TestCase):
     def test_legacy_client_cannot_receive_success_for_partial_pickup(self):
         ordinary=self.game.ground();trophy=self.drop();self.actor(self.thief)
         self.pickup(partial=False)
-        self.assertEqual(self.game.frames,[('cmdAck',dict(res=inventory.RES_REFUSED))])
+        self.assertEqual(self.game.frames,[('cmdAck',dict(
+            res=inventory.RES_REFUSED, loot_error='Трофей пока может забрать только победитель.'))])
         self.assertEqual([self.store.item(r['uniq'])['char_id'] for r in (ordinary,trophy)],[0,0])
 
     def test_partial_ack_removes_expired_cards_without_transferring_them(self):
@@ -329,7 +331,8 @@ class TrophyPickup(unittest.TestCase):
             raise RuntimeError('failed after ownership update')
         with patch.object(self.store,'pick_up',side_effect=fail):
             self.pickup()
-        self.assertEqual(self.game.frames,[('cmdAck',dict(res=inventory.RES_REFUSED))])
+        self.assertEqual(self.game.frames,[('cmdAck',dict(
+            res=inventory.RES_REFUSED, loot_error='Не удалось забрать добычу. Попробуйте ещё раз.'))])
         self.assertEqual([self.store.item(r['uniq'])['char_id'] for r in (ordinary,trophy)],[0,0])
 
     def test_victim_takes_own_ammo_but_cannot_take_reserved_trophy(self):
@@ -399,7 +402,8 @@ class TrophyPickup(unittest.TestCase):
         self.assertEqual(self.store.trophy(row['uniq'])['pickup_until'], NOW+900)
         self.assertEqual(len(self.store.on_ground(0)), 1)
         self.assertEqual(self.game.rc.loot[0].uniqs, [row['uniq']])
-        self.assertEqual(self.game.frames, [('cmdAck', dict(res=inventory.RES_REFUSED))])
+        self.assertEqual(self.game.frames, [('cmdAck', dict(
+            res=inventory.RES_REFUSED, loot_error='Не удалось забрать добычу. Попробуйте ещё раз.'))])
 
     def test_repeated_pickup_cannot_reclaim_trophy_from_new_owner(self):
         row = self.drop()

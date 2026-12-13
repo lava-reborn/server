@@ -1577,13 +1577,27 @@ def get(quest_type):
     return QUESTS.get(int(quest_type))
 
 
+def _npc_index(field):
+    # q_st;q_idx indexes table order. A repeated NPC in one row still
+    # contributes only one entry, as in the original membership check.
+    index = {}
+    for quest in QUESTS.values():
+        for npc in set(getattr(quest, field)):
+            index.setdefault(npc, []).append(quest.type)
+    return index
+
+
+_GIVEN = _npc_index('give')
+_TAKEN = _npc_index('take')
+
+
 def given_by(npc_type):
-    """Types this NPC hands out, in table order: q_st;q_idx indexes this list."""
-    return [q.type for q in QUESTS.values() if npc_type in q.give]
+    """Return a fresh list for the recipient's NPC snapshot and service filters."""
+    return list(_GIVEN.get(npc_type, ()))
 
 
 def taken_by(npc_type):
-    return [q.type for q in QUESTS.values() if npc_type in q.take]
+    return list(_TAKEN.get(npc_type, ()))
 
 
 def repeatable_types():

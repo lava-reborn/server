@@ -64,6 +64,28 @@ class QuestWindow(unittest.TestCase):
         callback.invoke(reporter, [failed])
         self.assertEqual(native, [failed] * 3)
 
+    def test_game_refusals_do_not_replace_login_or_local_timeouts(self):
+        native, reports = [], []
+        master = dict(currentState='login')
+        states = dict(getInstance=lambda: master, LOCAL_STATE='loc', GLOBAL_STATE='map')
+        env = dict(lol=dict(server=dict(XMLCCallStack=dict(callList={})),
+                            core=dict(Master=states, quests=dict(QuestInspector={}))))
+        spec = next(row for row in patches(w.Asm, w.UNDEF)['wraps']
+                    if row[0] == ('utils','ErrorReport'))
+        callback = Function(spec[3], spec[4].assemble(), env)
+        reporter = dict(event='cmdAck', __qwGlobalErrorOrig=native.append)
+        timeout = dict(param=dict(res=3))
+        reply = dict(type='cmdAck', param=dict(res=3))
+        callback.invoke(reporter, [reply])
+        master['currentState'] = 'loc'
+        callback.invoke(reporter, [timeout])
+        reporter['__qwGlobalErrorOrig'] = dict(apply=lambda view, args: reports.append(view))
+        callback.invoke(reporter, [dict(param=dict(res=3, loot_error='Предмет недоступен.'))])
+        callback.invoke(reporter, [reply])
+        self.assertEqual(native, [reply, timeout])
+        self.assertEqual(reports[1]['reportList'][3]['text'], 'Сейчас это действие недоступно.')
+        self.assertEqual(reports[0]['reportList'][3], dict(text='Предмет недоступен.', viewType='up'))
+
     def test_failed_hand_in_restores_panel_listener_without_a_success_message(self):
         self.panel.update(__qwAlive=True, takeQuestName='Письмо Президента Крюгера',
                           questsUpdate='status-listener',

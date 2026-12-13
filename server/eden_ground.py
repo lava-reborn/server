@@ -120,23 +120,22 @@ def take(fighter, bag, requested, partial=False):
     """Commit ownership before the transfer ack; revalidate every local row."""
     sess, store, inv = fighter.sess, fighter.store, fighter.sess.inv
     rows = []
-    failure = inventory.RES_REFUSED
     try:
         with storage.atomic(store.db):
             if not store.lock_quest_character(sess.char_id):
-                fighter.ack(failure)
+                inventory.refuse_loot(fighter, "Не удалось забрать добычу. Попробуйте ещё раз.")
                 return
             for old in requested:
                 row = store.item(old['uniq'])
                 if (row is None or row != old or row['uniq'] not in bag.uniqs
                         or row['char_id'] != LOOT_OWNER):
-                    fighter.ack(failure)
+                    inventory.refuse_loot(fighter, "Предмет уже недоступен.")
                     return
                 if eden.restricted_item(row['type_id']) and not claimable(fighter, row, bag.cell):
-                    fighter.ack(failure)
+                    inventory.refuse_loot(fighter, "Вы не можете забрать этот ресурс Эдема.")
                     return
                 if items.acquisition_blocked(row['type_id']):
-                    fighter.ack(failure)
+                    inventory.refuse_loot(fighter, "Этот предмет нельзя забрать.")
                     return
                 rows.append(row)
             if inv.total_weight() + sum(inventory.weight_of(row) for row in rows) > inv.carry_limit():
@@ -150,7 +149,7 @@ def take(fighter, bag, requested, partial=False):
         return
     except Exception:
         log.exception('Eden ground pickup failed for character %s', sess.char_id)
-        fighter.ack(failure)
+        inventory.refuse_loot(fighter, "Не удалось забрать добычу. Попробуйте ещё раз.")
         return
     # Update memory before publication so a failed socket cannot reuse a row.
     for row in rows:

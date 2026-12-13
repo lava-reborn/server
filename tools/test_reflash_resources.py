@@ -42,6 +42,25 @@ class ReFlashResources(unittest.TestCase):
         source['loadSource']=lambda url:self.calls.append(('sprite',url))
         return source
 
+    def test_mob_actions_share_only_a_loaded_model_until_refresh(self):
+        self.env['lol']['services']['SSEmulator']['getMobInfoURL']=lambda name:'/mobs/shared.xml'
+        def factory(name):
+            return dict(pType='mob',persName=name,killHR=lambda:None,
+                        __rfAFInitOrig=lambda:self.calls.append('fetch'))
+        mob=self.factories['mob1']=factory('1')
+        self.call('__rfAFInit',mob)
+        actions=dict(fist=dict(stand=dict(action='stand',sequence=Arr(['1']))))
+        mob.update(infoLoaded=True,AnimationList=actions,composite=True,__rfAFLoadedOrig=lambda obj:None)
+        self.call('__rfAFLoaded',mob,{})
+        target=factory('2')
+        self.call('__rfAFInit',target)
+        self.assertIs(target['AnimationList'],actions)
+        self.assertEqual(target['aName'],mob['aName'])
+        self.assertTrue(target['infoLoaded'])
+        self.global_['__rfGeneration']=2
+        self.call('__rfAFInit',factory('3'))
+        self.assertEqual(self.calls,['fetch','fetch'])
+
     def test_failed_sprite_is_retried_once_without_replacing_shared_object(self):
         src=self.source()
         self.store['model']=src

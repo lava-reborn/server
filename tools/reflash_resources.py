@@ -97,11 +97,38 @@ def __rfAFInit():
     # A resolved type gets its own factory on the next getAF lookup.
     if this.pType == "mob" and this.persName == None:
         return
+    if this.pType == "mob" and this.persName:
+        # Distinct NPC types often use the same model. Match the exact XML
+        # URL and let the native libraries own both tables and sprite frames.
+        url = lol.services.SSEmulator.getMobInfoURL(this.persName)
+        if url and url.indexOf("/undefined.xml") < 0:
+            this.aName = "mob:" + url + ":"
+            this.__rfModelKey = this.aName
+            this.__rfGeneration = _global.__rfGeneration
+            row = lol.display.AnimationFactory.persList[this.__rfModelKey]
+            if row and row.generation == this.__rfGeneration:
+                this.killHR()
+                this.AnimationList = row.actions
+                this.composite = row.composite
+                this.infoLoaded = True
+                return
     this.__rfXmlStarted = getTimer()
     this.__rfXmlFailed = False
     this.__rfAFInitOrig()
     if this.HR:
         this.HR.addEventListener("failed", this, _global.__rfAFFailed)
+
+def __rfAFLoaded(obj):
+    this.__rfAFLoadedOrig(obj)
+    if not this.__rfModelKey or not this.infoLoaded or this.__rfXmlFailed:
+        return
+    stand = this.AnimationList.fist.stand
+    if not stand.action or not len(stand.sequence) or not stand.sequence[0]:
+        return
+    # Keep neither the factory nor a request alive beyond its native scope.
+    models = lol.display.AnimationFactory.persList
+    if models["mob" + this.persName] == this:
+        models[this.__rfModelKey] = {"generation":this.__rfGeneration, "actions":this.AnimationList, "composite":this.composite}
 
 def __rfAFKill():
     if this.HR:
@@ -177,6 +204,7 @@ def patches(Asm, undef):
         (('display','AnimationFactory'),'getSource','__rfBodyOrig','__rfBodySource'),
         (('display','AnimationFactory'),'getItemSource','__rfItemOrig','__rfItemSource'),
         (('display','AnimationFactory'),'init','__rfAFInitOrig','__rfAFInit'),
+        (('display','AnimationFactory'),'onXML','__rfAFLoadedOrig','__rfAFLoaded'),
         (('display','AnimationFactory'),'killHR','__rfAFKillOrig','__rfAFKill'),
     ):
         params,body=bodies[helper]

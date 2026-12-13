@@ -2975,7 +2975,7 @@ class Fighter:
                 return
             except Exception:
                 log.exception('Could not refresh ground at %s/%s', rc.place, cell)
-                self.ack(inventory.RES_REFUSED)
+                inventory.refuse_loot(self, 'Не удалось открыть добычу. Попробуйте ещё раз.')
                 return
             for uniq in bag.uniqs:
                 if uniq in deadlines:
@@ -3053,7 +3053,7 @@ class Fighter:
             if (items.acquisition_blocked(row["type_id"])
                     or row["type_id"] == quests.LABORANT_PART
                     or row["type_id"] in items.PERSONAL_EQUIPMENT):
-                self.ack(inventory.RES_REFUSED)
+                inventory.refuse_loot(self, 'Этот предмет нельзя забрать.')
                 return True
             if inv.total_weight() + inventory.weight_of(row) > inv.carry_limit():
                 self.ack(inventory.RES_OVERLOAD)
@@ -3074,8 +3074,7 @@ class Fighter:
                 return True
             if items.weapon_use_error(row['type_id']):
                 # A paused item must not be put into a bag nobody can pick up.
-                self.ack(inventory.RES_REFUSED)
-                self.sess.answer(items.WEAPON_UNAVAILABLE)
+                inventory.refuse_loot(self, items.WEAPON_UNAVAILABLE)
                 return True
             if (row['type_id'] == prison_armbands.TYPE
                     or eden.restricted_item(row["type_id"]) or gold_item(row["type_id"])):
@@ -3084,7 +3083,7 @@ class Fighter:
                 # left behind to outlive its owner's release and cleanup.
                 # Refuse before changing ownership or creating a bag; the
                 # failed transfer ack restores the item on the client.
-                self.ack(inventory.RES_REFUSED)
+                inventory.refuse_loot(self, 'Этот предмет нельзя оставить на земле.')
                 return True
             if (quests.not_on_ground(row["type_id"])
                     or row["type_id"] in items.PERSONAL_EQUIPMENT):
@@ -3094,7 +3093,7 @@ class Fighter:
                 # the bag, and the session stays open for the next drop.
                 log.info("  ..    %s keeps %d: a quest hands it over",
                          self.sess.nick, row["type_id"])
-                self.ack(inventory.RES_REFUSED)
+                inventory.refuse_loot(self, 'Этот предмет нельзя выбросить из рюкзака.')
                 return True
             # Persist the new owner and its recoverable ground position as
             # one unit. A failed ground write must leave the item in the bag.
@@ -3105,7 +3104,7 @@ class Fighter:
             try:
                 with storage.atomic(self.store.db):
                     if not self.store.lock_quest_character(self.sess.char_id):
-                        self.ack(inventory.RES_REFUSED)
+                        inventory.refuse_loot(self, 'Не удалось выбросить предмет. Попробуйте ещё раз.')
                         return True
                     if inv.find(p.get("obj")) != row:
                         self.ack(inventory.RES_NOT_FOUND)
@@ -3118,7 +3117,7 @@ class Fighter:
                 return True
             except Exception:
                 log.exception("Dropping item failed for character %s", self.sess.char_id)
-                self.ack(inventory.RES_REFUSED)
+                inventory.refuse_loot(self, 'Не удалось выбросить предмет. Попробуйте ещё раз.')
                 return True
             # The client moves it on this ack; publish only committed state.
             # until prevents add_to_bag from persisting the ground a second time.
@@ -3138,7 +3137,7 @@ class Fighter:
                 # Legacy clients move the whole visible bag on a success ACK.
                 # Only a client advertising selective pickup can accept a subset.
                 if p.get('partial') != 1:
-                    self.ack(inventory.RES_REFUSED)
+                    inventory.refuse_loot(self, 'Трофей пока может забрать только победитель.')
                     return True
                 rows = [row for row in rows if row['uniq'] not in reserved]
             if any(eden.restricted_item(r['type_id']) for r in rows):
@@ -3150,7 +3149,7 @@ class Fighter:
             if any(items.acquisition_blocked(r["type_id"])
                    or r["type_id"] == quests.LABORANT_PART
                    or r["type_id"] in items.PERSONAL_EQUIPMENT for r in rows):
-                self.ack(inventory.RES_REFUSED)
+                inventory.refuse_loot(self, 'Не все предметы можно забрать. Выберите их по одному.')
                 return True
             if inv.total_weight() + sum(inventory.weight_of(r) for r in rows) \
                     > inv.carry_limit():
@@ -3170,7 +3169,7 @@ class Fighter:
             else:
                 self.take(bag, rows, all_items=True)
         else:
-            self.ack(inventory.RES_REFUSED)
+            inventory.refuse_loot(self, 'Неизвестное действие с добычей. Откройте окно заново.')
         return True
 
     def take(self, bag, rows, all_items=False, partial=False):
@@ -3179,7 +3178,7 @@ class Fighter:
         try:
             with storage.atomic(self.store.db):
                 if not self.store.lock_quest_character(self.sess.char_id):
-                    self.ack(inventory.RES_REFUSED)
+                    inventory.refuse_loot(self, 'Не удалось забрать добычу. Попробуйте ещё раз.')
                     return
                 suffix = " FOR UPDATE" if storage.using_postgres(self.store.db) else ""
                 for shown in sorted(rows, key=lambda row: row["uniq"]):
@@ -3195,14 +3194,14 @@ class Fighter:
                     return
                 self.store.pick_up([row["uniq"] for row in rows], self.sess.char_id, inventory.BAG)
         except accounts.TrophyReserved:
-            self.ack(inventory.RES_REFUSED)
+            inventory.refuse_loot(self, 'Трофей пока может забрать только победитель.')
             return
         except storage.CommitError:
             inv.close_after_uncertain_commit()
             return
         except Exception:
             log.exception("Ground pickup failed for character %s", self.sess.char_id)
-            self.ack(inventory.RES_REFUSED)
+            inventory.refuse_loot(self, 'Не удалось забрать добычу. Попробуйте ещё раз.')
             return
         # Update the shared bag before any socket publication can fail.
         for row in rows:

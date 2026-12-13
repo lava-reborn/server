@@ -158,6 +158,16 @@ def __lcSceneKill():
         this.__lcEquipment.removeEventListener("changePrimary", this)
     if this.__lcChat:
         this.__lcChat.removeEventListener("refresh", this, this.chatRefreshed)
+    # LocBuilder.kill is empty. A transition can interrupt either overlay
+    # before the corresponding key-up releases its private bitmap.
+    builder = this.lBuilder
+    if builder:
+        builder.target.removeEventListener("enterFrame", builder)
+        _global.__lcStopTimer(builder, "spt_int")
+        if builder.frontBM:
+            builder.clearFronts()
+        if builder.obstBM:
+            builder.clearObstacles()
     # This bitmap belongs to the retired scene, not SourceLibrary. Release
     # its full-location pixel buffer before native kill drops the managers.
     if this.bg_mc and this.bg_mc.backgroundBM:

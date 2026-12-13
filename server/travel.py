@@ -319,6 +319,27 @@ def quest_way(loc, quest_type):
     return None
 
 
+_way_table = None
+_way_types = frozenset()
+
+
+def _quest_way_types():
+    # The passages document is loaded once. Rebuild when it is replaced,
+    # including a change to an empty table.
+    global _way_table, _way_types
+    table = _passages().get("quest")
+    if table is not _way_table:
+        types = set()
+        for rows in (table or {}).values():
+            for rec in rows or ():
+                try:
+                    types.add(int(rec.get("quest")))
+                except (TypeError, ValueError, AttributeError):
+                    continue
+        _way_table, _way_types = table, frozenset(types)
+    return _way_types
+
+
 def is_quest_way(quest_type):
     """Whether the table makes quest_type a way from anywhere at all.
 
@@ -330,14 +351,10 @@ def is_quest_way(quest_type):
     not caught up with -- an inhabitant who gives it standing somewhere else
     -- is refused rather than taken for an ordinary quest.
     """
-    for rows in (_passages().get("quest") or {}).values():
-        for rec in rows or ():
-            try:
-                if int(rec.get("quest")) == int(quest_type):
-                    return True
-            except (TypeError, ValueError, AttributeError):
-                continue
-    return False
+    try:
+        return int(quest_type) in _quest_way_types()
+    except (TypeError, ValueError):
+        return False
 
 
 def walk_in_at(loc, pos):

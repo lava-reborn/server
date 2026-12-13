@@ -124,11 +124,18 @@ class Lifecycle(unittest.TestCase):
     def test_scene_kill_disposes_its_background_bitmap_only_once(self):
         disposed = []
         scene = self.scene()
+        target = Publisher()
+        builder = dict(target=target, frontBM=True, obstBM=True,
+                       clearFronts=lambda: disposed.append('front'),
+                       clearObstacles=lambda: disposed.append('obstacles'))
+        target.addEventListener('enterFrame', builder)
+        scene['lBuilder'] = builder
         scene['bg_mc'] = dict(backgroundBM=dict(dispose=lambda: disposed.append('old')))
         self.call('__lcSceneInit', scene)
         self.call('__lcSceneKill', scene)
         self.call('__lcSceneKill', scene)
-        self.assertEqual(disposed, ['old'])
+        self.assertEqual(disposed, ['front', 'obstacles', 'old'])
+        self.assertFalse(target.listeners)
         self.assertIsNone(scene['bg_mc']['backgroundBM'])
         self.assertEqual(scene['native_kills'], 1)
 
