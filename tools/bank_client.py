@@ -25,6 +25,15 @@ def __bkShift(obj):
         return
     this.__bkShiftOrig(obj)
 
+def __bkQuantityFor(op):
+    card = op.fromItemMc
+    item = op.fromItem
+    node = op.fromSlot.__igItems["i" + String(item.id)]
+    if node and node.card == card and node.group.count > 1:
+        op.__bkExpected = node.group.units
+        return op.__bkExpected
+    return item.heapSize or 1
+
 def __bkDouble(obj):
     if this.currDDOperation or len(this.ddOperation_arr) > 0 or this.bank.__bkPending:
         return
@@ -40,7 +49,7 @@ def __bkDouble(obj):
     else:
         op.setTo(0, this.bag_mc)
     this.currDDOperation = op
-    if mc.item.heapSize > 1:
+    if _global.__bkQuantityFor(op) > 1:
         title = "Сколько штук взять?"
         if obj.target == this.bag_mc:
             title = "Сколько штук положить?"
@@ -52,13 +61,18 @@ def __bkDouble(obj):
 
 def __bkExchange(item, title):
     pan = this.__bkExchangeOrig(item, title)
+    if this.currDDOperation.__bkExpected:
+        pan.maxValue = this.currDDOperation.__bkExpected
     pan.__bkQuantity = True
     return pan
 
 def __bkExchangeAck(obj):
     obj.target.removeEventListener("close", this, this.exchangeCancel)
     obj.target.removeEventListener("exchange", this, this.exchangeDropAck)
-    this.currDDOperation.__bkCount = Number(obj.right)
+    count = Number(obj.right)
+    if not this.currDDOperation or not (count >= 1 and count <= obj.target.maxValue):
+        return this.exchangeCancel(obj)
+    this.currDDOperation.__bkCount = count
     lol.core.SceneShifter.closeWindow("exchange")
     this.sendTransferToServer()
 
@@ -91,6 +105,8 @@ def __bkSendTransfer():
             count = op.fromItem.heapSize
         if not count:
             count = 1
+        if op.__bkExpected:
+            count = {"units":count, "expected":op.__bkExpected}
         this.ddOperation_arr.push(op)
         this.bank.transferItem(op.fromItem, op.fromSlot.id, op.toSlot.id, op.toItem, count)
     this.currDDOperation = None
@@ -107,7 +123,7 @@ def __bkMouseUp():
         op.failedOperation()
         this.currDDOperation = None
     else:
-        if not op.group and op.fromItem.heapSize > 1:
+        if not op.group and _global.__bkQuantityFor(op) > 1:
             title = "Сколько штук взять?"
             if op.fromSlot == this.bag_mc:
                 title = "Сколько штук положить?"
@@ -137,6 +153,10 @@ def __bkRequest(op):
         _global.__bkRequestID = 0
     _global.__bkRequestID = _global.__bkRequestID + 1
     message = new(lol.server.mess.CSM_SSUpdate, code, new(lol.data.BigUINT, new(lol.data.BigUINTCluster, op.item.id)))
+    if count.expected:
+        expected = count.expected
+        count = count.units
+        message.addProp("bank_group", 1)
     message.addProp("bank_count", count)
     message.addProp("bank_expected", expected)
     message.addProp("bank_request", _global.__bkRequestID)

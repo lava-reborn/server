@@ -41,6 +41,63 @@ class BankStacks(unittest.TestCase):
     def move(self, row, n, putting=True):
         return bank_storage.transfer(self.inv, inventory.oid_of(row), n, row['count'], putting)
 
+    def test_visual_kits_move_by_quantity_both_ways_without_pooling_charges(self):
+        full = [self.make(1, type_id=6072) for _ in range(20)]
+        partial = self.make(1, type_id=6072, use_count=4)
+        weight = self.inv.total_weight()
+        request = dict(obj=inventory.oid_of(full[0]), bank_count=7, bank_group=1,
+                       bank_expected=20, bank_request=1)
+        self.inv.bank_put(request)
+        self.inv.bank_put(request)
+        self.assertEqual(len(self.inv.banked()), 7)
+        self.assertEqual(self.inv.bank_weight(), 7 * 523)
+        self.assertEqual(self.inv.total_weight(), weight - 7 * 523)
+        self.inv.bank_get(dict(request, bank_count=7, bank_expected=7, bank_request=2))
+        self.assertEqual(self.inv.banked(), [])
+        self.assertEqual([self.store.item(r['uniq']) for r in full], full)
+        self.assertEqual(self.store.item(partial['uniq']), partial)
+        self.assertEqual(self.inv.total_weight(), weight)
+
+    def test_visual_quantity_crosses_physical_limits_without_losing_units(self):
+        for tid, sizes, take in ((6059, (10, 3), 12), (2258, (100, 8), 105),
+                                 (6097, (7, 100, 3), 108), (3470, (1,) * 8, 6)):
+            with self.subTest(tid=tid):
+                rows = [self.make(n, type_id=tid) for n in sizes]
+                weight = self.inv.total_weight()
+                result = bank_storage.transfer(self.inv, inventory.oid_of(rows[0]), take,
+                                               sum(sizes), True, grouped=True)
+                self.assertEqual(result.bank_weight, self.inv.bank_weight())
+                self.assertEqual(self.inv.total_weight() + result.bank_weight, weight)
+                bank = self.inv.banked(tid)
+                self.assertEqual([r['count'] for r in bank], [take])
+                self.move(bank[0], take, False)
+                self.assertEqual(sum(r['count'] for r in self.inv.carried() if r['type_id'] == tid), sum(sizes))
+                self.assertEqual(self.inv.total_weight(), weight)
+
+    def test_visual_stale_locked_overweight_and_write_failure_leave_every_id_untouched(self):
+        rows = [self.make(1, type_id=6072) for _ in range(3)]
+        def move(expected=3):
+            return bank_storage.transfer(self.inv, inventory.oid_of(rows[0]), 3, expected,
+                                         True, grouped=True)
+        with self.assertRaises(bank_storage.Refused):
+            move(4)
+        self.inv.locked.add(rows[1]['uniq'])
+        with self.assertRaises(bank_storage.Refused):
+            move()
+        self.inv.locked.clear()
+        self.inv.bank_max = lambda: 3 * 523 - 1
+        with self.assertRaises(bank_storage.Refused):
+            move()
+        self.inv.bank_max = lambda: 3 * 523
+        real = self.store.update_item
+        def fail(uniq, **fields):
+            if uniq == rows[-1]['uniq']:
+                raise RuntimeError('last kit failed')
+            return real(uniq, **fields)
+        with patch.object(self.store, 'update_item', fail), self.assertRaises(RuntimeError):
+            move()
+        self.assertEqual(self.store.items_of(self.cid), rows)
+
     def test_put_merges_and_get_splits_to_bag_limit_without_loss(self):
         a = self.make(100, inventory.BANK)
         b = self.make(50)

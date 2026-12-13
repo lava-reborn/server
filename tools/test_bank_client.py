@@ -27,6 +27,22 @@ class BankClient(unittest.TestCase):
     def call(self,name,obj,*args):
         return self.functions[name].invoke(obj,args)
 
+    def test_bank_popup_uses_visible_total_for_drag_and_double_click(self):
+        for slot in ('bag', 'visavisBag'):
+            for physical, total in ((1, 20), (10, 13), (7, 110)):
+                item = dict(id='one', heapSize=physical)
+                card = dict(item=item)
+                source = dict(id=slot, __igItems=dict(ione=dict(card=card, group=dict(count=2, units=total))))
+                op = dict(fromSlot=source, fromItemMc=card, fromItem=item, toSlot=dict(id='other'))
+                pan = dict(maxValue=physical, addEventListener=lambda *args: None)
+                owner = dict(currDDOperation=op, ddFlag=True, __bkExchangeOrig=lambda *args: pan,
+                             dragItemMc=dict(kill=lambda: None, removeMovieClip=lambda: None))
+                owner['createExchangePan'] = lambda *args: self.call('__bkExchange', owner, *args)
+                self.call('__bkMouseUp', owner)
+                self.assertEqual(pan['maxValue'], total)
+                self.assertEqual(op['__bkExpected'], total)
+                self.assertTrue(pan['__bkQuantity'])
+
     def test_release_over_bank_or_bag_scrollbar_cancels_once_without_transfer(self):
         for source in (dict(id='bag'), dict(id='bank')):
             for target in (source, None):

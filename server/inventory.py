@@ -3342,7 +3342,8 @@ class Inventory:
             token = int(p.get('bank_request', 0))
             if not (0 < token <= 2**53 - 1 and 0 < count <= expected <= bank_storage.MAX_COUNT):
                 raise bank_storage.Refused('Обновите клиент или выберите количество заново')
-            signature = (str(p.get('obj')), count, expected, putting)
+            grouped = int(p.get('bank_group', 0)) == 1
+            signature = (str(p.get('obj')), count, expected, putting, grouped)
             recent = getattr(self, '_bank_requests', {})
             if token in recent:
                 self.ack(RES_OK if recent[token] == signature else RES_REFUSED)
@@ -3353,7 +3354,7 @@ class Inventory:
             if not self.npc_reachable(self.bank):
                 self.ack(progression.ERR_TOO_FAR)
                 return
-            result = bank_storage.transfer(self, p.get('obj'), count, expected, putting)
+            result = bank_storage.transfer(self, p.get('obj'), count, expected, putting, grouped=grouped)
         except bank_storage.Refused as exc:
             self.sess.say(str(exc))
             self.ack(RES_REFUSED)
