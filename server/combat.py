@@ -1354,6 +1354,7 @@ class Fighter:
         and the exit timer and a duel stay with the room they ran in. A duel
         whose last blow missed no longer holds anybody (in_combat), so the
         one who walks out of it must not carry its war into the next room."""
+        self._recent_fire = None
         if self.interception is not None:
             self.interception.cancel()
         self.cancel_timers()
@@ -1488,12 +1489,15 @@ class Fighter:
         self.c_ap()
         return True
 
-    def refuse_recovery(self, moving=False):
+    def refuse_recovery(self, moving=False, *, attack=False):
         if not Fighter.recovering(self):
             return False
         if moving:
             remaining = max(1, math.ceil((self.recovery_until - now()) * 1000))
             self.sess.send('breakMv', id=0, pos=self.cell, recovery_ms=remaining)
+        elif attack:
+            # Preserve the refusal and the client's action queue, only mute the banner.
+            self.sess.send("cmdAck", res=inventory.RES_NOT_READY, attack_retry=1)
         else:
             self.ack(inventory.RES_NOT_READY)
         self.c_ap()
@@ -1911,7 +1915,7 @@ class Fighter:
         if self.preparing():
             self.ack(inventory.RES_NOT_READY)
             return
-        if Fighter.refuse_recovery(self):
+        if Fighter.refuse_recovery(self, attack=True):
             return
         if self.aim is not None or self.strike is not None:
             self.ack(inventory.RES_OK)
@@ -1948,7 +1952,11 @@ class Fighter:
         if ttype == 1:
             target = rc.actor(tid)
             if target is None:
-                self.ack(inventory.RES_NOT_FOUND)
+                recent = getattr(self, '_recent_fire', None)
+                if recent and recent[0] == tid and now() < recent[1]:
+                    self.sess.send("cmdAck", res=inventory.RES_NOT_FOUND, attack_retry=1)
+                else:
+                    self.ack(inventory.RES_NOT_FOUND)
                 return
             if holdings.defender_friendly(rc, target, self):
                 self.ack(inventory.RES_REFUSED)
@@ -2048,6 +2056,7 @@ class Fighter:
         Fighter.settle_walk(self)
         revision = Fighter.begin_action(self)
         self.ack(inventory.RES_OK)
+        self._recent_fire = (tid, now() + 2) if ttype == 1 else None
         # Same-clan target practice does not start or sustain a room war.
         self.hostile_action = Fighter.starts_war(self, target)
         if self.hostile_action:
@@ -2805,6 +2814,7 @@ class Fighter:
 
     # --- death and resurrection ----------------------------------------------
     def die(self, killer):
+        self._recent_fire = None
         """hcur reached 0. lch;dead=<me> puts the client into DEAD_STATE and
         opens the regeneration window; until resurrect, blocks() holds.
 

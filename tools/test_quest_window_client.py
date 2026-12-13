@@ -63,6 +63,12 @@ class QuestWindow(unittest.TestCase):
         queue.clear()
         callback.invoke(reporter, [failed])
         self.assertEqual(native, [failed] * 3)
+        native.clear()
+        for code in (12, 17, 4):
+            callback.invoke(reporter, [dict(param=dict(res=code, attack_retry=1))])
+            callback.invoke(reporter, [dict(param=dict(res=code))])
+        self.assertEqual([x['param']['res'] for x in native], [12, 17, 4, 4])
+        self.assertFalse(queue)
 
     def test_failed_hand_in_restores_panel_listener_without_a_success_message(self):
         self.panel.update(__qwAlive=True, takeQuestName='Письмо Президента Крюгера',
