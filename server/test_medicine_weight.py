@@ -5,6 +5,8 @@ from unittest.mock import patch
 
 import inventory
 import items
+import progression
+import residence_gear
 import bank_storage
 from test_release_battle import BattleFixes
 from test_bank_stacks import BankStacks
@@ -101,6 +103,37 @@ class MedicineConsumptionWeight(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         await self.fixture.asyncTearDown()
+
+    async def test_twenty_spetsnaz_kits_use_one_real_oid_and_report_skill_or_status(self):
+        s = self.s
+        s.room.ws = True
+        s.combat.ap = 100  # Below both AP ceilings when toggling residence.
+        kits = [s.inv.create(6072) for _ in range(20)]
+        params = dict(type=inventory.USE_IDLE, obj=inventory.oid_of(kits[0]))
+        def charges():
+            return [self.fixture.store.item(row['uniq'])['use_count'] for row in kits]
+        before = s.combat.ap
+        for status, level, code, reason in (
+                (0, 10, inventory.RES_UNWORDED, residence_gear.STATUS_REQUIRED),
+                (2, 9, inventory.RES_LEVEL, '«Медицина» 10')):
+            s.char.premium = status
+            s.char.set_skill(progression.MEDICINE, level)
+            s.writer.frames.clear()
+            s.handle('ss_use', params)
+            self.assertEqual([p['res'] for cmd, p in s.writer.frames if cmd == 'cmdAck'], [code])
+            self.assertTrue(any(reason in p['entry'] for cmd, p in s.writer.frames if cmd == 'userMsg'))
+            self.assertIsNone(s.combat.healing)
+            self.assertEqual((charges(), s.combat.ap), ([5]*20, before))
+        s.char.set_skill(progression.MEDICINE, 10)
+        s.writer.frames.clear()
+        s.handle('ss_use', params)
+        self.assertEqual([p['res'] for cmd, p in s.writer.frames if cmd == 'cmdAck'], [0])
+        timer = s.combat.healing
+        callback, args = timer._callback, timer._args
+        timer.cancel()
+        callback(*args)
+        self.assertEqual(charges(), [4] + [5]*19)
+        self.assertEqual(s.combat.ap, before - items.params_of(6072)['heal_cost'])
 
     async def test_real_heal_consumes_one_dose_and_updates_weight_and_dynamic_uses(self):
         row = self.s.inv.create(6049)

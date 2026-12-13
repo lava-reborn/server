@@ -58,6 +58,7 @@ import holdings
 import inventory
 import item_templates
 import items
+import residence_gear
 import mobs
 import movement
 import names
@@ -2390,7 +2391,11 @@ class Fighter:
         if items.premium(row['type_id']):
             error = items.residence_gear_use_error(row['type_id'], self.character())
             if error:
-                self.ack(inventory.RES_REFUSED)
+                # Flash translates 3 as a server timeout. Use the native
+                # skill warning, or just the precise status reason in chat.
+                skill = (row['type_id'] in residence_gear.MEDICINES
+                         and error != residence_gear.STATUS_REQUIRED)
+                self.ack(inventory.RES_LEVEL if skill else inventory.RES_UNWORDED)
                 sess.answer(error)
                 return
         if items.stimulant_unavailable(row["type_id"]):

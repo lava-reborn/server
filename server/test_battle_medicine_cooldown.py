@@ -24,6 +24,30 @@ class BattleMedicineCooldown(unittest.IsolatedAsyncioTestCase):
     def use(self, f):
         return HealingCompletion().start(f)
 
+    async def test_each_battle_model_consumes_exactly_one_dose_in_war_and_peace(self):
+        for type_id in items.catalogue():
+            if not items.battle_medicine(type_id):
+                continue
+            si = items.params_of(type_id)
+            for war in (True, False):
+                with self.subTest(type_id=type_id, war=war):
+                    f, ch, room, consumed = self.fixture(type_id)
+                    room.ws = war
+                    ch.sp = 1
+                    row = f.store.item(1)
+                    uses = si.get('use_count', 1)
+                    count = 10 if items.heapable(type_id) else 1
+                    row.update(use_count=uses, count=count)
+                    f.store.update_item = lambda uniq, **fields: row.update(fields)
+                    f.sess.inv.push_di = lambda row: None
+                    with patch.object(combat, 'now', return_value=100):
+                        f.heal_now(*self.use(f))
+                    self.assertEqual(f.ap, 100 - (si['heal_cost'] if war else 0))
+                    remaining = 0 if consumed else row['count'] * row['use_count']
+                    self.assertEqual(remaining, count * uses - 1)
+                    self.assertEqual(battle_medicine.remaining_ms(f.store, 1, 100),
+                                     int(1000 * battle_medicine.duration(type_id)) if war else 0)
+
     async def test_afro_dose_sets_three_seconds_and_switching_to_gold_cannot_bypass_it(self):
         f, ch, room, used = self.fixture(6055)
         room.ws = True
