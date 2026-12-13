@@ -131,6 +131,7 @@ class AuthPanel : Control
     readonly TextLink register = new TextLink();
 
     // The account view.
+    Pers[] roster = new Pers[0];
     readonly TextLink logout = new TextLink();
     readonly TextLink about = new TextLink();
     readonly TextLink wiki = new TextLink();
@@ -279,6 +280,7 @@ class AuthPanel : Control
     public void ShowLogin()
     {
         signedIn = false;
+        roster = new Pers[0];
         foreach (Control c in new Control[] { Login, Pass, remember, lost, enter, register }) c.Visible = true;
         foreach (Control c in new Control[] { logout, about, wiki, cabinet }) c.Visible = false;
         Invalidate();
@@ -338,15 +340,17 @@ class AuthPanel : Control
         Invalidate(new Rectangle((int)(placeBox.X * Theme.Scale) - 2, (int)(placeBox.Y * Theme.Scale) - 2,
                                  (int)(placeBox.Width * Theme.Scale) + 4, (int)(placeBox.Height * Theme.Scale) + 4));
     }
-    // The character card: name, and the level and place when they are known.
-    // The launcher learns all three from the server at login (persInfo); an
-    // empty string, from an older server, leaves the item out.
-    public void ShowAccount(string who, string lvl, string where)
+    // Keep the first slot on the card. The list below is informational,
+    // character selection still belongs to the game.
+    public void ShowAccount(string who, Pers[] chars)
     {
         signedIn = true;
-        name = who ?? "";
-        level = lvl ?? "";
-        place = where ?? "";
+        roster = chars;
+        Pers first = chars.Length == 0 ? null : chars[0];
+        name = first == null ? who : first.Name;
+        level = first != null && first.Level > 0 ? "Уровень " + first.Level : "";
+        place = first == null ? "" : first.Place;
+        placeWidth = 0;
         scroll = 0;
         foreach (Control c in new Control[] { Login, Pass, remember, lost, enter, register }) c.Visible = false;
         foreach (Control c in new Control[] { logout, about, wiki, cabinet }) c.Visible = true;
@@ -425,7 +429,7 @@ class AuthPanel : Control
         Theme.VLine(g, 0, 0, z.Height, Theme.LineAuth);
 
         // Head: the title and, on the same line, the server.
-        Theme.Line(g, signedIn ? "Твой персонаж" : "Вход в игру", Theme.DisplayTitle(24), Theme.Ink, PAD, 24, 32);
+        Theme.Line(g, signedIn ? (roster.Length > 1 ? "Персонажи" : "Твой персонаж") : "Вход в игру", Theme.DisplayTitle(24), Theme.Ink, PAD, 24, 32);
         Font sf = Theme.Body(11);
         bool bad = serverUp == false;
         Color sc = bad ? Theme.InkServerBad : Theme.InkServer;
@@ -508,6 +512,18 @@ class AuthPanel : Control
                         g.Restore(st);
                     }
                 }
+            }
+
+            // The five remaining slots fit between the status row and footer.
+            for (int i = 1; i < roster.Length && i < 6; i++)
+            {
+                Pers c = roster[i];
+                int y = 210 + (i - 1) * 36;
+                Font title = Theme.Body(12), small = Theme.Body(11);
+                Theme.Line(g, Theme.Clip(g, c.Name, title, FIELD), title, Theme.Ink, PAD, y, 18);
+                string details = c.Level > 0 ? "Уровень " + c.Level : "";
+                if (c.Place.Length > 0) details += (details.Length > 0 ? " · " : "") + c.Place;
+                Theme.Line(g, Theme.Clip(g, details, small, FIELD), small, Theme.InkMeta, PAD, y + 18, 16);
             }
 
             // The status row under the card.

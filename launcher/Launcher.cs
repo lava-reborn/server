@@ -81,7 +81,7 @@ static class Launcher
 
     // What the window is built from, all on the UI thread.
     static bool? serverUp;                // null: not answered yet
-    static bool signedIn;
+    static bool signedIn, rememberAccount;
     static string hash;                   // the credential of the account shown
     static string who = "";               // its character's name
     static bool busy;                     // the password is being checked
@@ -170,9 +170,10 @@ static class Launcher
             // is shown at once; the server is asked again in the background,
             // and a refusal sends the form back to the login.
             signedIn = true;
+            rememberAccount = true;
             hash = savedHash;
             who = string.IsNullOrEmpty(savedName) ? savedLogin : savedName;
-            form.Auth.ShowAccount(who, "", "");
+            form.Auth.ShowAccount(who, new Pers[0]);
         }
         else
         {
@@ -859,7 +860,9 @@ static class Launcher
                     Render();
                     return;
                 }
+                if (chars == null) chars = new Pers[0];
                 string name = chars.Length > 0 ? chars[0].Name : login;
+                rememberAccount = remember;
                 if (remember) Creds.Save(login, h, name);
                 else Creds.Forget();
                 Prefs.Set(Prefs.SignedOut, null);
@@ -871,21 +874,10 @@ static class Launcher
                 signedIn = true;
                 serverUp = true;
                 launchError = null;
-                Card(chars);
+                form.Auth.ShowAccount(who, chars);
                 Render();
             });
         });
-    }
-
-    // The card: the first character's name, level and the place it comes
-    // back to, named as the minimap names it; the level written the way the
-    // concept writes it. A place too long for the card scrolls under the
-    // pointer (AuthPanel).
-    static void Card(Pers[] chars)
-    {
-        Pers c = chars.Length > 0 ? chars[0] : null;
-        form.Auth.ShowAccount(who, c != null && c.Level > 0 ? "Уровень " + c.Level : "",
-                              c != null ? c.Place : "");
     }
 
     static string Explain(Verdict v)
@@ -914,13 +906,15 @@ static class Launcher
             {
                 case Verdict.Ok:
                     serverUp = true;
-                    if (chars.Length > 0 && chars[0].Name != who)
+                    if (chars == null) break;
+                    string name = chars.Length > 0 ? chars[0].Name : savedLogin;
+                    if (name != who)
                     {
-                        who = chars[0].Name;
+                        who = name;
                         savedName = who;
-                        Creds.Save(savedLogin, savedHash, who);
+                        if (rememberAccount) Creds.Save(savedLogin, savedHash, who);
                     }
-                    Card(chars);
+                    form.Auth.ShowAccount(who, chars);
                     break;
                 case Verdict.BadCredentials:
                 case Verdict.Banned:

@@ -15,12 +15,12 @@ using System.IO;
 using System.Net.Sockets;
 using System.Text;
 
-// One character of the account, as persInfo lists it: the card shows the
-// first. Level 0 and an empty place are "not said" (an older server).
+// One character of the account, as persInfo lists it.
+// Level 0 and an empty place are "not said" (an older server).
 class Pers
 {
     public string Name = "", Place = "";
-    public int Level;
+    public int Slot, Level;
 }
 
 enum Verdict
@@ -119,8 +119,8 @@ static class GameProbe
     }
 
     // The same question, and on a yes the account's characters as well: the
-    // server follows cmdAck with one persInfo per character and then
-    // accountInfo, unasked, and the card in the window shows the first.
+    // server follows cmdAck with one persInfo per character in slot
+    // order and then accountInfo, unasked.
     public static Verdict Check(string host, int port, string hash, out Pers[] chars)
     {
         chars = new Pers[0];
@@ -185,13 +185,22 @@ static class GameProbe
                 string frame = Read(s);
                 if (frame == null) break;
                 string name = Name(frame);
-                if (name == "accountInfo") break;
+                if (name == "accountInfo")
+                {
+                    string count;
+                    int expected;
+                    if (Params(frame).TryGetValue("nPers", out count) &&
+                        int.TryParse(count, out expected) && expected != chars.Count) return null;
+                    chars.Sort(delegate(Pers a, Pers b) { return a.Slot.CompareTo(b.Slot); });
+                    return chars.ToArray();
+                }
                 if (name != "persInfo") continue;
                 Dictionary<string, string> p = Params(frame);
                 string v;
                 if (!p.TryGetValue("name", out v)) continue;
                 Pers c = new Pers();
                 c.Name = Text(v);
+                if (!p.TryGetValue("num", out v) || !int.TryParse(v, out c.Slot)) c.Slot = chars.Count;
                 if (c.Name.Length == 0) continue;
                 if (p.TryGetValue("level", out v)) int.TryParse(v, out c.Level);
                 if (p.TryGetValue("loc", out v)) c.Place = Text(v);
@@ -199,7 +208,7 @@ static class GameProbe
             }
         }
         catch { }
-        return chars.ToArray();
+        return null;  // A partial reply must not replace the previous roster.
     }
 
     // A string off the wire: @...@ taken off and XMLString.escape undone, in
