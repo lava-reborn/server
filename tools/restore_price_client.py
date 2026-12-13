@@ -45,6 +45,17 @@ def __restoreReady(item):
 
 def __restoreObjects():
     this.__restoreObjectsOrig()
+    # A refused repair leaves the selected item damaged. Native initObjects
+    # queues it again, even though its card is already in the repair slot.
+    selected = this.repair_slot.item_mc.item
+    queue = this.bag_mc.itemStack
+    if selected and queue:
+        i = len(queue)
+        while i > 0:
+            i = i - 1
+            if queue[i].item == selected:
+                queue.splice(i, 1)
+        this.bag_mc.totalStackLength = len(queue)
     equipment = this.master.gamer.equipment
     groups = [equipment.slots_arr, equipment.action_arr, equipment.bag.itemList]
     group = 0
@@ -71,34 +82,106 @@ def __restoreItemOut():
         return
     this.__restoreItemOutOrig()
 
+def __restoreBulkItems(panel):
+    items = panel.master.gamer.equipment.getBreakedItems()
+    result = []
+    i = 0
+    while i < len(items):
+        item = items[i]
+        i = i + 1
+        if item.getProp("__break") == 0 and item.getProp("max_break_cur") == 1:
+            continue
+        result.push(item)
+    return result
+
+def __restoreTotal(panel, gold):
+    # Same per-item rounding as RepairInterface, on the actual repair list.
+    items = _global.__restoreBulkItems(panel)
+    total = 0
+    i = 0
+    while i < len(items):
+        item = items[i]
+        i = i + 1
+        cost = item.getProp("cost")
+        if cost:
+            rate = panel.cost_mod
+            modifier = item.getProp("repair_mod")
+            if modifier != None:
+                rate = rate * modifier
+            price = Math.floor(cost * rate * (1 - item.getCurQuality()))
+            if gold:
+                price = panel.calcGoldCostFromAfroCost(price)
+            total = total + price
+    return total
+
+def __restoreTotalAfro():
+    return _global.__restoreTotal(this, False)
+
+def __restoreTotalGold():
+    return _global.__restoreTotal(this, True)
+
 def __restoreBulkAfro(event):
-    this.__restoreBulkLeft = None
+    event.target.removeEventListener("click", this, this._repairAllItemByAfro)
+    lol.core.SceneShifter.closeWindow("query")
     if event.success:
-        count = len(this.master.gamer.equipment.getBreakedItems())
-        if count:
-            this.__restoreBulkLeft = count
-    this.__restoreBulkAfroOrig(event)
+        _global.__restoreSendBulk(this, lol.core.player.Trade.UPD_REPAIR)
 
 def __restoreBulkGold(event):
-    this.__restoreBulkLeft = None
+    event.target.removeEventListener("click", this, this._repairAllItemByGold)
+    lol.core.SceneShifter.closeWindow("query")
     if event.success:
-        count = len(this.master.gamer.equipment.getBreakedItems())
-        if count:
-            this.__restoreBulkLeft = count
-    this.__restoreBulkGoldOrig(event)
+        _global.__restoreSendBulk(this, lol.core.player.Trade.UPD_REPAIR_GOLD)
+
+def __restoreSendBulk(panel, code):
+    if panel.__restoreBatch:
+        return
+    items = _global.__restoreBulkItems(panel)
+    if not len(items):
+        return
+    batch = {"left":0, "failed":False}
+    panel.__restoreBatch = batch
+    # Match Trade.repairItem's request order. Bind each accepted command to
+    # its own callback instead of consuming unrelated Trade.repAck events.
+    i = len(items)
+    while i > 0:
+        i = i - 1
+        oid = items[i].oID
+        if oid:
+            serial = new(lol.data.BigUINT, new(lol.data.BigUINTCluster, oid))
+            message = new(lol.server.mess.CSM_SSUpdate, code, serial)
+            if panel.dropTarget.XMC.Send(message):
+                batch.left = batch.left + 1
+                lol.server.XMLCCallStack.addCall("cmdAck", panel, panel.repAllAck, batch)
+                continue
+        batch.failed = True
+    if batch.left == 0:
+        _global.__restoreFinish(panel, batch)
 
 def __restoreBulkAck(event):
-    this.__restoreBulkAckOrig(event)
-    if this.__restoreBulkLeft == None:
+    batch = event.data
+    if not batch or batch != this.__restoreBatch:
         return
-    this.__restoreBulkLeft = this.__restoreBulkLeft - 1
-    if event.param.res != "0" or this.__restoreBulkLeft <= 0:
-        # Restoration-only cards are not bulk repair requests. Finish by the
-        # request count, not the longer visible list; rebuild that list once.
-        this.__restoreBulkLeft = None
-        this.dropTarget.removeEventListener("repAck", this, this.repAllAck)
-        this.clearObjects()
-        this.doLater("initObjects")
+    if event.param.res != "0":
+        batch.failed = True
+    batch.left = batch.left - 1
+    if batch.left == 0:
+        _global.__restoreFinish(this, batch)
+
+def __restoreFinish(panel, batch):
+    panel.__restoreBatch = None
+    if batch.failed:
+        alert = lol.core.SceneShifter.openNewWindow("alert")
+        alert.content.label = "Некоторые предметы не удалось отремонтировать"
+    # The server sends dynamic item info immediately after its ACK.
+    panel.bag_mc.itemStack = []
+    panel.clearObjects()
+    panel.doLater("initObjects")
+    if panel.repair_slot.item_mc.item:
+        panel.doLater("repairCostCount")
+
+def __restoreKill():
+    this.__restoreBatch = None
+    return this.__restoreKillOrig()
 
 def __restoreInit():
     this.__restoreInitOrig()
@@ -131,12 +214,16 @@ def patches(Asm, undef):
         ('itemOut', '__restoreItemOutOrig', '__restoreItemOut'),
         ('_repairAllItemByAfro', '__restoreBulkAfroOrig', '__restoreBulkAfro'),
         ('_repairAllItemByGold', '__restoreBulkGoldOrig', '__restoreBulkGold'),
+        ('kill', '__restoreKillOrig', '__restoreKill'),
+        ('countAllRepairAfroCost', '__restoreTotalAfroOrig', '__restoreTotalAfro'),
+        ('countAllRepairGoldCost', '__restoreTotalGoldOrig', '__restoreTotalGold'),
         ('repAllAck', '__restoreBulkAckOrig', '__restoreBulkAck'),
     ):
         params, body = bodies[helper]
         wraps.append((('gpui', 'RepairInterface'), method, keep, params, body))
     return dict(globals=[(name, params, body) for name, params, body in functions
-                         if name in ('__restorePrice', '__restoreReady')], wraps=tuple(wraps))
+                         if name in ('__restorePrice', '__restoreReady', '__restoreBulkItems',
+                                     '__restoreTotal', '__restoreSendBulk', '__restoreFinish')], wraps=tuple(wraps))
 
 
 def artwork(tags):

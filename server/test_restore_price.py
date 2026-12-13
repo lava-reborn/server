@@ -420,7 +420,8 @@ class RestoreClient(unittest.TestCase):
                           if method in ('initObjects', 'itemOut')}
         self.bulk = {method: Function(params, body.assemble(), self.env)
                      for _, method, _, params, body in spec['wraps']
-                     if method in ('_repairAllItemByAfro', '_repairAllItemByGold', 'repAllAck')}
+                     if method in ('_repairAllItemByAfro', '_repairAllItemByGold', 'repAllAck',
+                                   'countAllRepairAfroCost', 'countAllRepairGoldCost', 'kill')}
 
     def panel(self, base, factory, ceiling, afro=0, current=None):
         props = dict(__break=ceiling if current is None else current, g_restore_base=base, a_restore_base=afro, max_break_abs=factory, max_break_cur=ceiling)
@@ -515,6 +516,19 @@ class RestoreClient(unittest.TestCase):
         self.lifecycle['initObjects'].invoke(panel, [])
         self.assertEqual(listed, [worn, hand, bagged])
 
+    def test_failed_selected_repair_is_not_queued_again_on_refresh(self):
+        from avm_test import Arr
+        selected = self.bulk_item(1)
+        other = self.bulk_item(2)
+        queue = Arr()
+        panel = dict(master=dict(gamer=dict(equipment=dict(
+            slots_arr=[], action_arr=[], bag=dict(itemList=[])))),
+            repair_slot=dict(item_mc=dict(item=selected)), bag_mc=dict(itemStack=queue),
+            __restoreObjectsOrig=lambda: queue.extend([dict(item=selected), dict(item=other)]))
+        self.lifecycle['initObjects'].invoke(panel, [])
+        self.assertEqual(queue, [dict(item=other)])
+        self.assertEqual(panel['bag_mc']['totalStackLength'], 1)
+
     def test_repair_animation_keeps_restorable_item_selected_then_factory_restore_exits(self):
         for afro in (0, 81250):
             panel = self.panel(1037 if not afro else 0, 1500, 750, afro)
@@ -534,38 +548,87 @@ class RestoreClient(unittest.TestCase):
             self.lifecycle['itemOut'].invoke(panel, [])
             self.assertEqual(out, ['native animation'])
 
-    def test_bulk_repair_counts_real_requests_and_refreshes_restore_only_cards_once(self):
-        for method, original in (('_repairAllItemByAfro', '__restoreBulkAfroOrig'),
-                                 ('_repairAllItemByGold', '__restoreBulkGoldOrig')):
-            calls, removed, cleared, later = [], [], [], []
-            panel = dict(master=dict(gamer=dict(equipment=dict(getBreakedItems=lambda: [1, 2, 3]))),
-                dropTarget=dict(removeEventListener=lambda *args: removed.append(args)),
-                clearObjects=lambda: cleared.append(True), doLater=later.append,
-                repAllAck='handler', __restoreBulkAckOrig=lambda event: calls.append(event))
-            panel[original] = lambda event: calls.append(('native request path', event))
-            self.bulk[method].invoke(panel, [dict(success=False)])
-            self.assertIsNone(panel['__restoreBulkLeft'])
-            self.bulk[method].invoke(panel, [dict(success=True)])
-            self.assertEqual(panel['__restoreBulkLeft'], 3)
-            self.assertEqual(len(calls), 2)
-            self.assertEqual(removed, [])
-            for remaining in (2, 1, None):
-                self.bulk['repAllAck'].invoke(panel, [dict(param=dict(res='0'))])
-                self.assertEqual(panel['__restoreBulkLeft'], remaining)
-            self.assertEqual(len(removed), 1)
-            self.assertEqual(cleared, [True])
-            self.assertEqual(later, ['initObjects'])
-            # A later single repair's ACK cannot trigger the old bulk refresh.
-            self.bulk['repAllAck'].invoke(panel, [dict(param=dict(res='0'))])
-            self.assertEqual(later, ['initObjects'])
-            panel['__restoreBulkLeft'] = 3
-            self.bulk['repAllAck'].invoke(panel, [dict(param=dict(res='21'))])
-            self.assertIsNone(panel['__restoreBulkLeft'])
-            self.assertEqual(len(removed), 2)
-            self.assertEqual(later, ['initObjects', 'initObjects'])
-            panel['master']['gamer']['equipment']['getBreakedItems'] = lambda: []
-            self.bulk[method].invoke(panel, [dict(success=True)])
-            self.assertIsNone(panel['__restoreBulkLeft'])
+    def bulk_fixture(self, rows, rejected=()):
+        sent, callbacks, refreshes, alerts = [], [], [], []
+        def send(message):
+            sent.append(message)
+            return message[1] not in rejected
+        def alert(name):
+            alerts.append(name)
+            return dict(content={})
+        self.env['Math']['floor'] = math.floor
+        self.env['lol'].update(
+            data=dict(BigUINT=lambda oid: oid, BigUINTCluster=lambda oid: oid),
+            server=dict(mess=dict(CSM_SSUpdate=lambda code, oid: (code, oid)),
+                        XMLCCallStack=dict(addCall=lambda *args: callbacks.append(args))))
+        self.env['lol']['core'].update(
+            player=dict(Trade=dict(UPD_REPAIR=3, UPD_REPAIR_GOLD=5)),
+            SceneShifter=dict(closeWindow=lambda name: None, openNewWindow=alert))
+        panel = dict(master=dict(gamer=dict(equipment=dict(getBreakedItems=lambda: rows))),
+                     cost_mod=1, calcGoldCostFromAfroCost=lambda value: value / 100,
+                     dropTarget=dict(XMC=dict(Send=send)), bag_mc={}, __restoreKillOrig=lambda: None,
+                     repAllAck=self.bulk['repAllAck'], clearObjects=lambda: refreshes.append('clear'),
+                     doLater=refreshes.append)
+        return panel, sent, callbacks, refreshes, alerts
+
+    def bulk_item(self, oid, current=5, ceiling=10):
+        props = dict(__break=current, max_break_cur=ceiling, cost=100)
+        return dict(oID=oid, getProp=props.get, getCurQuality=lambda: current / ceiling)
+
+    def test_bulk_repair_waits_for_mixed_replies_and_excludes_exhausted_items(self):
+        for method, code in (('_repairAllItemByAfro', 3), ('_repairAllItemByGold', 5)):
+            rows = [self.bulk_item(i) for i in (1, 2, 3)] + [self.bulk_item(4, 0, 1)]
+            panel, sent, callbacks, refreshes, alerts = self.bulk_fixture(rows)
+            self.assertEqual(self.bulk['countAllRepairAfroCost'].invoke(panel, []), 150)
+            self.assertEqual(self.bulk['countAllRepairGoldCost'].invoke(panel, []), 1.5)
+            event = dict(success=False, target=dict(removeEventListener=lambda *args: None))
+            self.bulk[method].invoke(panel, [event])
+            self.assertFalse(sent)
+            event['success'] = True
+            self.bulk[method].invoke(panel, [event])
+            self.bulk[method].invoke(panel, [event])
+            self.assertEqual(sent, [(code, 3), (code, 2), (code, 1)])
+            self.assertEqual(len(callbacks), 3)
+            for (cmd, target, handler, batch), res in zip(callbacks, ('16', '0', '0')):
+                self.assertEqual(cmd, 'cmdAck')
+                self.assertFalse(refreshes or alerts)
+                handler.invoke(target, [dict(data=batch, param=dict(res=res))])
+            self.assertEqual(refreshes, ['clear', 'initObjects'])
+            self.assertEqual(alerts, ['alert'])
+            self.assertIsNone(panel['__restoreBatch'])
+
+    def test_bulk_repair_waits_for_both_items_when_only_one_card_is_visible(self):
+        selected, visible = self.bulk_item(1), self.bulk_item(2)
+        panel, sent, callbacks, refreshes, alerts = self.bulk_fixture([selected, visible])
+        panel['repair_slot'] = dict(item_mc=dict(item=selected))
+        panel['bag_mc']['itemList'] = [dict(item=visible)]
+        panel['__restoreBulkAckOrig'] = lambda event: self.fail('native handler unsubscribes early')
+        self.env['_global']['__restoreSendBulk'].invoke(None, [panel, 3])
+        self.assertEqual(len(sent), 2)
+        self.assertEqual(len(callbacks), 2)
+        for _, target, handler, batch in callbacks:
+            self.assertFalse(refreshes)
+            handler.invoke(target, [dict(data=batch, param=dict(res='0'))])
+        self.assertEqual(refreshes, ['clear', 'initObjects', 'repairCostCount'])
+        self.assertIsNone(panel['__restoreBatch'])
+        self.assertFalse(alerts)
+
+    def test_bulk_repair_counts_only_accepted_sends_and_ignores_retired_panels(self):
+        for rejected, close in (((), False), ((1,), False), ((1, 2), False), ((), True)):
+            rows = [self.bulk_item(1), self.bulk_item(2)]
+            panel, sent, callbacks, refreshes, alerts = self.bulk_fixture(rows, rejected)
+            send = self.env['_global']['__restoreSendBulk']
+            send.invoke(None, [panel, 3])
+            self.assertEqual(len(callbacks), 2 - len(rejected))
+            if close:
+                self.bulk['kill'].invoke(panel, [])
+            for _, target, handler, batch in callbacks:
+                handler.invoke(target, [dict(data=batch, param=dict(res='0'))])
+            self.assertEqual(refreshes, [] if close else ['clear', 'initObjects'])
+            self.assertEqual(alerts, ['alert'] if rejected else [])
+            rows.clear()
+            send.invoke(None, [panel, 3])
+            self.assertEqual(len(sent), 2)
 
 
 if __name__ == '__main__':

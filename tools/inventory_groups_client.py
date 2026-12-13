@@ -92,6 +92,7 @@ def __igJoin(bag, node, queued):
     if not group:
         group = {"head":None, "tail":None, "count":0, "units":0}
         bag.__igGroups[node.key] = group
+    node.retry = None
     node.group = group
     node.prev = group.tail
     node.next = None
@@ -162,8 +163,15 @@ def __igDraw(item, pos):
         _global.__igJoin(this, node, True)
     if node.group.head != node or node.key.substring(0, 1) == "w":
         return
+    # Native _addItem already shifted the entry. Keep it until the card
+    # exists so the pump's finally can recover from a failed attachIcon.
+    this.__igDrawing = node
     this.__igDrawOrig(item, pos)
     node.card = this.bagPan.content["item" + String(item.id)]
+    if not node.card:
+        return
+    this.__igDrawing = None
+    node.retry = None
     node.card.__igBag = this
     this.__igCreated = True
     _global.__igPaint(this, node.group)
@@ -181,7 +189,7 @@ def __igPump():
         this.__igCreated = False
         this.__igPumpOrig()
         i = i + 1
-        if this.__igCreated or len(this.itemStack) == 0 or getTimer() - began >= 8:
+        if this.__igDrawing or this.__igCreated or len(this.itemStack) == 0 or getTimer() - began >= 8:
             break
 def __igEndPump(bag):
     if not bag.__igPumping:
@@ -195,6 +203,20 @@ def __igEndPump(bag):
         # the remaining groups out of all later batches.
         pending[i].paintQueued = False
         i = i + 1
+    node = bag.__igDrawing
+    bag.__igDrawing = None
+    if node and bag.__igItems["i" + String(node.item.id)] == node and node.group.head == node:
+        # A failed draw may have attached a clip before registering it in itemList.
+        bag.__igRemoveOrig(node.item)
+        partial = bag.bagPan.content["item" + String(node.item.id)]
+        if partial:
+            partial.kill()
+            partial.removeMovieClip()
+        if not node.retry:
+            node.retry = "queued"
+            bag.__igQueueOrig(node.item, node.pos)
+        else:
+            node.retry = "waiting"
     i = 0
     while i < len(pending):
         _global.__igPaint(bag, pending[i])
@@ -209,6 +231,10 @@ def __igChanged(event):
         return
     key = _global.__igKey(item, this)
     if key == node.key:
+        head = node.group.head
+        if head.retry == "waiting":
+            head.retry = "queued"
+            this.__igQueueOrig(head.item, head.pos)
         units = _global.__igUnits(item)
         if units != node.units:
             node.group.units = node.group.units + units - node.units
@@ -263,6 +289,7 @@ def __igReset(bag):
         if node.card:
             node.card.__igBag = None
         node = node.allNext
+    bag.__igDrawing = None
     bag.__igFirst = None
     bag.__igItems = None
     bag.__igGroups = None

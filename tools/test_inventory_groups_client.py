@@ -188,6 +188,34 @@ class InventoryGroups(unittest.TestCase):
         self.assertEqual((label['value'], label['depth'], label['_y']), ('2', 10, 6))
         self.assertEqual(calls, ['late'])
 
+    def test_failed_leader_creation_recovers_group_on_next_update(self):
+        for failures in (1, 2):
+            bag = self.bag()
+            first, second = self.item(1), self.item(2)
+            self.add(bag, first)
+            self.add(bag, second)
+            draw = bag['__igDrawOrig']
+            removed = []
+            def fail(item, pos):
+                content = bag['bagPan']['content']
+                content['item1'] = dict(kill=lambda: removed.append(1),
+                                        removeMovieClip=lambda: content.pop('item1'))
+                raise RuntimeError('attachIcon')
+            bag['__igDrawOrig'] = fail
+            for _ in range(failures):
+                with self.assertRaisesRegex(RuntimeError, 'attachIcon'):
+                    self.drain(bag)
+            self.assertEqual(len(removed), failures)
+            if failures == 2:
+                self.assertFalse(bag['itemStack'])
+            bag['__igDrawOrig'] = draw
+            self.update(second, size=3)
+            self.update(first, size=2)
+            self.drain(bag)
+            self.assertEqual(len(bag['itemList']), 1)
+            self.assertEqual(bag['itemList'][0]['item_mc']['__igCountLabel']['value'], '5')
+            bag['removeAllItems']()
+
     def test_native_pump_failure_releases_paint_batch_and_later_updates_work(self):
         bag = self.bag()
         members = [self.item(i + 1) for i in range(2)]
