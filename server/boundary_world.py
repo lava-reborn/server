@@ -22,9 +22,8 @@ def manifest():
     if value.get('version')!=1:raise ValueError('Unsupported boundary manifest')
     # Older exports inherited the generic terrain's PvP flag. Keep the
     # client's advertised hash and size in sync with the corrected XML.
-    for ident, (x, y) in eden_map.LOC_TO_CELL.items():
-        record = value.get('cells', {}).get(f'{x},{y}')
-        if record and record['id'] == ident:
+    for record in value.get('cells', {}).values():
+        if record.get('id') in eden_map.LOC_TO_CELL:
             # Manifest-only tools may run without the game resources.
             try:
                 raw = native_bytes(record['template'])
@@ -68,7 +67,7 @@ def crossing(a,b):
     return (not ar or side in ar['allowed_exits']) and (not br or op in br['allowed_exits'])
 
 def _peaceful_location(match):
-    tag = re.sub(r'\s+pvp="[^"]*"', '', match[0])
+    tag = re.sub(r"""\s+pvp\s*=\s*(?:"[^"]*"|'[^']*')""", '', match[0])
     return tag[:-1] + ' pvp="0">'
 
 

@@ -32,7 +32,7 @@ class BoundaryWorld(unittest.TestCase):
         record = self.doc['cells']['4,4']
         self.assertIn(b'pvp="1"', b.xml_bytes(record, raw))
         record['id'] = 264
-        for template in (raw, raw.replace(b' pvp="1"', b'')):
+        for template in (raw, raw.replace(b' pvp="1"', b''), raw.replace(b'pvp="1"', b"pvp = '1'")):
             xml = b.xml_bytes(record, template)
             self.assertIn(b'pvp="0"', xml)
             self.assertEqual(xml.count(b'pvp='), 1)
