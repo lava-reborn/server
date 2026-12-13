@@ -21,8 +21,8 @@ def __effectPanelUpdate():
     return
 
 def __effectIsBuff():
-    # Account-switch cooldown is a debuff with no combat-stat penalties.
-    if this.typeID == 200002:
+    # Boss restrictions are debuffs with no combat-stat penalties.
+    if this.typeID == 200002 or this.typeID == 200003:
         return False
     return this.__effectIsBuffOrig()
 '''

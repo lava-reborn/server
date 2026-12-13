@@ -1496,9 +1496,7 @@ class Session:
                 boss_switch.bind(STORE, self, DEVICE_GUARD, history=True)
                 if self.refuse_boss_switch(c['id']):
                     return
-                lock = boss_switch.restriction(STORE, self, c['id'])
-                conflict = DEVICE_GUARD.conflict(self, ONLINE, STORE,
-                    allow_shared_ip=lock is not None and lock['kind'] == 'ip')
+                conflict = DEVICE_GUARD.conflict(self, ONLINE, STORE)
                 if conflict is not None:
                     self.refuse_device_in_use(c["name"], conflict)
                     return
@@ -1693,9 +1691,7 @@ class Session:
         boss_switch.bind(STORE, self, DEVICE_GUARD, history=True)
         if self.refuse_boss_switch(self.char_id, with_ack=True):
             return
-        lock = boss_switch.restriction(STORE, self)
-        conflict = DEVICE_GUARD.conflict(self, ONLINE, STORE,
-            allow_shared_ip=lock is not None and lock['kind'] == 'ip')
+        conflict = DEVICE_GUARD.conflict(self, ONLINE, STORE)
         if conflict is not None:
             self.refuse_device_in_use(self.nick, conflict, with_ack=True)
             return

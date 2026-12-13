@@ -123,19 +123,21 @@ class EffectScene(unittest.TestCase):
         effect['__effectIsBuffOrig'] = native
         return effect
 
-    def test_account_switch_cooldown_is_a_debuff_without_fake_penalties(self):
-        effect = self.effect(200002, True, max_hp=0, max_sp=0, max_od=0,
-                             armor=0, critical_probability=0, critical_evade=0,
-                             mob_exp=1, pl_exp=1, mob_drop=1, pl_drop=1,
-                             immob=0, stun=0)
-        before = dict(effect)
-        self.assertIs(self.is_buff.invoke(effect, []), False)
-        self.assertEqual(effect, before)
-        self.assertEqual(effect['native_calls'], 0)
+    def test_both_boss_restrictions_are_debuffs_without_fake_penalties(self):
+        for kind in (200002, 200003):
+            with self.subTest(kind=kind):
+                effect = self.effect(kind, True, max_hp=0, max_sp=0, max_od=0,
+                                     armor=0, critical_probability=0, critical_evade=0,
+                                     mob_exp=1, pl_exp=1, mob_drop=1, pl_drop=1,
+                                     immob=0, stun=0)
+                before = dict(effect)
+                self.assertIs(self.is_buff.invoke(effect, []), False)
+                self.assertEqual(effect, before)
+                self.assertEqual(effect['native_calls'], 0)
 
     def test_other_neutral_positive_and_negative_effects_keep_native_classification(self):
         for kind, native_result, metadata in (
-                (200003, True, dict(max_hp=0, max_od=0, mob_exp=1, immob=0, stun=0)),
+                (200004, True, dict(max_hp=0, max_od=0, mob_exp=1, immob=0, stun=0)),
                 (93897, True, dict(max_od=20, mob_exp=1, immob=0, stun=0)),
                 (93201, False, dict(max_od=0, mob_exp=.8, immob=0, stun=0)),
                 (200001, False, dict(max_od=0, mob_exp=1, immob=1, stun=0))):

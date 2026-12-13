@@ -21,6 +21,7 @@ from testkit import run_cases
 import accounts
 import boss_switch
 import combat
+import device_guard
 import effects
 import event_access
 import holdings
@@ -357,17 +358,128 @@ class BossSwitch(unittest.IsolatedAsyncioTestCase):
         combat.RoomCombat.apply_damage(other.combat.rc, other.combat, ordinary, 1, 0)
         self.assertEqual(ordinary.hp, before-1)
 
-    async def test_ip_soft_lock_does_not_become_a_general_device_guard_disconnect(self):
+    async def test_boss_hit_never_allows_a_second_active_window_on_shared_ip(self):
+        self.identity(self.s)
+        self.hit()
+        self.online.add(self.s)
+        for command in ('selPers', 'actPlayer'):
+            for device in ('', 'b'*32):
+                with self.subTest(command=command, device=device):
+                    other = self.identity(self.session(self.other_owner,
+                        self.peer if command == 'actPlayer' else None), device)
+                    other.load_character, other.enter_location = Mock(), Mock()
+                    other.evict_other_account_sessions = Mock()
+                    other.handle(command, dict(num=0))
+                    self.assertTrue(other.closed)
+                    self.assertIn(('sessionBlocked', dict(reason='device_in_use')), other.writer.frames)
+                    other.load_character.assert_not_called()
+                    other.enter_location.assert_not_called()
+                    other.evict_other_account_sessions.assert_not_called()
+                    self.assertFalse(self.s.closed)
+
+    async def test_ip_only_login_after_disconnect_keeps_boss_lock_even_with_retained_body(self):
+        self.identity(self.s)
+        self.hit()
+        self.online.add(self.s)
+        self.s.closed = True
+        for retained in (False, True):
+            self.s.linger = object() if retained else None
+            for command in ('selPers', 'actPlayer'):
+                with self.subTest(retained=retained, command=command):
+                    other = self.identity(self.session(self.other_owner,
+                        self.peer if command == 'actPlayer' else None), 'b'*32)
+                    other.load_character, other.restore = Mock(), Mock(return_value=None)
+                    other.enter_location, other.evict_other_account_sessions = Mock(), Mock()
+                    other.handle(command, dict(num=0))
+                    self.assertFalse(other.closed)
+                    other.enter_location.assert_called_once()
+                    self.assertEqual(other.char_id, self.peer)
+                    self.assertEqual(boss_switch.restriction(self.store, other)['kind'], 'ip')
+                    target = self.target()
+                    self.room(other)
+                    before = target.hp, target.sp_now()
+                    self.assertFalse(combat.RoomCombat.apply_damage(
+                        other.combat.rc, other.combat, target, 9999, 9999))
+                    self.assertEqual((target.hp, target.sp_now()), before)
+                    self.assertEqual(self.lock()['deadline'], self.epoch+180)
+                    other.closed = True
+        self.s.linger = None
+
+    async def test_four_account_windows_cannot_bypass_ip_guard_by_hitting_boss(self):
+        self.identity(self.s, '')
+        self.hit()
+        self.online.add(self.s)
+        for i in range(3):
+            owner, _ = self.store.register('boss-window-%d' % i, 'local-test')
+            self.store.create_character(owner, 'BossWindow%d' % i, 0, '1')
+            other = self.identity(self.session(owner), '')
+            other.load_character, other.enter_location = Mock(), Mock()
+            other.cmd_selPers(dict(num=0))
+            self.assertTrue(other.closed)
+            self.assertIn(('sessionBlocked', dict(reason='device_in_use')), other.writer.frames)
+            other.load_character.assert_not_called()
+            other.enter_location.assert_not_called()
+        self.assertFalse(self.s.closed)
+
+    async def test_disconnected_boss_owner_still_blocks_same_device_before_loading(self):
+        self.identity(self.s)
+        self.hit()
+        self.online.add(self.s)
+        self.s.closed, self.s.linger = True, object()
+        for command in ('selPers', 'actPlayer'):
+            other = self.identity(self.session(self.other_owner,
+                self.peer if command == 'actPlayer' else None), ip='203.0.113.7')
+            other.load_character, other.enter_location = Mock(), Mock()
+            other.handle(command, dict(num=0))
+            self.assertTrue(other.closed)
+            self.assertIn(('sessionBlocked', dict(reason='boss_switch_lock')), other.writer.frames)
+            other.load_character.assert_not_called()
+            other.enter_location.assert_not_called()
+        self.s.linger = None
+
+    async def test_whitelisted_shared_ip_allows_windows_but_not_shared_device_boss_switch(self):
+        self.store.whitelist_add('ip', '192.0.2.0/24')
         self.identity(self.s)
         self.hit()
         self.online.add(self.s)
         other = self.identity(self.session(self.other_owner), 'b'*32)
-        other.load_character, other.restore, other.enter_location = Mock(), Mock(return_value=None), Mock()
-        other.evict_other_account_sessions = Mock()
+        other.load_character, other.restore = Mock(), Mock(return_value=None)
+        other.enter_location, other.evict_other_account_sessions = Mock(), Mock()
         other.cmd_selPers(dict(num=0))
         self.assertFalse(other.closed)
         other.enter_location.assert_called_once()
-        self.assertEqual(other.char_id, self.peer)
+        self.assertIsNone(boss_switch.restriction(self.store, other))
+        self.identity(other, 'a'*32)
+        self.assertTrue(other.refuse_boss_switch(self.peer))
+
+    async def test_boss_status_names_distinguish_owner_and_ip_only_without_sql_or_stat_changes(self):
+        self.identity(self.s)
+        other = self.identity(self.session(self.other_owner, self.peer), 'b'*32)
+        self.hit()
+        for session, kind, text in (
+                (self.s, effects.BOSS_SWITCH_EFFECT, 'Смена персонажа заблокирована'),
+                (other, effects.BOSS_PARTICIPATION_EFFECT, 'Участие в бою с боссом ограничено')):
+            with self.subTest(kind=kind):
+                before = copy.deepcopy(session.effects.bonus)
+                with patch.object(self.store.db, 'execute', side_effect=AssertionError('Status must not query SQL')):
+                    session.effects.send_list()
+                    self.assertEqual(self.shown(session), [kind])
+                    session.combat.e_get_si(dict(type=kind))
+                    static = [p for n, p in session.writer.frames if n == 'e_si'][-1]
+                    self.assertTrue(names.known(static['name']))
+                    self.assertEqual(effects.strings()[static['name']], text)
+                    self.assertTrue(all(static[k] == 0 for k in (
+                        'immob','stun','max_hp','max_sp','max_od','critical_probability','critical_evade','armor')))
+                    self.epoch += 30
+                    session.combat.e_get_di(dict(type=kind, mobi_id=0))
+                    dynamic = [p for n, p in session.writer.frames if n == 'e_di'][-1]
+                    self.assertEqual(dynamic['time'], (self.epoch-1700000000.)*1000)
+                self.assertEqual(session.effects.bonus, before)
+        self.epoch = 1700000180.
+        for session in (self.s, other):
+            session.effects.send_list()
+            self.assertEqual(self.shown(session), [])
+            self.assertIsNone(session.effects.status_timer)
 
     async def test_whitelist_exempts_only_ip_not_account_or_shared_device(self):
         self.store.whitelist_add('ip', '192.0.2.0/24')
@@ -379,6 +491,53 @@ class BossSwitch(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(boss_switch.restriction(self.store, other)['kind'], 'strict')
         alternate = self.identity(self.session(self.owner, self.alt), 'c'*32)
         self.assertEqual(boss_switch.restriction(self.store, alternate)['kind'], 'strict')
+
+    def assert_whitelisted_housemates_can_fight_independent_bosses(self, policy=None):
+        policy = policy or server.DEVICE_GUARD
+        first = self.identity(self.s, policy=policy)
+        second = self.identity(self.session(self.other_owner, self.peer), 'b'*32, policy=policy)
+        self.online.add(first)
+        self.online.add(second)
+        self.assertIsNone(policy.conflict(first, self.online, self.store))
+        self.assertIsNone(policy.conflict(second, self.online, self.store))
+        for session, loc, kind in ((first, 34, 2103), (second, 80, 269)):
+            self.room(session, loc_id=loc)
+            target = self.target(kind)
+            before = target.hp
+            combat.RoomCombat.apply_damage(session.combat.rc, session.combat, target, 1, 0)
+            self.assertEqual(target.hp, before-1)
+            self.assertFalse(session.closed)
+            self.assertEqual(self.lock(session.account['id']),
+                             dict(char_id=session.char_id, deadline=self.epoch+180))
+        for session in (first, second):
+            self.assertNotIn(('ip', '192.0.2.1'), session._boss_primary)
+            self.assertIsNone(boss_switch.restriction(self.store, session))
+            self.assertFalse(session.closed)
+        self.assertEqual(self.store.boss_scope_locks([('ip', '192.0.2.1')], self.epoch), [])
+        # A family exemption must not authorize the same device under a
+        # different account, including when it is found only in history.
+        self.store.record_login(self.other_owner, self.epoch-1000, '', 'a'*32, True)
+        self.identity(second, 'b'*32, policy=policy)
+        self.assertEqual(boss_switch.restriction(self.store, second)['kind'], 'strict')
+        alternate = self.identity(self.session(self.owner, self.alt), 'c'*32, policy=policy)
+        self.assertEqual(boss_switch.restriction(self.store, alternate)['kind'], 'strict')
+
+    async def test_db_ip_whitelist_lets_housemates_fight_separate_bosses(self):
+        self.store.whitelist_add('ip', '192.0.2.1')
+        self.assert_whitelisted_housemates_can_fight_independent_bosses()
+
+    async def test_db_login_whitelist_lets_housemates_fight_separate_bosses(self):
+        for login in ('boss-owner', 'boss-peer'):
+            self.store.whitelist_add('login', login)
+        self.assert_whitelisted_housemates_can_fight_independent_bosses()
+
+    async def test_env_ip_whitelist_lets_housemates_fight_separate_bosses(self):
+        policy = device_guard.Policy(whitelist_ips=device_guard.parse_networks('192.0.2.1'))
+        self.assert_whitelisted_housemates_can_fight_independent_bosses(policy)
+
+    async def test_env_login_whitelist_lets_housemates_fight_separate_bosses(self):
+        policy = device_guard.Policy(whitelist_logins=('boss-owner', 'boss-peer'))
+        self.assert_whitelisted_housemates_can_fight_independent_bosses(policy)
 
     async def test_ipv6_prefix_and_mapped_ipv4_use_canonical_ip_keys(self):
         self.identity(self.s, ip='2001:db8:1:2::1')

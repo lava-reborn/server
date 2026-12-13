@@ -21,9 +21,12 @@ MAX_EFFECTS = 32
 # they never become consumables, persistent buffs or character-stat bonuses.
 CAMEL_SPIT_EFFECT = 200_001
 BOSS_SWITCH_EFFECT = 200_002
+BOSS_PARTICIPATION_EFFECT = 200_003
 STATUS_EFFECTS = {CAMEL_SPIT_EFFECT: dict(name=8_200_001, text='Плевок верблюда',
     deadline='immobile_until', duration=5, immob=1, stun=0, res_icon=1),
-    BOSS_SWITCH_EFFECT: dict(name=8_200_002, text='Ограничение участия в бою с боссом',
+    BOSS_SWITCH_EFFECT: dict(name=8_200_002, text='Смена персонажа заблокирована',
+    duration=180, immob=0, stun=0, res_icon=1),
+    BOSS_PARTICIPATION_EFFECT: dict(name=8_200_003, text='Участие в бою с боссом ограничено',
     duration=180, immob=0, stun=0, res_icon=1)}
 
 
@@ -330,7 +333,11 @@ class Effects:
             for kind, value in STATUS_EFFECTS.items() if 'deadline' in value}
         remaining = getattr(self.session, 'boss_switch_until', 0) - time.time()
         if remaining > 0:
-            deadlines[BOSS_SWITCH_EFFECT] = clock + remaining
+            import boss_switch
+            lock = boss_switch.restriction(fighter.store, self.session)
+            kind = (BOSS_PARTICIPATION_EFFECT if lock is not None and lock['kind'] == 'ip'
+                    else BOSS_SWITCH_EFFECT)
+            deadlines[kind] = clock + remaining
         return {kind: deadline for kind, deadline in deadlines.items() if deadline > clock}
 
     def send_list(self):
