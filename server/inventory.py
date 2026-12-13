@@ -1985,10 +1985,6 @@ class Inventory:
             # moving it anyway would leave a ghost in one of the two places.
             self.ack(RES_NOT_FOUND)
             return
-        if row['root'] == items.HEAL and row['count'] > 1 and dst in (PRIMARY, SECONDARY):
-            self.ack(RES_REFUSED)
-            self.sess.answer('Отделите одну хилку от стопки, чтобы взять её в руку.')
-            return
         if not fits(row, dst):
             self.ack(RES_NO_ITEM)
             return
@@ -2011,9 +2007,38 @@ class Inventory:
                 self.ack(RES_LEVEL)
                 self.sess.answer(weapon_requirement_error(thing, ch) or level_line(thing, level))
                 return
-        self.store.update_item(row["uniq"], slot=dst)
-        if displaced:
-            self.store.update_item(displaced["uniq"], slot=src)
+        remainder = None
+        if row["root"] == items.HEAL and row["count"] > 1 and dst in HAND_SLOTS:
+            if src != BAG or row["use_count"] != 1 or not items.heapable(row["type_id"]):
+                self.ack(RES_REFUSED)
+                return
+            # The client moves the requested id on ACK. Keep that id on the
+            # equipped piece and introduce the remainder as a new bag item.
+            try:
+                with storage.atomic(self.store.db):
+                    if (not self.store.lock_quest_character(self.char_id)
+                            or self.find(p["obj"]) != row or self.in_slot(dst) != displaced):
+                        self.ack(RES_REFUSED)
+                        return
+                    if displaced:
+                        self.store.update_item(displaced["uniq"], slot=BAG)
+                    self.store.update_item(row["uniq"], slot=dst, count=1)
+                    remainder = self.store.create_item(
+                        self.char_id, row["type_id"], row["root"], slot=BAG,
+                        count=row["count"] - 1,
+                        **{key: row[key] for key in self.store.SPLIT_COPY})
+            except storage.CommitError:
+                self.close_after_uncertain_commit()
+                return
+            except Exception:
+                log.exception("Medicine equip failed for character %s", self.char_id)
+                self.ack(RES_REFUSED)
+                return
+            row = dict(row, slot=dst, count=1)
+        else:
+            self.store.update_item(row["uniq"], slot=dst)
+            if displaced:
+                self.store.update_item(displaced["uniq"], slot=src)
         self.ack(RES_OK)
         if PRIMARY in (src, dst):
             # Only an accepted move changes the active weapon. An unrelated
@@ -2021,6 +2046,10 @@ class Inventory:
             self.sess.combat.primary_changed()
         self.send("ss_obj_move", id=0, obj=BigUInt(oid_of(row)), to=dst,
                   **{"from": src})
+        if remainder is not None:
+            self.push_di(row)
+            self.push_status(remainder, 1)
+            self.push_di(remainder)
         if PRIMARY in (src, dst) and self.sess.room is not None:
             # A remote PersEquip only replaces the active hand when `to`
             # names PRIMARY; replaying PRIMARY -> BAG would leave its old

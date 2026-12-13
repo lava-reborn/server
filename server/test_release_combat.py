@@ -73,6 +73,46 @@ class TimedItems(unittest.IsolatedAsyncioTestCase):
         self.s.on_map = False
         return self.s.room.combat
 
+    async def test_equip_one_dose_keeps_requested_id_weight_and_swaps_hands(self):
+        inv = self.s.inv
+        for dst, count in ((inventory.PRIMARY, 10), (inventory.SECONDARY, 2)):
+            with self.subTest(dst=dst):
+                if dst == inventory.PRIMARY:
+                    old = inv.create(7100, slot=dst)
+                    inv.create(6055, 10)  # second half of a 20-piece client stack
+                stack = inv.create(6055, count)
+                weight = inv.total_weight()
+                move = {"obj": inventory.oid_of(stack), "from": inventory.BAG, "to": dst}
+                with patch.object(self.s, "send") as send:
+                    inv.ss_move(move)
+                frames = [(c.args[0], c.kwargs) for c in send.call_args_list]
+                self.assertEqual([n for n, _ in frames], [
+                    "cmdAck", "ss_obj_move", "ss_di_heal", "ss_obj_status", "ss_di_heal"])
+                self.assertEqual(frames[0][1]["res"], inventory.RES_OK)
+                self.assertEqual(frames[2][1]["size"], 1)
+                self.assertEqual(frames[4][1]["size"], count - 1)
+                self.assertEqual(frames[3][1]["obj"], frames[4][1]["obj"])
+                held = inv.in_slot(dst)
+                self.assertEqual((held["uniq"], held["count"], held["use_count"]),
+                                 (stack["uniq"], 1, 1))
+                if dst == inventory.PRIMARY:
+                    self.assertEqual(self.store.item(old["uniq"])["slot"], inventory.BAG)
+                    self.assertEqual(inv.bag_pieces()[6055], 19)
+                self.assertEqual(inv.total_weight(), weight)
+                before = inv.rows()
+                inv.ss_move(move)
+                self.assertEqual(inv.rows(), before)
+
+    async def test_auto_split_failure_rolls_back_both_slots(self):
+        inv = self.s.inv
+        inv.create(7100, slot=inventory.PRIMARY)
+        stack = inv.create(6055, 5)
+        before = inv.rows()
+        with patch.object(self.store, "create_item", side_effect=RuntimeError), patch.object(self.s, "send") as send:
+            inv.ss_move({"obj": inventory.oid_of(stack), "from": inventory.BAG, "to": inventory.PRIMARY})
+        send.assert_called_once_with("cmdAck", res=inventory.RES_REFUSED)
+        self.assertEqual(inv.rows(), before)
+
     async def test_single_dose_stacks_split_merge_consume_and_keep_per_piece_losses(self):
         import random
         rc = self.location(98)
@@ -82,8 +122,6 @@ class TimedItems(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(inventory.weight_of(first), items.params_of(6055)['weight'] * 4)
         self.assertEqual(inventory.di_params(first)['size'], 4)
         self.assertEqual(inventory.di_params(first)['use_count'], 1)
-        inv.ss_move(dict(obj=inventory.oid_of(first), **{'from':inventory.BAG, 'to':inventory.PRIMARY}))
-        self.assertEqual(self.store.item(first['uniq'])['slot'], inventory.BAG)
         inv.ss_heap_c(dict(obj=inventory.oid_of(first), trg=inventory.oid_of(second), num=6))
         first = self.store.item(first['uniq'])
         self.assertEqual(first['count'], 10)
