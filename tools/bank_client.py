@@ -97,7 +97,10 @@ def __bkSendTransfer():
             part.setFrom(group[i].item, op.fromSlot, group[i])
             part.setTo(0, op.toSlot)
             this.ddOperation_arr.push(part)
-            this.bank.transferItem(part.fromItem, part.fromSlot.id, part.toSlot.id)
+            count = _global.__bkQuantityFor(part)
+            if part.__bkExpected:
+                count = {"units":count, "expected":part.__bkExpected}
+            this.bank.transferItem(part.fromItem, part.fromSlot.id, part.toSlot.id, None, count)
             i = i + 1
     else:
         count = op.__bkCount
@@ -133,6 +136,16 @@ def __bkMouseUp():
         else:
             this.sendTransferToServer()
     this.onMouseMove = None
+
+def __bkTransfer(item, source, dest, hit, count):
+    # The bank only applies authoritative deltas. Native fromPos/pos scans
+    # serve optimistic local edits and are never read by __bkApply.
+    if not item:
+        return
+    op = {"item":item, "from":this.getSlot(source), "to":this.getSlot(dest), "heapNum":count}
+    this.transferStack.push(op)
+    if len(this.transferStack) == 1:
+        this.requestTranfer(op)
 
 def __bkRequest(op):
     if this.__bkPending:
@@ -181,20 +194,70 @@ def __bkDelta(obj):
         this.__bkDeltaOrig(obj)
         return
     entries = String(obj.param.bank_delta).split(",")
+    bag = this.visavisBag
+    # One transient index per multi-row delta. Never cache across a fresh
+    # snapshot. Preserve the native array and the order of surviving OIDs.
+    bulk = len(entries) > 1
+    if bulk:
+        rows = bag.getItems()
+        index = {}
+        removed = []
+        added = []
+        i = 0
+        while i < len(rows):
+            index["i" + String(rows[i].id)] = rows[i]
+            i = i + 1
     i = 0
     while i < len(entries):
         parts = entries[i].split(":")
         if len(parts) == 2:
-            item = this.visavisBag.getItem(parts[0])
+            key = "i" + parts[0]
+            if bulk:
+                item = index[key]
+            else:
+                item = bag.getItem(parts[0])
             if Number(parts[1]) == 0:
                 if item:
-                    this.removeItem(this.visavisBag, item)
+                    if bulk:
+                        index[key] = None
+                        removed.push(item)
+                    else:
+                        this.removeItem(bag, item)
             else:
                 if not item:
                     item = this.createItem(parts[0])
-                    this.addItem(this.visavisBag, item)
+                    if item:
+                        if bulk:
+                            index[key] = item
+                            added.push(item)
+                        else:
+                            this.addItem(bag, item)
                 if item and (item.rootID == 2 or item.rootID == 3 or item.rootID == 4) and item.heapSize != Number(parts[1]):
                     item.updateProperties({"size":Number(parts[1])})
+        i = i + 1
+    if not bulk:
+        return
+    # Server deltas contain at most one final state per OID. Compact once
+    # instead of calling Bag.getIndex/splice for each removed instance.
+    if len(removed):
+        write = 0
+        i = 0
+        while i < len(rows):
+            item = rows[i]
+            if index["i" + String(item.id)] == item:
+                rows[write] = item
+                write = write + 1
+            i = i + 1
+        rows.splice(write, len(rows) - write)
+    i = 0
+    while i < len(removed):
+        this.dispatchEvent({"type":"removeItem", "item":removed[i], "slot":bag})
+        i = i + 1
+    i = 0
+    while i < len(added):
+        item = added[i]
+        rows.push(item)
+        this.dispatchEvent({"type":"addItem", "item":item, "slot":bag})
         i = i + 1
 
 def __bkQuantityInit():
@@ -265,6 +328,7 @@ def patches(Asm, undef):
         (('gpui', 'BankInterface'), 'exchangeDropAck', '__bkExchangeAckOrig', '__bkExchangeAck'),
         (('gpui', 'BankInterface'), 'exchangeCancel', '__bkCancelOrig', '__bkCancel'),
         (('gpui', 'BankInterface'), 'sendTransferToServer', '__bkSendTransferOrig', '__bkSendTransfer'),
+        (('core', 'player', 'Bank'), 'transferItem', '__bkTransferOrig', '__bkTransfer'),
         (('core', 'player', 'Bank'), 'requestTranfer', '__bkRequestOrig', '__bkRequest'),
         (('core', 'player', 'Bank'), 'checkUse', '__bkCheckUseOrig', '__bkNoMerge'),
         (('core', 'player', 'Bank'), 'applyTransfer', '__bkApplyOrig', '__bkApply'),

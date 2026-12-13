@@ -41,6 +41,35 @@ class BankStacks(unittest.TestCase):
     def move(self, row, n, putting=True):
         return bank_storage.transfer(self.inv, inventory.oid_of(row), n, row['count'], putting)
 
+    def test_multi_selection_capacity_refuses_only_the_group_that_does_not_fit(self):
+        full = [self.make(1, type_id=6072) for _ in range(20)]
+        partial = [self.make(1, type_id=6072, use_count=4) for _ in range(13)]
+        full_weight = sum(map(inventory.weight_of, full))
+        total = self.inv.total_weight()
+
+        def move(rows, putting):
+            return bank_storage.transfer(self.inv, inventory.oid_of(rows[0]), len(rows),
+                                         len(rows), putting, grouped=True)
+
+        self.inv.bank_max = lambda: total - 1
+        move(full, True)
+        with self.assertRaises(bank_storage.Refused):
+            move(partial, True)
+        self.assertEqual(self.inv.bank_weight(), full_weight)
+        self.assertEqual([self.store.item(r['uniq']) for r in partial], partial)
+        self.inv.bank_max = lambda: total
+        move(partial, True)
+        self.inv.carry_limit = lambda: total - 1
+        move(partial, False)
+        with self.assertRaises(bank_storage.Refused):
+            move(full, False)
+        self.assertEqual(self.inv.bank_weight(), full_weight)
+        self.inv.carry_limit = lambda: total
+        move(full, False)
+        self.assertEqual(self.inv.banked(), [])
+        self.assertEqual(self.inv.total_weight(), total)
+        self.assertEqual([self.store.item(r['uniq']) for r in full + partial], full + partial)
+
     def test_visual_kits_move_by_quantity_both_ways_without_pooling_charges(self):
         full = [self.make(1, type_id=6072) for _ in range(20)]
         partial = self.make(1, type_id=6072, use_count=4)

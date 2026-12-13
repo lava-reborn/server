@@ -43,6 +43,72 @@ class BankClient(unittest.TestCase):
                 self.assertEqual(op['__bkExpected'], total)
                 self.assertTrue(pan['__bkQuantity'])
 
+    def test_multi_select_sends_whole_visible_groups_in_order_even_after_refusal(self):
+        def operation():
+            op = {}
+            op.update(setFrom=lambda item, slot, card: op.update(
+                fromItem=item, fromSlot=slot, fromItemMc=card),
+                setTo=lambda _, slot: op.update(toSlot=slot))
+            return op
+        self.env['lol']['gpui']['DDOperation'] = operation
+        for src, dst in (('bag', 'visavisBag'), ('visavisBag', 'bag')):
+            with self.subTest(source=src):
+                cards = Arr([dict(item=dict(id=str(i), heapSize=n))
+                             for i, n in enumerate((1, 10, 7, 1))])
+                source = dict(id=src, __igItems={
+                    'i0': dict(card=cards[0], group=dict(count=20, units=20)),
+                    'i1': dict(card=cards[1], group=dict(count=2, units=13))})
+                dest = dict(id=dst)
+                queued, events = [], []
+                bank = dict(transferStack=Arr(), getSlot={src: source, dst: dest}.get,
+                            requestTranfer=queued.append, dispatchEvent=lambda e: events.append(e['type']))
+                bank['transferItem'] = lambda *a: self.call('__bkTransfer', bank, *a)
+                op = dict(fromItemMc_arr=cards, fromSlot=source, toSlot=dest, group=True)
+                panel = dict(currDDOperation=op, ddOperation_arr=Arr(), bank=bank)
+                self.call('__bkSendTransfer', panel)
+                self.assertEqual(len(queued), 1)
+                for ok in (True, False, True, True):
+                    self.call('__bkApply', bank, ok)
+                self.assertEqual([o['heapNum'] for o in queued], [
+                    dict(units=20, expected=20), dict(units=13, expected=13), 7, 1])
+                self.assertEqual([o['item']['id'] for o in queued], ['0', '1', '2', '3'])
+                self.assertTrue(all(o['from'] is source and o['to'] is dest for o in queued))
+                self.assertEqual(events, ['success', 'error', 'success', 'success'])
+                self.assertFalse(bank['transferStack'])
+                self.assertIsNone(panel['currDDOperation'])
+
+    def test_bulk_delta_compacts_once_preserves_order_and_replays_without_events(self):
+        class Rows(Arr):
+            splices = 0
+            def splice(self, start, count):
+                self.splices += 1
+                return super().splice(start, count)
+        def create(oid):
+            return dict(id=oid, rootID=1)
+        rows = Rows(create(str(i)) for i in range(600))
+        keep = list(rows[1::2])
+        bag = dict(getItems=lambda: rows)
+        events = []
+        bank = dict(visavisBag=bag, createItem=create, dispatchEvent=events.append)
+        delta = [str(i)+':0' for i in range(0, 600, 2)] + ['600:1', '601:1']
+        for _ in range(2):
+            self.call('__bkDelta', bank, dict(param=dict(s_status=7, bank_delta=','.join(delta))))
+        self.assertEqual(rows.splices, 1)
+        self.assertEqual(rows, keep + [create('600'), create('601')])
+        self.assertTrue(all(a is b for a,b in zip(rows, keep)))
+        self.assertEqual([e['type'] for e in events], ['removeItem']*300+['addItem']*2)
+        self.assertTrue(all(e['slot'] is bag for e in events))
+
+    def test_cancel_group_quantity_unlocks_card_without_sending(self):
+        self.env['lol']['core']['SceneShifter']['closeWindow'] = self.calls.append
+        op = dict(__bkExpected=20, failedOperation=lambda: self.calls.append('unlock'))
+        panel = dict(currDDOperation=op, dropEnabled=False,
+                     sendTransferToServer=lambda: self.fail('unexpected transfer'))
+        self.call('__bkCancel', panel, dict(target=dict(removeEventListener=lambda *a: None)))
+        self.assertEqual(self.calls, ['exchange', 'unlock'])
+        self.assertIsNone(panel['currDDOperation'])
+        self.assertTrue(panel['dropEnabled'])
+
     def test_release_over_bank_or_bag_scrollbar_cancels_once_without_transfer(self):
         for source in (dict(id='bag'), dict(id='bank')):
             for target in (source, None):
@@ -180,10 +246,15 @@ class BankClient(unittest.TestCase):
                 self.calls.append(('size', oid, fields['size']))
             item['updateProperties'] = update
             return item
-        bag = dict(getItem=lambda oid: rows.get(oid))
-        bank = dict(visavisBag=bag, createItem=create,
-                    addItem=lambda bag, item: rows.__setitem__(item['id'], item),
-                    removeItem=lambda bag, item: rows.pop(item['id']))
+        models = Arr()
+        def event(e):
+            item = e['item']
+            if e['type'] == 'addItem':
+                rows[item['id']] = item
+            else:
+                rows.pop(item['id'])
+        bag = dict(getItems=lambda: models)
+        bank = dict(visavisBag=bag, createItem=create, dispatchEvent=event)
         delta = dict(param=dict(s_status=7,
                      bank_delta='scanner-short:200,scanner-long:50,intux-50:3,intux-70:2'))
         self.call('__bkDelta', bank, delta)
