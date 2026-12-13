@@ -190,7 +190,7 @@ static class GameProbe
                     string count;
                     int expected;
                     if (Params(frame).TryGetValue("nPers", out count) &&
-                        int.TryParse(count, out expected) && expected != chars.Count) return null;
+                        (!int.TryParse(count, out expected) || expected != chars.Count)) return null;
                     chars.Sort(delegate(Pers a, Pers b) { return a.Slot.CompareTo(b.Slot); });
                     return chars.ToArray();
                 }
@@ -200,7 +200,10 @@ static class GameProbe
                 if (!p.TryGetValue("name", out v)) continue;
                 Pers c = new Pers();
                 c.Name = Text(v);
-                if (!p.TryGetValue("num", out v) || !int.TryParse(v, out c.Slot)) c.Slot = chars.Count;
+                c.Slot = chars.Count;
+                if (p.TryGetValue("num", out v) && (!int.TryParse(v, out c.Slot) || c.Slot < 0)) return null;
+                foreach (Pers previous in chars)
+                    if (previous.Slot == c.Slot) return null;
                 if (c.Name.Length == 0) continue;
                 if (p.TryGetValue("level", out v)) int.TryParse(v, out c.Level);
                 if (p.TryGetValue("loc", out v)) c.Place = Text(v);

@@ -82,6 +82,7 @@ static class Launcher
     // What the window is built from, all on the UI thread.
     static bool? serverUp;                // null: not answered yet
     static bool signedIn, rememberAccount;
+    static int rosterRequest;
     static string hash;                   // the credential of the account shown
     static string who = "";               // its character's name
     static bool busy;                     // the password is being checked
@@ -896,12 +897,19 @@ static class Launcher
     // administrator is found out here rather than at "ИГРАТЬ".
     static void Recheck()
     {
+        // Capture both on the UI thread, before the worker can be delayed.
         string h = hash;
+        int request = ++rosterRequest;
+        Start(delegate { ReadRoster(h, request); });
+    }
+
+    static void ReadRoster(string h, int request)
+    {
         Pers[] chars;
         Verdict v = GameProbe.Check(HOST, PORT, h, out chars);
         Say(delegate
         {
-            if (!signedIn || hash != h) return;
+            if (!signedIn || hash != h || request != rosterRequest) return;
             switch (v)
             {
                 case Verdict.Ok:
@@ -941,6 +949,7 @@ static class Launcher
     {
         if (launching) return;
         string h, n;
+        rosterRequest++;
         bool kept = Creds.Load(out h, out n) != null && savedHash != null;
         signedIn = false;
         hash = null;
@@ -992,7 +1001,7 @@ static class Launcher
             });
         });
 
-        if (signedIn) Start(Recheck);
+        if (signedIn) Recheck();
 
         // The release check runs beside those, and unlike them it owns the
         // way in: until every file of the game is the published one,
@@ -1434,7 +1443,7 @@ static class Launcher
         quiet = true;
         sync.Start();
         // A session moves the character on: a new level, another place.
-        if (signedIn) Start(Recheck);
+        if (signedIn) Recheck();
         Render();
         Goodbye g = lastBye;
         lastBye = null;
@@ -1569,7 +1578,7 @@ static class Launcher
             {
                 if (serverUp != false) return;
                 serverUp = true;
-                if (signedIn) Start(Recheck);
+                if (signedIn) Recheck();
                 Render();
             });
         });
