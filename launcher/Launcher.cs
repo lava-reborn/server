@@ -174,7 +174,7 @@ static class Launcher
             rememberAccount = true;
             hash = savedHash;
             who = string.IsNullOrEmpty(savedName) ? savedLogin : savedName;
-            form.Auth.ShowAccount(who, new Pers[0]);
+            form.Auth.ShowAccount(who, null);
         }
         else
         {
@@ -861,8 +861,7 @@ static class Launcher
                     Render();
                     return;
                 }
-                if (chars == null) chars = new Pers[0];
-                string name = chars.Length > 0 ? chars[0].Name : login;
+                string name = chars != null && chars.Length > 0 ? chars[0].Name : login;
                 rememberAccount = remember;
                 if (remember) Creds.Save(login, h, name);
                 else Creds.Forget();
@@ -876,6 +875,7 @@ static class Launcher
                 serverUp = true;
                 launchError = null;
                 form.Auth.ShowAccount(who, chars);
+                if (chars == null) Recheck();
                 Render();
             });
         });
@@ -914,7 +914,11 @@ static class Launcher
             {
                 case Verdict.Ok:
                     serverUp = true;
-                    if (chars == null) break;
+                    if (chars == null)
+                    {
+                        form.Auth.RosterUnavailable();
+                        break;
+                    }
                     string name = chars.Length > 0 ? chars[0].Name : savedLogin;
                     if (name != who)
                     {
@@ -935,7 +939,11 @@ static class Launcher
                     form.Auth.Hint(Explain(v), true);
                     break;
                 case Verdict.Unreachable:
+                    form.Auth.RosterUnavailable();
                     Down();
+                    break;
+                case Verdict.Unexpected:
+                    form.Auth.RosterUnavailable();
                     break;
             }
             Render();

@@ -131,6 +131,7 @@ class AuthPanel : Control
     readonly TextLink register = new TextLink();
 
     // The account view.
+    string rosterStatus;
     Pers[] roster = new Pers[0];
     readonly TextLink logout = new TextLink();
     readonly TextLink about = new TextLink();
@@ -340,13 +341,20 @@ class AuthPanel : Control
         Invalidate(new Rectangle((int)(placeBox.X * Theme.Scale) - 2, (int)(placeBox.Y * Theme.Scale) - 2,
                                  (int)(placeBox.Width * Theme.Scale) + 4, (int)(placeBox.Height * Theme.Scale) + 4));
     }
+    public void RosterUnavailable()
+    {
+        rosterStatus = "Не удалось обновить список персонажей";
+        Invalidate();
+    }
+
     // Keep the first slot on the card. The list below is informational,
     // character selection still belongs to the game.
     public void ShowAccount(string who, Pers[] chars)
     {
         signedIn = true;
-        roster = chars;
-        Pers first = chars.Length == 0 ? null : chars[0];
+        rosterStatus = chars == null ? "Загрузка списка персонажей…" : "Вход в аккаунт сохранён";
+        roster = chars ?? new Pers[0];
+        Pers first = roster.Length == 0 ? null : roster[0];
         name = first == null ? who : first.Name;
         level = first != null && first.Level > 0 ? "Уровень " + first.Level : "";
         place = first == null ? "" : first.Place;
@@ -515,7 +523,7 @@ class AuthPanel : Control
             }
 
             // The five remaining slots fit between the status row and footer.
-            for (int i = 1; i < roster.Length && i < 6; i++)
+            for (int i = 1; i < roster.Length && i < GameProbe.MaxCharacters; i++)
             {
                 Pers c = roster[i];
                 int y = 210 + (i - 1) * 36;
@@ -527,7 +535,7 @@ class AuthPanel : Control
             }
 
             // The status row under the card.
-            Theme.Line(g, "Вход в аккаунт сохранён", Theme.Body(11), Theme.InkFoot, PAD, 164 + 12, 16);
+            Theme.Line(g, rosterStatus, Theme.Body(11), Theme.InkFoot, PAD, 164 + 12, 16);
             Theme.HLine(g, PAD, 164 + 40 - 1, FIELD, Theme.Hairline);
 
             Theme.HLine(g, PAD, 392, FIELD, Theme.Hairline);
