@@ -193,6 +193,8 @@ static class Launcher
         form.Auth.About += delegate { Browse(SITE); };
         form.Auth.Wiki += delegate { Browse(WIKI_URL); };
         form.Auth.Cabinet += delegate { Browse(CABINET_URL); };
+        form.Auth.SelectionChanged += Render;
+        form.Auth.RetryRoster += Recheck;
         form.Settings += OpenSettings;
         form.Forum += delegate { Browse(FORUM_URL); };
         form.Panel.Play += Play;
@@ -569,7 +571,8 @@ static class Launcher
         }
         form.Panel.Show(s);
         form.Panel.News = newsPending;
-        form.Panel.CanPlay = (sync.Playable || quiet) && signedIn && serverUp != false && !launching && !switching;
+        form.Auth.SelectionLocked = launching;
+        form.Panel.CanPlay = (sync.Playable || quiet) && signedIn && form.Auth.RosterReady && serverUp != false && !launching && !switching;
         form.Panel.Starting = launching && !inGame && launchError == null;
         form.Panel.InGame = inGame;
 
@@ -875,7 +878,7 @@ static class Launcher
                 serverUp = true;
                 launchError = null;
                 form.Auth.ShowAccount(who, chars);
-                if (chars == null) Recheck();
+                if (chars == null) form.Auth.RosterUnavailable();
                 Render();
             });
         });
@@ -897,6 +900,9 @@ static class Launcher
     // administrator is found out here rather than at "ИГРАТЬ".
     static void Recheck()
     {
+        if (!signedIn || launching) return;
+        form.Auth.RosterLoading();
+        Render();
         // Capture both on the UI thread, before the worker can be delayed.
         string h = hash;
         int request = ++rosterRequest;
@@ -1101,7 +1107,7 @@ static class Launcher
 
     static void Play()
     {
-        if (!form.Panel.CanPlay || launching) return;
+        if (!form.Panel.CanPlay || launching || !form.Auth.RosterReady) return;
         // The second lock on the same door, for the day somebody wires up
         // another way in. Pressed during the quiet check, the game starts
         // once the check is over, if the release is still playable.
@@ -1119,7 +1125,8 @@ static class Launcher
         launching = true;
         launchError = null;
         Render();
-        string h = hash;
+        Pers selected = form.Auth.SelectedCharacter;
+        string h = hash + (selected == null ? "" : "." + selected.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
         Start(delegate
         {

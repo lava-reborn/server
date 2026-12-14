@@ -133,6 +133,14 @@ class AuthPanel : Control
     // The account view.
     string rosterStatus;
     Pers[] roster = new Pers[0];
+    long selectedId;
+    bool rosterReady, rosterFailed;
+    public bool SelectionLocked { get; set; }
+    public bool RosterReady { get { return rosterReady; } }
+    public Pers SelectedCharacter
+    {
+        get { foreach (Pers c in roster) if (c.Id == selectedId) return c; return null; }
+    }
     readonly TextLink logout = new TextLink();
     readonly TextLink about = new TextLink();
     readonly TextLink wiki = new TextLink();
@@ -140,6 +148,7 @@ class AuthPanel : Control
 
     public event Action<string, string, bool> Submit;
     public event Action LostPassword, Register, Logout, About, Wiki, Cabinet;
+    public event Action SelectionChanged, RetryRoster;
 
     bool signedIn;
     string name = "", level = "", place = "";
@@ -282,6 +291,8 @@ class AuthPanel : Control
     {
         signedIn = false;
         roster = new Pers[0];
+        selectedId = 0;
+        rosterReady = rosterFailed = false;
         foreach (Control c in new Control[] { Login, Pass, remember, lost, enter, register }) c.Visible = true;
         foreach (Control c in new Control[] { logout, about, wiki, cabinet }) c.Visible = false;
         Invalidate();
@@ -290,6 +301,9 @@ class AuthPanel : Control
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        Cursor = signedIn && !SelectionLocked &&
+                 (RosterIndex(e.X, e.Y) >= 0 || rosterFailed && StatusBox.Contains(e.X / Theme.Scale, e.Y / Theme.Scale))
+                 ? Cursors.Hand : Cursors.Default;
         bool over = signedIn && placeWidth > placeBox.Width &&
                     placeBox.Contains(e.X / Theme.Scale, e.Y / Theme.Scale);
         if (over == overPlace) return;
@@ -343,23 +357,69 @@ class AuthPanel : Control
     }
     public void RosterUnavailable()
     {
-        rosterStatus = "Не удалось обновить список персонажей";
+        rosterReady = false;
+        rosterFailed = true;
+        rosterStatus = "Ошибка списка. Повторить";
         Invalidate();
     }
 
-    // Keep the first slot on the card. The list below is informational,
-    // character selection still belongs to the game.
+    public void RosterLoading()
+    {
+        rosterReady = rosterFailed = false;
+        rosterStatus = "Загрузка списка персонажей…";
+        Invalidate();
+    }
+
+    RectangleF StatusBox { get { return new RectangleF(PAD, 176, FIELD - 85, 16); } }
+    RectangleF RosterBox(int index) { return new RectangleF(PAD, 210 + index * 29, FIELD, 27); }
+
+    int RosterIndex(int x, int y)
+    {
+        if (!signedIn || !rosterReady) return -1;
+        for (int i = 0; i < roster.Length; i++)
+            if (RosterBox(i).Contains(x / Theme.Scale, y / Theme.Scale)) return i;
+        return -1;
+    }
+
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        base.OnMouseClick(e);
+        if (!signedIn || SelectionLocked || e.Button != MouseButtons.Left) return;
+        if (rosterFailed && StatusBox.Contains(e.X / Theme.Scale, e.Y / Theme.Scale))
+        {
+            if (RetryRoster != null) RetryRoster();
+            return;
+        }
+        int index = RosterIndex(e.X, e.Y);
+        if (index < 0 || roster[index].Id == selectedId) return;
+        selectedId = roster[index].Id;
+        UpdateSelected(name);
+        Invalidate();
+        if (SelectionChanged != null) SelectionChanged();
+    }
+
+    void UpdateSelected(string fallback)
+    {
+        Pers selected = SelectedCharacter;
+        name = selected == null ? fallback : selected.Name;
+        level = selected == null ? "" : "Уровень " + selected.Level;
+        place = selected == null ? "" : selected.Place;
+        placeWidth = scroll = 0;
+        placeBox = RectangleF.Empty;
+        overPlace = false;
+        marquee.Stop();
+    }
+
     public void ShowAccount(string who, Pers[] chars)
     {
         signedIn = true;
-        rosterStatus = chars == null ? "Загрузка списка персонажей…" : "Вход в аккаунт сохранён";
+        rosterReady = chars != null;
+        rosterFailed = false;
+        rosterStatus = chars == null ? "Загрузка списка персонажей…" : "Выбери персонажа";
         roster = chars ?? new Pers[0];
-        Pers first = roster.Length == 0 ? null : roster[0];
-        name = first == null ? who : first.Name;
-        level = first != null && first.Level > 0 ? "Уровень " + first.Level : "";
-        place = first == null ? "" : first.Place;
-        placeWidth = 0;
-        scroll = 0;
+        if (SelectedCharacter == null) selectedId = roster.Length == 0 ? 0 : roster[0].Id;
+        if (chars != null && chars.Length == 0) rosterStatus = "Создай персонажа в игре";
+        UpdateSelected(who);
         foreach (Control c in new Control[] { Login, Pass, remember, lost, enter, register }) c.Visible = false;
         foreach (Control c in new Control[] { logout, about, wiki, cabinet }) c.Visible = true;
         Hint("", false);
@@ -522,20 +582,25 @@ class AuthPanel : Control
                 }
             }
 
-            // The five remaining slots fit between the status row and footer.
-            for (int i = 1; i < roster.Length && i < GameProbe.MaxCharacters; i++)
+            // Six independently clickable rows, with the selected character above.
+            for (int i = 0; i < roster.Length && i < GameProbe.MaxCharacters; i++)
             {
                 Pers c = roster[i];
-                int y = 210 + (i - 1) * 36;
+                RectangleF row = RosterBox(i);
+                bool selected = c.Id == selectedId;
+                if (selected) Theme.Box(g, row, 4, Theme.A(0xfa7148, 0x16), Theme.A(0xfa7148, 0x70));
                 Font title = Theme.Body(12), small = Theme.Body(11);
-                Theme.Line(g, Theme.Clip(g, c.Name, title, FIELD), title, Theme.Ink, PAD, y, 18);
-                string details = c.Level > 0 ? "Уровень " + c.Level : "";
-                if (c.Place.Length > 0) details += (details.Length > 0 ? " · " : "") + c.Place;
-                Theme.Line(g, Theme.Clip(g, details, small, FIELD), small, Theme.InkMeta, PAD, y + 18, 16);
+                string details = "Ур. " + c.Level;
+                float detailWidth = Theme.Width(g, details, small);
+                Theme.Line(g, Theme.Clip(g, c.Name, title, FIELD - detailWidth - 30), title,
+                           selected ? Theme.Accent : Theme.Ink, PAD + 8, row.Y + 4, 18);
+                Theme.Line(g, details, small, Theme.InkMeta, row.Right - detailWidth - 8, row.Y + 5, 16);
             }
 
             // The status row under the card.
-            Theme.Line(g, rosterStatus, Theme.Body(11), Theme.InkFoot, PAD, 164 + 12, 16);
+            Font statusFont = Theme.Body(11);
+            Theme.Line(g, Theme.Clip(g, rosterStatus, statusFont, StatusBox.Width), statusFont,
+                       rosterFailed ? Theme.Accent : Theme.InkFoot, PAD, 164 + 12, 16);
             Theme.HLine(g, PAD, 164 + 40 - 1, FIELD, Theme.Hairline);
 
             Theme.HLine(g, PAD, 392, FIELD, Theme.Hairline);

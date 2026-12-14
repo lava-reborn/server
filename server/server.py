@@ -517,6 +517,7 @@ class Session:
         self.online_names = False
         self.account = None
         self.characters = []
+        self.launcher_character_id = None
         self.char_id = None
         self.active = None
         # progression.Character of the selected one; None until selPers/newPers
@@ -751,7 +752,24 @@ class Session:
         is nothing else to check it against: the digest identifies the account
         by itself. res=1 is what the client words as a wrong login, 2 as a ban.
         """
+        # A selected Fighter must keep the account it was authenticated for.
+        # Re-login on the same socket cannot rebind its future boss damage.
+        if self.char_id is not None or self.char is not None:
+            self.send("cmdAck", res=1)
+            return
         self.hash = p.get("hash") or ""
+        self.account, self.characters, self.logged_in = None, [], False
+        self.launcher_character_id = None
+        selected_id = None
+        if not isinstance(self.hash, str):
+            self.send("cmdAck", res=1)
+            return
+        if '.' in self.hash:
+            match = re.fullmatch(r'([0-9a-fA-F]{32})\.([1-9][0-9]{0,18})', self.hash)
+            if match is None or int(match[2]) > 2**63 - 1:
+                self.send("cmdAck", res=1)
+                return
+            self.hash, selected_id = match[1], int(match[2])
         row = STORE.by_credential(self.hash)
         if not row:
             log.info("  ..    unknown credential, refusing")
@@ -762,6 +780,11 @@ class Session:
             return
         self.account = row
         self.characters = [dict(r) for r in STORE.characters(row["id"])]
+        if selected_id is not None and not any(c['id'] == selected_id for c in self.characters):
+            self.account, self.characters = None, []
+            self.send("cmdAck", res=1)
+            return
+        self.launcher_character_id = selected_id
         self.logged_in = True
         log.info("  ..    %s logged in, %d character(s)",
                  row["login"], len(self.characters))
@@ -798,7 +821,10 @@ class Session:
                   gold_repair_price_mod=inventory.GOLD_RESTORE_PRICE_MOD,
                   gold_repair_mod=inventory.GOLD_REPAIR_MOD,
                   daily_max=DAILY_MAX, daily_reset_time=DAILY_RESET_TIME)
-        for pers in self.characters:
+        visible = self.characters
+        if self.launcher_character_id is not None:
+            visible = [c for c in visible if c['id'] == self.launcher_character_id]
+        for pers in visible:
             # death is a flag, not a count: PersGenerator.persInfo takes it
             # as Boolean(param.death) into PersInfo.dead, and that is what
             # Master.lenter and Master.gmap check to open the regeneration
@@ -807,7 +833,8 @@ class Session:
             # level and loc are the launcher's, for its account card
             # (GameProbe.Characters). The client copies the five fields it
             # knows by name out of obj.param and never looks at the rest.
-            self.send("persInfo", num=pers["slot"], name=Str(pers["name"]),
+            self.send("persInfo", num=0 if self.launcher_character_id is not None else pers["slot"],
+                      cid=pers['id'], name=Str(pers["name"]),
                       sex=pers["sex"], death=int(bool(pers["death"])),
                       res=Str(str(pers["res"])),
                       level=int(pers["level"] or 0),
@@ -815,8 +842,8 @@ class Session:
         # can_create must be falsy once the account has someone, or the client
         # opens the creation screen instead of selecting: PersGenerator acts on
         # the flag alone and never looks at how many characters arrived.
-        self.send("accountInfo", nPers=len(self.characters),
-                  can_create=0 if self.characters else 1)
+        self.send("accountInfo", nPers=len(visible),
+                  can_create=0 if visible else 1)
 
     def cmd_logout(self, p):
         self.close()
@@ -1364,7 +1391,7 @@ class Session:
         if not self.account:
             self.send("cmdAck", res=1)
             return
-        if self.char_id is not None or self.char is not None:
+        if self.char_id is not None or self.char is not None or self.launcher_character_id is not None:
             self.send("cmdAck", res=1)
             return
         name = (p.get("name") or "").strip()
@@ -1413,8 +1440,29 @@ class Session:
             # the life of this connection. A different choice needs a login.
             log.warning("  ??    selPers on an active character, ignoring")
             return
-        slot = int(p.get("num", 0))
-        for c in self.characters:
+        if self.account is None:
+            return
+        try:
+            slot = int(p.get("num", 0))
+        except (ValueError, TypeError, OverflowError):
+            return
+        candidates = self.characters
+        if self.launcher_character_id is not None:
+            selected = STORE.character(self.launcher_character_id)
+            if slot != 0 or selected is None or selected['account_id'] != self.account['id']:
+                self.close(force=True)
+                return
+            slot = selected['slot']
+            candidates = [dict(selected)]
+        else:
+            candidates = [c for c in candidates if c['slot'] == slot]
+            if candidates:
+                selected = STORE.character(candidates[0]['id'])
+                if selected is None or selected['account_id'] != self.account['id']:
+                    self.close(force=True)
+                    return
+                candidates = [dict(selected)]
+        for c in candidates:
             if c["slot"] == slot:
                 conflict = DEVICE_GUARD.conflict(self, ONLINE, STORE)
                 if conflict is not None:

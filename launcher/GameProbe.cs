@@ -21,6 +21,7 @@ using System.Text;
 class Pers
 {
     public string Name = "", Place = "";
+    public long Id;
     public int Slot, Level;
 }
 
@@ -185,8 +186,7 @@ static class GameProbe
     // Read on to accountInfo, which closes the account state, and keep the
     // persInfo frames on the way: name, level and the place the character
     // comes back to (server.py, Session.login). Strings on the wire are
-    // wrapped in @...@ and escaped. Any trouble here is not a failed login:
-    // the card is a nicety.
+    // wrapped in @...@ and escaped. An incomplete list cannot authorize play.
     static Pers[] Characters(NetworkStream s)
     {
         List<Pers> chars = new List<Pers>();
@@ -203,7 +203,8 @@ static class GameProbe
                     string count;
                     int expected;
                     if (!Params(frame).TryGetValue("nPers", out count) ||
-                        !int.TryParse(count, out expected) || expected != chars.Count) return null;
+                        !int.TryParse(count, out expected) || expected < 0 ||
+                        expected > MaxCharacters || expected != chars.Count) return null;
                     chars.Sort(delegate(Pers a, Pers b) { return a.Slot.CompareTo(b.Slot); });
                     return chars.ToArray();
                 }
@@ -213,11 +214,11 @@ static class GameProbe
                 if (chars.Count >= MaxCharacters || !p.TryGetValue("name", out v)) return null;
                 Pers c = new Pers();
                 c.Name = Text(v);
-                c.Slot = chars.Count;
-                if (p.TryGetValue("num", out v) &&
-                    (!int.TryParse(v, out c.Slot) || c.Slot < 0 || c.Slot >= SlotLimit)) return null;
+                if (!p.TryGetValue("cid", out v) || !long.TryParse(v, out c.Id) || c.Id <= 0) return null;
+                if (!p.TryGetValue("num", out v) ||
+                    !int.TryParse(v, out c.Slot) || c.Slot < 0 || c.Slot >= SlotLimit) return null;
                 foreach (Pers previous in chars)
-                    if (previous.Slot == c.Slot) return null;
+                    if (previous.Slot == c.Slot || previous.Id == c.Id) return null;
                 if (string.IsNullOrWhiteSpace(c.Name)) return null;
                 if (p.TryGetValue("level", out v)) int.TryParse(v, out c.Level);
                 if (p.TryGetValue("loc", out v)) c.Place = Text(v);
