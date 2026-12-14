@@ -97,7 +97,7 @@ static class TestRoster
                 new string[] { ack, Character(1, 0), Character(2, 0), "accountInfo;nPers=2;" },
                 new string[] { ack, Character(0, 0), "accountInfo;nPers=1;" },
                 new string[] { ack, Character(1, 100), "accountInfo;nPers=1;" },
-                new string[] { ack, "persInfo;num=0;name=@MissingID@;", "accountInfo;nPers=1;" },
+                new string[] { ack, Character(1, 1), "persInfo;num=0;name=@MissingID@;", "accountInfo;nPers=2;" },
                 new string[] { ack, "persInfo;cid=1;name=@MissingSlot@;", "accountInfo;nPers=1;" }
             }) Check(Probe(bad) == null, "invalid or incomplete roster rejected");
             Check(Probe(new string[] { ack, "accountInfo;nPers=0;" }).Length == 0, "empty account is complete");
@@ -105,6 +105,40 @@ static class TestRoster
             {
                 panel.ShowAccount("account", null);
                 Check(!panel.RosterReady && panel.SelectedCharacter == null, "loading cannot authorize play");
+                int creates = 0;
+                panel.CreateCharacter += delegate { creates++; };
+                Pers[] legacy = Probe(new string[] { ack, "persInfo;num=0;name=@First@;", "accountInfo;nPers=1;" });
+                panel.ShowAccount("account", legacy);
+                Check(!panel.CanCreate && GameProbe.LaunchHash("h", panel.SelectedCharacter, false) == "h",
+                      "legacy server keeps native login");
+                panel.ShowAccount("account", one);
+                Click(panel, 0);
+                Check(creates == 0, "creator waits for launcher readiness");
+                panel.LaunchEnabled = true;
+                Click(panel, 0);
+                Check(creates == 1 && panel.CanCreate, "one character has a creator instead of a duplicate");
+                Check(GameProbe.LaunchHash("h", one[0], true) == "h.create" &&
+                      GameProbe.LaunchHash("h", one[0], false) == "h.1", "creator and selection are distinct");
+                panel.ShowAccount("account", chars);
+                Check(!panel.CanCreate, "full account disables creation");
+                Pers[] five = new Pers[5];
+                Array.Copy(chars, five, 5);
+                panel.ShowAccount("account", five);
+                Click(panel, 5);
+                Check(creates == 2, "sixth row opens creator");
+                panel.RosterLoading();
+                Click(panel, 5);
+                Check(!panel.CanCreate && creates == 2, "loading blocks creation");
+                string[] seven = new string[9];
+                Array.Copy(full, seven, 7);
+                seven[7] = Character(99, 98);
+                seven[8] = "accountInfo;nPers=7;";
+                Pers[] larger = Probe(seven);
+                panel.ShowAccount("account", larger);
+                typeof(AuthPanel).GetMethod("OnMouseClick", BindingFlags.NonPublic | BindingFlags.Instance)
+                    .Invoke(panel, new object[] { new MouseEventArgs(MouseButtons.Left, 1, Theme.S(40), Theme.S(180), 0) });
+                Click(panel, 0);
+                Check(!panel.CanCreate && panel.SelectedCharacter.Id == larger[6].Id, "seventh character is selectable");
                 panel.ShowAccount("account", chars);
                 for (int i = 0; i < chars.Length; i++)
                 {

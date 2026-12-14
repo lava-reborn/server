@@ -197,7 +197,8 @@ static class Launcher
         form.Auth.RetryRoster += Recheck;
         form.Settings += OpenSettings;
         form.Forum += delegate { Browse(FORUM_URL); };
-        form.Panel.Play += Play;
+        form.Panel.Play += delegate { Play(false); };
+        form.Auth.CreateCharacter += delegate { Play(true); };
         form.Panel.Action += PanelAction;
         form.Panel.VersionClick += OpenNews;
         form.Panel.NewsClick += OpenNews;
@@ -573,6 +574,7 @@ static class Launcher
         form.Panel.News = newsPending;
         form.Auth.SelectionLocked = launching;
         form.Panel.CanPlay = (sync.Playable || quiet) && signedIn && form.Auth.RosterReady && serverUp != false && !launching && !switching;
+        form.Auth.LaunchEnabled = form.Panel.CanPlay;
         form.Panel.Starting = launching && !inGame && launchError == null;
         form.Panel.InGame = inGame;
 
@@ -1105,8 +1107,9 @@ static class Launcher
         catch { return Peeked.Unknown; }
     }
 
-    static void Play()
+    static void Play(bool create)
     {
+        if (create && !form.Auth.CanCreate) return;
         if (!form.Panel.CanPlay || launching || !form.Auth.RosterReady) return;
         // The second lock on the same door, for the day somebody wires up
         // another way in. Pressed during the quiet check, the game starts
@@ -1126,7 +1129,7 @@ static class Launcher
         launchError = null;
         Render();
         Pers selected = form.Auth.SelectedCharacter;
-        string h = hash + (selected == null ? "" : "." + selected.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        string h = GameProbe.LaunchHash(hash, selected, create);
 
         Start(delegate
         {

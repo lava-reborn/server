@@ -1,5 +1,6 @@
 """Launcher IDs select real characters through the native Flash slot-zero path."""
 import unittest
+from unittest.mock import patch
 from test_global_entry_session import GlobalEntrySessionTests as Fixture
 from test_release_battle import Writer
 from testkit import run_cases
@@ -84,6 +85,48 @@ class LauncherRoster(unittest.IsolatedAsyncioTestCase):
         seat = self.login()
         self.assertEqual(self.frames(seat, 'persInfo'), [])
         self.assertEqual(self.frames(seat, 'accountInfo')[-1], {'nPers': 0, 'can_create': 1})
+
+    async def test_native_creator_adds_sixth_and_enters_without_selecting_first(self):
+        aid, ids = self.account(5)
+        seat = self.login('create')
+        self.assertEqual(self.frames(seat, 'persInfo'), [])
+        self.assertEqual(self.frames(seat, 'accountInfo')[-1], {'nPers': 0, 'can_create': 1})
+        seat.handle('selPers', {'num': 0})
+        self.assertIsNone(seat.char_id)
+        seat.handle('newPers', {'name': 'Roster0', 'sex': 0, 'res': '1'})
+        self.assertEqual(self.frames(seat, 'cmdAck')[-1]['res'], 6)
+        with patch.object(server.CLANS, 'forget', create=True):
+            seat.handle('newPers', {'name': 'Sixth', 'sex': 128, 'res': '1'})
+        self.assertEqual(self.frames(seat, 'cmdAck')[-1]['res'], 0)
+        self.assertNotIn(seat.char_id, ids)
+        self.assertEqual(self.store.character(seat.char_id)['name'], 'Sixth')
+        seat.handle('actPlayer', {})
+        self.assertTrue(self.frames(seat, 'lcall'))
+        self.assertEqual(len(self.store.characters(aid)), 6)
+        self.assertFalse(self.login('create').logged_in)
+
+    async def test_creation_rechecks_limit_and_preserves_oversized_accounts(self):
+        aid, _ = self.account(5)
+        pending = self.login('create')
+        self.store.create_character(aid, 'Sixth', 0, '1')
+        for seat in (pending, self.login()):
+            seat.handle('newPers', {'name': 'Extra', 'sex': 0, 'res': '1'})
+            self.assertNotEqual(self.frames(seat, 'cmdAck')[-1]['res'], 0)
+        self.assertEqual(len(self.store.characters(aid)), 6)
+        cid, _ = self.store.create_character(aid, 'Legacy', 0, '1', home=(181, 5965, 1728))
+        self.assertEqual(len(self.frames(self.login(), 'persInfo')), 7)
+        self.select(self.login(cid), cid)
+
+    async def test_recreated_character_cannot_receive_a_stale_selection(self):
+        aid, ids = self.account(1)
+        seat = self.login(ids[0])
+        self.store.db.execute('DELETE FROM characters WHERE id=?', (ids[0],))
+        new_id, _ = self.store.create_character(aid, 'Roster0', 0, '1')
+        self.assertNotEqual(ids[0], new_id)
+        self.assertFalse(self.login(ids[0]).logged_in)
+        seat.handle('selPers', {'num': 0})
+        self.assertTrue(seat.closed)
+        self.assertIsNone(seat.char_id)
 
     async def test_invalid_deleted_and_foreign_ids_never_fall_back_to_slot_zero(self):
         _aid, ids = self.account()

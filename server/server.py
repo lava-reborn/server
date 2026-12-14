@@ -328,6 +328,7 @@ def pick_start():
 # body, because PersInfo.set sex assigns persType as a side effect. Row 0 is
 # the one the creation screen offers first.
 AVATARS = world.avatars()
+MAX_CHARACTERS_PER_ACCOUNT = 6
 START_AVATAR = int(os.environ.get("LAVA_AVATAR", "0"))
 
 MOB_TYPES = world.mob_types()
@@ -760,19 +761,26 @@ class Session:
         if self.char_id is not None or self.char is not None:
             self.send("cmdAck", res=1)
             return
+        # A failed identity/history read during a second authentication must
+        # not leave the previous account's character list under the new owner.
+        boss_switch.unbind(STORE, self)
         self.hash = p.get("hash") or ""
         self.account, self.characters, self.logged_in = None, [], False
         self.launcher_character_id = None
         selected_id = None
+        creating = False
         if not isinstance(self.hash, str):
             self.send("cmdAck", res=1)
             return
         if '.' in self.hash:
-            match = re.fullmatch(r'([0-9a-fA-F]{32})\.([1-9][0-9]{0,18})', self.hash)
-            if match is None or int(match[2]) > 2**63 - 1:
+            match = re.fullmatch(r'([0-9a-fA-F]{32})\.(create|[1-9][0-9]{0,18})', self.hash)
+            if match is None or (match[2] != "create" and int(match[2]) > 2**63 - 1):
                 self.send("cmdAck", res=1)
                 return
-            self.hash, selected_id = match[1], int(match[2])
+            self.hash = match[1]
+            creating = match[2] == "create"
+            if not creating:
+                selected_id = int(match[2])
         row = STORE.by_credential(self.hash)
         if not row:
             log.info("  ..    unknown credential, refusing")
@@ -781,10 +789,6 @@ class Session:
         if row["banned"]:
             self.send("cmdAck", res=2)
             return
-        # A failed identity/history read during a second authentication must
-        # not leave the previous account's character list under the new owner.
-        boss_switch.unbind(STORE, self)
-        self.account, self.characters, self.logged_in = None, [], False
         STORE.record_login(row['id'], time.time(), self.effective_ip,
                            self.device_id, self.via_gateway)
         self.account = row
@@ -794,7 +798,9 @@ class Session:
             self.account = None
             raise
         self.characters = [dict(r) for r in STORE.characters(row["id"])]
-        if selected_id is not None and not any(c['id'] == selected_id for c in self.characters):
+        if ((creating and len(self.characters) >= MAX_CHARACTERS_PER_ACCOUNT) or
+                (selected_id is not None and not any(c['id'] == selected_id for c in self.characters))):
+            boss_switch.unbind(STORE, self)
             self.account, self.characters = None, []
             self.send("cmdAck", res=1)
             return
@@ -803,6 +809,10 @@ class Session:
         log.info("  ..    %s logged in, %d character(s)",
                  row["login"], len(self.characters))
         self.send("cmdAck", res=0)
+        # Flash auto-selects slot zero on persInfo. In creator mode expose
+        # no selectable slots until newPers has reloaded the full account.
+        if creating:
+            self.characters = []
         self.send_account()
         # A stop already announced (stopwarn.py) is news to whoever comes in
         # during it: the time left, as an unsolicited frame outside the
@@ -853,9 +863,7 @@ class Session:
                       res=Str(str(pers["res"])),
                       level=int(pers["level"] or 0),
                       loc=Str(saved_place(pers)))
-        # can_create must be falsy once the account has someone, or the client
-        # opens the creation screen instead of selecting: PersGenerator acts on
-        # the flag alone and never looks at how many characters arrived.
+        # Flash opens its creator whenever can_create is true.
         self.send("accountInfo", nPers=len(visible),
                   can_create=0 if visible else 1)
 
@@ -1467,6 +1475,9 @@ class Session:
         boss_switch.bind(STORE, self, DEVICE_GUARD, history=True)
         if self.refuse_boss_switch(with_ack=True):
             return
+        if len(STORE.characters(self.account["id"])) >= MAX_CHARACTERS_PER_ACCOUNT:
+            self.send("cmdAck", res=1)
+            return
         name = (p.get("name") or "").strip()
         if not name:
             self.send("cmdAck", res=5)          # invalid characters in name
@@ -1485,8 +1496,6 @@ class Session:
             self.account["id"], name, int(p.get("sex", 0)),
             p.get("res", AVATARS[0][0]), home=start)
         self.characters = [dict(r) for r in STORE.characters(self.account["id"])]
-        # An id SQLite hands out again carries nothing of the deleted
-        # character's: the database's side is create_character's.
         CLANS.forget(char_id)
         self.char_id = char_id
         self.active = next(c for c in self.characters if c["slot"] == slot)
@@ -1519,24 +1528,19 @@ class Session:
             slot = int(p.get("num", 0))
         except (ValueError, TypeError, OverflowError):
             return
-        candidates = self.characters
-        if self.launcher_character_id is not None:
-            selected = STORE.character(self.launcher_character_id)
-            if slot != 0 or selected is None or selected['account_id'] != self.account['id']:
-                self.close(force=True)
-                return
-            slot = selected['slot']
-            candidates = [dict(selected)]
-        else:
-            candidates = [c for c in candidates if c['slot'] == slot]
-            if candidates:
-                selected = STORE.character(candidates[0]['id'])
-                if selected is None or selected['account_id'] != self.account['id']:
+        cid = self.launcher_character_id
+        if cid is not None and slot != 0:
+            self.close(force=True)
+            return
+        key, target = ("slot", slot) if cid is None else ("id", cid)
+        for listed in self.characters:
+            if listed[key] == target:
+                row = STORE.character(listed["id"])
+                if (row is None or row["account_id"] != self.account["id"] or
+                        (cid is None and row["slot"] != slot)):
                     self.close(force=True)
                     return
-                candidates = [dict(selected)]
-        for c in candidates:
-            if c["slot"] == slot:
+                c = dict(row)
                 boss_switch.bind(STORE, self, DEVICE_GUARD, history=True)
                 if self.refuse_boss_switch(c['id']):
                     return
@@ -1613,10 +1617,6 @@ class Session:
                 self._boss_offline_anchor = self.loc.id if not self.on_map else None
                 break
         else:
-            # A socket that never logged in, or names a slot it does not
-            # have, gets no lcall: the client itself only allows selPers in
-            # ENTER_STATE after a login (FilterManager.createEnterFilter),
-            # so anything else is not the client.
             log.warning("  ??    selPers without a character, ignoring")
             return
         self.enter_location(global_entry=global_entry)

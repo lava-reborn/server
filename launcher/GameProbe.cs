@@ -36,10 +36,16 @@ enum Verdict
 
 static class GameProbe
 {
-    internal const int MaxCharacters = 6;
+    internal const int PageSize = 6;
     // accounts.py allocates slot IDs independently of the roster size.
     const int SlotLimit = 100;
     const int RosterMs = 3000;
+    internal static string LaunchHash(string hash, Pers selected, bool create)
+    {
+        if (selected == null || selected.Id == 0) return hash;
+        return hash + "." + (create ? "create" : selected.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     const int ConnectMs = 6000;
     const int ReadMs = 12000;
 
@@ -193,7 +199,7 @@ static class GameProbe
         try
         {
             Stopwatch roster = Stopwatch.StartNew();
-            for (int i = 0; i < 32; i++)
+            for (int i = 0; i < SlotLimit + 32; i++)
             {
                 string frame = Read(s, roster);
                 if (frame == null) break;
@@ -204,21 +210,25 @@ static class GameProbe
                     int expected;
                     if (!Params(frame).TryGetValue("nPers", out count) ||
                         !int.TryParse(count, out expected) || expected < 0 ||
-                        expected > MaxCharacters || expected != chars.Count) return null;
+                        expected > SlotLimit || expected != chars.Count) return null;
                     chars.Sort(delegate(Pers a, Pers b) { return a.Slot.CompareTo(b.Slot); });
+                    // Older servers only support the native default slot.
+                    if (chars.Count > 0 && chars[0].Id == 0)
+                        return chars[0].Slot == 0 ? new Pers[] { chars[0] } : null;
                     return chars.ToArray();
                 }
                 if (name != "persInfo") continue;
                 Dictionary<string, string> p = Params(frame);
                 string v;
-                if (chars.Count >= MaxCharacters || !p.TryGetValue("name", out v)) return null;
+                if (chars.Count >= SlotLimit || !p.TryGetValue("name", out v)) return null;
                 Pers c = new Pers();
                 c.Name = Text(v);
-                if (!p.TryGetValue("cid", out v) || !long.TryParse(v, out c.Id) || c.Id <= 0) return null;
+                if (p.TryGetValue("cid", out v) && (!long.TryParse(v, out c.Id) || c.Id <= 0)) return null;
+                if (chars.Count > 0 && (chars[0].Id == 0) != (c.Id == 0)) return null;
                 if (!p.TryGetValue("num", out v) ||
                     !int.TryParse(v, out c.Slot) || c.Slot < 0 || c.Slot >= SlotLimit) return null;
                 foreach (Pers previous in chars)
-                    if (previous.Slot == c.Slot || previous.Id == c.Id) return null;
+                    if (previous.Slot == c.Slot || (c.Id != 0 && previous.Id == c.Id)) return null;
                 if (string.IsNullOrWhiteSpace(c.Name)) return null;
                 if (p.TryGetValue("level", out v)) int.TryParse(v, out c.Level);
                 if (p.TryGetValue("loc", out v)) c.Place = Text(v);

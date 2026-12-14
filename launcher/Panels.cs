@@ -134,8 +134,18 @@ class AuthPanel : Control
     string rosterStatus;
     Pers[] roster = new Pers[0];
     long selectedId;
+    int pageStart;
+    bool CanPage { get { return rosterReady && roster.Length > GameProbe.PageSize; } }
+    int VisibleRows { get { return roster.Length < 2 ? 0 : Math.Min(GameProbe.PageSize, roster.Length - pageStart); } }
     bool rosterReady, rosterFailed;
+    public bool CanCreate { get { return rosterReady && roster.Length < GameProbe.PageSize &&
+                                       (roster.Length == 0 || roster[0].Id != 0); } }
     public bool SelectionLocked { get; set; }
+    bool launchEnabled;
+    public bool LaunchEnabled
+    {
+        set { if (launchEnabled != value) { launchEnabled = value; Invalidate(); } }
+    }
     public bool RosterReady { get { return rosterReady; } }
     public Pers SelectedCharacter
     {
@@ -148,7 +158,7 @@ class AuthPanel : Control
 
     public event Action<string, string, bool> Submit;
     public event Action LostPassword, Register, Logout, About, Wiki, Cabinet;
-    public event Action SelectionChanged, RetryRoster;
+    public event Action SelectionChanged, RetryRoster, CreateCharacter;
 
     bool signedIn;
     string name = "", level = "", place = "";
@@ -302,7 +312,7 @@ class AuthPanel : Control
     {
         base.OnMouseMove(e);
         Cursor = signedIn && !SelectionLocked &&
-                 (RosterIndex(e.X, e.Y) >= 0 || rosterFailed && StatusBox.Contains(e.X / Theme.Scale, e.Y / Theme.Scale))
+                 (RosterIndex(e.X, e.Y) >= 0 || (rosterFailed || CanPage) && StatusBox.Contains(e.X / Theme.Scale, e.Y / Theme.Scale))
                  ? Cursors.Hand : Cursors.Default;
         bool over = signedIn && placeWidth > placeBox.Width &&
                     placeBox.Contains(e.X / Theme.Scale, e.Y / Theme.Scale);
@@ -376,8 +386,10 @@ class AuthPanel : Control
     int RosterIndex(int x, int y)
     {
         if (!signedIn || !rosterReady) return -1;
-        for (int i = 0; i < roster.Length; i++)
-            if (RosterBox(i).Contains(x / Theme.Scale, y / Theme.Scale)) return i;
+        for (int i = 0; i < VisibleRows; i++)
+            if (RosterBox(i).Contains(x / Theme.Scale, y / Theme.Scale)) return pageStart + i;
+        if (launchEnabled && CanCreate && RosterBox(VisibleRows).Contains(x / Theme.Scale, y / Theme.Scale))
+            return roster.Length;
         return -1;
     }
 
@@ -385,12 +397,23 @@ class AuthPanel : Control
     {
         base.OnMouseClick(e);
         if (!signedIn || SelectionLocked || e.Button != MouseButtons.Left) return;
-        if (rosterFailed && StatusBox.Contains(e.X / Theme.Scale, e.Y / Theme.Scale))
+        if ((rosterFailed || CanPage) && StatusBox.Contains(e.X / Theme.Scale, e.Y / Theme.Scale))
         {
-            if (RetryRoster != null) RetryRoster();
+            if (CanPage)
+            {
+                pageStart += GameProbe.PageSize;
+                if (pageStart >= roster.Length) pageStart = 0;
+                Invalidate();
+            }
+            else if (RetryRoster != null) RetryRoster();
             return;
         }
         int index = RosterIndex(e.X, e.Y);
+        if (index == roster.Length)
+        {
+            if (CreateCharacter != null) CreateCharacter();
+            return;
+        }
         if (index < 0 || roster[index].Id == selectedId) return;
         selectedId = roster[index].Id;
         UpdateSelected(name);
@@ -418,6 +441,8 @@ class AuthPanel : Control
         rosterStatus = chars == null ? "Загрузка списка персонажей…" : "Выбери персонажа";
         roster = chars ?? new Pers[0];
         if (SelectedCharacter == null) selectedId = roster.Length == 0 ? 0 : roster[0].Id;
+        pageStart = Math.Max(0, Array.IndexOf(roster, SelectedCharacter)) / GameProbe.PageSize * GameProbe.PageSize;
+        if (roster.Length == 1) rosterStatus = roster[0].Id == 0 ? "Выбор недоступен" : "Персонажей 1 из 6";
         if (chars != null && chars.Length == 0) rosterStatus = "Создай персонажа в игре";
         UpdateSelected(who);
         foreach (Control c in new Control[] { Login, Pass, remember, lost, enter, register }) c.Visible = false;
@@ -583,9 +608,9 @@ class AuthPanel : Control
             }
 
             // Six independently clickable rows, with the selected character above.
-            for (int i = 0; i < roster.Length && i < GameProbe.MaxCharacters; i++)
+            for (int i = 0; i < VisibleRows; i++)
             {
-                Pers c = roster[i];
+                Pers c = roster[pageStart + i];
                 RectangleF row = RosterBox(i);
                 bool selected = c.Id == selectedId;
                 if (selected) Theme.Box(g, row, 4, Theme.A(0xfa7148, 0x16), Theme.A(0xfa7148, 0x70));
@@ -597,9 +622,18 @@ class AuthPanel : Control
                 Theme.Line(g, details, small, Theme.InkMeta, row.Right - detailWidth - 8, row.Y + 5, 16);
             }
 
+            if (CanCreate)
+            {
+                RectangleF row = RosterBox(VisibleRows);
+                Theme.Box(g, row, 4, Theme.A(0xfa7148, 0x0c), Theme.A(0xfa7148, 0x70));
+                Theme.Line(g, "+ Создать персонажа", Theme.Body(12), launchEnabled ? Theme.Accent : Theme.InkFoot, PAD + 8, row.Y + 4, 18);
+            }
+
             // The status row under the card.
             Font statusFont = Theme.Body(11);
-            Theme.Line(g, Theme.Clip(g, rosterStatus, statusFont, StatusBox.Width), statusFont,
+            string status = CanPage ? String.Format("{0}–{1} из {2}  ·  Далее →", pageStart + 1,
+                pageStart + VisibleRows, roster.Length) : rosterStatus;
+            Theme.Line(g, Theme.Clip(g, status, statusFont, StatusBox.Width), statusFont,
                        rosterFailed ? Theme.Accent : Theme.InkFoot, PAD, 164 + 12, 16);
             Theme.HLine(g, PAD, 164 + 40 - 1, FIELD, Theme.Hairline);
 
