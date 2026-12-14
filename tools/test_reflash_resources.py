@@ -61,6 +61,19 @@ class ReFlashResources(unittest.TestCase):
         self.call('__rfAFInit',factory('3'))
         self.assertEqual(self.calls,['fetch','fetch'])
 
+    def test_only_current_mob_retries_failed_xml_once(self):
+        mob=dict(pType='mob',persName='1',__rfModelKey='mob:/shared.xml:',HR=dict(id=1),
+                 init=lambda:self.calls.append('retry'))
+        event=dict(target=mob['HR'])
+        self.call('__rfAFFailed',mob,event)
+        self.factories['mob1']=mob
+        self.call('__rfAFFailed',mob,dict(target=dict(id=2)))
+        self.assertEqual(self.calls,[])
+        self.call('__rfAFFailed',mob,event)
+        mob['HR']=dict(id=3)
+        self.call('__rfAFFailed',mob,dict(target=mob['HR']))
+        self.assertEqual(self.calls,['retry'])
+
     def test_failed_sprite_is_retried_once_without_replacing_shared_object(self):
         src=self.source()
         self.store['model']=src

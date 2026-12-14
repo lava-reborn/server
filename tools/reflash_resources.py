@@ -65,7 +65,15 @@ def __rfRetrySource(source):
     _global.__rfResources = (_global.__rfResources or 0) + 1
 
 def __rfAFFailed(obj):
+    if not this.HR or obj.target != this.HR or this.infoLoaded:
+        return
     this.__rfXmlFailed = True
+    # Mob factories are outside the manual player refresh. Retry once
+    # while this factory still owns the slot, using its native mob URL.
+    if this.pType == "mob" and this.__rfModelKey and not this.__rfMobRetried:
+        if lol.display.AnimationFactory.persList["mob" + this.persName] == this:
+            this.__rfMobRetried = True
+            this.init()
 
 def __rfBodySource(kind, action):
     # Some scenery actors (e.g. flags) have no movement sequence. Use
