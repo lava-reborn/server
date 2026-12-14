@@ -493,6 +493,46 @@ class Lifecycle(unittest.TestCase):
         self.assertIs(manager['objectList'], rows)
         self.assertIsNone(manager['__lcBins'])
 
+    def test_scenery_fast_path_reuses_only_the_ready_single_frame_bitmap(self):
+        calls = []
+        bitmap = dict(width=32, height=64)
+        clip = dict(attachBitmap=lambda image, depth: calls.append((image, depth)))
+        url = '/res/locations/libs/sprite/palm.png.swf'
+        source = dict(status='loaded', sourceURL=url,
+                      cont_mc=dict(_totalframes=1, getRect=lambda _: dict(xMin=-5, yMin=-8)),
+                      getBitmap=lambda _: bitmap)
+        self.env['lol']['display'] = dict(SourceLibrary=dict(_lib=dict(store_arr=dict(palm=source))))
+        owner = dict(createEmptyMovieClip=lambda *args: clip,
+                     onLoadSource=lambda value: calls.append(value),
+                     __lcDisplayOrig=lambda *args: self.fail('unexpected duplicate loader'))
+        self.call('__lcDisplay', owner, 'palm', url)
+        self.assertEqual(calls, [(bitmap, 0), clip])
+        self.assertEqual((clip['_x'], clip['_y']), (-5, -8))
+
+    def test_scenery_fast_path_preserves_native_animation_and_missing_asset_loading(self):
+        url = '/res/locations/libs/sprite/palm.png.swf'
+        for changes, requested in ((dict(cont_mc=dict(_totalframes=2)), url),
+                                   (dict(status='loading'), url),
+                                   (dict(sourceURL=url + '?changed'), url),
+                                   ({}, '/res/personages/1/fist_run.swf')):
+            calls = []
+            source = dict(status='loaded', sourceURL=url, cont_mc=dict(_totalframes=1))
+            source.update(changes)
+            self.env['lol']['display'] = dict(SourceLibrary=dict(_lib=dict(store_arr=dict(palm=source))))
+            owner = dict(__lcDisplayOrig=lambda *args: calls.append(args))
+            self.call('__lcDisplay', owner, 'palm', requested)
+            self.assertEqual(calls, [('palm', requested)])
+        self.call('__lcDisplay', owner, 'missing', url)
+        self.assertEqual(calls[-1], ('missing', url))
+
+    def test_small_scene_uses_native_sort_without_allocating_an_index(self):
+        calls = []
+        owner = dict(objectList=Arr({} for _ in range(95)),
+                     __lcSortOrig=lambda: calls.append('native'))
+        self.call('__lcSort', owner)
+        self.assertEqual(calls, ['native'])
+        self.assertNotIn('__lcBins', owner)
+
 
 if __name__ == '__main__':
     run_cases(Lifecycle)

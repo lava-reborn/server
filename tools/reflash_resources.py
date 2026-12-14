@@ -68,11 +68,11 @@ def __rfAFFailed(obj):
     if not this.HR or obj.target != this.HR or this.infoLoaded:
         return
     this.__rfXmlFailed = True
-    # Mob factories are outside the manual player refresh. Retry once
-    # while this factory still owns the slot, using its native mob URL.
-    if this.pType == "mob" and this.__rfModelKey and not this.__rfMobRetried:
-        if lol.display.AnimationFactory.persList["mob" + this.persName] == this:
-            this.__rfMobRetried = True
+    # One retry per live factory, not per animation frame. A player XML
+    # failure must not require restarting Flash either.
+    if (this.pType == "mob" or this.pType == "player") and not this.__rfXmlRetried:
+        if lol.display.AnimationFactory.persList[this.pType + this.persName] == this:
+            this.__rfXmlRetried = True
             this.init()
 
 def __rfBodySource(kind, action):
@@ -120,6 +120,7 @@ def __rfAFInit():
                 this.composite = row.composite
                 this.infoLoaded = True
                 return
+    this.infoLoaded = False
     this.__rfXmlStarted = getTimer()
     this.__rfXmlFailed = False
     this.__rfAFInitOrig()
@@ -127,6 +128,16 @@ def __rfAFInit():
         this.HR.addEventListener("failed", this, _global.__rfAFFailed)
 
 def __rfAFLoaded(obj):
+    # A detached request may already have queued its callback. Never parse
+    # its response into a newer factory generation or a completed model.
+    if not this.HR or obj.target != this.HR:
+        return
+    # XML.onLoad can succeed for an HTML error page or an empty document.
+    # Native onXML would mark that empty animation table as loaded forever.
+    if obj.data.status != 0 or obj.data.firstChild.nodeName != "data":
+        this.infoLoaded = False
+        _global.__rfAFFailed.apply(this, [obj])
+        return
     this.__rfAFLoadedOrig(obj)
     if not this.__rfModelKey or not this.infoLoaded or this.__rfXmlFailed:
         return
