@@ -553,6 +553,30 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(calls, ['native'])
         self.assertNotIn('__lcBins', owner)
 
+    def test_wide_roots_keep_native_sort_even_when_extents_do_not_all_intersect(self):
+        for narrow in (0, 1, 3):
+            calls = []
+            rows = Arr(dict(minD=1, left=dict(x=i*8), right=dict(x=i*8+8)) for i in range(100))
+            for i in range(narrow):
+                rows[i]['right']['x'] = rows[i]['left']['x'] + 1
+            owner = dict(objectList=rows, __lcSortOrig=lambda: calls.append('native'))
+            self.call('__lcSort', owner)
+            self.assertEqual(calls, ['native'])
+            self.assertNotIn('__lcBins', owner)
+
+    def test_native_fallback_bypasses_recursive_wrappers_and_restores_them(self):
+        native_find, native_turned = object(), object()
+        wrapped_find, wrapped_turned = object(), object()
+        owner = dict(findCollisions=wrapped_find, turned=wrapped_turned,
+                     __lcFindOrig=native_find, __lcTurnedOrig=native_turned)
+        def sort():
+            self.assertIs(owner['findCollisions'], native_find)
+            self.assertIs(owner['turned'], native_turned)
+        owner['__lcSortOrig'] = sort
+        self.call('__lcNativeSort', owner)
+        self.assertIs(owner['findCollisions'], wrapped_find)
+        self.assertIs(owner['turned'], wrapped_turned)
+
 
 if __name__ == '__main__':
     run_cases(Lifecycle)

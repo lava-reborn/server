@@ -202,20 +202,31 @@ def __lcMapKill():
     this.__lcMapKillOrig()
     this.__lcMapModel = None
 
+def __lcNativeSort():
+    # A fallback must not add wrappers to every recursive collision check.
+    find = this.findCollisions
+    turned = this.turned
+    this.findCollisions = this.__lcFindOrig
+    this.turned = this.__lcTurnedOrig
+    this.__lcSortOrig()
+    this.findCollisions = find
+    this.turned = turned
+
 def __lcSort():
     # Native zSort visits scenery in display-list order. A candidate whose
     # horizontal extent misses the current front cannot affect its depth.
     rows = this.objectList
     if len(rows) < 96:
-        return this.__lcSortOrig()
+        return _global.__lcNativeSort.apply(this, [])
     # A sorted dense scene usually has only one remaining depth root.
     # One native scan is cheaper than constructing a spatial index for it.
     pending = 0
+    narrow = 0
     common = True
     sharedLeft = None
     sharedRight = None
     i = 0
-    while i < len(rows) and (pending < 4 or common):
+    while i < len(rows) and (pending < 4 or narrow < 4 or common):
         obj = rows[i]
         if pending < 4 and obj.minD == 1:
             pending = pending + 1
@@ -228,11 +239,17 @@ def __lcSort():
                 sharedRight = obj.right.x
             if sharedLeft > sharedRight:
                 common = False
+        if obj.minD == 1 and obj.left and obj.right:
+            span = obj.right.x - obj.left.x
+            if span <= 4 or (span < 8 and Math.floor(obj.right.x / 4) <= Math.floor(obj.left.x / 4) + 1):
+                narrow = narrow + 1
         i = i + 1
     # If all horizontal extents intersect, bins cannot discard a candidate.
     # Stop checking as soon as both useful conditions are established.
-    if pending < 4 or common:
-        return this.__lcSortOrig()
+    # Wider queries fall back to the full list in __lcFind. Without several
+    # narrow roots an index would cost allocations but discard no work.
+    if pending < 4 or narrow < 4 or common:
+        return _global.__lcNativeSort.apply(this, [])
     bins = {}
     i = 0
     while i < len(rows):
@@ -243,7 +260,7 @@ def __lcSort():
         first = Math.floor(obj.left.x / 4)
         last = Math.floor(obj.right.x / 4)
         if not (first <= last and last - first <= 32):
-            return this.__lcSortOrig()
+            return _global.__lcNativeSort.apply(this, [])
         # Query objects may extend into the next bin. Include each candidate
         # once in the preceding bin too, preserving the original traversal.
         k = first - 1
