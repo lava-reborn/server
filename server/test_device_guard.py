@@ -280,6 +280,53 @@ class DeviceGuardCases(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(b.closed)
         self.assertIn(("sessionBlocked", {"reason": "device_in_use"}), b.writer.frames)
 
+    async def test_family_exemption_never_waives_a_known_device_collision(self):
+        for kind, value in (("ip", "203.0.113.10"), ("login", "Alice")):
+            for origin in ("db", "env"):
+                policy = self.policy
+                if origin == "db":
+                    self.store.whitelist_add(kind, value)
+                else:
+                    key = "LAVA_MULTI_ACCOUNT_WHITELIST_" + ("IPS" if kind == "ip" else "LOGINS")
+                    policy = device_guard.Policy.from_env({key: value})
+                try:
+                    for peer_ip in ("203.0.113.10", "198.51.100.77"):
+                        for device in (DEV_A, DEV_B, ""):
+                            for closed, retained in ((False, False), (True, True), (True, False)):
+                                for reverse in (False, True):
+                                    with self.subTest(kind=kind, origin=origin, peer=peer_ip,
+                                                      device=device, closed=closed,
+                                                      retained=retained, reverse=reverse):
+                                        a = NS(account=dict(id=1, login="alice"),
+                                               effective_ip="203.0.113.10", device_id=DEV_A)
+                                        b = NS(account=dict(id=2, login="bob"),
+                                               effective_ip=peer_ip, device_id=device)
+                                        current, other = (b, a) if reverse else (a, b)
+                                        other.closed = closed
+                                        other.linger = object() if retained else None
+                                        blocked = device == DEV_A and (not closed or retained)
+                                        self.assertIs(policy.conflict(current, [other], self.store),
+                                                      other if blocked else None)
+                finally:
+                    if origin == "db":
+                        self.store.whitelist_remove(kind, value)
+
+    async def test_whitelisted_login_still_refuses_same_device_and_preserves_owner(self):
+        self._register_with_char("alice", "Alice")
+        self._register_with_char("bob", "Bob")
+        self.store.whitelist_add("login", "bob")
+        identity = dict(client_ip="203.0.113.10", device=DEV_A)
+        alice = self._enter("alice", ("172.17.0.2", 50100), hello_extra=identity)
+        bob = self._enter("bob", ("172.17.0.2", 50101), hello_extra=identity)
+        self.assertTrue(bob.closed)
+        self.assertIn(("sessionBlocked", {"reason": "device_in_use"}), bob.writer.frames)
+        self.assertFalse(alice.closed)
+        self.assertIs(self.online.by_char[alice.char_id], alice)
+        separate = self._enter("bob", ("172.17.0.2", 50102),
+                               hello_extra=dict(identity, device=DEV_B))
+        self.assertFalse(separate.closed)
+        self.assertEqual(len(self.online.by_char), 2)
+
     async def test_db_whitelist_by_ip_and_login_and_removal(self):
         self._register_with_char("alice", "Alice")
         self._register_with_char("bob", "Bob")
