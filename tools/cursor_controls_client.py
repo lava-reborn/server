@@ -6,6 +6,11 @@ No input polling, new timers or protocol changes. Native targeting and the
 from avm_codegen import Compiler
 
 SOURCE = '''
+def __ccCurrent(owner):
+    bg = owner.target.bg_mc
+    return (owner.__ccEnabled != False and not owner.__ccDisposed
+            and (not bg.__ccOwner or bg.__ccOwner == owner))
+
 def __ccCancel(rect):
     if not rect:
         return
@@ -13,51 +18,65 @@ def __ccCancel(rect):
     if rect.cont_mc.__ccSelection == rect:
         rect.cont_mc.onMouseMove = None
         rect.cont_mc.__ccSelection = None
-    if rect.rect_mc:
-        rect.rect_mc.removeMovieClip()
+        # Flash MovieClip references can resolve a replacement at the same
+        # path. An obsolete rectangle must not remove its successor's clip.
+        if rect.rect_mc:
+            rect.rect_mc.removeMovieClip()
     rect.rect_mc = None
     rect.rectFlag = False
 
 def __ccActivate(active):
+    bg = this.target.bg_mc
+    if this.__ccDisposed or (bg.__ccOwner and bg.__ccOwner != this):
+        return
     this.__ccEnabled = active
-    if not active:
+    # Keep ownership while disabled too: a late old activation must not
+    # take over a new scene whose modal window has temporarily disabled it.
+    bg.__ccOwner = this
+    if not active and bg.__ccOwner == this:
         _global.__ccCancel(this.selectRect)
     this.__ccActivateOrig(active)
     if not active:
         # Native deactivate deletes target.onPress, but activate installed
         # its handlers on target.bg_mc instead.
-        this.target.bg_mc.onPress = None
-        this.target.bg_mc.onRelease = None
-        this.target.bg_mc.onReleaseOutside = None
+        bg.onPress = None
+        bg.onRelease = None
+        bg.onReleaseOutside = None
 
 def __ccDown():
-    if this.__ccEnabled == False:
+    if not _global.__ccCurrent(this):
         return
     _global.__ccCancel(this.selectRect)
     return this.__ccDownOrig()
 
 def __ccUp():
-    if this.__ccEnabled == False or not this.selectRect or not this.selectRect.downed:
+    if not _global.__ccCurrent(this) or not this.selectRect or not this.selectRect.downed:
         return
     return this.__ccUpOrig()
 
 def __ccOver(obj):
     # Focus updates can arrive while a modal window disables the scene.
     # They must not recreate its cursor or change the current input mode.
-    if this.__ccEnabled != False:
+    if _global.__ccCurrent(this):
         return this.__ccOverOrig(obj)
 
 def __ccMode(mode):
     # Key-up and focus callbacks can also arrive after deactivate/kill.
-    if this.__ccEnabled != False:
+    if _global.__ccCurrent(this):
         return this.__ccModeOrig(mode)
 
 def __ccKill():
+    if this.__ccDisposed:
+        return
+    this.__ccDisposed = True
     this.__ccEnabled = False
     _global.__ccCancel(this.selectRect)
-    this.target.bg_mc.onPress = None
-    this.target.bg_mc.onRelease = None
-    this.target.bg_mc.onReleaseOutside = None
+    bg = this.target.bg_mc
+    if bg.__ccOwner == this:
+        bg.onPress = None
+        bg.onRelease = None
+        bg.onReleaseOutside = None
+        bg.__ccOwner = None
     return this.__ccKillOrig()
 
 def __ccRectInitiate():

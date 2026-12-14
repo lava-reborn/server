@@ -80,7 +80,8 @@ class CursorControls(unittest.TestCase):
         self.assertFalse(rect['downed']);self.assertFalse(rect['rectFlag'])
         self.assertIsNone(rect['cont_mc']['onMouseMove'])
         self.assertIsNone(rect['cont_mc']['__ccSelection'])
-        self.assertTrue(all(value is None for value in bg.values()))
+        self.assertTrue(all(bg[key] is None for key in ('onPress','onRelease','onReleaseOutside')))
+        self.assertIs(bg['__ccOwner'], owner)
         self.call('__ccRectInitiate',rect)
         self.call('__ccRectMove',rect)
         self.assertEqual(self.calls,['remove',False])
@@ -91,7 +92,7 @@ class CursorControls(unittest.TestCase):
         self.call('__ccRectUp',old)
         self.assertIs(current['cont_mc']['__ccSelection'],current)
         self.assertEqual(current['cont_mc']['onMouseMove'],'selection')
-        self.assertEqual(self.calls,['remove'])
+        self.assertEqual(self.calls,[])
 
     def test_selection_release_drops_its_owner_reference(self):
         rect=self.rect()
@@ -124,7 +125,50 @@ class CursorControls(unittest.TestCase):
         self.call('__ccActivate',owner,False)
         self.call('__ccActivate',owner,True)
         self.assertTrue(owner['__ccEnabled'])
-        self.assertEqual(bg,dict(onPress='press',onRelease='release',onReleaseOutside='outside'))
+        self.assertEqual({key:bg[key] for key in ('onPress','onRelease','onReleaseOutside')},
+                         dict(onPress='press',onRelease='release',onReleaseOutside='outside'))
+        self.assertIs(bg['__ccOwner'], owner)
+
+    def test_retired_cursor_cannot_clear_a_replacement_background(self):
+        current=dict(identity='new')
+        bg=dict(__ccOwner=current,onPress='new-press',onRelease='new-release',onReleaseOutside='new-outside')
+        old=dict(target=dict(bg_mc=bg),__ccKillOrig=lambda:self.calls.append('old-kill'))
+        self.call('__ccKill',old)
+        self.assertEqual(self.calls,['old-kill'])
+        self.assertIs(bg['__ccOwner'],current)
+        self.assertEqual(bg['onPress'],'new-press')
+        self.call('__ccActivate',old,True)
+        self.call('__ccKill',old)
+        self.assertEqual(self.calls,['old-kill'])
+
+    def test_old_activation_cannot_steal_a_new_scenes_disabled_background(self):
+        current=dict(identity='new')
+        bg=dict(__ccOwner=current,onPress=None)
+        old=dict(target=dict(bg_mc=bg),__ccActivateOrig=lambda active:self.fail('stale activation'))
+        for active in (True,False):
+            self.call('__ccActivate',old,active)
+        self.assertIs(bg['__ccOwner'],current)
+        self.assertIsNone(bg['onPress'])
+
+    def test_old_callbacks_cannot_control_a_replacement_scene_before_kill(self):
+        bg=dict(__ccOwner=dict(identity='new'))
+        def unexpected(*args): self.fail('old callback reached native scene')
+        old=dict(target=dict(bg_mc=bg),__ccEnabled=True,selectRect=self.rect(),
+                 __ccOverOrig=unexpected,__ccDownOrig=unexpected,
+                 __ccUpOrig=unexpected,__ccModeOrig=unexpected)
+        self.call('__ccOver',old,{})
+        self.call('__ccMode',old,'move')
+        self.call('__ccDown',old)
+        self.call('__ccUp',old)
+
+    def test_kill_releases_owned_background_and_is_idempotent(self):
+        bg=dict(onPress='press',onRelease='release',onReleaseOutside='outside')
+        owner=dict(target=dict(bg_mc=bg),__ccKillOrig=lambda:self.calls.append('kill'))
+        bg['__ccOwner']=owner
+        self.call('__ccKill',owner)
+        self.call('__ccKill',owner)
+        self.assertEqual(self.calls,['kill'])
+        self.assertTrue(all(value is None for value in bg.values()))
 
     def test_late_key_or_focus_mode_cannot_recreate_a_disabled_cursor(self):
         owner=dict(__ccEnabled=False,__ccModeOrig=lambda mode:self.calls.append(mode))
