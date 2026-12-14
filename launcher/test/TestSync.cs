@@ -143,6 +143,16 @@ static class TestSync
         Check("install: the index is written", File.Exists(Path.Combine(game, ".lava", "index.tsv")), true);
         Check("install: staging is empty", Directory.GetFiles(Path.Combine(game, ".lava", "staging")).Length, 0);
 
+        LocalServer handoff = new LocalServer(s, null, "127.0.0.1", 9775);
+        handoff.Start();
+        string bootstrap = "http://127.0.0.1:" + handoff.Port + "/exe/lavaclient/loaduser/?ajax";
+        handoff.Ticket = "T" + new string('a', 32);
+        Check("serve: the projector gets its ticket once", Encoding.UTF8.GetString(Get(bootstrap)),
+              "data=127.0.0.1:9775 T" + new string('a', 32));
+        Check("serve: the ticket is cleared after delivery", Encoding.UTF8.GetString(Get(bootstrap)),
+              "data=127.0.0.1:9775");
+        handoff.Stop();
+
         // --- the next start ----------------------------------------------------------
         s = Start(game, 99, null, false);
         Check("restart: ready", s.State, SyncState.Ready);

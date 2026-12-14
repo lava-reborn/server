@@ -1183,7 +1183,7 @@ static class Launcher
                 Say(delegate { launching = false; Render(); });
                 return;
             }
-            try { LaunchWeb(h); }
+            try { LaunchWeb(GameProbe.Ticket(HOST, PORT, h)); }
             catch (Exception e)
             {
                 // Let the door open again. launched is a guard against two
@@ -1204,7 +1204,7 @@ static class Launcher
     }
 
     // The path this launcher exists for. See LocalServer for the why.
-    static void LaunchWeb(string hash)
+    static void LaunchWeb(string ticket)
     {
         // One click, one game. The button is disabled while the login is in
         // flight, but the check runs on a worker thread and a second click
@@ -1287,7 +1287,7 @@ static class Launcher
         // The release the files were checked against. Submit only gets here
         // when Sync says the folder is playable, so it is there.
         server = new LocalServer(sync, film, HOST, PORT);
-        server.Hash = hash;
+        server.Ticket = ticket;
         server.WorldLoading += delegate { Start(Settle); };
         server.Bye += delegate(Goodbye g) { lastBye = g; };
         server.Start();

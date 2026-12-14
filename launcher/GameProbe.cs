@@ -42,7 +42,8 @@ static class GameProbe
     const int RosterMs = 3000;
     internal static string LaunchHash(string hash, Pers selected, bool create)
     {
-        if (selected == null || selected.Id == 0) return hash;
+        if (selected == null) return hash + ".create";
+        if (selected.Id == 0) return hash;
         return hash + "." + (create ? "create" : selected.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
@@ -143,6 +144,23 @@ static class GameProbe
     // order and then accountInfo, unasked.
     public static Verdict Check(string host, int port, string hash, out Pers[] chars)
     {
+        string ignored;
+        return Request(host, port, hash, false, out chars, out ignored);
+    }
+
+    internal static string Ticket(string host, int port, string selection)
+    {
+        Pers[] ignored;
+        string token;
+        Verdict result = Request(host, port, selection, true, out ignored, out token);
+        if (result != Verdict.Ok || token == null)
+            throw new IOException("Не удалось подтвердить вход. Обновите список персонажей.");
+        return token;
+    }
+
+    static Verdict Request(string host, int port, string hash, bool launch, out Pers[] chars, out string token)
+    {
+        token = null;
         chars = new Pers[0];
         TcpClient c = null;
         try
@@ -158,7 +176,7 @@ static class GameProbe
             if (frame == null) return Verdict.Unreachable;
             if (Name(frame) != "hello") return Verdict.Unexpected;
 
-            Send(s, "login;hash=@" + hash + "@;");
+            Send(s, "login;hash=@" + hash + "@;" + (launch ? "launch=1;" : ""));
 
             // cmdAck is first, but the server follows it with the account's
             // state without being asked, so read until the acknowledgement
@@ -171,7 +189,16 @@ static class GameProbe
 
                 string res;
                 if (!Params(frame).TryGetValue("res", out res)) return Verdict.Unexpected;
-                if (res == "0") chars = Characters(s);
+                if (res == "0" && launch)
+                {
+                    string value;
+                    if (!Params(frame).TryGetValue("token", out value)) return Verdict.Unexpected;
+                    value = Text(value);
+                    if (!System.Text.RegularExpressions.Regex.IsMatch(value, "^T[0-9a-f]{32}$"))
+                        return Verdict.Unexpected;
+                    token = value;
+                }
+                else if (res == "0") chars = Characters(s);
                 try { Send(s, "logout;"); } catch { }
                 switch (res)
                 {

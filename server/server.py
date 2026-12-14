@@ -24,6 +24,7 @@ import re
 import signal
 import sys
 import time
+import secrets
 
 import errlog
 # Before the game's own modules: they read their tables and the environment
@@ -493,6 +494,26 @@ MONEY_CAUSE = {"q_co": "quest", "q_st": "quest_fee", "q_ca": "quest_refund",
 FEE_PAID = "fee_paid"
 
 
+# Game sessions run on one event loop. Tickets never leave this process
+# except for the opaque random value sent to the requesting launcher.
+_LAUNCH_TICKETS = {}
+_LAUNCH_TTL = 60
+
+
+def launch_ticket(account, selection, address):
+    now = time.monotonic()
+    while _LAUNCH_TICKETS:
+        oldest = next(iter(_LAUNCH_TICKETS))
+        if _LAUNCH_TICKETS[oldest][0] > now:
+            break
+        del _LAUNCH_TICKETS[oldest]
+    if len(_LAUNCH_TICKETS) >= 4096:
+        return None
+    token = 'T' + secrets.token_hex(16)
+    _LAUNCH_TICKETS[token] = (now + _LAUNCH_TTL, address, account['id'], account['hash'], selection)
+    return token
+
+
 class Session:
     def __init__(self, writer, peer):
         self.writer = writer
@@ -767,27 +788,47 @@ class Session:
         self.hash = p.get("hash") or ""
         self.account, self.characters, self.logged_in = None, [], False
         self.launcher_character_id = None
-        selected_id = None
-        creating = False
-        if not isinstance(self.hash, str):
+        issue = p.get("launch", 0)
+        if not isinstance(self.hash, str) or type(issue) is not int or issue not in (0, 1):
             self.send("cmdAck", res=1)
             return
-        if '.' in self.hash:
-            match = re.fullmatch(r'([0-9a-fA-F]{32})\.(create|[1-9][0-9]{0,18})', self.hash)
-            if match is None or (match[2] != "create" and int(match[2]) > 2**63 - 1):
+        selection = None
+        if self.hash.startswith("T"):
+            ticket = _LAUNCH_TICKETS.pop(self.hash, None)
+            if (issue or not ticket or ticket[0] <= time.monotonic()
+                    or ticket[1] != self.effective_ip):
                 self.send("cmdAck", res=1)
                 return
-            self.hash = match[1]
-            creating = match[2] == "create"
-            if not creating:
-                selected_id = int(match[2])
-        row = STORE.by_credential(self.hash)
-        if not row:
-            log.info("  ..    unknown credential, refusing")
+            _, _, aid, self.hash, selection = ticket
+            row = STORE.account_by_id(aid)
+            if row and row["hash"] != self.hash:
+                row = None
+        else:
+            match = re.fullmatch(r'([0-9a-fA-F]{32})(?:\.(create|[1-9][0-9]{0,18}))?', self.hash)
+            if not match:
+                self.send("cmdAck", res=1)
+                return
+            self.hash, selection = match.groups()
+            row = STORE.by_credential(self.hash)
+        if not row or row["banned"]:
+            self.send("cmdAck", res=2 if row else 1)
+            return
+        creating = selection == 'create'
+        selected_id = int(selection) if selection and not creating else None
+        characters = [dict(r) for r in STORE.characters(row["id"])]
+        if ((creating and len(characters) >= MAX_CHARACTERS_PER_ACCOUNT) or
+                (selected_id is not None and not any(c['id'] == selected_id for c in characters))):
             self.send("cmdAck", res=1)
             return
-        if row["banned"]:
-            self.send("cmdAck", res=2)
+        if issue:
+            if selection is None:
+                self.send("cmdAck", res=1)
+                return
+            token = launch_ticket(row, selection, self.effective_ip)
+            if token:
+                self.send("cmdAck", res=0, token=Str(token))
+            else:
+                self.send("cmdAck", res=1)
             return
         STORE.record_login(row['id'], time.time(), self.effective_ip,
                            self.device_id, self.via_gateway)
@@ -797,13 +838,7 @@ class Session:
         except Exception:
             self.account = None
             raise
-        self.characters = [dict(r) for r in STORE.characters(row["id"])]
-        if ((creating and len(self.characters) >= MAX_CHARACTERS_PER_ACCOUNT) or
-                (selected_id is not None and not any(c['id'] == selected_id for c in self.characters))):
-            boss_switch.unbind(STORE, self)
-            self.account, self.characters = None, []
-            self.send("cmdAck", res=1)
-            return
+        self.characters = characters
         self.launcher_character_id = selected_id
         self.logged_in = True
         log.info("  ..    %s logged in, %d character(s)",
@@ -1465,8 +1500,14 @@ class Session:
         return None
 
     # --- character -------------------------------------------------------
+    def current_account(self):
+        if not self.account or not self.hash:
+            return False
+        row = STORE.account_by_id(self.account["id"])
+        return bool(row and not row["banned"] and row["hash"] == self.hash)
+
     def cmd_newPers(self, p):
-        if not self.account:
+        if not self.current_account():
             self.send("cmdAck", res=1)
             return
         if self.char_id is not None or self.char is not None or self.launcher_character_id is not None:
@@ -1478,8 +1519,17 @@ class Session:
         if len(STORE.characters(self.account["id"])) >= MAX_CHARACTERS_PER_ACCOUNT:
             self.send("cmdAck", res=1)
             return
-        name = (p.get("name") or "").strip()
-        if not name:
+        conflict = DEVICE_GUARD.conflict(self, ONLINE, STORE)
+        if conflict is not None:
+            self.refuse_device_in_use(self.account["login"], conflict, with_ack=True)
+            return
+        raw = p.get("name")
+        name = raw.strip() if isinstance(raw, str) else ""
+        sex = p.get("sex", 0)
+        avatar = str(p.get("res", AVATARS[0][0]))
+        if (not 2 <= len(name) <= 20 or not name.isprintable()
+                or any(c in name for c in ";@<>|") or type(sex) is not int
+                or (avatar, sex) not in AVATARS):
             self.send("cmdAck", res=5)          # invalid characters in name
             return
         # The auction house signs its letters "Аукцион" (mail.SYSTEM_NAME),
@@ -1493,8 +1543,7 @@ class Session:
         # save, /home and a resurrection all find it there.
         start = pick_start()
         char_id, slot = STORE.create_character(
-            self.account["id"], name, int(p.get("sex", 0)),
-            p.get("res", AVATARS[0][0]), home=start)
+            self.account["id"], name, sex, avatar, home=start)
         self.characters = [dict(r) for r in STORE.characters(self.account["id"])]
         CLANS.forget(char_id)
         self.char_id = char_id
@@ -1522,11 +1571,9 @@ class Session:
             # the life of this connection. A different choice needs a login.
             log.warning("  ??    selPers on an active character, ignoring")
             return
-        if self.account is None:
-            return
-        try:
-            slot = int(p.get("num", 0))
-        except (ValueError, TypeError, OverflowError):
+        slot = p.get("num")
+        if not self.current_account() or type(slot) is not int or not 0 <= slot < 100:
+            self.close(force=True)
             return
         cid = self.launcher_character_id
         if cid is not None and slot != 0:
@@ -1735,6 +1782,11 @@ class Session:
     def cmd_actPlayer(self, p):
         if not self.char_id:
             self.send("cmdAck", res=1)
+            return
+        row = STORE.character(self.char_id)
+        if not self.current_account() or not row or row["account_id"] != self.account["id"]:
+            self.send("cmdAck", res=1)
+            self.close(force=True)
             return
         boss_switch.bind(STORE, self, DEVICE_GUARD, history=True)
         if self.refuse_boss_switch(self.char_id, with_ack=True):

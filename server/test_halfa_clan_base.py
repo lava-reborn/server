@@ -319,7 +319,8 @@ class HalfaClanBase(unittest.TestCase):
                 old.schedule_residence = Mock()
                 incoming = self.player(13)
                 incoming.char_id, incoming.char = None, None
-                incoming.characters = [dict(self.store.character(self.cid), slot=0)]
+                incoming.cmd_login({'hash': self.store.account_by_id(self.aid)['hash']})
+                self.assertTrue(incoming.logged_in)
                 incoming.evict_other_account_sessions = Mock()
                 online = NS(by_char={self.cid: old}, add=Mock())
                 with patch.object(server, 'ONLINE', online), \

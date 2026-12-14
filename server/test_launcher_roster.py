@@ -96,7 +96,7 @@ class LauncherRoster(unittest.IsolatedAsyncioTestCase):
         seat.handle('newPers', {'name': 'Roster0', 'sex': 0, 'res': '1'})
         self.assertEqual(self.frames(seat, 'cmdAck')[-1]['res'], 6)
         with patch.object(server.CLANS, 'forget', create=True):
-            seat.handle('newPers', {'name': 'Sixth', 'sex': 128, 'res': '1'})
+            seat.handle('newPers', {'name': 'Sixth', 'sex': 128, 'res': '49327'})
         self.assertEqual(self.frames(seat, 'cmdAck')[-1]['res'], 0)
         self.assertNotIn(seat.char_id, ids)
         self.assertEqual(self.store.character(seat.char_id)['name'], 'Sixth')
@@ -127,6 +127,76 @@ class LauncherRoster(unittest.IsolatedAsyncioTestCase):
         seat.handle('selPers', {'num': 0})
         self.assertTrue(seat.closed)
         self.assertIsNone(seat.char_id)
+
+    def ticket(self, selection):
+        seat = server.Session(Writer(), 'local-roster')
+        self.addCleanup(lambda: seat.close(force=True))
+        seat.handle('hello', {'minor': 2, 'major': 0})
+        digest = accounts.credential('roster-test', 'local-test')
+        seat.handle('login', {'hash': digest + '.' + str(selection), 'launch': 1})
+        self.assertFalse(seat.logged_in)
+        self.assertIsNone(seat.account)
+        self.assertFalse(self.frames(seat, 'persInfo'))
+        return self.frames(seat, 'cmdAck')[-1]['token']
+
+    async def test_ticket_is_single_use_and_bound_to_selection(self):
+        _, ids = self.account(2)
+        token = self.ticket(ids[1])
+        seat = self.login(raw=token)
+        self.assertEqual(self.frames(seat, 'persInfo')[0]['cid'], ids[1])
+        self.assertFalse(self.login(raw=token).logged_in)
+        self.assertFalse(self.login(raw=token + '.create').logged_in)
+        self.select(seat, ids[1])
+
+    async def test_launch_ticket_rechecks_address_and_password(self):
+        aid, ids = self.account(1)
+        other = server.Session(Writer(), ('192.0.2.10', 10001))
+        self.addCleanup(lambda: other.close(force=True))
+        other.handle('hello', {'minor': 2, 'major': 0})
+        other.handle('login', {'hash': self.ticket(ids[0])})
+        self.assertFalse(other.logged_in)
+        self.assertIsNone(other.account)
+        token = self.ticket(ids[0])
+        pending = self.login(ids[0])
+        self.store.set_password(aid, 'changed-for-test')
+        self.assertFalse(self.login(raw=token).logged_in)
+        pending.handle('selPers', {'num': 0})
+        self.assertIsNone(pending.char_id)
+
+    async def test_creation_ticket_expires_and_cannot_select(self):
+        self.account(1)
+        token = self.ticket('create')
+        with patch.object(server, '_LAUNCH_TTL', -1):
+            expired = self.ticket('create')
+        self.assertFalse(self.login(raw=expired).logged_in)
+        seat = self.login(raw=token)
+        self.assertEqual(self.frames(seat, 'accountInfo')[-1]['can_create'], 1)
+        seat.handle('selPers', {'num': 0})
+        self.assertIsNone(seat.char_id)
+
+    async def test_ban_between_steps_blocks_creation_and_selection(self):
+        aid, ids = self.account(1)
+        token = self.ticket(ids[0])
+        creator, player = self.login('create'), self.login(ids[0])
+        self.store.set_banned(aid)
+        self.assertFalse(self.login(raw=token).logged_in)
+        player.handle('selPers', {'num': 0})
+        self.assertIsNone(player.char_id)
+        creator.handle('newPers', {'name': 'Blocked', 'sex': 0, 'res': '1'})
+        self.assertEqual(len(self.store.characters(aid)), 1)
+
+    async def test_invalid_creation_and_slot_inputs_are_rejected(self):
+        aid, ids = self.account(1)
+        creator = self.login('create')
+        for change in (dict(name='A'), dict(name='a'*21), dict(name='a;b'),
+                       dict(name=['a']), dict(sex=123), dict(res='missing')):
+            creator.handle('newPers', dict({'name': 'TestName', 'sex': 0, 'res': '1'}, **change))
+            self.assertEqual(self.frames(creator, 'cmdAck')[-1]['res'], 5)
+        self.assertEqual(len(self.store.characters(aid)), 1)
+        for value in (None, 0.5, '0', [0], -1, 100):
+            player = self.login(ids[0])
+            player.handle('selPers', {'num': value})
+            self.assertIsNone(player.char_id)
 
     async def test_invalid_deleted_and_foreign_ids_never_fall_back_to_slot_zero(self):
         _aid, ids = self.account()

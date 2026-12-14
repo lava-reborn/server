@@ -235,7 +235,8 @@ class TrainingResume(unittest.IsolatedAsyncioTestCase):
         # already holding char_id/char correctly rejects a second choice.
         session = server.Session(fixtures.Writer(), 'second-socket')
         session.training_protocol = 1
-        session.characters = [selected]
+        session.cmd_login({'hash': self.store.account_by_id(selected['account_id'])['hash']})
+        self.assertTrue(session.logged_in)
         self.s = session
         directory = rooms.Directory()
         directory.add(old)

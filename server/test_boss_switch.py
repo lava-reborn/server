@@ -88,7 +88,8 @@ class BossSwitch(unittest.IsolatedAsyncioTestCase):
 
     def session(self, owner, char_id=None):
         session = server.Session(Writer(), 'local-test')
-        session.account = dict(id=owner, login='boss-owner' if owner == self.owner else 'boss-peer')
+        session.account = dict(self.store.account_by_id(owner))
+        session.hash = session.account['hash']
         session.characters = [dict(row) for row in self.store.characters(owner)]
         boss_switch.bind(self.store, session)
         if char_id is not None:
