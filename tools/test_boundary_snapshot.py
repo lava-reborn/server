@@ -39,8 +39,13 @@ class ShippedBoundarySnapshot(unittest.TestCase):
             # this floor only detects an absent/incomplete native fixture.
             self.assertGreater(report['original_inhabited_identities'],1100)
             trail_types = {t for profile in mountain_trail_rosters.PROFILES.values() for t in profile}
-            self.assertEqual(set(map(int,report['new_combat_actors'])),
-                             {98,130,800,801,802,2418,2419,2420} | trail_types)
+            required_types = {98,130,800,801,802,2418,2419,2420}
+            added_types = set(map(int,report['new_combat_actors']))
+            self.assertTrue(required_types <= added_types)
+            # Native trail rosters are already present in the baseline and
+            # therefore need not count as additions. The audit checks all
+            # 21 exact rosters independently, including types and positions.
+            self.assertTrue(added_types <= required_types | trail_types)
             self.assertEqual(set(report['authorised_mountain_trail_scenes']),
                              set(mountain_trail_rosters.EXPECTED))
             for kind, count in (('800', 1), ('801', 1), ('802', 12)):
