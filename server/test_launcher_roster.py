@@ -105,6 +105,22 @@ class LauncherRoster(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.store.characters(aid)), 6)
         self.assertFalse(self.login('create').logged_in)
 
+    async def test_legacy_creation_does_not_depend_on_test_only_avatar_catalogue_entry(self):
+        aid, _ = self.account(0)
+        creator = self.login()
+        catalogue = tuple(pair for pair in server.AVATARS if pair != ('1', 0))
+        self.assertTrue(catalogue)
+        with patch.object(server, 'AVATARS', catalogue), patch.object(server.CLANS, 'forget', create=True):
+            creator.handle('newPers', {'name': 'LegacyCreation', 'sex': 1, 'res': '1'})
+            self.assertEqual(self.frames(creator, 'cmdAck')[-1]['res'], 5)
+            self.assertEqual(len(self.store.characters(aid)), 0)
+            creator.handle('newPers', {'name': 'LegacyCreation', 'sex': 0, 'res': 1})
+            self.assertEqual(self.frames(creator, 'cmdAck')[-1]['res'], 0)
+        row = self.store.character(creator.char_id)
+        self.assertEqual((row['account_id'], row['sex'], str(row['res'])), (aid, 0, '1'))
+        creator.handle('actPlayer', {})
+        self.assertTrue(self.frames(creator, 'lcall'))
+
     async def test_creation_rechecks_limit_and_preserves_oversized_accounts(self):
         aid, _ = self.account(5)
         pending = self.login('create')

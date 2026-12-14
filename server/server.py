@@ -1527,9 +1527,13 @@ class Session:
         name = raw.strip() if isinstance(raw, str) else ""
         sex = p.get("sex", 0)
         avatar = str(p.get("res", AVATARS[0][0]))
+        # Older clients use portrait 1 with body 0 even when the current
+        # creation catalogue no longer lists it. Preserve that existing
+        # request without allowing arbitrary portrait/body combinations.
+        legacy_avatar = (avatar, sex) == ("1", 0)
         if (not 2 <= len(name) <= 20 or not name.isprintable()
                 or any(c in name for c in ";@<>|") or type(sex) is not int
-                or (avatar, sex) not in AVATARS):
+                or ((avatar, sex) not in AVATARS and not legacy_avatar)):
             self.send("cmdAck", res=5)          # invalid characters in name
             return
         # The auction house signs its letters "Аукцион" (mail.SYSTEM_NAME),

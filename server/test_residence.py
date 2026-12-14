@@ -79,7 +79,8 @@ class Residence(unittest.TestCase):
 
     def test_login_constants_match_the_bonus_used_by_native_client_messages(self):
         frames = []
-        s = NS(characters=[], send=lambda cmd, **params: frames.append((cmd, params)))
+        s = NS(characters=[], launcher_character_id=None,
+               send=lambda cmd, **params: frames.append((cmd, params)))
         server.Session.send_account(s)
         constants = next(params for cmd, params in frames if cmd == 'constants')
         self.assertEqual((constants['premium_xp_bonus_1'], constants['premium_xp_bonus_2']), (.15, .30))
