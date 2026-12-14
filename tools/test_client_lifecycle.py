@@ -472,7 +472,7 @@ class Lifecycle(unittest.TestCase):
         import math
         for name in ('__lcSort', '__lcFind'):
             self.functions[name].closure['Math'] = math
-        rows = Arr(dict(left=dict(x=i - 2), right=dict(x=i + 1)) for i in range(96))
+        rows = Arr(dict(left=dict(x=i - 2), right=dict(x=i + 1), minD=1) for i in range(96))
         manager = dict(objectList=rows)
 
         def visit(obj):
@@ -529,6 +529,26 @@ class Lifecycle(unittest.TestCase):
         calls = []
         owner = dict(objectList=Arr({} for _ in range(95)),
                      __lcSortOrig=lambda: calls.append('native'))
+        self.call('__lcSort', owner)
+        self.assertEqual(calls, ['native'])
+        self.assertNotIn('__lcBins', owner)
+
+    def test_sorted_dense_scene_uses_native_scan_without_building_an_index(self):
+        for pending in (0, 1, 3):
+            calls = []
+            rows = Arr(dict(minD=2) for _ in range(200))
+            for i in range(pending):
+                rows[199-i]['minD'] = 1
+            owner = dict(objectList=rows, __lcSortOrig=lambda: calls.append('native'))
+            self.call('__lcSort', owner)
+            self.assertEqual(calls, ['native'])
+            self.assertIs(owner['objectList'], rows)
+            self.assertNotIn('__lcBins', owner)
+
+    def test_fully_overlapping_extents_keep_native_sort_without_a_useless_index(self):
+        calls = []
+        rows = Arr(dict(minD=1, left=dict(x=i), right=dict(x=200+i)) for i in range(100))
+        owner = dict(objectList=rows, __lcSortOrig=lambda: calls.append('native'))
         self.call('__lcSort', owner)
         self.assertEqual(calls, ['native'])
         self.assertNotIn('__lcBins', owner)

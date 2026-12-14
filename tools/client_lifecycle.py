@@ -208,6 +208,31 @@ def __lcSort():
     rows = this.objectList
     if len(rows) < 96:
         return this.__lcSortOrig()
+    # A sorted dense scene usually has only one remaining depth root.
+    # One native scan is cheaper than constructing a spatial index for it.
+    pending = 0
+    common = True
+    sharedLeft = None
+    sharedRight = None
+    i = 0
+    while i < len(rows) and (pending < 4 or common):
+        obj = rows[i]
+        if pending < 4 and obj.minD == 1:
+            pending = pending + 1
+        if not obj.left or not obj.right:
+            common = False
+        elif common:
+            if sharedLeft == None or obj.left.x > sharedLeft:
+                sharedLeft = obj.left.x
+            if sharedRight == None or obj.right.x < sharedRight:
+                sharedRight = obj.right.x
+            if sharedLeft > sharedRight:
+                common = False
+        i = i + 1
+    # If all horizontal extents intersect, bins cannot discard a candidate.
+    # Stop checking as soon as both useful conditions are established.
+    if pending < 4 or common:
+        return this.__lcSortOrig()
     bins = {}
     i = 0
     while i < len(rows):
