@@ -4,25 +4,47 @@ import unittest
 from pathlib import Path
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'server')]
 import widescreen as w
-from avm_test import Arr, execute
+from avm_test import Arr, Function, execute
+from inventory_groups_client import patches as group_patches
 from testkit import run_cases
 
 
 class MoveWeightClient(unittest.TestCase):
+    def timers(self, env):
+        self.pending = {}
+        self.timer_id = 0
+        def schedule(callback, delay):
+            self.timer_id += 1
+            self.pending[self.timer_id] = callback
+            self.assertEqual(delay, 40)
+            return self.timer_id
+        env.update(_global={}, setInterval=schedule,
+                   clearInterval=lambda ident: self.pending.pop(ident, None))
+        for name, args, body in group_patches(w.Asm, w.UNDEF)['globals']:
+            env['_global'][name] = Function(args, body.assemble(), env)
+        return env
+
+    def flush(self, env):
+        env['_global']['__igFlushWeights'].invoke(None, [])
+        self.assertEqual(self.pending, {})
+
     def panels(self, opened):
         self.calls = []
         panels = {name: dict(instance=dict(content=dict(weightPan=dict(
             count=lambda name=name: self.calls.append(name))))) for name in opened}
-        return dict(lol=dict(core=dict(SceneShifter=dict(_ref=dict(UIPanels=panels)))))
+        return self.timers(dict(lol=dict(core=dict(SceneShifter=dict(_ref=dict(UIPanels=panels))))))
 
     def test_quantity_refreshes_after_original_update_and_closed_panels_are_ignored(self):
         env = self.panels(('equip', 'trade'))
         env.update(this=dict(__weightDynamicOrig=lambda obj: self.calls.append('original')), obj=dict(param=dict(size=5000)))
         execute(w.fn_weight_item_info(True).assemble(), env)
+        self.assertEqual(self.calls, ['original'])
+        self.flush(env)
         self.assertEqual(self.calls, ['original', 'equip', 'trade'])
         env = self.panels(())
         env.update(this=dict(__weightDynamicOrig=lambda obj: self.calls.append('original')), obj=dict(param=dict(size=0)))
         execute(w.fn_weight_item_info(True).assemble(), env)
+        self.flush(env)
         self.assertEqual(self.calls, ['original'])
 
     def test_ammo_purchase_race_and_late_unit_weight_recount_without_reopening(self):
@@ -30,16 +52,18 @@ class MoveWeightClient(unittest.TestCase):
         shown = []
         pan = dict(count=lambda: shown.append(item['size'] * item['weight']))
         panels = dict(trade=dict(instance=dict(content=dict(weightPan=pan))))
-        env = dict(lol=dict(core=dict(SceneShifter=dict(_ref=dict(UIPanels=panels)))))
+        env = self.timers(dict(lol=dict(core=dict(SceneShifter=dict(_ref=dict(UIPanels=panels))))))
         obj = dict(param=dict(size=5000))
         env.update(obj=obj, this=dict(__weightDynamicOrig=lambda obj: item.update(size=obj['param']['size'])))
         execute(w.fn_weight_item_info(True).assemble(), env)
         env.update(obj=dict(param=dict(weight=8)), rootID=3,
                    this=dict(__weightStaticOrig=lambda obj, root: item.update(weight=obj['param']['weight'])))
         execute(w.fn_weight_item_info().assemble(), env)
-        self.assertEqual(shown, [0, 40000])
+        self.flush(env)
+        self.assertEqual(shown, [40000])
         env.update(obj=dict(param=dict(size=2500)), this=dict(__weightDynamicOrig=lambda obj: item.update(size=obj['param']['size'])))
         execute(w.fn_weight_item_info(True).assemble(), env)
+        self.flush(env)
         self.assertEqual(shown[-1], 20000)
 
     def test_unrelated_dynamic_frames_do_not_recount_weight(self):
@@ -47,6 +71,21 @@ class MoveWeightClient(unittest.TestCase):
         env.update(this=dict(__weightDynamicOrig=lambda obj: self.calls.append('original')), obj=dict(param=dict(ammo_count=5, **{'break': 100})))
         execute(w.fn_weight_item_info(True).assemble(), env)
         self.assertEqual(self.calls, ['original'])
+
+    def test_bulk_dynamic_updates_recount_once_then_stop_and_use_final_values(self):
+        env = self.panels(('equip', 'bank'))
+        env.update(this=dict(__weightDynamicOrig=lambda obj: None), obj=dict(param=dict(use_count=1)))
+        for _ in range(1000):
+            execute(w.fn_weight_item_info(True).assemble(), env)
+        self.assertEqual(len(self.pending), 1)
+        self.assertEqual(self.calls, [])
+        self.flush(env)
+        self.assertEqual(self.calls, ['equip', 'bank'])
+        self.assertIsNone(env['_global']['__igWeightTimer'])
+        # A later update starts one fresh timer, never a permanent interval.
+        execute(w.fn_weight_item_info(True).assemble(), env)
+        self.assertEqual(len(self.pending), 1)
+        self.flush(env)
 
     def test_step_clock_does_not_accumulate_interval_lateness(self):
         walker = {}

@@ -33,6 +33,60 @@ class Publisher(dict):
 
 
 class Lifecycle(unittest.TestCase):
+    def test_slide_retirement_ignores_other_groups_and_calls_native_once(self):
+        windows = [dict(resizeStage=lambda: None) for _ in range(3)]
+        for panel in windows:
+            self.state.addEventListener('resizeStage', panel)
+        calls = []
+        group = dict(windowList=Arr(windows[:2]), __lcSlideKillOrig=lambda: calls.append(1))
+        self.call('__lcSlideKill', group)
+        self.assertEqual(calls, [1])
+        self.assertEqual(len(self.state.listeners), 1)
+        self.assertIs(self.state.listeners[0][1], windows[2])
+
+    def test_map_and_modal_retirement(self):
+        self.shifter['chat'] = self.chat
+        location, walker = Publisher(), Publisher()
+        survivor = dict(resizeStage=lambda: None)
+        self.state.addEventListener('resizeStage', survivor)
+        calls = []
+        for _ in range(50):
+            pan = dict(locationMap=location, onEnterFrame=True,
+                       openEQ=dict(run=True, Break=lambda: calls.append('stop')),
+                       closeEQ=dict(run=False, Break=lambda: self.fail('idle animation')),
+                       __lcMiniKillOrig=lambda: calls.append('kill'),
+                       __lcMiniInitOrig=lambda: self.fail('late init'),
+                       __lcMiniShowOrig=lambda show: self.fail('late show'))
+            modal = dict(chatRes=lambda: None, __lcRemoveOrig=lambda: calls.append('remove'))
+            world = dict(master=self.master, globalMap=dict(gamer=dict(walker=walker)),
+                         globalMapFrame=dict(active=True), tStopMove=dict(Clear=lambda: calls.append('timeout')),
+                         __lcGlobalKillOrig=lambda: calls.append('world'),
+                         chWAck=lambda: None, stopMoveGamer=lambda: None, startMoveGamer=lambda: None)
+            for owner in (pan, modal, world):
+                owner['resizeStage'] = lambda: None
+                self.state.addEventListener('resizeStage', owner)
+            location.addEventListener('position', pan)
+            self.chat.addEventListener('chatRes', modal)
+            self.master.addEventListener('changeWorld', world, world['chWAck'])
+            for event in ('stopMove', 'startMove'):
+                walker.addEventListener(event, world, world[event + 'Gamer'])
+            self.call('__lcMiniKill', pan)
+            self.call('__lcMiniKill', pan)
+            self.call('__lcMiniInit', pan)
+            self.call('__lcMiniShow', pan, True)
+            self.call('__lcModalRemove', modal)
+            self.assertFalse(self.chat.listeners)
+            self.call('__lcModalUnload', modal)
+            self.call('__lcGlobalKill', world)
+            self.assertIs(self.keys[-2], world)
+            self.assertIs(self.keys[-1], world['globalMapFrame'])
+            self.assertIs(self.mouse[-1], world)
+            self.assertIsNone(pan['onEnterFrame'])
+            self.assertEqual(self.state.listeners, [('resizeStage', survivor, survivor['resizeStage'])])
+            for source in (location, walker, self.master, self.chat):
+                self.assertFalse(source.listeners)
+        self.assertEqual(calls, ['stop', 'kill', 'remove', 'timeout', 'world'] * 50)
+
     def test_asset_unload_keeps_current_scenery_and_prunes_old_null_names(self):
         released = []
         sources = {'lib': object(), 'background': object(), 'palm': object(),
@@ -59,7 +113,9 @@ class Lifecycle(unittest.TestCase):
         self.master.update(gamer=self.gamer, chat=self.chat)
         self.shifter = dict(_ref=self.state)
         self.global_ = dict(untouched='chat, input and asset cache')
+        self.keys, self.mouse = [], []
         self.env = dict(_global=self.global_, clearInterval=self.clear,
+                        Key=dict(removeListener=self.keys.append), Mouse=dict(removeListener=self.mouse.append),
                         lol=dict(core=dict(SceneShifter=self.shifter),
                                  events=dict(PlayerEvent=dict(UPDATE_STATE='userUpdate', UPDATE_PARAMS='rp_info'))))
         self.functions = {}
@@ -112,10 +168,11 @@ class Lifecycle(unittest.TestCase):
 
     def test_cursor_kill_clears_its_exit_timer_including_handle_zero(self):
         native_calls = []
-        cursor = dict(__lcCursorKillOrig=lambda: native_calls.append('kill'))
+        cursor = dict(targetList=dict(active=True), __lcCursorKillOrig=lambda: native_calls.append('kill'))
         cursor['exitTimer'] = self.timer(cursor)
         live_timer = self.timer(dict(active=True))
         self.call('__lcCursorKill', cursor)
+        self.assertIs(self.keys[0], cursor['targetList'])
         self.assertIsNone(cursor['exitTimer'])
         self.assertEqual(self.cleared, [0])
         self.assertEqual(set(self.timers), {live_timer})

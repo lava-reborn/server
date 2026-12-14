@@ -7,6 +7,8 @@ def __qwGlobalError(obj):
     # shared 1..5 codes are login errors, not quest refusal meanings. Read
     # the pending head without consuming/reordering the native FIFO.
     if this.event == "cmdAck":
+        if obj.param.attack_retry == 1 and (obj.param.res == 12 or obj.param.res == 17):
+            return
         stacks = lol.server.XMLCCallStack.callList
         stack = stacks and stacks["cmdAck"]
         head = stack and stack.commandList[0]

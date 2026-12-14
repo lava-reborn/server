@@ -729,7 +729,8 @@ class Handler(BaseHTTPRequestHandler):
         ever being asked for; that is also why logging in twice used to work.
         """
         if "all=1" in (query or ""):
-            self._send_xml("<data>%s</data>" % names.document())
+            # The export already includes the BOM, declaration and root.
+            self._send(names.document_bytes(), "text/xml; charset=utf-8")
             return
         # Reaching this at all means an id escaped the preload, which is the
         # fault worth knowing about: answering keeps the client moving, but
@@ -1468,8 +1469,8 @@ if __name__ == "__main__":
     print("game srv : %s:%s" % (GAME_HOST, GAME_PORT))
     print("http     : http://%s:%d/" % (HTTP_HOST, HTTP_PORT))
     print("res serve: %s" % ("on" if SERVE_RES else "off (registration only)"))
-    # Build the 1.9 MB string table before the client can ask for it.
-    names.document()
+    # Encode the complete string table once, before accepting requests.
+    names.document_bytes()
     if SERVE_RES:
         # and the map's tiles with the places taken out of the game painted
         # over, half a minute's work, in the background (map_cells.Served)

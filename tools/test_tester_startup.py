@@ -17,6 +17,44 @@ from avm_test import execute
 
 class Startup(unittest.TestCase):
 
+    def test_bulk_string_load_yields_and_publishes_once_before_queued_requests(self):
+        import string_preload_client as preload
+        import widescreen as w
+        from avm_test import Arr, Function
+
+        calls, timers = [], {}
+        collector = dict(stringCollection={}, dispatchEvent=calls.append,
+                         __stringsParseOrig=lambda doc: calls.append(doc))
+
+        def schedule(target, method, delay):
+            self.assertIs(target, collector)
+            self.assertFalse(timers)
+            timers[1] = method
+            return 1
+
+        env = dict(Number=int, Math=dict(max=max), setInterval=schedule, clearInterval=timers.pop,
+                   lol=dict(utils=dict(SCString=lambda key, text: (key, text))),
+                   mx=dict(utils=dict(XMLString=dict(unescape=lambda text: text.replace('&amp;', '&')))))
+        # Use small batches to stay inside the AVM test instruction budget.
+        for _, method, _, args, body in preload.patches(w.Asm, w.UNDEF, threshold=4, batch_size=2):
+            collector[method] = Function(args, body.assemble(), env)
+        nodes = Arr()
+        for key, text in enumerate(('', 'A & B', 'Привет', 'abc', '末尾')):
+            child = dict(nodeType=3, nodeValue=text) if text else None
+            nodes.push(dict(attributes=dict(id=str(key)), firstChild=child,
+                            childNodes=Arr([text.replace('&', '&amp;')])))
+        collector['parse'].invoke(collector, [dict(firstChild=dict(childNodes=nodes))])
+        follow = dict(firstChild=dict(childNodes=Arr()))
+        collector['parse'].invoke(collector, [follow])
+        for _ in range(2):
+            self.assertEqual(calls, [])
+            collector[timers[1]].invoke(collector, [])
+        self.assertFalse(timers)
+        self.assertIsNone(collector['__stringsPending'])
+        expected = [(4, '末尾'), (3, 'abc'), (2, 'Привет'), (1, 'A & B'), (0, '')]
+        self.assertEqual(calls, [dict(type='update', data=expected), follow])
+        self.assertEqual(collector['stringCollection'], dict(enumerate(reversed(expected))))
+
     def test_training_feature_requires_local_opt_in_marker(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(runtime, 'ROOT', Path(folder)), \
                 patch.dict(os.environ, {'LAVA_TRAINING_GROUND': '1', 'LAVA_DB_URL': 'do-not-use'}):

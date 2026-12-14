@@ -755,12 +755,11 @@ def take_back(sess, *, reason='travel', source_loc=None):
         return 0
     import prison_armbands
     taken = prison_armbands.reconcile(sess, reason, source_loc)
-    for types, locs in table().keep_in:
-        if sess.loc.id in locs:
-            continue
-        for t in sorted(types):
-            if t == prison_armbands.TYPE:
-                continue
+    loans = [t for types, locs in table().keep_in if sess.loc.id not in locs
+             for t in sorted(types) if t != prison_armbands.TYPE]
+    owned = sess.inv.store.owned_types(sess.char_id, loans)
+    for t in loans:
+        if t in owned:
             taken += sess.inv.reclaim_pieces(t, 1 << 30)
     if taken:
         log.info("  ..    %d pieces stay behind: %s is not where they are kept",

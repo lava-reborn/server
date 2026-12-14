@@ -1,4 +1,4 @@
-"""Restoration quotes: charge only for the lost factory ceiling."""
+"""Factory restoration after repair, priced by the lost factory ceiling."""
 import math
 
 import repair_policy
@@ -8,6 +8,11 @@ MODIFIED_AFRO_MULTIPLIER = 5
 
 # Ordinary repair only: Jay's glasses, personal Zuberi armour and the charged healer.
 EXCLUDED = frozenset((2185, 1572)) | frozenset(range(35836, 35841))
+
+
+def ready(current, ceiling):
+    """Repair first; 0/1 is exhausted and cannot undergo ordinary repair."""
+    return 0 <= current <= ceiling and (current == ceiling or (current, ceiling) == (0, 1))
 
 
 def afro_multiplier(type_id):

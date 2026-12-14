@@ -41,6 +41,33 @@ class ActionRecovery(unittest.IsolatedAsyncioTestCase):
             callback(*args)
         return callback,args,when
 
+    async def test_only_retries_are_marked_and_keep_refusal(self):
+        f = self.a.combat
+        req = dict(obj=inventory.oid_of(self.gun), target='1%08x' % self.b.pid)
+        _, _, when = self.complete_shot()
+        f.recovery_until = when + 0.3  # force an active recovery even for zero-pause models
+        ammo = self.case.store.item(self.gun['uniq'])['ammo_count']
+        ap = f.ap
+        with patch.object(self.a, 'send') as send, self.case.at(when):
+            for _ in range(20):
+                f.use_fire(req)
+            acks = [c.kwargs for c in send.call_args_list if c.args[0] == 'cmdAck']
+            self.assertEqual(acks, [dict(res=inventory.RES_NOT_READY, attack_retry=1)] * 20)
+        self.assertEqual(f.ap, ap)
+        self.assertEqual(self.case.store.item(self.gun['uniq'])['ammo_count'], ammo)
+        f.recovery_until = 0
+        with patch.object(f.rc, 'actor', return_value=None), patch.object(self.a, 'send') as send:
+            with self.case.at(101):
+                f.use_fire(req)
+                send.assert_called_with('cmdAck', res=inventory.RES_NOT_FOUND, attack_retry=1)
+                f.use_fire(dict(req, target='10000ffee'))
+                send.assert_called_with('cmdAck', res=inventory.RES_NOT_FOUND)
+                f.use_fire(dict(req, obj='ffffffff'))
+                send.assert_called_with('cmdAck', res=inventory.RES_NOT_FOUND)
+            with self.case.at(103):
+                f.use_fire(req)
+                send.assert_called_with('cmdAck', res=inventory.RES_NOT_FOUND)
+
     async def test_aim_can_be_cancelled_by_movement_without_spending_rounds(self):
         timer,callback,args,when=self.start_shot()
         with self.case.at(100.1):
@@ -225,6 +252,7 @@ class ActionRecovery(unittest.IsolatedAsyncioTestCase):
                 self.case.store.update_item(self.gun['uniq'],ammo_count=0)
                 with self.case.at(100):
                     if kind=='heal':
+                        self.a.char.hp = 1
                         self.a.combat.use_heal(dict(obj=inventory.oid_of(medicine)),inventory.USE_IDLE)
                         timer=self.a.combat.healing
                     else:

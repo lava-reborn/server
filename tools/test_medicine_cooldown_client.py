@@ -109,6 +109,13 @@ class MedicineCooldownClient(unittest.TestCase):
         self.call('__bfMedAmount', card, '1/1')
         self.assertEqual(drawn, ['7'])
 
+    def test_grouped_medicine_keeps_native_uses_when_quantity_has_its_own_badge(self):
+        drawn = []
+        card = dict(item=dict(rootID=2, getProp=lambda key: dict(size=7, max_count=10).get(key)),
+                    __igBag={'enabled': True}, __bfMedAmountOrig=drawn.append)
+        self.call('__bfMedAmount', card, '1/20')
+        self.assertEqual(drawn, ['1/20'])
+
 
     def setUp(self):
         self.now=1000
@@ -156,6 +163,65 @@ class MedicineCooldownClient(unittest.TestCase):
     def notify(self,remaining=4000):
         self.call('__bfMedNotify',self.connection,dict(messID='medCooldown',
                   params=dict(time_ms=remaining,description='Усталость после использования боевой медицины')))
+
+    def test_full_vitals_use_native_top_notice_and_never_close_a_later_alert(self):
+        opened, closed, timers = [], [], []
+        top = dict(close=lambda: closed.append(True))
+        def show(name):
+            opened.append(name)
+            top['content'] = dict(label='')
+            return top['content']
+        def timeout(owner, callback, delay):
+            timers.append((owner, callback, delay))
+            return dict(Clear=lambda: timers.clear())
+        self.env['lol']['core']['SceneShifter'] = dict(
+            _ref=dict(currentScene=dict(topWindow=top)), openNewAlert=show)
+        self.env['lol']['utils'] = dict(Timeout=timeout)
+        for text in ('Здоровье уже полностью восстановлено.', 'Выносливость уже полностью восстановлена.'):
+            self.call('__bfMedNotify', self.connection, dict(messID='medicineNotice', params=dict(message=text)))
+            self.assertEqual(top['content']['label'], text)
+        self.assertEqual(opened, ['topSimple'])
+        self.assertEqual(len(timers), 1)
+        owner, callback, delay = timers[0]
+        self.assertEqual(delay, 2000)
+        callback.invoke(owner, [])
+        self.assertEqual(closed, [True])
+        top['content'] = dict(label='other')
+        callback.invoke(owner, [])
+        self.assertEqual(closed, [True])
+
+    def test_buff_icons_expire_independently_and_share_the_medicine_timer(self):
+        names = {1003470: 'Ментостимулятор III', 1003476: 'Репарин III'}
+        self.env['lol']['utils'] = dict(StringCollector=dict(getInstance=lambda: dict(getString=lambda key: dict(string=names[key]))))
+        def notify(source, ms):
+            self.call('__bfMedNotify', self.connection, dict(messID='buffCooldown',
+                      params=dict(source=source, time_ms=ms)))
+        self.call('__bfMedInit', self.view)
+        notify(3470, 2000)
+        self.now += 500
+        notify(3470, 1500)
+        notify(3476, 2000)
+        self.assertEqual(len(self.created), 2)
+        first, second = self.created
+        self.assertEqual([i['_y'] for i in self.created], [80, 120])
+        self.call('__bfMedHover', first)
+        self.assertIn(names[1003470], self.hints[0][0])
+        self.notify(4000)
+        self.assertEqual([i['_y'] for i in self.created], [120, 160, 80])
+        self.assertEqual(len(self.timers), 1)
+        self.now += 1500
+        self.call('__bfMedTick')
+        self.assertEqual(self.removed, [first])
+        self.assertEqual(self.hints[-1], 'closed')
+        self.assertEqual(second['_y'], 120)
+        self.assertEqual(second['EstimateTime']['text'], '00:01')
+        self.now += 500
+        self.call('__bfMedTick')
+        self.assertEqual(self.removed, [first, second])
+        self.assertFalse(self.cleared)
+        self.now += 2000
+        self.call('__bfMedTick')
+        self.assertEqual(len(self.cleared), 1)
 
     def test_single_native_shortcut_counts_down_and_removes_itself_without_polling(self):
         self.call('__bfMedInit',self.view)

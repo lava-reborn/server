@@ -85,6 +85,8 @@ import world
 import weapon_durability_migration
 import location_entry
 from training import api as training_ground
+import outbound
+import packetlog
 from protocol import BigUInt, FrameReader, FrameTooLarge, RawList, decode, frame, Str
 
 HOST = os.environ.get("LAVA_HOST", "0.0.0.0")
@@ -605,6 +607,17 @@ class Session:
 
     # --- plumbing --------------------------------------------------------
     def send(self, *_cmd, **params):
+        self._send(_cmd[0], params)
+
+    def send_batched(self, command, params, batch):
+        # Training clones and test/custom sinks override send; retain their
+        # ownership/filter policy rather than reaching their original writer.
+        if getattr(self.send, '__func__', None) is not Session.send:
+            self.send(command, **params)
+            return
+        self._send(command, params, batch)
+
+    def _send(self, command, params, batch=None):
         """Send one frame. The command name is positional, because several
         commands carry a parameter literally called "name".
 
@@ -613,13 +626,13 @@ class Session:
         the journal's own ask -- so a quest with a fee is complete on the
         client only while the purse covers it. skill_gate also keeps a
         talk incomplete until its base skill goals have been reached."""
-        if self.closed:
+        if self.closed or getattr(self, '_failed_fanout_writer', None) is self.writer:
             return
-        if _cmd[0] == "userMsg":
+        if command == "userMsg":
             restrictions = getattr(self, 'chat_blacklist', None)
             if restrictions is not None and restrictions.blocks_frame(params):
                 return
-        if _cmd[0] == "userMsg" and params.get("from"):
+        if command == "userMsg" and params.get("from"):
             confined = eden.confined(self)
             group = params.get("group")
             if confined and group not in (0, 2):
@@ -629,19 +642,18 @@ class Session:
                 if sender is not None and confined != eden.confined(sender):
                     return
         if getattr(self, 'training_ground', None) is not None:
-            params = training_ground.outgoing(self, _cmd[0], params)
+            params = training_ground.outgoing(self, command, params)
             if params is None:
                 return
-        if _cmd[0].startswith("q_di_"):
+        if command.startswith("q_di_"):
             params = self.fee_gate(params)
             params = self.skill_gate(params)
-        data = frame(_cmd[0], **params)
-        import packetlog
-        packetlog.outgoing(_cmd[0], params, data)
+        data = batch.frame(command, params) if batch is not None else frame(command, **params)
+        packetlog.outgoing(command, params, data)
         self.writer.write(data)
+        outbound.observe(self, len(data))
 
     def handle(self, cmd, params):
-        import packetlog
         packetlog.incoming(cmd, params)
         # A closed session acts on nothing. Its socket can still hold frames
         # that arrived before the close -- the same character logging in on
@@ -974,6 +986,10 @@ class Session:
         row. A repeated transport close is a no-op; force finalizes a
         lingering body on timeout, death, kick or server shutdown.
         """
+        outbound.cancel(self)
+        match = getattr(self, 'local_test_skirmish', None)
+        if match is not None:
+            match.exit()
         training_ground.cancel_entry(self)
         was_training = getattr(self, 'training_ground', None) is not None
         if was_training:
@@ -1027,7 +1043,7 @@ class Session:
                 self._failed_location_entry = True
                 self.close(force=True)
             finally:
-                self.writer.close()
+                outbound.close_writer(self.writer)
             log.info("  ..    %s disconnected: ordinary %s seconds, maximum %s",
                      self.nick, duration, disconnected.MAX_DURATION)
             return
@@ -1077,7 +1093,7 @@ class Session:
             if self.char and not getattr(self, "_failed_entry_before_presence", False):
                 self.char.save(STORE)
         finally:
-            self.writer.close()
+            outbound.close_writer(self.writer)
 
     def shutdown(self):
         """The server is going: say so, then close as on logout.
@@ -1117,7 +1133,7 @@ class Session:
 
     def leave_room(self):
         match = getattr(self, 'local_test_skirmish', None)
-        if match is not None:
+        if match is not None and not match.endurance:
             match.exit()
         # A barter is between two people standing side by side, so it ends
         # with the room, whichever way out this is.
@@ -1522,6 +1538,7 @@ class Session:
                         old.linger.cancel()
                         old.linger = None
                         old.writer, old.peer = self.writer, self.peer
+                        old._failed_fanout_writer = None
                         old.peer_ip = self.peer_ip
                         old.effective_ip = self.effective_ip
                         old.device_id = self.device_id
@@ -2315,10 +2332,16 @@ class Session:
                                              "/skill", "/spec", "/base-respawn", "/boss-now",
                                              "/base-now", "/boss-spawn", "/test-bot", "/test-bot-stop", "/test-time-reset",
                                              "/test-allies", "/test-allies-stop", "/lab-respawn", "/box-now", "/test-contact",
-                                             "/test-skirmish", "/test-skirmish-stop"):
+                                             "/test-skirmish", "/test-skirmish-stop", "/test-load", "/test-load-stop"):
             args = text.split()[1:]
             try:
-                if text.split()[0] in ('/test-skirmish', '/test-skirmish-stop'):
+                if text.split()[0] in ('/test-load', '/test-load-stop'):
+                    stop = text.split()[0] == '/test-load-stop'
+                    out = ('Используйте /test-load [пары 1–8] [минуты 1–30] или /test-load-stop.'
+                           if len(args) > 2 or stop and args else self.admin_test_skirmish(
+                               int(args[0]) if args else 5, int(args[1]) if len(args) == 2 else 20,
+                               stop=stop, endurance=True))
+                elif text.split()[0] in ('/test-skirmish', '/test-skirmish-stop'):
                     stop = text.split()[0] == '/test-skirmish-stop'
                     out = ('Используйте /test-skirmish [пары 1–8] [минуты 1–30] [мин. уровень] [макс. уровень] или /test-skirmish-stop.'
                            if len(args) > 4 or stop and args else self.admin_test_skirmish(
@@ -2777,7 +2800,8 @@ class Session:
         return ('Босс появился рядом со штатной охраной этой локации. '
                 'Часы тестового сервера переведены к его окну появления.')
 
-    def admin_test_skirmish(self, pairs=5, minutes=10, stop=False, *, min_level=None, max_level=None):
+    def admin_test_skirmish(self, pairs=5, minutes=10, stop=False, *, min_level=None, max_level=None,
+                            endurance=False):
         if not CHEATS:
             return 'Команда доступна только в локальном тестовом комплекте.'
         previous = getattr(self, 'local_test_skirmish', None)
@@ -2801,7 +2825,9 @@ class Session:
         # Reserve respawn slots too: a dead actor may already have left the
         # room while its match is still active and about to recreate it.
         matches = {id(match): match for actor in self.room.players
-                   if (match := getattr(actor, 'local_test_skirmish', None)) is not None}
+                   if (match := getattr(actor, 'local_test_skirmish', None)) is not None
+                   and getattr(match, 'room', self.room) is self.room}
+        matches.update((id(m), m) for m in getattr(self.room, '_load_matches', ()))
         reserved = sum(len(match.actors) for match in matches.values()
                        if match is not previous and not match.closed)
         reserved += sum(getattr(actor, 'peer', None) == 'local-test-bot'
@@ -2811,7 +2837,11 @@ class Session:
             return 'На локации допускается не больше 16 тестовых ботов.'
         if previous is not None:
             previous.exit()
-        training_ground.local_skirmish(self, pairs, minutes, levels=levels)
+        training_ground.local_skirmish(self, pairs, minutes, levels=levels, endurance=endurance)
+        if endurance:
+            return ('Нагрузочный бой %d на %d в локации %d на %d мин. Боты ответят на атаку. '
+                    'Бой продолжится после смерти и ухода. Остановка — /test-load-stop.'
+                    % (pairs, pairs, self.loc.id, minutes))
         return ('Начат тестовый бой: %d против %d на %d минут. Боты копируют ваше снаряжение, '
                 'сражаются между собой и возвращаются через 5 секунд после смерти. '
                 'Для остановки: /test-skirmish-stop.') % (pairs, pairs, minutes)
@@ -5999,7 +6029,6 @@ async def handle_client(reader, writer):
                 try:
                     name, params = decode(raw)
                 except Exception as exc:
-                    import packetlog
                     packetlog.malformed(raw, exc)
                     # One answer to every command the client waits on, even
                     # one that cannot be read (a modified client's
@@ -6068,7 +6097,6 @@ async def main():
     # shows (errlog, README «Журнал ошибок»). What goes to stderr stays as
     # it is: the deploy gate reads it.
     errlog.install()
-    import packetlog
     packetlog.configure()
     # Content is read before the first socket is open, never inside a
     # handler: a lazy load of the wiki tables once stalled the loop for two
@@ -6406,8 +6434,8 @@ def publish_online():
 
     It cannot see the sessions -- they are objects in this one -- so the
     snapshot goes through the database with the rest of the traffic between
-    the two. Rewritten whole on every pass rather than patched, because a
-    session that ends abruptly leaves no event to patch it by.
+    the two. Each pass samples all sessions so an abrupt end needs no extra
+    event. Store replaces a changed snapshot and stamps an unchanged one.
     """
     rows = []
     for sess in list(SESSIONS):

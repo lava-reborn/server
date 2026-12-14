@@ -86,8 +86,35 @@ class NativeSkirmish(unittest.IsolatedAsyncioTestCase):
         await self._fixture.asyncSetUp(self)
         outside = datetime(2026, 12, 5, 21, 5, tzinfo=bosses.ZONE).timestamp()
         self.enterContext(patch.object(bosses, 'clock', return_value=outside))
-    asyncTearDown = _fixture.asyncTearDown
+
+    async def asyncTearDown(self):
+        # stop_walk needs the running loop, before synchronous cleanups.
+        try:
+            match = getattr(self.s, 'local_test_skirmish', None)
+            if match is not None:
+                match.exit()
+        finally:
+            await self._fixture.asyncTearDown(self)
+
     location = _fixture.location
+
+    async def test_failed_walk_cleanup_still_releases_room_and_database(self):
+        import sqlite3
+        import server
+        self.location(128)
+        with patch.object(server, 'CHEATS', True):
+            self.s.admin_test_skirmish(1, 1)
+        match = self.s.local_test_skirmish
+        actor = match.actors[0]
+        with patch.object(actor.enemy, 'stop_walk', side_effect=RuntimeError('walk failed')):
+            with self.assertRaisesRegex(RuntimeError, 'walk failed'):
+                actor.exit()
+        self.assertNotIn(actor.enemy, self.s.room.players)
+        self.assertIsNone(actor.enemy.room)
+        with self.assertRaises(sqlite3.ProgrammingError):
+            actor.store.db.execute('SELECT 1')
+        match.exit()
+        self.assertEqual(list(self.s.room.players), [self.s])
 
     async def test_level_range_spreads_native_abu_teams_and_preserves_owner(self):
         import inventory
@@ -165,6 +192,65 @@ class NativeSkirmish(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(match.closed)
             finally:
                 self.s.room.players.pop(visitor)
+
+    async def test_load_retaliation_death_travel_and_private_data(self):
+        import combat
+        import inventory
+        import progression
+        import server
+        rc = self.location(128)
+        self.s.char.set_skill(progression.SHOOTING, 18)
+        gun = self.s.inv.create(25026, slot=inventory.PRIMARY)
+        self.store.update_item(gun['uniq'], ammo_type=6097, ammo_count=100)
+        self.s.inv.create(6097, 1000)
+        before = list(self.store.db._db.iterdump())
+        self.enterContext(patch.object(server, 'CHEATS', True))
+        self.s.cmd_userMsg(dict(group=0, entry='/test-load 2 5'))
+        match = self.s.local_test_skirmish
+        self.addCleanup(match.exit)
+        room = self.s.room
+        first = match.actors[0]
+        for actor in match.actors.values():
+            self.assertEqual(len(actor.enemy.inv.rows(slots=(inventory.BANK,))), 600)
+            self.assertGreaterEqual(len(actor.enemy.inv.rows(slots=(inventory.BAG,))), 120)
+            self.assertEqual(actor.store.db.execute('SELECT count(*) FROM trophies').fetchone()[0], 300)
+        self.assertIsNot(match.target(first), self.s.combat)
+        rc.after_hostile(self.s.combat, first.enemy.combat)
+        self.assertIs(match.target(first), self.s.combat)
+        self.assertIsNot(match.target(match.actors[1]), self.s.combat)
+        self.s.combat.dead = True
+        self.assertIsNot(match.target(first), self.s.combat)
+        first.enemy.combat.die(match.actors[1].enemy.combat)
+        self.s.leave_room()
+        match.timer.cancel()
+        with patch.object(combat, 'now', return_value=match.pending[0] + 5.1):
+            match.step()
+        self.assertFalse(match.closed)
+        self.assertEqual(len(room.players), 4)
+        self.assertEqual(match.actors[0].enemy.pid, first.enemy.pid)
+        self.s.cmd_userMsg(dict(group=0, entry='/test-load-stop'))
+        self.assertFalse(room._load_matches)
+        self.assertFalse(room.players)
+        self.assertEqual(list(self.store.db._db.iterdump()), before)
+
+    async def test_disconnect_while_away_releases_pending_load_respawns(self):
+        import server
+        self.location(128)
+        room = self.s.room
+        with patch.object(server, 'CHEATS', True):
+            self.s.admin_test_skirmish(1, 1, endurance=True)
+        match = self.s.local_test_skirmish
+        match.died(match.actors[0])
+        self.s.leave_room()
+        self.assertIn(match, room._load_matches)
+        self.s.close(force=True)
+        self.s.close(force=True)
+        match.step()
+        self.assertFalse(room._load_matches)
+        self.assertFalse(room.players)
+        self.assertFalse(match.pending)
+        self.assertIsNone(match.timer)
+        self.assertIsNone(self.s.local_test_skirmish)
 
     async def test_native_teams_reuse_identities_and_never_change_owner_items(self):
         import combat

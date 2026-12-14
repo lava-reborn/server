@@ -354,7 +354,15 @@ def stock_for(trader_type, loc_id=None):
     reads own_stock instead, the list without those copies: what it saves is
     the owner's choice, and the rule stays a rule.
     """
-    chosen = _shop_stock(trader_type, loc_id)
+    # Include editor changes and gold copies in the key, in display order.
+    # Callers get their own list. Prices and eligibility stay per player.
+    own = tuple(with_gold_pouches(_own_list(trader_type)))
+    return list(_stock_ids(trader_type, loc_id, own))
+
+
+@lru_cache(maxsize=256)
+def _stock_ids(trader_type, loc_id, own):
+    chosen = _shop_stock(trader_type, loc_id, own)
     import effects
     owners = shop_bands.stock_owners(loc_id) if loc_id in shop_bands.CITY_OF else {}
     chosen = [t for t in chosen if owners.get(t, trader_type) == trader_type
@@ -363,8 +371,8 @@ def stock_for(trader_type, loc_id=None):
     # Ordinary gun counters keep compatible rounds after stock allocation.
     # Oases have dedicated weapon/ammunition counters within the same market.
     oasis = shop_bands.oasis_stock(trader_type, loc_id, chosen)
-    return (oasis if oasis is not None else
-            shop_bands.with_weapon_ammunition(chosen, trader_type))
+    return tuple(oasis if oasis is not None else
+                 shop_bands.with_weapon_ammunition(chosen, trader_type))
 
 
 # Existing coupons still redeem, but selling an unlimited discounted supply
@@ -372,9 +380,11 @@ def stock_for(trader_type, loc_id=None):
 DISCOUNT_AMMO_COUPONS = frozenset((6294, 6295, 6296))
 
 
-def _shop_stock(trader_type, loc_id):
+def _shop_stock(trader_type, loc_id, own=None):
     """Unallocated stock; shared by the displayed list and the location owner map."""
-    chosen = shop_bands.apply(trader_type, loc_id, with_gold_pouches(_own_list(trader_type)))
+    if own is None:
+        own = with_gold_pouches(_own_list(trader_type))
+    chosen = shop_bands.apply(trader_type, loc_id, list(own))
     available = [t for t in chosen if (not premium(t) or t in residence_gear.COUNTERPARTS
                                      or t in residence_gear.MEDICINES
                                      or t in residence_gear.STANDALONE_PRICES)

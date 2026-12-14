@@ -43,14 +43,14 @@ def __bfMedBuy(item, count):
 
 def __bfMedAmount(text):
     item = this.item
-    if item and item.rootID == lol.core.objects.Item.HEAL_ITEM and (item.getProp("max_count") > 1 or item.getProp("size") > 1):
+    if item and not this.__igBag and item.rootID == lol.core.objects.Item.HEAL_ITEM and (item.getProp("max_count") > 1 or item.getProp("size") > 1):
         # showAmount uses numChar bitmap glyphs, not a text field. Spaces
         # and Cyrillic letters have no frame and appear as extra zeroes.
         text = String(item.getProp("size") or 1)
     return this.__bfMedAmountOrig(text)
 def __bfMedHover():
     _global.__bfMedHintIcon = this
-    lol.gpui.HintManager.showHint(_global.__bfMedDescription, 0, this._width)
+    lol.gpui.HintManager.showHint(this.__bfBuffHint or _global.__bfMedDescription, 0, this._width)
 
 def __bfMedOut():
     if _global.__bfMedHintIcon == this:
@@ -99,6 +99,82 @@ def __bfMedFindView():
             return None
     return _global.__bfMedView
 
+def __bfBuffRemove(entry):
+    icon = entry.icon
+    if icon:
+        _global.__bfMedOut.apply(icon, [])
+        icon.removeMovieClip()
+        entry.icon = None
+    entry.view = None
+
+def __bfBuffTick(view, row):
+    entries = _global.__bfBuffEntries
+    if not entries:
+        return False
+    i = 0
+    while i < len(entries):
+        entry = entries[i]
+        left = entry.until - getTimer()
+        if entry.view != view or not (left > 0):
+            _global.__bfBuffRemove(entry)
+        if not (left > 0):
+            entries.splice(i, 1)
+            continue
+        if view:
+            if not entry.icon:
+                entry.view = view
+                entry.icon = view.core_mc.attachMovie("FX_Shortcut", "__bfBuff" + String(entry.source), view.core_mc.getNextHighestDepth())
+                entry.icon._visible = False
+            icon = entry.icon
+            if icon and icon.EstimateTime and icon._height > 0:
+                if not icon.__bfBuffNamed:
+                    name = lol.utils.StringCollector.getInstance().getString(1000000 + entry.source)
+                    if name and name.string:
+                        icon.__bfBuffHint = "Перезарядка: " + name.string
+                        icon.__bfBuffNamed = True
+                    else:
+                        icon.__bfBuffHint = "Перезарядка эффекта"
+                if not icon.__bfBuffReady:
+                    icon.__bfBuffReady = True
+                    icon.onRollOver = _global.__bfMedHover
+                    icon.onRollOut = _global.__bfMedOut
+                    icon.EffectIcon._visible = False
+                    glass = icon.createEmptyMovieClip("__bfGlass", icon.getNextHighestDepth())
+                    glass.lineStyle(2, 16766464, 100)
+                    glass.beginFill(9325592, 100)
+                    glass.moveTo(8, 5)
+                    glass.lineTo(24, 5)
+                    glass.lineTo(8, 23)
+                    glass.lineTo(24, 23)
+                    glass.lineTo(8, 5)
+                    glass.endFill()
+                    icon.EstimateTime.autoSize = False
+                    icon.EstimateTime._x = 0
+                    icon.EstimateTime._width = 32
+                icon._x = 35
+                icon._y = icon._height * (row + i)
+                icon._visible = True
+                seconds = Math.ceil(left / 1000)
+                if icon.__bfSeconds != seconds:
+                    icon.__bfSeconds = seconds
+                    icon.EstimateTime.text = "00:0" + String(seconds)
+        i = i + 1
+    return len(entries) > 0
+
+def __bfBuffNotify(params):
+    source = params.source * 1
+    if not (source > 0 and params.time_ms > 0):
+        return
+    entries = _global.__bfBuffEntries or []
+    _global.__bfBuffEntries = entries
+    i = 0
+    while i < len(entries) and entries[i].source != source:
+        i = i + 1
+    if i == len(entries):
+        entries.push({"source":source})
+    entries[i].until = getTimer() + Math.min(2000, params.time_ms * 1)
+    _global.__bfMedTick()
+
 def __bfMedTick():
     view = _global.__bfMedFindView()
     old = _global.__bfMedView
@@ -106,9 +182,17 @@ def __bfMedTick():
         _global.__bfMedRemove(old)
     _global.__bfMedView = view
     left = (_global.__bfMedUntil or 0) - getTimer()
+    row = view.debuff_length or 0
+    if left > 0:
+        row = row + 1
+    buffs = _global.__bfBuffTick(view, row)
     if not (left > 0):
         if view:
             _global.__bfMedRemove(view)
+        if buffs:
+            if not _global.__bfMedTimer:
+                _global.__bfMedTimer = setInterval(_global.__bfMedTick, 100)
+            return
         if _global.__bfMedTimer:
             clearInterval(_global.__bfMedTimer)
         _global.__bfMedTimer = None
@@ -149,9 +233,33 @@ def __bfMedTick():
         icon.__bfSeconds = seconds
         icon.EstimateTime.text = "00:0" + String(seconds)
 
+def __bfNoticeClose():
+    # A later hotkey or another panel may have replaced our notice.
+    if this.content and this.content.__bfMedicineNotice:
+        this.close()
+    this.__bfNoticeTimer = None
+
+def __bfNotice(message):
+    shifter = lol.core.SceneShifter
+    top = shifter._ref.currentScene.topWindow
+    if not top or not message:
+        return
+    if top.__bfNoticeTimer:
+        top.__bfNoticeTimer.Clear()
+    alert = top.content
+    if not alert or not alert.__bfMedicineNotice:
+        alert = shifter.openNewAlert("topSimple")
+        alert.__bfMedicineNotice = True
+    alert.label = message
+    top.__bfNoticeTimer = new(lol.utils.Timeout, top, _global.__bfNoticeClose, 2000)
+
 def __bfMedNotify(cmd):
     this.__bfMedNotifyOrig(cmd)
-    if cmd.messID == "medCooldown":
+    if cmd.messID == "medicineNotice":
+        _global.__bfNotice(cmd.params.message)
+    elif cmd.messID == "buffCooldown":
+        _global.__bfBuffNotify(cmd.params)
+    elif cmd.messID == "medCooldown":
         _global.__bfMedUntil = getTimer() + Math.min(6000, Math.max(0, cmd.params.time_ms * 1))
         _global.__bfMedDescription = cmd.params.description
         _global.__bfMedTick()
@@ -171,7 +279,7 @@ def __bfMedDetach():
     _global.__bfMedRemove(this)
     if _global.__bfMedView == this:
         _global.__bfMedView = None
-        if not ((_global.__bfMedUntil or 0) > getTimer()):
+        if not _global.__bfBuffTick(None, 0) and not ((_global.__bfMedUntil or 0) > getTimer()):
             if _global.__bfMedTimer:
                 clearInterval(_global.__bfMedTimer)
             _global.__bfMedTimer = None

@@ -334,6 +334,57 @@ class StatPipeline(unittest.IsolatedAsyncioTestCase):
             self.verify_wire()
         self.assertEqual(ch.attrib, base[3])
 
+    async def test_every_same_family_pair_replaces_or_refuses_without_stat_accumulation(self):
+        manager = self.manager()
+        families = {}
+        for source, definition in effects.definitions().items():
+            families.setdefault(definition['family'], []).append(source)
+        base_rows = copy.deepcopy(self.s.char.rows())
+
+        def stat_frame():
+            # The protocol also carries server wall-clock time, not a stat.
+            return {key: value for key, value in self.s.char.rp_info().items()
+                    if key != 'residence_now'}
+        for family, sources in families.items():
+            for first in sources:
+                for second in sources:
+                    with self.subTest(family=family, first=first, second=second):
+                        manager.active.clear()
+                        manager.refresh(notify=False)
+                        with patch.object(manager, 'clock', return_value=100000):
+                            manager.add(first)
+                            weaker = effects.strength(effects.definitions()[second]) < effects.strength(effects.definitions()[first])
+                            if weaker:
+                                with self.assertRaises(ValueError):
+                                    manager.add(second)
+                            else:
+                                manager.add(second)
+                            selected = first if weaker else second
+                            self.assertEqual(set(manager.active), {family})
+                            self.assertEqual(manager.active[family].source, selected)
+                        definition = effects.definitions()[selected]
+                        # Exercise the final periodic pulse too, rather than only
+                        # the zero bonus immediately after drinking a reagent.
+                        with patch.object(manager, 'clock', return_value=100000 + definition['duration'] - 1):
+                            manager.refresh(notify=False)
+                            character = self.s.char
+                            expected = (copy.deepcopy(stat_frame()), character.vitals(),
+                                        self.s.combat.armor(), self.s.combat.ap,
+                                        effects.multiplier(self.s, 'mob_exp'),
+                                        effects.multiplier(self.s, 'mob_drop'))
+                            for _ in range(3):
+                                self.s.inv.refresh_gear(push=False)
+                                manager.refresh(notify=False)
+                                self.assertEqual((stat_frame(), character.vitals(),
+                                    self.s.combat.armor(), self.s.combat.ap,
+                                    effects.multiplier(self.s, 'mob_exp'),
+                                    effects.multiplier(self.s, 'mob_drop')), expected)
+                            self.assertEqual(character.rows(), base_rows)
+                            self.verify_wire()
+        manager.active.clear()
+        manager.refresh(notify=False)
+        self.assertEqual(self.s.char.rows(), base_rows)
+
     async def test_effects_round_trip_relog_without_persisting_temporary_base_stats(self):
         manager = self.manager()
         self.s.char.set_skill(progression.SHOOTING, 17)

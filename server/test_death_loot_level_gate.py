@@ -30,6 +30,47 @@ class AllLosses:
 
 
 class DeathLootLevelGate(unittest.TestCase):
+    def test_equal_kit_instances_roll_independently_and_protected_kits_do_not_roll(self):
+        class Alternating:
+            calls = 0
+            def randint(self, low, high):
+                self.calls += 1
+                return low if self.calls % 2 else high
+        rng = Alternating()
+        rows = [dict(uniq=i+1, type_id=6049, root=items.HEAL,
+                     slot=inventory.BAG, count=1, use_count=1) for i in range(10)]
+        dropped = combat.death_losses(rows, rng=rng)
+        self.assertEqual(rng.calls, 10)
+        self.assertEqual([r['uniq'] for r, n in dropped], [1, 3, 5, 7, 9])
+        self.assertTrue(all(n == 1 for r, n in dropped))
+        protected = [dict(row, type_id=6067) for row in rows]
+        self.assertEqual(combat.death_losses(protected, rng=rng), [])
+        self.assertEqual(rng.calls, 10)
+
+    def test_many_equal_instances_keep_order_state_and_use_bounded_sql_reads(self):
+        with self.victim() as (fighter, _):
+            store, cid = fighter.store, fighter.sess.char_id
+            rows = []
+            for i in range(401):
+                fields = inventory.new_fields(6067)
+                root = fields.pop('root')
+                fields['use_count'] = 1 + i % 5
+                rows.append(store.create_item(cid, 6067, root, **fields))
+            plan = [(row, None) for row in reversed(rows)]
+            original = store.db.execute
+            reads = []
+            def execute(sql, args=()):
+                if sql.lstrip().upper().startswith('SELECT'):
+                    reads.append((sql, args))
+                return original(sql, args)
+            with patch.object(store.db, 'execute', side_effect=execute):
+                moved = store.drop_items(cid, plan, combat.LOOT_OWNER, inventory.BAG)
+            self.assertEqual(len(reads), 3)
+            self.assertTrue(all('WHERE uniq IN' in sql for sql, _ in reads))
+            self.assertEqual([r['uniq'] for r in moved], [r['uniq'] for r in reversed(rows)])
+            self.assertEqual([r['use_count'] for r in moved], [r['use_count'] for r in reversed(rows)])
+            self.assertTrue(all(r['char_id'] == combat.LOOT_OWNER and r['count'] == 1 for r in moved))
+
     @contextmanager
     def victim(self, level=16):
         store = accounts.Store(':memory:')
@@ -57,7 +98,7 @@ class DeathLootLevelGate(unittest.TestCase):
             make('quest', 260, inventory.BAG)
             make('hand', inventory.STARTER_PISTOL, inventory.PRIMARY)
             make('bank', inventory.STARTER_AMMO, inventory.BANK, 20)
-            inv = NS(rows=lambda: store.items_of(char_id), locked=set(),
+            inv = NS(rows=lambda *, slots=None: store.items_of(char_id, slots=slots), locked=set(),
                      forget_reload=Mock(), push_status=Mock(), push_di=Mock(), refresh_gear=Mock())
             room = NS(broadcast=Mock())
             rc = NS(mobs={}, add_to_bag=Mock(), calm=Mock())
@@ -109,6 +150,32 @@ class DeathLootLevelGate(unittest.TestCase):
         with self.victim() as (victim, rows):
             self.kill(victim, None)
             self.assert_ordinary_losses(victim, rows)
+
+    def test_large_bank_is_not_loaded_or_evaluated_when_the_owner_dies(self):
+        with self.victim() as (victim, rows):
+            bank = [rows['bank']]
+            for _ in range(25):
+                bank.append(victim.store.create_item(victim.sess.char_id, 2258,
+                            items.TRASH, slot=inventory.BANK))
+            original = victim.store.items_of
+            loaded = []
+            def items_of(char_id, *, slots=None):
+                found = original(char_id, slots=slots)
+                if char_id == victim.sess.char_id:
+                    loaded.extend(found)
+                return found
+            with patch.object(victim.store, 'items_of', side_effect=items_of):
+                self.kill(victim, None)
+            self.assertTrue(loaded)
+            self.assertFalse(any(row['slot'] == inventory.BANK for row in loaded))
+            self.assertEqual([victim.store.item(row['uniq']) for row in bank], bank)
+            self.assert_ordinary_losses(victim, rows)
+
+    def test_death_rules_do_not_read_static_cards_for_storage_or_hands(self):
+        rows = [dict(uniq=i+1, type_id=-1, slot=slot) for i, slot in
+                enumerate((inventory.BANK, *inventory.HAND_SLOTS))]
+        with patch.object(combat, 'drops_on_death', side_effect=AssertionError('irrelevant card')):
+            self.assertEqual(combat.death_losses(rows), [])
 
     def test_pvp_excludes_only_victims_four_or_more_levels_below_the_killer(self):
         for killer_level in (1, 12, 13, 16, 19, 20, 21):

@@ -59,6 +59,7 @@ import holdings
 import inventory
 import item_templates
 import items
+import residence_gear
 import mobs
 import movement
 import names
@@ -594,6 +595,10 @@ def death_losses(rows, locked=(), rng=None):
     """
     out = []
     for row in rows:
+        # Storage and hands never lose items here. Exclude them before the
+        # static death-protection lookup, especially for a large bank.
+        if row['slot'] not in inventory.WEAR_SLOTS and row['slot'] != inventory.BAG:
+            continue
         if row["uniq"] in locked or not drops_on_death(row["type_id"]):
             continue
         if row["slot"] in inventory.WEAR_SLOTS:
@@ -632,6 +637,36 @@ def lost_line(plan):
         text += " и ещё %d" % (len(said) - LOST_NAMED)
     return ("При гибели выпало: %s. Всё это лежит в мешке там, где вы погибли."
             % text)
+
+
+def notify_medicine_refusal(session, refusal):
+    code, message = refusal
+    if code == inventory.RES_UNWORDED:
+        session.send("medicineNotice", message=message)
+    else:
+        session.answer(message)
+
+
+def medicine_refusal(healer, vitals, params):
+    """Normal healing only. Recheck both the user and patient before spending."""
+    mask = params.get("need_skills_m", 0)
+    if mask and mask & (1 << progression.MEDICINE):
+        required = inventory.unpacked(mask, params.get("need_skills"),
+                                      progression.SKILLS)[progression.MEDICINE]
+        if healer.character().skill_level(progression.MEDICINE) < required:
+            return inventory.RES_LEVEL, f"Для применения нужен навык «Медицина» {required}."
+    hp = params.get("max_h_rest", 0) > 0
+    sp = params.get("max_st_rest", 0) > 0
+    if hp or sp:
+        if ((hp and vitals["hcur"] < vitals["hmax"]) or
+                (sp and vitals["scur"] < vitals["smax"])):
+            return None
+        if hp and sp:
+            return inventory.RES_UNWORDED, "Здоровье и выносливость уже полностью восстановлены."
+        if hp:
+            return inventory.RES_UNWORDED, "Здоровье уже полностью восстановлено."
+        return inventory.RES_UNWORDED, "Выносливость уже полностью восстановлена."
+    return None
 
 
 def parse_target(value):
@@ -1320,6 +1355,7 @@ class Fighter:
         and the exit timer and a duel stay with the room they ran in. A duel
         whose last blow missed no longer holds anybody (in_combat), so the
         one who walks out of it must not carry its war into the next room."""
+        self._recent_fire = None
         if self.interception is not None:
             self.interception.cancel()
         self.cancel_timers()
@@ -1454,12 +1490,15 @@ class Fighter:
         self.c_ap()
         return True
 
-    def refuse_recovery(self, moving=False):
+    def refuse_recovery(self, moving=False, *, attack=False):
         if not Fighter.recovering(self):
             return False
         if moving:
             remaining = max(1, math.ceil((self.recovery_until - now()) * 1000))
             self.sess.send('breakMv', id=0, pos=self.cell, recovery_ms=remaining)
+        elif attack:
+            # Preserve the refusal and the client's action queue, only mute the banner.
+            self.sess.send("cmdAck", res=inventory.RES_NOT_READY, attack_retry=1)
         else:
             self.ack(inventory.RES_NOT_READY)
         self.c_ap()
@@ -1877,7 +1916,7 @@ class Fighter:
         if self.preparing():
             self.ack(inventory.RES_NOT_READY)
             return
-        if Fighter.refuse_recovery(self):
+        if Fighter.refuse_recovery(self, attack=True):
             return
         if self.aim is not None or self.strike is not None:
             self.ack(inventory.RES_OK)
@@ -1914,7 +1953,11 @@ class Fighter:
         if ttype == 1:
             target = rc.actor(tid)
             if target is None:
-                self.ack(inventory.RES_NOT_FOUND)
+                recent = getattr(self, '_recent_fire', None)
+                if recent and recent[0] == tid and now() < recent[1]:
+                    self.sess.send("cmdAck", res=inventory.RES_NOT_FOUND, attack_retry=1)
+                else:
+                    self.ack(inventory.RES_NOT_FOUND)
                 return
             if holdings.defender_friendly(rc, target, self):
                 self.ack(inventory.RES_REFUSED)
@@ -2014,6 +2057,7 @@ class Fighter:
         Fighter.settle_walk(self)
         revision = Fighter.begin_action(self)
         self.ack(inventory.RES_OK)
+        self._recent_fire = (tid, now() + 2) if ttype == 1 else None
         # Same-clan target practice does not start or sustain a room war.
         self.hostile_action = Fighter.starts_war(self, target)
         if self.hostile_action:
@@ -2391,11 +2435,15 @@ class Fighter:
         if items.premium(row['type_id']):
             error = items.residence_gear_use_error(row['type_id'], self.character())
             if error:
-                self.ack(inventory.RES_REFUSED)
+                # Flash translates 3 as a server timeout. Use the native
+                # skill warning, or just the precise status reason in chat.
+                skill = (row['type_id'] in residence_gear.MEDICINES
+                         and error != residence_gear.STATUS_REQUIRED)
+                self.ack(inventory.RES_LEVEL if skill else inventory.RES_UNWORDED)
                 sess.answer(error)
                 return
         if items.stimulant_unavailable(row["type_id"]):
-            self.ack(inventory.RES_REFUSED)
+            self.ack(inventory.RES_UNWORDED)
             sess.answer(items.STIMULANT_UNAVAILABLE)
             return
         if row["use_count"] <= 0:
@@ -2421,12 +2469,12 @@ class Fighter:
                 return
             target = other
         if getattr(target, "dead", False):
-            self.ack(inventory.RES_REFUSED)
+            self.ack(inventory.RES_NOT_FOUND)
             return
         si = items.params_of(row["type_id"]) or {}
         error = effects.use_error(self, target, row['type_id'])
         if error:
-            self.ack(inventory.RES_REFUSED)
+            self.ack(inventory.RES_UNWORDED)
             sess.answer(error)
             return
         cost = si.get("heal_cost", 0)
@@ -2440,6 +2488,19 @@ class Fighter:
             self.ack(inventory.RES_NOT_READY)
             Fighter.send_medicine_cooldown(self, remaining)
             return
+        effect = effects.definition(row["type_id"])
+        if effect is not None:
+            wait = effects.reuse_status(target, effect)
+            if wait:
+                self.ack(inventory.RES_UNWORDED)
+                sess.send("buffCooldown", **wait)
+                return
+        else:
+            refusal = medicine_refusal(self, target.character().vitals(), si)
+            if refusal:
+                self.ack(refusal[0])
+                notify_medicine_refusal(sess, refusal)
+                return
         Fighter.settle_walk(self)
         if rc is not None and rc.room.ws and self.ap < cost:
             self.refuse_no_ap()
@@ -2450,11 +2511,16 @@ class Fighter:
         peace_damage = (getattr(self, "damage_revision", 0) + getattr(self, "hit_revision", 0),
                         getattr(target, "damage_revision", 0) + getattr(target, "hit_revision", 0)) if peace else None
         self.healing_peace = peace
-        if effects.definition(row["type_id"]) is not None:
+        if effect is not None:
             # Finish in this request, including AP correction on refusal.
             # Do not publish a healing bar or queue a zero-delay callback.
             Fighter.finish_action(self, revision, "healing", self.heal_now,
                                   (row["uniq"], target, peace_damage, ap_cost))
+            # Only a committed effect has a new deadline. Never start a
+            # countdown on an unsuccessful activation or from the ACK alone.
+            status = effects.reuse_status(target, effect)
+            if status:
+                sess.send("buffCooldown", **status)
             return
         # Recreate the accepted medicine's bar after old-action cancellation.
         # The item id avoids relying on ItemActivator's mutable __usedItem.
@@ -2522,6 +2588,11 @@ class Fighter:
         if v["hcur"] <= 0:
             self.sess.send("actionCancel", release=1)
             return
+        refusal = medicine_refusal(self, v, si)
+        if refusal:
+            self.sess.send("actionCancel", release=1)
+            notify_medicine_refusal(self.sess, refusal)
+            return
         if self.ap < ap_cost:
             self.sess.send("actionCancel", release=1)
             return
@@ -2564,6 +2635,10 @@ class Fighter:
             log.exception("Medicine consumption failed for character %s", self.sess.char_id)
             self.sess.send("actionCancel", release=1)
             return
+        # A committed dose must start its cooldown even if a later send fails.
+        if cooldown is not None:
+            remaining = battle_medicine.start(
+                self.store, self.sess.char_id, now(), cooldown)
         patient.hp = v["hcur"] + max(0, healed)
         patient.sp = v["scur"] + max(0, rested)
         if ap_cost:
@@ -2582,8 +2657,6 @@ class Fighter:
         else:
             self.sess.inv.push_di(self.store.item(uniq))
         if cooldown is not None:
-            remaining = battle_medicine.start(
-                self.store, self.sess.char_id, now(), cooldown)
             Fighter.send_medicine_cooldown(self, remaining)
         if healed > 0 and hi:
             # Wiki: experience = healed * min(2, patient's max HP / the
@@ -2746,6 +2819,7 @@ class Fighter:
 
     # --- death and resurrection ----------------------------------------------
     def die(self, killer):
+        self._recent_fire = None
         """hcur reached 0. lch;dead=<me> puts the client into DEAD_STATE and
         opens the regeneration window; until resurrect, blocks() holds.
 
@@ -2830,7 +2904,7 @@ class Fighter:
         if rc is None or not self.sess.char_id:
             return
         inv = self.sess.inv
-        rows = inv.rows()
+        rows = inv.rows(slots=inventory.BODY_SLOTS + (inventory.BAG,))
         losses = death_losses(rows, inv.locked)
         # None moves the row whole; a number splits that many pieces off.
         plan = [(row, None if n >= pieces_of(row) else n) for row, n in losses]
@@ -3317,8 +3391,18 @@ class RoomCombat:
         self.ap_last = 0.0
 
     # --- pure target-resolution policies ------------------------------------------
+    def ranged_defence(self, target):
+        cache = getattr(self, '_ranged_defences', None)
+        if cache is None or not isinstance(target, Fighter):
+            return None
+        # A P entitlement may expire even during a synchronous pull. Keep its
+        # live clock gate; no defence survives this resolve or an entitlement edge.
+        key = target, target.character().premium_level()
+        return cache.setdefault(key, {})
+
     def ranged_critical(self, shooter, target, weapon, optimal):
-        return battle_balance.ranged_critical(shooter, target, weapon, optimal, ordinary=True)
+        return battle_balance.ranged_critical(shooter, target, weapon, optimal, ordinary=True,
+                                              defence=self.ranged_defence(target) if self is not None else None)
 
     def melee_critical(self, attacker, target, chance):
         return battle_balance.melee_critical(attacker, target, chance, ordinary=True)
@@ -3327,7 +3411,8 @@ class RoomCombat:
         rifle = (weapon.spec == SPEC_OF_WEAPON[items.RIFLE] if shooter.is_player
                  else getattr(shooter.stats, 'weapon_class', None) == 'rifle')
         return battle_balance.split(shooter, target, damage, weapon.piercing, critical,
-                                    stamina_left, stamina_damage, rifle=rifle, ordinary=True)
+                                    stamina_left, stamina_damage, rifle=rifle, ordinary=True,
+                                    defence=self.ranged_defence(target) if self is not None else None)
 
     def melee_damage(self, attacker, target, damage, critical, stamina_left):
         return battle_balance.split(attacker, target, damage, 1, critical, stamina_left,
@@ -3915,6 +4000,16 @@ class RoomCombat:
         return result
 
     def resolve(self, shooter, target, aim, weapon, live):
+        previous = getattr(self, '_ranged_defences', None)
+        self._ranged_defences = {}
+        try:
+            return self._resolve(shooter, target, aim, weapon, live)
+        finally:
+            # Damage/wear is applied by burst afterwards. Re-entrant policies
+            # restore their caller; exceptions cannot retain players or gear.
+            self._ranged_defences = previous
+
+    def _resolve(self, shooter, target, aim, weapon, live):
         """Where each round of a burst went, nothing sent and nothing
         applied yet: (pairs, struck). A pair is (the faMiss or faWall it
         ends in, or None, and its fates: (body, hp, sp, crit) for each body

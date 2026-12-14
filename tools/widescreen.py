@@ -1122,13 +1122,8 @@ def fn_progress_snapshot():
 
 
 def refresh_weight_panels(a):
-    """Recount open controls only, after item data is actually available."""
-    for panel in ("equip", "trade", "bank", "barter", "mail"):
-        a.push("pan").var("lol").member("core", "SceneShifter", "_ref", "UIPanels",
-                                      panel, "instance", "content", "weightPan").op("definelocal")
-        a.var("pan").op("not").iftrue("skip_" + panel)
-        a.push(0).var("pan").push("count").op("callmethod").op("pop")
-        a.label("skip_" + panel)
+    """One deferred recount for a burst of item packets; never per-frame polling."""
+    a.push(0).var('_global').push('__igScheduleWeight').op('callmethod').op('pop')
 
 
 def fn_weight_item_info(dynamic=False):
@@ -1136,7 +1131,9 @@ def fn_weight_item_info(dynamic=False):
     a = Asm()
     if dynamic:
         a.var("obj").push(1).var("this").push("__weightDynamicOrig").op("callmethod").op("pop")
-        a.var("obj").member("param", "size").push(UNDEF).op("equals2").iftrue("out")
+        a.var('obj').member('param', 'size').push(UNDEF).op('equals2').op('not').iftrue('weight_changed')
+        a.var('obj').member('param', 'use_count').push(UNDEF).op('equals2').iftrue('out')
+        a.label('weight_changed')
     else:
         a.var("rootID").var("obj").push(2).var("this").push("__weightStaticOrig").op("callmethod").op("pop")
         a.var("obj").member("param", "weight").push(UNDEF).op("equals2").iftrue("out")
@@ -2029,8 +2026,11 @@ def fn_quick_med_pick():
     medicine/bag priorities. Manual inventory use is untouched.
     """
     a = Asm()
-    a.push("location").push(0).var("_global").member("lol", "core").push("Master").op("getmember")
-    a.push("getInstance").op("callmethod").member("currentLocation").op("definelocal")
+    a.push("master").push(0).var("_global").member("lol", "core", "Master")
+    a.push("getInstance").op("callmethod").op("definelocal")
+    a.push("location").var("master").member("currentLocation").op("definelocal")
+    a.push("gamer").var("master").member("gamer").op("definelocal")
+    a.push("medicine").var("gamer").member("attributes", "skillArray").push(2).op("getmember").member("level").op("definelocal")
     a.push("war").var("location").member("warStatus").op("definelocal")
     a.push("best", None).op("definelocal")
     a.push("bestRank", -1).op("definelocal")
@@ -2050,8 +2050,7 @@ def fn_quick_med_pick():
     a.push("rank", 0).op("definelocal")
     a.var("war").op("not").iftrue("peace")
     a.var("cost").op("not").iftrue("next")
-    a.push(0).var("_global").member("lol", "core").push("Master").op("getmember").push("getInstance").op("callmethod")
-    a.member("gamer", "apManager", "maxAP").var("cost").op("less2").iftrue("next")
+    a.var("gamer").member("apManager", "maxAP").var("cost").op("less2").iftrue("next")
     a.push(True).iftrue("compare")
     a.label("peace")
     a.var("cost").iftrue("bag")
@@ -2060,6 +2059,15 @@ def fn_quick_med_pick():
     a.var("item").push(1).var("equip").member("bag").push("chekExist").op("callmethod").op("not").iftrue("compare")
     a.push("rank").var("rank").push(1).op("add2").op("definelocal")
     a.label("compare")
+    # Residence is P-only. All medicines can require a skill level.
+    a.push("premium", 1).var("item").push("getProp").op("callmethod").op("not").iftrue("skill")
+    a.var("gamer").member("premium").op("not").iftrue("next")
+    a.label("skill")
+    a.push("required", "need_skills", 1).var("item").push("getProp").op("callmethod")
+    a.push(2).op("getmember").op("definelocal")
+    a.var("required").op("not").iftrue("eligible")
+    a.var("medicine").var("required").op("less2").iftrue("next")
+    a.label("eligible")
     a.var("bestRank").var("rank").op("less2").iftrue("select")
     a.var("rank").var("bestRank").op("less2").iftrue("next")
     a.var("bestAmount").var("amount").op("less2").op("not").iftrue("next")
@@ -3042,8 +3050,15 @@ def injected(training=None):
         a.var('_global').push(name).function(params, body).op('setmember')
     wraps += inventory_controls['wraps']
 
+    from string_preload_client import patches as string_preload_patches
+    wraps += string_preload_patches(Asm, UNDEF)
     from inventory_layout_client import patches as inventory_layout_patches
     wraps += inventory_layout_patches(Asm, UNDEF)['wraps']
+    from inventory_groups_client import patches as inventory_group_patches
+    inventory_groups = inventory_group_patches(Asm, UNDEF)
+    for name, params, body in inventory_groups['globals']:
+        a.var('_global').push(name).function(params, body).op('setmember')
+    wraps += inventory_groups['wraps']
     from quest_window_client import patches as quest_window_patches
     wraps += quest_window_patches(Asm, UNDEF)['wraps']
     from eden_inventory_client import patches as eden_inventory_patches
@@ -3206,10 +3221,31 @@ def online_art(tags):
     return [bitmap, export] + online_frame_art(tags, used)
 
 
+def modal_cleanup(tags):
+    # modeBackground registers both callbacks directly in its first frame.
+    # Its parent can disappear without ever calling closeWindow.
+    ids = {payload[2:4] for code, payload, _ in tags if code == 56
+           and payload[:2] == b"\x01\0" and payload[4:] == b"modeBackground\0"}
+    for i, (code, payload, long_header) in enumerate(tags):
+        if code != 39 or payload[:2] not in ids:
+            continue
+        frames = split_tags(b"\x08\0\0\0\0\0" + payload[4:])
+        a = Asm()
+        a.var("this").push("__lcRemoveOrig").var("this").member("removeMovieClip").op("setmember")
+        for event, helper in (("removeMovieClip", "__lcModalRemove"), ("onUnload", "__lcModalUnload")):
+            a.var("this").push(event).var("_global").member(helper).op("setmember")
+        hook = a.assemble()
+        frames = [t for t in frames if not (t[0] == 12 and b"__lcModalUnload" in t[1])]
+        at = next(k for k, t in enumerate(frames) if t[0] == 1)
+        frames.insert(at, (12, hook + b"\0", True))
+        tags[i] = (code, join_tags(payload[:4], frames), long_header)
+
+
 def inject(tags, training=None):
     """Put the DoAction before the first ShowFrame, replacing an earlier one."""
     tags = [t for t in tags if not (t[0] == 12 and MARK.encode() in t[1])]
     tags = without_online_art(tags)
+    modal_cleanup(tags)
     from reflash_art import without_artwork as without_reflash_artwork
     tags = without_reflash_artwork(tags)
     from chat_tabs import artwork as private_tab_artwork

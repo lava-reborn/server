@@ -27,24 +27,24 @@ class RecoveryStorage(unittest.TestCase):
     def session(self, store):
         ch = progression.Character.load(store, self.cid)
         s = NS(char_id=self.cid, character=lambda: ch, room=None, send=lambda *a, **kw: None,
-               send_player_info=lambda: None)
+               send_player_info=lambda: None, say=lambda text: None)
         s.inv = inventory.Inventory(s, store)
         return s
 
-    def worn(self):
+    def repaired(self):
         fields = inventory.new_fields(26061)
-        fields.update(brk=0, max_break_cur=750)
+        fields.update(brk=750, max_break_cur=750)
         return self.store.create_item(self.cid, 26061, fields.pop('root'), **fields)
 
     def test_restore_persists_exact_item_and_one_charge(self):
-        row = self.worn()
+        row = self.repaired()
         self.store.update_item(row['uniq'], ammo_count=3)
         s = self.session(self.store)
         s.inv.restore(dict(obj=inventory.oid_of(row)))
         s.inv.restore(dict(obj=inventory.oid_of(row)))
         after = self.store.item(row['uniq'])
         self.assertEqual((after['type_id'], after['char_id'], after['ammo_count'],
-                          after['brk'], after['max_break_cur']), (26061, self.cid, 3, 0, 1500))
+                          after['brk'], after['max_break_cur']), (26061, self.cid, 3, 1500, 1500))
         self.assertEqual(self.store.money(self.cid), (59375, 10000))
         charged = self.store.db.execute("SELECT afro,gold FROM money_ledger WHERE char_id=? AND source='repair'",
                                          (self.cid,)).fetchall()
@@ -57,14 +57,31 @@ class RecoveryStorage(unittest.TestCase):
             finally:
                 other.close()
 
+    def test_worn_restore_refuses_without_item_money_or_ledger_changes(self):
+        row = self.repaired()
+        factory = items.params_of(row['type_id'])['max_break_abs']
+        self.store.update_item(row['uniq'], brk=0, max_break_cur=factory-1, ammo_count=3)
+        row = self.store.item(row['uniq'])
+        s = self.session(self.store)
+        frames = []
+        s.send = lambda cmd, **p: frames.append((cmd, p))
+        for _ in range(2):
+            s.inv.restore(dict(obj=inventory.oid_of(row)))
+        self.assertEqual(frames, [('cmdAck', dict(res=inventory.RES_REFUSED))]*2)
+        self.assertEqual(self.store.item(row['uniq']), row)
+        self.assertEqual(self.store.money(self.cid), (100000, 10000))
+        self.assertEqual(self.store.db.execute(
+            "SELECT COUNT(*) AS n FROM money_ledger WHERE char_id=? AND source='repair'",
+            (self.cid,)).fetchone()['n'], 0)
+
     def test_two_restore_requests_charge_once(self):
-        row = self.worn()
+        row = self.repaired()
         if not storage.using_postgres(self.store.db):
             for _ in range(2):
                 self.session(self.store).inv.restore(dict(obj=inventory.oid_of(row)))
             self.assertEqual(self.store.money(self.cid), (59375, 10000))
             after = self.store.item(row['uniq'])
-            self.assertEqual((after['brk'], after['max_break_cur']), (0, 1500))
+            self.assertEqual((after['brk'], after['max_break_cur']), (1500, 1500))
             return
         start = threading.Barrier(2)
         failures = []
@@ -89,7 +106,7 @@ class RecoveryStorage(unittest.TestCase):
         self.assertEqual(failures, [])
         self.assertEqual(self.store.money(self.cid), (59375, 10000))
         after = self.store.item(row['uniq'])
-        self.assertEqual((after['brk'], after['max_break_cur']), (0, 1500))
+        self.assertEqual((after['brk'], after['max_break_cur']), (1500, 1500))
         charged = self.store.db.execute("SELECT COUNT(*) AS n FROM money_ledger WHERE char_id=? AND source='repair'",
                                          (self.cid,)).fetchone()
         self.assertEqual(charged['n'], 1)

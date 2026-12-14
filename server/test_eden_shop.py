@@ -189,9 +189,9 @@ class EdenShopTests(unittest.TestCase):
                                   before[1]-(restore if currency=='gold' else 0)))
                 restored = self.store.item(row['uniq'])
                 self.assertEqual((restored['brk'], restored['max_break_cur']),
-                                 (repaired['brk'], factory))
+                                 (factory, factory))
                 request, quote = self.quote(restored)
-                sale = int(nominal * Fraction(repaired['brk'], factory))
+                sale = int(nominal)
                 self.assertEqual((quote['price'], quote['currency']), (sale, int(gold)))
                 before = self.store.money(self.cid)
                 self.assertEqual(self.confirm(request, quote), [0])
@@ -339,12 +339,23 @@ class EdenShopTests(unittest.TestCase):
         factory = si['max_break_abs']
         self.store.update_item(row['uniq'], brk=factory // 4, max_break_cur=factory // 2)
         self.store.set_money(self.cid, 0, 0)
-        for code in (inventory.UPD_REPAIR, inventory.UPD_REPAIR_GOLD, inventory.UPD_RESTORE):
+        for code in (inventory.UPD_REPAIR, inventory.UPD_REPAIR_GOLD):
             self.frames.clear()
             before = self.state()
             self.inv.ss_upd(dict(s_status=code, obj=inventory.oid_of(row)))
             self.assertEqual(self.frames[0], ('cmdAck', dict(res=inventory.RES_NO_MONEY)))
             self.assertEqual(self.state(), before)
+        self.frames.clear()
+        before = self.state()
+        self.inv.ss_upd(dict(s_status=inventory.UPD_RESTORE, obj=inventory.oid_of(row)))
+        self.assertEqual(self.frames[0], ('cmdAck', dict(res=inventory.RES_REFUSED)))
+        self.assertEqual(self.state(), before)
+        self.store.update_item(row['uniq'], brk=factory // 2)
+        self.frames.clear()
+        before = self.state()
+        self.inv.ss_upd(dict(s_status=inventory.UPD_RESTORE, obj=inventory.oid_of(row)))
+        self.assertEqual(self.frames[0], ('cmdAck', dict(res=inventory.RES_NO_MONEY)))
+        self.assertEqual(self.state(), before)
         self.store.set_money(self.cid, 12345, 100000)
         expected = inventory.repair_prices(si, factory // 4, factory // 2)[2]
         self.frames.clear()
@@ -352,7 +363,7 @@ class EdenShopTests(unittest.TestCase):
         self.assertEqual(self.frames[0], ('cmdAck', dict(res=0)))
         self.assertEqual(self.store.money(self.cid), (12345, 100000 - expected))
         current = self.store.item(row['uniq'])
-        self.assertEqual((current['brk'], current['max_break_cur']), (factory // 4, factory))
+        self.assertEqual((current['brk'], current['max_break_cur']), (factory, factory))
 
     def test_repair_uses_existing_rates_in_each_currency_and_rejects_stale_context(self):
         for code, gold in ((inventory.UPD_REPAIR, False), (inventory.UPD_REPAIR_GOLD, True)):

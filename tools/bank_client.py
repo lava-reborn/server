@@ -25,6 +25,15 @@ def __bkShift(obj):
         return
     this.__bkShiftOrig(obj)
 
+def __bkQuantityFor(op):
+    card = op.fromItemMc
+    item = op.fromItem
+    node = op.fromSlot.__igItems["i" + String(item.id)]
+    if node and node.card == card and node.group.count > 1:
+        op.__bkExpected = node.group.units
+        return op.__bkExpected
+    return item.heapSize or 1
+
 def __bkDouble(obj):
     if this.currDDOperation or len(this.ddOperation_arr) > 0 or this.bank.__bkPending:
         return
@@ -40,7 +49,7 @@ def __bkDouble(obj):
     else:
         op.setTo(0, this.bag_mc)
     this.currDDOperation = op
-    if mc.item.heapSize > 1:
+    if _global.__bkQuantityFor(op) > 1:
         title = "Сколько штук взять?"
         if obj.target == this.bag_mc:
             title = "Сколько штук положить?"
@@ -52,13 +61,18 @@ def __bkDouble(obj):
 
 def __bkExchange(item, title):
     pan = this.__bkExchangeOrig(item, title)
+    if this.currDDOperation.__bkExpected:
+        pan.maxValue = this.currDDOperation.__bkExpected
     pan.__bkQuantity = True
     return pan
 
 def __bkExchangeAck(obj):
     obj.target.removeEventListener("close", this, this.exchangeCancel)
     obj.target.removeEventListener("exchange", this, this.exchangeDropAck)
-    this.currDDOperation.__bkCount = Number(obj.right)
+    count = Number(obj.right)
+    if not this.currDDOperation or not (count >= 1 and count <= obj.target.maxValue):
+        return this.exchangeCancel(obj)
+    this.currDDOperation.__bkCount = count
     lol.core.SceneShifter.closeWindow("exchange")
     this.sendTransferToServer()
 
@@ -83,7 +97,10 @@ def __bkSendTransfer():
             part.setFrom(group[i].item, op.fromSlot, group[i])
             part.setTo(0, op.toSlot)
             this.ddOperation_arr.push(part)
-            this.bank.transferItem(part.fromItem, part.fromSlot.id, part.toSlot.id)
+            count = _global.__bkQuantityFor(part)
+            if part.__bkExpected:
+                count = {"units":count, "expected":part.__bkExpected}
+            this.bank.transferItem(part.fromItem, part.fromSlot.id, part.toSlot.id, None, count)
             i = i + 1
     else:
         count = op.__bkCount
@@ -91,6 +108,8 @@ def __bkSendTransfer():
             count = op.fromItem.heapSize
         if not count:
             count = 1
+        if op.__bkExpected:
+            count = {"units":count, "expected":op.__bkExpected}
         this.ddOperation_arr.push(op)
         this.bank.transferItem(op.fromItem, op.fromSlot.id, op.toSlot.id, op.toItem, count)
     this.currDDOperation = None
@@ -107,7 +126,7 @@ def __bkMouseUp():
         op.failedOperation()
         this.currDDOperation = None
     else:
-        if not op.group and op.fromItem.heapSize > 1:
+        if not op.group and _global.__bkQuantityFor(op) > 1:
             title = "Сколько штук взять?"
             if op.fromSlot == this.bag_mc:
                 title = "Сколько штук положить?"
@@ -117,6 +136,16 @@ def __bkMouseUp():
         else:
             this.sendTransferToServer()
     this.onMouseMove = None
+
+def __bkTransfer(item, source, dest, hit, count):
+    # The bank only applies authoritative deltas. Native fromPos/pos scans
+    # serve optimistic local edits and are never read by __bkApply.
+    if not item:
+        return
+    op = {"item":item, "from":this.getSlot(source), "to":this.getSlot(dest), "heapNum":count}
+    this.transferStack.push(op)
+    if len(this.transferStack) == 1:
+        this.requestTranfer(op)
 
 def __bkRequest(op):
     if this.__bkPending:
@@ -137,6 +166,10 @@ def __bkRequest(op):
         _global.__bkRequestID = 0
     _global.__bkRequestID = _global.__bkRequestID + 1
     message = new(lol.server.mess.CSM_SSUpdate, code, new(lol.data.BigUINT, new(lol.data.BigUINTCluster, op.item.id)))
+    if count.expected:
+        expected = count.expected
+        count = count.units
+        message.addProp("bank_group", 1)
     message.addProp("bank_count", count)
     message.addProp("bank_expected", expected)
     message.addProp("bank_request", _global.__bkRequestID)
@@ -161,20 +194,70 @@ def __bkDelta(obj):
         this.__bkDeltaOrig(obj)
         return
     entries = String(obj.param.bank_delta).split(",")
+    bag = this.visavisBag
+    # One transient index per multi-row delta. Never cache across a fresh
+    # snapshot. Preserve the native array and the order of surviving OIDs.
+    bulk = len(entries) > 1
+    if bulk:
+        rows = bag.getItems()
+        index = {}
+        removed = []
+        added = []
+        i = 0
+        while i < len(rows):
+            index["i" + String(rows[i].id)] = rows[i]
+            i = i + 1
     i = 0
     while i < len(entries):
         parts = entries[i].split(":")
         if len(parts) == 2:
-            item = this.visavisBag.getItem(parts[0])
+            key = "i" + parts[0]
+            if bulk:
+                item = index[key]
+            else:
+                item = bag.getItem(parts[0])
             if Number(parts[1]) == 0:
                 if item:
-                    this.removeItem(this.visavisBag, item)
+                    if bulk:
+                        index[key] = None
+                        removed.push(item)
+                    else:
+                        this.removeItem(bag, item)
             else:
                 if not item:
                     item = this.createItem(parts[0])
-                    this.addItem(this.visavisBag, item)
+                    if item:
+                        if bulk:
+                            index[key] = item
+                            added.push(item)
+                        else:
+                            this.addItem(bag, item)
                 if item and (item.rootID == 2 or item.rootID == 3 or item.rootID == 4) and item.heapSize != Number(parts[1]):
                     item.updateProperties({"size":Number(parts[1])})
+        i = i + 1
+    if not bulk:
+        return
+    # Server deltas contain at most one final state per OID. Compact once
+    # instead of calling Bag.getIndex/splice for each removed instance.
+    if len(removed):
+        write = 0
+        i = 0
+        while i < len(rows):
+            item = rows[i]
+            if index["i" + String(item.id)] == item:
+                rows[write] = item
+                write = write + 1
+            i = i + 1
+        rows.splice(write, len(rows) - write)
+    i = 0
+    while i < len(removed):
+        this.dispatchEvent({"type":"removeItem", "item":removed[i], "slot":bag})
+        i = i + 1
+    i = 0
+    while i < len(added):
+        item = added[i]
+        rows.push(item)
+        this.dispatchEvent({"type":"addItem", "item":item, "slot":bag})
         i = i + 1
 
 def __bkQuantityInit():
@@ -245,6 +328,7 @@ def patches(Asm, undef):
         (('gpui', 'BankInterface'), 'exchangeDropAck', '__bkExchangeAckOrig', '__bkExchangeAck'),
         (('gpui', 'BankInterface'), 'exchangeCancel', '__bkCancelOrig', '__bkCancel'),
         (('gpui', 'BankInterface'), 'sendTransferToServer', '__bkSendTransferOrig', '__bkSendTransfer'),
+        (('core', 'player', 'Bank'), 'transferItem', '__bkTransferOrig', '__bkTransfer'),
         (('core', 'player', 'Bank'), 'requestTranfer', '__bkRequestOrig', '__bkRequest'),
         (('core', 'player', 'Bank'), 'checkUse', '__bkCheckUseOrig', '__bkNoMerge'),
         (('core', 'player', 'Bank'), 'applyTransfer', '__bkApplyOrig', '__bkApply'),

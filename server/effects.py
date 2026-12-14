@@ -108,6 +108,23 @@ def multiplier(session, name, *, bonus=0):
     return math.prod(values)
 
 
+REUSE_SECONDS = 2
+
+
+def reuse_status(target, value):
+    """Use the committed deadline, even when a periodic refresh keeps its phase."""
+    manager = getattr(target.sess, 'training_effects', None) or getattr(target.sess, 'effects', None)
+    current = manager.active.get(value['family']) if manager else None
+    if not current:
+        return None
+    old = definitions()[current.source]
+    elapsed = manager.active_clock(current.source) - (current.deadline - old['duration'])
+    if elapsed < REUSE_SECONDS:
+        ms = round((REUSE_SECONDS - max(0, elapsed)) * 1000)
+        return dict(source=current.source, time_ms=max(1, ms))
+    return None
+
+
 def use_error(fighter, target, type_id):
     value = definition(type_id)
     if value is None:
