@@ -2989,6 +2989,11 @@ def injected(training=None):
     for name, params, body in lifecycle['globals']:
         a.var('_global').push(name).function(params, body).op('setmember')
     wraps += lifecycle['wraps']
+    from cursor_controls_client import patches as cursor_patches
+    cursor = cursor_patches(Asm, UNDEF)
+    for name, params, body in cursor['globals']:
+        a.var('_global').push(name).function(params, body).op('setmember')
+    wraps += cursor['wraps']
     from effects_client import patches as effect_patches
     wraps += effect_patches(Asm, UNDEF)['wraps']
     from globalmap_client import patches as globalmap_patches

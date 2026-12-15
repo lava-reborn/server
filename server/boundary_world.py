@@ -8,6 +8,8 @@ from functools import lru_cache
 import hashlib,json,math,os,re,tempfile,threading
 from pathlib import Path
 
+import eden_map
+
 _LOCK=threading.RLock()
 
 @lru_cache(maxsize=1)
@@ -18,6 +20,17 @@ def manifest():
     if not path.exists():return {}
     value=json.loads(path.read_text(encoding='utf-8'))
     if value.get('version')!=1:raise ValueError('Unsupported boundary manifest')
+    # Older exports inherited the generic terrain's PvP flag. Keep the
+    # client's advertised hash and size in sync with the corrected XML.
+    for record in value.get('cells', {}).values():
+        if record.get('id') in eden_map.LOC_TO_CELL:
+            # Manifest-only tools may run without the game resources.
+            try:
+                raw = native_bytes(record['template'])
+            except FileNotFoundError:
+                continue
+            data = xml_bytes(record, raw)
+            record.update(md5=hashlib.md5(data).hexdigest(), size=len(data))
     return value
 
 @lru_cache(maxsize=1)
@@ -53,9 +66,16 @@ def crossing(a,b):
     ar,br=cell_row(ax,ay),cell_row(bx,by);op={'N':'S','S':'N','E':'W','W':'E'}[side]
     return (not ar or side in ar['allowed_exits']) and (not br or op in br['allowed_exits'])
 
+def _peaceful_location(match):
+    tag = re.sub(r"""\s+pvp\s*=\s*(?:"[^"]*"|'[^']*')""", '', match[0])
+    return tag[:-1] + ' pvp="0">'
+
+
 def xml_bytes(record,raw):
-    """Keep native drawing/collision intact, replace only spawns/exit zones."""
+    """Keep native drawing/collision intact, apply local rules, spawns and exits."""
     text=raw.decode('utf-8-sig');allowed=set(record['allowed_exits']);portals=record.get('portals',{})
+    if record.get('id') in eden_map.LOC_TO_CELL:
+        text = re.sub(r'<location\b[^>]*>', _peaceful_location, text, count=1)
     codes={'1':'W','2':'N','3':'E','4':'S'}
     match=re.search(r'<outzones>(.*?)</outzones>',text,re.S)
     if not match:raise ValueError('Native location has no exit zones')

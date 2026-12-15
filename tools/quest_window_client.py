@@ -15,6 +15,18 @@ def __qwGlobalError(obj):
         inspector = lol.core.quests.QuestInspector.sInstance
         if head and inspector and head.handler == inspector and head.handlerFunc == inspector.takeAck:
             return
+        # XMLConnection tags real replies. Local ErrorReport.callReport
+        # (including timeouts) only supplies param. Keep login codes native.
+        if obj.param.res == 3:
+            text = obj.param.loot_error
+            if not text and obj.type == "cmdAck":
+                master = lol.core.Master.getInstance()
+                if master.currentState == lol.core.Master.LOCAL_STATE or master.currentState == lol.core.Master.GLOBAL_STATE:
+                    text = "Сейчас это действие недоступно."
+            if text:
+                reports = {}
+                reports[3] = {"text":text, "viewType":"up"}
+                return this.__qwGlobalErrorOrig.apply({"paramName":"res", "reportList":reports}, [obj])
     return this.__qwGlobalErrorOrig(obj)
 
 def __qwHandInAck(obj):

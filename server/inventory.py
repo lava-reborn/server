@@ -1082,6 +1082,11 @@ class TradeSession:
         self.rates = None
 
 
+def refuse_loot(fighter, reason):
+    """Keep the one negative ACK that rolls back the native loot transfer."""
+    fighter.sess.send("cmdAck", res=RES_REFUSED, loot_error=Str(reason))
+
+
 def pickup_ack(fighter, rows, partial=False):
     """Selective take-all must never make the client move a reserved trophy."""
     if partial:

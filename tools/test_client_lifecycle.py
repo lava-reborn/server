@@ -181,11 +181,18 @@ class Lifecycle(unittest.TestCase):
     def test_scene_kill_disposes_its_background_bitmap_only_once(self):
         disposed = []
         scene = self.scene()
+        target = Publisher()
+        builder = dict(target=target, frontBM=True, obstBM=True,
+                       clearFronts=lambda: disposed.append('front'),
+                       clearObstacles=lambda: disposed.append('obstacles'))
+        target.addEventListener('enterFrame', builder)
+        scene['lBuilder'] = builder
         scene['bg_mc'] = dict(backgroundBM=dict(dispose=lambda: disposed.append('old')))
         self.call('__lcSceneInit', scene)
         self.call('__lcSceneKill', scene)
         self.call('__lcSceneKill', scene)
-        self.assertEqual(disposed, ['old'])
+        self.assertEqual(disposed, ['front', 'obstacles', 'old'])
+        self.assertFalse(target.listeners)
         self.assertIsNone(scene['bg_mc']['backgroundBM'])
         self.assertEqual(scene['native_kills'], 1)
 
@@ -508,6 +515,124 @@ class Lifecycle(unittest.TestCase):
         self.call('__lcTimeoutClear', timer)
         self.assertFalse(pending)
         self.call('__lcTimeoutFire', None, timer)
+
+    def test_scenery_retry_is_shared_and_bounded(self):
+        calls = []
+        url = '/res/locations/libs/sprite/plant.png.swf'
+        src = dict(sourceURL=url, mcl=dict(removeListener=lambda _: None), loadSource=calls.append)
+        loader = dict(__lcErrorOrig=lambda event: calls.append(event['httpStatus']))
+        for status in (503, 503):
+            self.call('__lcLoadError', loader, dict(target=src, httpStatus=status))
+        self.assertEqual(calls, [url, 503])
+
+    def test_depth_candidates_preserve_order_and_restore_recursive_lists(self):
+        import math
+        for name in ('__lcSort', '__lcFind'):
+            self.functions[name].closure['Math'] = math
+        rows = Arr(dict(left=dict(x=i - 2), right=dict(x=i + 1), minD=1) for i in range(96))
+        manager = dict(objectList=rows)
+
+        def visit(obj):
+            current = manager['objectList']
+
+            def overlaps(row):
+                return row['right']['x'] >= obj['left']['x'] and row['left']['x'] <= obj['right']['x']
+
+            self.assertEqual(list(filter(overlaps, current)), list(filter(overlaps, rows)))
+            self.assertLess(len(current), len(rows))
+            if obj is rows[0]:
+                self.call('__lcFind', manager, rows[-1])
+                self.assertIs(manager['objectList'], current)
+
+        manager['__lcFindOrig'] = visit
+        manager['__lcSortOrig'] = lambda: self.call('__lcFind', manager, rows[0])
+        self.call('__lcSort', manager)
+        self.assertIs(manager['objectList'], rows)
+        self.assertIsNone(manager['__lcBins'])
+
+    def test_scenery_fast_path_reuses_only_the_ready_single_frame_bitmap(self):
+        calls = []
+        bitmap = dict(width=32, height=64)
+        clip = dict(attachBitmap=lambda image, depth: calls.append((image, depth)))
+        url = '/res/locations/libs/sprite/palm.png.swf'
+        source = dict(status='loaded', sourceURL=url,
+                      cont_mc=dict(_totalframes=1, getRect=lambda _: dict(xMin=-5, yMin=-8)),
+                      getBitmap=lambda _: bitmap)
+        self.env['lol']['display'] = dict(SourceLibrary=dict(_lib=dict(store_arr=dict(palm=source))))
+        owner = dict(createEmptyMovieClip=lambda *args: clip,
+                     onLoadSource=lambda value: calls.append(value),
+                     __lcDisplayOrig=lambda *args: self.fail('unexpected duplicate loader'))
+        self.call('__lcDisplay', owner, 'palm', url)
+        self.assertEqual(calls, [(bitmap, 0), clip])
+        self.assertEqual((clip['_x'], clip['_y']), (-5, -8))
+
+    def test_scenery_fast_path_preserves_native_animation_and_missing_asset_loading(self):
+        url = '/res/locations/libs/sprite/palm.png.swf'
+        for changes, requested in ((dict(cont_mc=dict(_totalframes=2)), url),
+                                   (dict(status='loading'), url),
+                                   (dict(sourceURL=url + '?changed'), url),
+                                   ({}, '/res/personages/1/fist_run.swf')):
+            calls = []
+            source = dict(status='loaded', sourceURL=url, cont_mc=dict(_totalframes=1))
+            source.update(changes)
+            self.env['lol']['display'] = dict(SourceLibrary=dict(_lib=dict(store_arr=dict(palm=source))))
+            owner = dict(__lcDisplayOrig=lambda *args: calls.append(args))
+            self.call('__lcDisplay', owner, 'palm', requested)
+            self.assertEqual(calls, [('palm', requested)])
+        self.call('__lcDisplay', owner, 'missing', url)
+        self.assertEqual(calls[-1], ('missing', url))
+
+    def test_small_scene_uses_native_sort_without_allocating_an_index(self):
+        calls = []
+        owner = dict(objectList=Arr({} for _ in range(95)),
+                     __lcSortOrig=lambda: calls.append('native'))
+        self.call('__lcSort', owner)
+        self.assertEqual(calls, ['native'])
+        self.assertNotIn('__lcBins', owner)
+
+    def test_sorted_dense_scene_uses_native_scan_without_building_an_index(self):
+        for pending in (0, 1, 3):
+            calls = []
+            rows = Arr(dict(minD=2) for _ in range(200))
+            for i in range(pending):
+                rows[199-i]['minD'] = 1
+            owner = dict(objectList=rows, __lcSortOrig=lambda: calls.append('native'))
+            self.call('__lcSort', owner)
+            self.assertEqual(calls, ['native'])
+            self.assertIs(owner['objectList'], rows)
+            self.assertNotIn('__lcBins', owner)
+
+    def test_fully_overlapping_extents_keep_native_sort_without_a_useless_index(self):
+        calls = []
+        rows = Arr(dict(minD=1, left=dict(x=i), right=dict(x=200+i)) for i in range(100))
+        owner = dict(objectList=rows, __lcSortOrig=lambda: calls.append('native'))
+        self.call('__lcSort', owner)
+        self.assertEqual(calls, ['native'])
+        self.assertNotIn('__lcBins', owner)
+
+    def test_wide_roots_keep_native_sort_even_when_extents_do_not_all_intersect(self):
+        for narrow in (0, 1, 3):
+            calls = []
+            rows = Arr(dict(minD=1, left=dict(x=i*8), right=dict(x=i*8+8)) for i in range(100))
+            for i in range(narrow):
+                rows[i]['right']['x'] = rows[i]['left']['x'] + 1
+            owner = dict(objectList=rows, __lcSortOrig=lambda: calls.append('native'))
+            self.call('__lcSort', owner)
+            self.assertEqual(calls, ['native'])
+            self.assertNotIn('__lcBins', owner)
+
+    def test_native_fallback_bypasses_recursive_wrappers_and_restores_them(self):
+        native_find, native_turned = object(), object()
+        wrapped_find, wrapped_turned = object(), object()
+        owner = dict(findCollisions=wrapped_find, turned=wrapped_turned,
+                     __lcFindOrig=native_find, __lcTurnedOrig=native_turned)
+        def sort():
+            self.assertIs(owner['findCollisions'], native_find)
+            self.assertIs(owner['turned'], native_turned)
+        owner['__lcSortOrig'] = sort
+        self.call('__lcNativeSort', owner)
+        self.assertIs(owner['findCollisions'], wrapped_find)
+        self.assertIs(owner['turned'], wrapped_turned)
 
 
 if __name__ == '__main__':

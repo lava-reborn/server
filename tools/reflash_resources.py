@@ -5,12 +5,12 @@ STALL_TIMEOUT_MS = 15_000
 MAX_RESOURCE_RETRIES = 8
 
 SOURCE = '''
-def __rfFreshURL(url):
+def __rfFreshURL(url, nonce):
     if url.indexOf("http://") == 0 or url.indexOf("https://") == 0:
         sep = "?"
         if url.indexOf("?") >= 0:
             sep = "&"
-        return url + sep + "reflash=" + _global.__rfNonce
+        return url + sep + "reflash=" + (nonce or _global.__rfNonce)
     return url
 
 def __rfSourceLoad(url):
@@ -64,15 +64,109 @@ def __rfRetrySource(source):
     source.__rfRetrying = False
     _global.__rfResources = (_global.__rfResources or 0) + 1
 
+def __rfRequestXML(af, url):
+    if af.HR:
+        af.killHR()
+    af.AnimationList = []
+    af.__rfXmlStarted = getTimer()
+    af.__rfXmlFailed = False
+    af.HR = new(lol.server.HTTPRequest)
+    af.HR.addEventListener("onXML", af)
+    af.HR.addEventListener("failed", af, _global.__rfAFFailed)
+    af.HR.Send("", url)
+
 def __rfAFFailed(obj):
+    if not this.HR or obj.target != this.HR or this.infoLoaded:
+        return
     this.__rfXmlFailed = True
+    # Retire the failed request even when this factory has been replaced.
+    this.killHR()
+    if this.__rfXmlRetried or (this.pType != "mob" and this.pType != "player"):
+        return
+    if lol.display.AnimationFactory.persList[this.pType + this.persName] != this:
+        return
+    this.__rfXmlRetried = True
+    if this.pType == "mob":
+        url = lol.services.SSEmulator.getMobInfoURL(this.persName)
+    else:
+        url = lol.services.SSEmulator.getPersInfoURL(this.persName)
+    # A model may fail before the first manual ReFlash sets its nonce.
+    if url and url.indexOf("/undefined.xml") < 0:
+        _global.__rfRequestXML(this, _global.__rfFreshURL(url, "auto-" + String(getTimer())))
+
+def __rfBodySource(kind, action):
+    # Some scenery actors (e.g. flags) have no movement sequence. Use
+    # the native loading fallback without requesting an undefined file.
+    record = this.AnimationList[kind][action]
+    if (not record.action or not len(record.sequence)
+            or (len(record.sequence) == 1 and record.sequence[0] == "")):
+        return lol.display.SourceLibrary.getSource("default")
+    return this.__rfBodyOrig(kind, action)
+
+def __rfItemSource(kind, action, name, tid, root):
+    # Unarmed poses are body-only, even with an item equipped.
+    pose = this.AnimationList[kind][action].action
+    if not pose or pose.indexOf("fist_") == 0:
+        return None
+    if root == 5 and pose == "pistol_in-out":
+        # The body uses the shared sequence but the item has its own layer.
+        # Keep the original animation table intact for the body and peers.
+        records = {}
+        records[action] = {"action":"knife_in-out"}
+        table = {}
+        table[kind] = records
+        view = {"AnimationList":table, "aName":this.aName, "persName":this.persName}
+        return this.__rfItemOrig.apply(view, [kind, action, name, tid, root])
+    return this.__rfItemOrig(kind, action, name, tid, root)
 
 def __rfAFInit():
+    # Char asks for its default frame before the mob type has arrived.
+    # A resolved type gets its own factory on the next getAF lookup.
+    if this.pType == "mob" and this.persName == None:
+        return
+    if this.pType == "mob" and len(String(this.persName)):
+        # Distinct NPC types often use the same model. Match the exact XML
+        # URL and let the native libraries own both tables and sprite frames.
+        url = lol.services.SSEmulator.getMobInfoURL(this.persName)
+        if url and url.indexOf("/undefined.xml") < 0:
+            this.aName = "mob:" + url + ":"
+            this.__rfModelKey = this.aName
+            this.__rfGeneration = _global.__rfGeneration
+            row = lol.display.AnimationFactory.persList[this.__rfModelKey]
+            if row and row.generation == this.__rfGeneration:
+                this.killHR()
+                this.AnimationList = row.actions
+                this.composite = row.composite
+                this.infoLoaded = True
+                return
+    this.infoLoaded = False
     this.__rfXmlStarted = getTimer()
     this.__rfXmlFailed = False
     this.__rfAFInitOrig()
     if this.HR:
         this.HR.addEventListener("failed", this, _global.__rfAFFailed)
+
+def __rfAFLoaded(obj):
+    # A detached request may already have queued its callback. Never parse
+    # its response into a newer factory generation or a completed model.
+    if not this.HR or obj.target != this.HR:
+        return
+    # XML.onLoad can succeed for an HTML error page or an empty document.
+    # Native onXML would mark that empty animation table as loaded forever.
+    if obj.data.status != 0 or obj.data.firstChild.nodeName != "data" or not obj.data.firstChild.firstChild:
+        this.infoLoaded = False
+        _global.__rfAFFailed.apply(this, [obj])
+        return
+    this.__rfAFLoadedOrig(obj)
+    if not this.__rfModelKey or not this.infoLoaded or this.__rfXmlFailed:
+        return
+    stand = this.AnimationList.fist.stand
+    if not stand.action or not len(stand.sequence) or not stand.sequence[0]:
+        return
+    # Keep neither the factory nor a request alive beyond its native scope.
+    models = lol.display.AnimationFactory.persList
+    if models["mob" + this.persName] == this:
+        models[this.__rfModelKey] = {"generation":this.__rfGeneration, "actions":this.AnimationList, "composite":this.composite}
 
 def __rfAFKill():
     if this.HR:
@@ -86,14 +180,10 @@ def __rfRetryXML(af):
         if af.__rfXmlStarted == None or getTimer() - af.__rfXmlStarted < __STALL_TIMEOUT_MS__:
             return
     af.__rfXmlAttempt = _global.__rfGeneration
-    af.killHR()
-    af.AnimationList = []
-    af.__rfXmlStarted = getTimer()
-    af.__rfXmlFailed = False
-    af.HR = new(lol.server.HTTPRequest)
-    af.HR.addEventListener("onXML", af)
-    af.HR.addEventListener("failed", af, _global.__rfAFFailed)
-    af.HR.Send("", _global.__rfFreshURL(lol.services.SSEmulator.getPersInfoURL(af.persName)))
+    # A manual retry must not trigger another automatic request.
+    af.__rfXmlRetried = True
+    url = lol.services.SSEmulator.getPersInfoURL(af.persName)
+    _global.__rfRequestXML(af, _global.__rfFreshURL(url))
     _global.__rfResources = (_global.__rfResources or 0) + 1
 
 def __rfRetryPlayerResources(player):
@@ -126,7 +216,10 @@ def __rfRetryPlayerResources(player):
                 if record and record.action:
                     _global.__rfRetrySource(library.store_arr[af.aName + record.action])
                     if af.composite and weaponName:
-                        _global.__rfRetrySource(library.store_arr[af.aName + weaponName + record.action])
+                        pose = record.action
+                        if weapon.rootID == 5 and pose == "pistol_in-out":
+                            pose = "knife_in-out"
+                        _global.__rfRetrySource(library.store_arr[af.aName + weaponName + pose])
                 j = j + 1
         i = i + 1
 '''
@@ -142,7 +235,10 @@ def patches(Asm, undef):
         (('display','ExternalSource'),'loadSource','__rfSourceLoadOrig','__rfSourceLoad'),
         (('display','SpriteSource'),'onLoadError','__rfSourceErrorOrig','__rfSourceError'),
         (('display','SpriteSource'),'onLoadProgress','__rfSourceProgressOrig','__rfSourceProgress'),
+        (('display','AnimationFactory'),'getSource','__rfBodyOrig','__rfBodySource'),
+        (('display','AnimationFactory'),'getItemSource','__rfItemOrig','__rfItemSource'),
         (('display','AnimationFactory'),'init','__rfAFInitOrig','__rfAFInit'),
+        (('display','AnimationFactory'),'onXML','__rfAFLoadedOrig','__rfAFLoaded'),
         (('display','AnimationFactory'),'killHR','__rfAFKillOrig','__rfAFKill'),
     ):
         params,body=bodies[helper]

@@ -327,7 +327,7 @@ def pickup(fighter, bag, rows, partial=False):
     try:
         with storage.atomic(store.db):
             if not store.lock_quest_character(sess.char_id):
-                fighter.ack(inventory.RES_REFUSED)
+                inventory.refuse_loot(fighter, "Не удалось забрать добычу. Попробуйте ещё раз.")
                 return
             # Different characters can contend for one ground item in PostgreSQL.
             # Lock in serial order before sampling the single operation time.
@@ -349,7 +349,7 @@ def pickup(fighter, bag, rows, partial=False):
                     meta = metadata(store, row['uniq'])
                     if (here is None or not live(meta, now)
                             or (meta['prison'], meta['event_start']) != (here.prison, here.start)):
-                        fighter.ack(inventory.RES_REFUSED)
+                        inventory.refuse_loot(fighter, "Эту повязку больше нельзя забрать.")
                         return
             if sess.inv.total_weight() + sum(inventory.weight_of(r) for r in rows) > sess.inv.carry_limit():
                 fighter.ack(inventory.RES_OVERLOAD)
@@ -360,7 +360,7 @@ def pickup(fighter, bag, rows, partial=False):
         return
     except Exception:
         log.exception('Prison armband pickup failed for character %s', sess.char_id)
-        fighter.ack(inventory.RES_REFUSED)
+        inventory.refuse_loot(fighter, "Не удалось забрать добычу. Попробуйте ещё раз.")
         return
     # Publish only committed state; a socket failure cannot leave a reusable bag row.
     for row in rows:
