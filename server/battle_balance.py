@@ -491,9 +491,9 @@ def player_machinegun_accuracy():
     return MappingProxyType({int(key): tuple(values) for key, values in rows.items()})
 
 
-@lru_cache(maxsize=1)
-def _precision_spreads():
-    """Use released precision-only values, including hand-tuned decimals."""
+@lru_cache(maxsize=2)
+def _single_spreads(effect):
+    """Use the released single upgrade, including hand-tuned decimals."""
     import craft
     import items
     result = {}
@@ -501,7 +501,7 @@ def _precision_spreads():
         if root != items.FIRE_ARM:
             continue
         mod = craft.mod_of(source)
-        if not mod or mod[1] != 'precision' or items.acquisition_blocked(source):
+        if not mod or mod[1] != effect or items.acquisition_blocked(source):
             continue
         params = items.params_of(source)
         if params['weapon_type'] == items.MACHINEGUN:
@@ -522,6 +522,7 @@ def weapon(weapon, character, row, ammo):
     missing = max(0, inventory.item_level(row['type_id']) - character.level) if row else 0
     accuracy = 1 - ORDINARY_LEVEL_ACCURACY * min(inventory.GEAR_LEVEL_ALLOWANCE, missing)
     spread = 1
+    damage_spread = None
     base_crit = None
     hit_cap = PLAYER_HIT_CAP
     if row:
@@ -545,6 +546,12 @@ def weapon(weapon, character, row, ammo):
         # exact parent mode (reversing rounded values loses damage points).
         # Add percentage points to the post-armour bonuses, once per hit.
         if base_params and modification[1] in ('damage', 'damage_clipsize'):
+            if kind == items.MACHINEGUN and modification[1] == 'damage_clipsize':
+                # A larger magazine cannot change the damage-only spread.
+                single = _single_spreads('damage').get(modification[0])
+                if single:
+                    damage_spread = single[mode]
+                    spread *= damage_spread / (params['target_size'][mode] / params['max_range'][mode])
             bonus = craft.EFFECTS[modification[1]]['damage'] - 1
             weapon = weapon._replace(
                 dmin=base_params['h_damage_min'][mode],
@@ -603,8 +610,11 @@ def weapon(weapon, character, row, ammo):
                 # at the original reach, including catalogue rounding.
                 base_spread = base_params['target_size'][mode] / base_params['max_range'][mode]
                 mod_spread = params['target_size'][mode] / params['max_range'][mode]
-                if kind == items.MACHINEGUN and modification[1] == 'precision_shotrange':
-                    precision = _precision_spreads().get(family)
+                if damage_spread is not None:
+                    mod_spread = damage_spread
+                combined = kind == items.MACHINEGUN and modification[1] == 'precision_shotrange'
+                if combined:
+                    precision = _single_spreads('precision').get(family)
                     if precision and precision[mode] > 0:
                         base_spread = min(base_spread, precision[mode])
                 base_weapon = prepared._replace(
@@ -615,6 +625,12 @@ def weapon(weapon, character, row, ammo):
                 base_curve = weapon_accuracy.build(base_weapon, character, base_params,
                     inventory.item_level(modification[0]), mode, falloff=falloff, tail_odds=tail)
                 if base_curve is not None:
+                    if combined:
+                        # At one hex only precision counts. Keep the extra
+                        # reach further out and preserve monotone knots.
+                        ceiling = base_curve[0][1]
+                        curve = tuple((x, min(y, ceiling)) for x, y in curve)
+                        prepared = prepared._replace(accuracy_curve=curve)
                     prepared = prepared._replace(accuracy_floor=(base_curve, base_weapon.max_range))
     return prepared
 

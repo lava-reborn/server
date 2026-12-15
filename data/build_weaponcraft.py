@@ -81,6 +81,7 @@ server/craft.py stock_extra); "types": every key ever given a type.
 Output is deterministic: sort_keys, indent=1, ensure_ascii=False, no dates.
 """
 import collections
+import copy
 import json
 import math
 import os
@@ -984,6 +985,8 @@ def build(texts, types=None):
             city, assembly, fams['salvage'], service=service, native=fams['assembly'])
         fams["assembly"] += assembly
         fams["decode"] += decode_rows(city, texts, ups)
+    public = level18_additions(fams['upgrade'])
+    fams['upgrade'] += public
     fams['upgrade'] += weaponcraft_completion.residence_additions(fams['upgrade'])
     rows, types = number(fams, types)
     return {"_": __doc__.split("\n\n")[0], "quests": rows,
@@ -1109,6 +1112,32 @@ def extra_stock(rows):
     return out
 
 
+def level18_additions(existing):
+    """Reuse the released gun's smith, eligibility and camp drop pool."""
+    known = {row['craft']['mod'] for row in existing}
+    templates = {row['craft']['gun']: row for row in existing}
+    added = []
+    for target, (base, effect) in sorted(craft.level18_upgrades().items()):
+        if target in known:
+            continue
+        row = copy.deepcopy(templates[base])
+        rec = row['craft']
+        bp = blueprint(effect, 18, rec['line'])
+        if not bp:
+            raise ValueError((base, effect))
+        rec.update(key=f'upgrade:abu_hamed:mod_{target}', mod=target,
+                   blueprint=bp, effect=effect)
+        row['objs'][1]['obj'] = bp
+        title = EFFECT_TITLE[effect].lower()
+        gun = names.text(items.STRING_ID_OFFSET + base).split('$')[0]
+        row.update(name=f'{gun}: {title}', rew_obj=[target],
+                   start=f'Принеси {gun} и чертеж «{title}» (18у). '
+                         'Каждый экземпляр оружия можно улучшить только один раз.',
+                   why=f'Level 18 upgrade of {base} with blueprint {bp}.')
+        added.append(row)
+    return added
+
+
 def refresh_residence(doc):
     """Regenerate derived P rows from the preserved canonical A/G recipes.
 
@@ -1121,11 +1150,13 @@ def refresh_residence(doc):
             row = dict(row)
             row.pop('type')
             fams[row['craft']['family']].append(row)
+    public = level18_additions(fams['upgrade'])
+    fams['upgrade'] += public
     added = weaponcraft_completion.residence_additions(fams['upgrade'])
     fams['upgrade'] += added
     rows, types = number(fams, doc['types'])
     return dict(doc, quests=rows, types=types,
-                items=dict(doc['items'], **item_table(added, {})))
+                items=dict(doc['items'], **item_table(public + added, {})))
 
 
 def main():

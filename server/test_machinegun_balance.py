@@ -149,6 +149,32 @@ class MachinegunBalance(unittest.TestCase):
                 self.assertGreater(self.scores(aug, distance=30)[1], self.scores(rpd, distance=30)[1])
                 self.assertEqual(self.scores(bizon, distance=30)[0], 0)
 
+    def test_playable_double_upgrades_have_no_point_blank_bonus(self):
+        guns = {}
+        for rec in craft.rows().values():
+            if rec.get('family') != 'upgrade' or items.acquisition_blocked(rec['mod']):
+                continue
+            if items.params_of(rec['gun']).get('weapon_type') == items.MACHINEGUN:
+                guns.setdefault(rec['gun'], {})[rec['effect']] = rec['mod']
+        self.assertTrue({25023, 25040, 25056} <= guns.keys())
+        for base, mods in guns.items():
+            for effect, combined in (('precision', 'precision_shotrange'), ('damage', 'damage_clipsize')):
+                if effect not in mods or combined not in mods:
+                    continue
+                params = items.params_of(base)
+                for mode, shots in enumerate(params['fire_mods']):
+                    if not shots:
+                        continue
+                    for ammo in params['comp_array']:
+                        with self.subTest(base=base, mode=mode, ammo=ammo, effect=effect):
+                            a, b = [self.weapon(mods[k], mode, items.params_of(ammo))
+                                    for k in (effect, combined)]
+                            for field in ('dmin', 'dmax', 'sdmin', 'sdmax', 'num_shots',
+                                          'hp_multiplier', 'sp_multiplier', 'player_hit_multiplier'):
+                                self.assertEqual(getattr(a, field), getattr(b, field))
+                            self.assertAlmostEqual(combat.weapon_hit_probability(a, 1),
+                                                   combat.weapon_hit_probability(b, 1))
+
     def test_player_magazine_peaks_and_ap_limited_roles(self):
         # Exhausted SP, full paid magazines and EK G. Include the same
         # per-mode hit multiplier as RoomCombat, separate from raw scores().
@@ -157,7 +183,7 @@ class MachinegunBalance(unittest.TestCase):
         for source, distance, peak, sustained in (
                 (25026, 5, 710.65, 84.69), (7052, 5, 692.89, 82.57),
                 (25056, 10, 748.58, 77.46), (25040, 12, 567.05, 83.47),
-                (25052, 12, 575.20, 84.67)):
+                (25052, 12, 575.46, 84.67)):
             with self.subTest(source=source):
                 scores = [self.cycle_scores(source, d) for d in range(1, 43)]
                 self.assertEqual(max(range(1,43), key=lambda d: scores[d-1][0]), distance)

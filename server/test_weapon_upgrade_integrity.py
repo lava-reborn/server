@@ -307,7 +307,7 @@ class UpgradeOperations(unittest.TestCase):
         return qid
 
     def test_all_recipes_use_real_hand_in_and_preserve_wear(self):
-        self.assertEqual(len(RECIPES), 897)
+        self.assertEqual(len(RECIPES), 995)
         for recipe in RECIPES:
             with self.subTest(quest=recipe["type"]):
                 c = recipe["craft"]

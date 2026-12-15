@@ -195,11 +195,29 @@ def _by_name():
     return _BY_NAME
 
 
+@lru_cache(maxsize=1)
+def level18_upgrades():
+    """Additional public A/G results. Residence recipes use MODIFICATIONS."""
+    with open(os.path.join(DATA, "firearm_families.json"), encoding="utf-8") as fh:
+        lines = json.load(fh)["lines"]
+    results = {}
+    for family in ("machine_gun_1_lvl_18", "machine_gun_2_lvl_18", "rifle_1_lvl_18"):
+        members = lines[family]["members"]
+        for key, target in members.items():
+            line, _, effect = key.partition(":")
+            if line in ("A", "G") and effect in EFFECTS and (
+                    40150 <= target <= 40200 or 42004 <= target <= 42027):
+                results[target] = (members[line], effect)
+    return results
+
+
 def mod_of(type_id):
     """(base type, effect) of a modified firearm, or None: objects.xml's
     <base>_mod_<effect> and its _gold copy, whose base is <base>_gold. A
     P copies are admitted only through the restored residence catalogue."""
     global _MODS
+    if int(type_id) in level18_upgrades():
+        return level18_upgrades()[int(type_id)]
     import residence_gear
     source = residence_gear.PERSONAL_REWARDS.get(int(type_id))
     personal = residence_gear.MODIFICATIONS.get(source)

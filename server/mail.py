@@ -308,11 +308,17 @@ class Mail:
         return self.directory.by_pid(rooms.player_id(char_id))
 
     # --- listings ----------------------------------------------------------
+    def _in_bunker(self):
+        import holdings
+        loc = getattr(getattr(self.sess, "loc", None), "id", None)
+        site = holdings.base_for(loc)
+        return bool(site and int(loc) != site.loc and not getattr(self.sess, "on_map", False))
+
     def listing(self, rows, outbox):
         """lsml: five parallel lists. name is the other party: the sender
         for the inbox, the addressee for the outbox (listMail_XMC builds
         the LetterObject with "я"/"мне" on the near side)."""
-        if eden.confined(self.sess):
+        if self._in_bunker() or eden.confined(self.sess):
             rows = []
         self.send("lsml",
                   id=[BigUInt(str(r["id"])) for r in rows],
@@ -325,6 +331,14 @@ class Mail:
     def chkml(self, p):
         """mode 0 inbox, 1 outbox, 255 tariffs; the ack comes first."""
         mode = int(p.get("mode", 0) or 0)
+        if self._in_bunker():
+            self.synced = False
+            if mode == 255:
+                self.ack(RES_REFUSED)
+            else:
+                self.ack(RES_OK)
+                self.listing([], outbox=mode == 1)
+            return
         self.ack(RES_OK)
         if mode == 255:
             self.send("svml", data=list(PRICES), time=list(TIMES))
@@ -341,7 +355,7 @@ class Mail:
         asks for its inbox by itself and shows the envelope from what it
         holds (LocationInterface.checkNewLetter on UPDATE_INBOX), so one
         more lsml is all a push takes -- once the box has been listed."""
-        if eden.confined(self.sess):
+        if self._in_bunker() or eden.confined(self.sess):
             # Keep the letter in storage, without leaking its subject. On
             # release the next full inbox fetch includes every held letter;
             # pushing before that would duplicate it in the appending model.
@@ -352,6 +366,10 @@ class Mail:
 
     # --- one letter ----------------------------------------------------------
     def getml(self, p):
+        if self._in_bunker():
+            self.ack(RES_NO_LETTER)
+            self.sess.answer("Почта недоступна в бункере клановой базы.")
+            return
         if eden.confined(self.sess):
             self.ack(RES_NO_LETTER)
             self.sess.answer("На плантации Эдем почта недоступна. Письма сохранены до освобождения.")
@@ -385,6 +403,10 @@ class Mail:
         to drop (ctml code -1 each) and what the purse holds now."""
         if not self.char_id:
             self.ack(RES_REFUSED)
+            return
+        if self._in_bunker():
+            self.ack(RES_REFUSED)
+            self.sess.answer("Почта недоступна в бункере клановой базы.")
             return
         if eden.confined(self.sess):
             self.ack(RES_PARCEL_REFUSED)
@@ -599,6 +621,10 @@ class Mail:
         so nothing is pushed for the items; the purse is re-sent because
         the client's own arithmetic is not the record.
         """
+        if self._in_bunker():
+            self.ack(RES_PARCEL_REFUSED)
+            self.sess.answer("Почта недоступна в бункере клановой базы.")
+            return
         if eden.confined(self.sess):
             self.ack(RES_PARCEL_REFUSED)
             self.sess.answer("На плантации Эдем почта недоступна. Вложения сохранены до освобождения.")
@@ -741,6 +767,10 @@ class Mail:
         asked about, and deleting some of them anyway would leave letters in
         its list that are gone here. The window asks one letter at a time.
         """
+        if self._in_bunker():
+            self.ack(RES_PARCEL_REFUSED)
+            self.sess.answer("Почта недоступна в бункере клановой базы.")
+            return
         if eden.confined(self.sess):
             # Returning a parcel or deleting even a text letter changes the
             # other party's mailbox and must not signal outside the island.

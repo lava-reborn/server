@@ -14,7 +14,8 @@ from test_original_weapon_balance import prepared_weapon
 from testkit import run_cases
 
 
-EXPECTED={7051:(.98,.93,.85),24990:(.99,.93,.85),25023:(1.,.96,.90),7052:(1.,.95,.90)}
+EXPECTED={7051:(.98,.93,.85),**dict.fromkeys((24989,24990,24991),(.99,.93,.85)),
+          **dict.fromkeys((25022,25023,25024),(1.,.96,.90)),7052:(1.,.95,.90)}
 
 
 class Actor(NS):
@@ -47,8 +48,8 @@ class PlayerMachinegunAccuracy(unittest.TestCase):
                 self.assertIsNotNone(gun.accuracy_curve)
             self.assertEqual(items.params_of(source),before)
             families.add(modification[0])
-        # PKM has no blueprint family; both craftable gold families are covered.
-        self.assertEqual(families,{24990,25023})
+        # PKM has no blueprint family; check every currency variant.
+        self.assertEqual(families,set(EXPECTED)-{7051,7052})
 
     def test_preparation_preserves_damage_ranges_timing_and_critical_inputs(self):
         for source in (*EXPECTED,25145,25007):
