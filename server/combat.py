@@ -767,7 +767,9 @@ def player_hit_probability(weapon, dist):
     # cannot bypass it. Both are continuous even at the optimal boundary.
     if weapon.player_hit_falloff and dist > 4:
         chance *= 1. - weapon.player_hit_falloff * _smoothstep(dist, 4., weapon.opt_hi)
-    if dist > 14:
+    # Only tuned modes get the extra distance penalty. M60 and Bren
+    # retain the native curve at every distance.
+    if weapon.player_hit_multiplier < 1 and dist > 14:
         chance *= 1. - .40 * _smoothstep(dist, 14., 34.)
     return chance
 

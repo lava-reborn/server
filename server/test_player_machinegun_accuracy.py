@@ -41,8 +41,6 @@ class PlayerMachinegunAccuracy(unittest.TestCase):
         limits = {7051: (.98, .93, .85), 7052: (1., .95, .90),
                   **dict.fromkeys((24989, 24990, 24991), (.99, .93, .85)),
                   **dict.fromkeys((25022, 25023, 25024), (1., .96, .90)),
-                  **dict.fromkeys((25039, 25040, 25041), (1., 1., .91)),
-                  **dict.fromkeys((25055, 25056, 25057), (1., .98, .92)),
                   **dict.fromkeys((25006, 25007, 25008, 25145), (1., 1., 1.))}
         for source, previous in limits.items():
             for mode, count in enumerate(items.params_of(source)['fire_mods']):
@@ -148,8 +146,8 @@ class PlayerMachinegunAccuracy(unittest.TestCase):
                     previous=probabilities
 
     def test_shorter_bren_and_m60_bursts_use_selected_mode_even_when_partial(self):
-        for base, double, expected in ((25040, 25052, (.88, .85, .77)),
-                                       (25056, 25071, (.92, .89, .81))):
+        for base, double, expected in ((25040, 25052, (1., 1., 1.)),
+                                       (25056, 25071, (1., 1., 1.))):
             for source in (base, double):
                 for mode, multiplier in enumerate(expected):
                     gun = prepared(source, mode, 3)[0]
@@ -189,9 +187,19 @@ class PlayerMachinegunAccuracy(unittest.TestCase):
                             self.assertGreaterEqual(c.weapon_hit_probability(upgraded,d)+1e-10,
                                 c.weapon_hit_probability(ref,d), (other,double,mode,spec,d))
 
+    def test_level_18_keeps_native_accuracy_including_end_of_range(self):
+        import weapon_accuracy as wa
+        for source in (25039, 25040, 25041, 25055, 25056, 25057):
+            for mode in range(3):
+                gun, ch, params, level = prepared(source, mode, 3)
+                original = wa.build(gun, ch, params, level, mode)
+                for d in range(1, gun.max_range + 1):
+                    self.assertAlmostEqual(c.player_hit_probability(gun, d),
+                                           wa.probability(original, d, gun.max_range))
+
     def test_long_burst_tail_retains_optimal_hit_rate_and_declines_to_limit(self):
         import weapon_accuracy as wa
-        for source in (25022,25023,7052,25040,25056):
+        for source in (25022,25023,7052):
             gun,ch,params,level = prepared(source,2,3)
             original = wa.build(gun,ch,params,level,2)
             self.assertAlmostEqual(c.weapon_hit_probability(gun,gun.opt_hi),
@@ -262,7 +270,7 @@ class PlayerMachinegunAccuracy(unittest.TestCase):
                 self.assertLess(max(a - b for a, b in zip(hits, hits[1:w.opt_hi])), max_step)
                 self.assertEqual(c.player_hit_probability(w, w.max_range + 1), 0)
 
-    def test_long_range_reduction_is_shared_by_all_mg_modes_only(self):
+    def test_long_range_reduction_only_for_tuned_families(self):
         for source in (24990, 7051, 25007, 25145, 25023, 7052, 25056, 25040, 25052,
                        25288, 25320, 25804, 25820):
             raw = items.params_of(source)
@@ -272,7 +280,7 @@ class PlayerMachinegunAccuracy(unittest.TestCase):
                 gun = prepared(source, mode, 3)[0]._replace(player_hit_falloff=0.)
                 for d, loss in ((14, 0), (19, .0625), (24, .20), (29, .3375), (34, .40)):
                     chance = c.weapon_hit_probability(gun, d) * gun.player_hit_multiplier
-                    if raw['weapon_type'] == items.MACHINEGUN:
+                    if source in (24990, 7051, 25007, 25145, 25023, 7052):
                         chance *= 1 - loss
                     self.assertAlmostEqual(c.player_hit_probability(gun, d), chance)
                 legacy = gun._replace(accuracy_curve=None, accuracy_floor=None, player_hit_multiplier=1.)
