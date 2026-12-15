@@ -172,6 +172,22 @@ class BankStacks(unittest.TestCase):
         self.assertCountEqual(added, [inventory.oid_of(r) for r in rows
                                       if r['uniq'] != existing['uniq']])
 
+    def test_split_medicine_delta_has_committed_doses_and_unit_weight(self):
+        source = self.make(10, inventory.BANK, type_id=6059)
+        request = dict(obj=inventory.oid_of(source), bank_count=3,
+                       bank_expected=10, bank_request=1)
+        self.inv.bank_get(request)
+        self.inv.bank_get(request)  # Retries must not create another stack.
+        taken, = self.inv.carried()
+        self.assertNotEqual(taken['uniq'], source['uniq'])
+        self.assertEqual((self.store.item(source['uniq'])['count'], taken['count']), (7, 3))
+        delta, = [p for c, p in self.frames if c == 'ss_upd' and p['s_status'] == 7]
+        self.assertEqual(str(delta['bank_delta']), inventory.oid_of(source) + ':7')
+        info = inventory.di_params(taken)
+        self.assertEqual(str(delta['bag_delta']),
+                         f"{inventory.oid_of(taken)}:3:{info['use_count']}:{info['weight']}")
+        self.assertFalse(any(c == 'ss_di_heal' for c, _ in self.frames))
+
     def test_put_merges_and_get_splits_to_bag_limit_without_loss(self):
         a = self.make(100, inventory.BANK)
         b = self.make(50)

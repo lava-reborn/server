@@ -248,6 +248,25 @@ class InventoryGroups(unittest.TestCase):
         self.drain(bag)
         self.assertEqual(bag['created'], 121)
 
+    def test_bank_split_medicine_draws_before_di_and_stays_one_card(self):
+        owner = self.bank_view()
+        bag = owner['bag_mc']
+        for i in range(120):
+            self.add(bag, self.item(i, root=1))
+        med = self.item('med', type_id=6059, inited=False, size=None,
+                        use_count=None, max_use_count=1)
+        med['updateProperties'] = lambda p: self.update(med, inited=True, **p)
+        self.add(bag, med)
+        self.receive(owner, 'med:3:1:75')
+        self.call('BagInterface', '_addItem', bag)
+        card = bag['bagPan']['content']['itemmed']
+        self.assertEqual((float(card['amount']), med['use_count'], med['weight']), (3, 1, 75))
+        self.assertEqual(len(bag['itemStack']), 120)
+        self.update(med, size=3, use_count=1, weight=75)
+        self.drain(bag)
+        self.assertEqual(bag['created'], 121)
+        self.assertEqual(float(card['amount']), 3)
+
     def test_bank_pending_kit_keeps_priority_after_properties_arrive(self):
         owner = self.bank_view()
         bag = owner['bag_mc']

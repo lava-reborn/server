@@ -201,12 +201,14 @@ def __bkReceived(bank, delta):
             while j < len(entries):
                 parts = entries[j].split(":")
                 node = bag.__igItems["i" + parts[0]]
-                if node and len(parts) == 2:
+                if node and (len(parts) == 2 or (len(parts) == 4 and node.item.rootID == 2)):
                     node.received = True
                     item = node.item
-                    # A split creates a fresh heap. Its DI request can still
-                    # be behind the whole bank snapshot. Kits need charges.
-                    if (item.rootID == 3 or item.rootID == 4) and item.heapSize != Number(parts[1]):
+                    # Keep the native DI queue intact. A newly split medicine
+                    # can render now, without guessing its remaining charges.
+                    if len(parts) == 4:
+                        item.updateProperties({"size":Number(parts[1]), "use_count":Number(parts[2]), "weight":Number(parts[3])})
+                    elif (item.rootID == 3 or item.rootID == 4) and item.heapSize != Number(parts[1]):
                         item.updateProperties({"size":Number(parts[1])})
                 j = j + 1
             # Stable partition once per transfer, retaining native frame limits.

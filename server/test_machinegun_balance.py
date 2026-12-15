@@ -90,7 +90,9 @@ class MachinegunBalance(unittest.TestCase):
                            damage / max(seconds, ap / (p.AP_REGEN / .6))))
         return tuple(max(score[index] for score in scores) for index in (0, 1))
 
-    def scores(self, type_id, distance=None, stamina=0, ammo_suffix='_EK_G'):
+    def scores(self, type_id, distance=None, stamina=0, ammo_suffix='_EK_G', *, player=False):
+        """Historical per-pull reference or the same calculation with live player accuracy."""
+        probability = combat.player_hit_probability if player else combat.weapon_hit_probability
         si = items.params_of(type_id)
         ammo_id = next(t for t in si['comp_array'] if items.catalogue()[t][1].endswith(ammo_suffix))
         ammo = items.params_of(ammo_id)
@@ -101,7 +103,7 @@ class MachinegunBalance(unittest.TestCase):
             weapon = self.weapon(type_id, mode, ammo)
             sample = max(weapon.opt_lo, min(7, weapon.opt_hi)) if distance is None else distance
             optimal = weapon.opt_lo <= sample <= weapon.opt_hi
-            hit = combat.weapon_hit_probability(weapon, sample) if sample <= weapon.max_range else 0
+            hit = probability(weapon, sample) if sample <= weapon.max_range else 0
             crit = balance.ranged_critical_chance(
                 self.shooter, self.target, weapon, optimal, ordinary=True) / 100
             low = (weapon.dmax - weapon.dmin) // 2 + weapon.dmin if optimal else weapon.dmin
@@ -356,6 +358,21 @@ class MachinegunBalance(unittest.TestCase):
             for distance in (1, 2, 3, 4):
                 with self.subTest(m249=m249, rpd=rpd, distance=distance):
                     self.assertGreater(self.scores(m249, distance)[0], self.scores(rpd, distance)[0])
+
+    def test_pkm17_player_scores_at_mode_boundaries(self):
+        # Include the distance penalties and the distinct mode II multipliers.
+        # Retain the raw reference below so changes to either layer are visible.
+        for stamina in (0, 10000):
+            for distance in (1, 4, 5, 7, 10, 14, 17, 18, 19, 20, 24, 25, 26, 27, 30, 33):
+                with self.subTest(distance=distance, stamina=stamina):
+                    base, pkm, upgraded = (self.scores(t, distance, stamina, player=True)
+                                           for t in (25023, 7052, 25026))
+                    for low, middle, high in zip(base, pkm, upgraded):
+                        self.assertGreater(low, 0)
+                        self.assertLessEqual(low, middle)
+                        self.assertLessEqual(middle, high)
+                        self.assertLessEqual(high, 1.051 * middle + 1e-8)
+                    self.assertLess(pkm[0], self.scores(7052, distance, stamina)[0])
 
     def test_pkm17_sits_between_gold_m249_and_its_damage_blueprint(self):
         # Permit 0.1 percentage point for integer post-armour rounding

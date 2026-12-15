@@ -3420,7 +3420,13 @@ class Inventory:
                 if old is None or old['slot'] != BAG:
                     self.push_status(new, 1)
                 if not putting:
-                    withdrawn.append(oid_of(new) + ':' + str(new['count']))
+                    entry = oid_of(new) + ':' + str(new['count'])
+                    if old is None and new['root'] == items.HEAL:
+                        # A split has no cached instance. Supply the same
+                        # charges and unit weight as its queued DI response.
+                        info = di_params(new)
+                        entry += f":{info['use_count']}:{info['weight']}"
+                    withdrawn.append(entry)
                 # A new id requests DI through ItemFactory itself. Existing
                 # ids need an update because their count may have changed.
                 if old is not None:

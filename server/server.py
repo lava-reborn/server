@@ -1425,7 +1425,15 @@ class Session:
                     blocked.add(player.live_cell(now))
                     blocked.add(player.pos)
             blocked.discard(anchor)
-            tail = mobs.find_path(loc, anchor, lambda cell: cell == cells[-1], blocked)
+            # A queued click can predate both the action stop and another
+            # player's arrival. A blocked goal is complete from beside it.
+            goal = cells[-1]
+            if goal in blocked:
+                tail = mobs.find_path(loc, anchor,
+                    lambda c: progression.within_reach(c, goal, loc.width, loc.height),
+                    blocked, toward=goal) or [anchor]
+            else:
+                tail = mobs.find_path(loc, anchor, lambda cell: cell == goal, blocked)
             if tail is None:
                 return None
         return (prefix + tail[1:], began)

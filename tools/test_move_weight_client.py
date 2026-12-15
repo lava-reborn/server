@@ -174,7 +174,7 @@ class MoveWeightClient(unittest.TestCase):
     def test_bunker_hides_cached_mail_and_refreshes_once_on_both_exits(self):
         for location in (True, False):
             box = dict(inboxArray=Arr([1]), firstGetInbox=False)
-            alert, cache, calls = {}, {}, []
+            alert, cache, calls = dict(content={}), {}, []
             scene = dict(__mailLocationOrig=calls.append, __mailMapOrig=calls.append,
                          __mailOpenOrig=calls.append, __mailIndicatorOrig=lambda: calls.append('fetch'))
             core = dict(mail=dict(MailInspector=dict(sInstance=box)),
@@ -184,7 +184,8 @@ class MoveWeightClient(unittest.TestCase):
             execute(w.fn_mail_scene(True).assemble(), env)
             execute(w.fn_mail_panel().assemble(), env)
             execute(w.fn_mail_indicator().assemble(), env)
-            self.assertIn('бункере', alert['label'])
+            self.assertIn('бункере', alert['content']['label'])
+            self.assertNotIn('label', alert)
             self.assertEqual(len(calls), 1)
             execute(w.fn_mail_panel().assemble(), dict(env, type='equip'))
             self.assertEqual(calls[-1], 'equip')

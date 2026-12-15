@@ -1182,7 +1182,7 @@ def fn_mail_panel():
     a.var("_global").member("__bunkerMail").op("not").iftrue("native")
     a.var("type").push("mail").op("equals2").op("not").iftrue("native")
     a.push("alert", 1).var("lol").member("core", "SceneShifter").push("openNewWindow").op("callmethod")
-    a.push("label", "Почта недоступна в бункере клановой базы.").op("setmember")
+    a.member("content").push("label", "Почта недоступна в бункере клановой базы.").op("setmember")
     a.push(UNDEF).op("return")
     a.label("native")
     a.var("type").push(1).var("this").push("__mailOpenOrig").op("callmethod").op("return")
