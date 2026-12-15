@@ -1576,7 +1576,8 @@ class Session:
                             GMAP.enter(old, resumed=True)
                         else:
                             old.send("lcall", id=old.loc.id, ws=int(old.room.ws),
-                                     ie=0, g_id=travel.geo_id(old.loc, old.gx, old.gy))
+                                     ie=0, g_id=travel.geo_id(old.loc, old.gx, old.gy),
+                                     **mail.location_fields(old))
                         return
                 self.active = c
                 self.char_id = c["id"]
@@ -1821,7 +1822,8 @@ class Session:
         events.take_back(self, reason=reason, source_loc=source_loc)
         self.send("lcall", id=self.loc.id,
                   ws=int(ROOMS.get(self.room_key()).ws),
-                  ie=0, g_id=travel.geo_id(self.loc, self.gx, self.gy))
+                  ie=0, g_id=travel.geo_id(self.loc, self.gx, self.gy),
+                  **mail.location_fields(self))
         if self.closed and self.linger is not None:
             self.linger.entered(reason=reason)
             if self.linger is not None:
@@ -5795,8 +5797,11 @@ class Session:
         # in flight from those hexes. Remember only actually crossed origins,
         # never a planned tail. A stop, collision or teleport clears them.
         origins = ()
-        if walk is not None and self.walk is not None:
-            old_cells, old_began = self.walk
+        # A stopped action keeps only its traversed prefix. Carry that
+        # prefix through the first restart too: several clicks can be queued.
+        previous = self.walk or self._completed_walk
+        if walk is not None and previous is not None:
+            old_cells, old_began = previous
             crossed = min(len(old_cells) - 1, movement.elapsed_ms(walk[1], old_began) // mobs.HEX_MS)
             origins = (self._walk_origins + tuple(old_cells[max(0, crossed - 8):crossed]))[-8:]
         self.pos = cells[-1]

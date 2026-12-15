@@ -197,6 +197,28 @@ class EdenMailTests(unittest.TestCase):
             self.cid, self.recipient if sender is None else sender, kind,
             'old parcel', 'old parcel', afro, gold, json.dumps(snaps))
 
+    def test_bunker_exit_fetches_the_held_letter_once_and_resumes_pushes(self):
+        for outside, inside in ((118, 609), (1442, 1443), (1444, 1445)):
+            self.s.loc.id = outside
+            self.box.chkml({})
+            self.s.loc.id = inside
+            self.s.mail = self.box
+            self.assertEqual(mail.location_fields(self.s), {'mail_locked': 1})
+            self.assertFalse(self.box.synced)
+            self.frames.clear()
+            held = self.old_parcel(item=False)
+            self.box.arrived(held)
+            self.assertFalse(self.frames)
+            self.s.loc.id = outside
+            self.assertEqual(mail.location_fields(self.s), {})
+            self.box.chkml({})
+            self.assertEqual(list(map(str, self.frames[-1][1]['id'])).count(str(held['id'])), 1)
+            self.frames.clear()
+            fresh = self.old_parcel(item=False)
+            self.box.arrived(fresh)
+            self.assertEqual([cmd for cmd, _ in self.frames], ['lsml'])
+            self.assertEqual(list(map(str, self.frames[0][1]['id'])), [str(fresh['id'])])
+
     def test_banker_blocks_mail_only_inside_each_clan_bunker(self):
         letter = self.old_parcel()
         for outside, inside in ((118, 609), (1442, 1443), (1444, 1445)):

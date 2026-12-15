@@ -1153,6 +1153,50 @@ def fn_walk_refused():
     return a
 
 
+def fn_mail_scene(location):
+    """The native inbox appends rows and asks once per session, not per scene."""
+    a = Asm()
+    if location:
+        a.var("obj").member("param", "mail_locked").iftrue("locked")
+    a.var("_global").member("__bunkerMail").op("not").iftrue("native")
+    a.var("_global").push("__bunkerMail", False).op("setmember")
+    a.push("box").var("lol").member("core", "mail", "MailInspector", "sInstance").op("definelocal")
+    a.var("box").op("not").iftrue("native")
+    # The next LocationInterface/GlobalMapInterface.checkNewLetter fetches
+    # one fresh snapshot. Do not send an extra request or replace listeners.
+    a.var("box").push("inboxArray", 0).op("initarray").op("setmember")
+    a.var("box").push("firstGetInbox", True).op("setmember")
+    if location:
+        a.push(True).iftrue("native")
+        a.label("locked")
+        a.var("_global").push("__bunkerMail", True).op("setmember")
+    a.label("native")
+    a.var("obj").push(1).var("this").push("__mailLocationOrig" if location else "__mailMapOrig")
+    a.op("callmethod").op("return")
+    return a
+
+
+def fn_mail_panel():
+    """Never expose cached letters via the native slide window in a bunker."""
+    a = Asm()
+    a.var("_global").member("__bunkerMail").op("not").iftrue("native")
+    a.var("type").push("mail").op("equals2").op("not").iftrue("native")
+    a.push("alert", 1).var("lol").member("core", "SceneShifter").push("openNewWindow").op("callmethod")
+    a.push("label", "Почта недоступна в бункере клановой базы.").op("setmember")
+    a.push(UNDEF).op("return")
+    a.label("native")
+    a.var("type").push(1).var("this").push("__mailOpenOrig").op("callmethod").op("return")
+    return a
+
+
+def fn_mail_indicator():
+    a = Asm()
+    a.var("_global").member("__bunkerMail").iftrue("out")
+    a.push(0).var("this").push("__mailIndicatorOrig").op("callmethod").op("pop")
+    a.label("out")
+    return a
+
+
 def fn_walk_ack():
     """Only release the destination of this no-step callback, never a newer goal."""
     a = Asm()
@@ -1161,6 +1205,20 @@ def fn_walk_ack():
     a.push("walker").var("this").member("gamer", "walker").op("definelocal")
     a.var("walker").op("not").iftrue("out")
     a.var("walker").member("finishPos").var("obj").member("data").op("equals2").op("not").iftrue("out")
+    # XMLCCallStack has already shifted this callback. A newer A -> B -> A
+    # can share its destination. Inspect pending moves without consuming one.
+    a.push("queue").var("lol").member("server", "XMLCCallStack", "callList", "cmdAck", "commandList").op("definelocal")
+    a.var("queue").op("not").iftrue("release")
+    a.push("i", 0).op("definelocal")
+    a.label("next")
+    a.var("i").var("queue").member("length").op("less2").op("not").iftrue("release")
+    a.push("call").var("queue").var("i").op("getmember").op("definelocal")
+    a.var("call").member("handler").var("this").op("equals2").op("not").iftrue("skip")
+    a.var("call").member("handlerFunc").var("this").member("moveCmdAck").op("equals2").iftrue("out")
+    a.label("skip")
+    a.push("i").var("i").push(1).op("add2").op("definelocal")
+    a.push(True).iftrue("next")
+    a.label("release")
     a.var("walker").push("finishPos").var("walker").member("numPos").op("setmember")
     a.label("out")
     return a
@@ -2942,6 +3000,14 @@ def injected(training=None):
          ("cmd",), fn_online_notification()),
         (("core", "Session"), "kickban", "__byeKickOrig",
          ("obj",), fn_bye_kick()),
+        (("core", "Master"), "lcall", "__mailLocationOrig",
+         ("obj",), fn_mail_scene(True)),
+        (("core", "Master"), "gmap", "__mailMapOrig",
+         ("obj",), fn_mail_scene(False)),
+        (("gpui", "LocationInterface"), "openMc", "__mailOpenOrig",
+         ("type",), fn_mail_panel()),
+        (("gpui", "LocationInterface"), "checkNewLetter", "__mailIndicatorOrig",
+         (), fn_mail_indicator()),
         (("core", "Master"), "onClose", "__byeOrig",
          (), fn_bye_close()),
         (("core", "location", "CursorManager"), "removeFocus", "__corpseFocusOrig",

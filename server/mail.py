@@ -263,6 +263,15 @@ def letter_id(text):
         return None
 
 
+def location_fields(sess):
+    """Suspend pushes before the client enters a bunker, even with a cached inbox."""
+    box = getattr(sess, 'mail', None)
+    if box is None or not box._in_bunker():
+        return {}
+    box.synced = False
+    return {'mail_locked': 1}
+
+
 class Mail:
     """One connection's mailbox. Owned by server.Session, next to Inventory."""
 

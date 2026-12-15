@@ -480,6 +480,18 @@ class ActionSync(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([cmd for cmd, _ in events].count('cmdAck'), 1)
             self.assertNotIn('breakMv', [cmd for cmd, _ in events])
 
+        for when, path in ((100.57, [0, 1, 21, 41, 61]), (100.59, [0, 1, 21, 41, 61, 81])):
+            events.clear()
+            with self.clock(when):
+                s.move_in_location(dict(path=path))
+                self.assertEqual(s.walk[0][-1], path[-1])
+                self.assertEqual(s.walk[1], 100.55)
+                self.assertEqual(f.ap, 98)
+                self.assertEqual([cmd for cmd, _ in events].count('cmdAck'), 1)
+                self.assertNotIn('breakMv', [cmd for cmd, _ in events])
+        s.pos = 10
+        self.assertFalse(s._walk_origins)
+
     async def test_delayed_click_after_action_replans_from_stop_without_teleport(self):
         f, s, room, events, row = self.movement_session()
         with self.clock(100):
