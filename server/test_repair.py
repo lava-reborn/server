@@ -317,7 +317,7 @@ check("broken and mended over and over: 450, 405, 364 ... the ceiling never reac
 check("  ..which the chat says, offering restoration for afro",
       [("исчерпана" in t, "за афро" in t) for t in said()], [(True, True)])
 check("  ..and A restoration pays x2.5 for the 499/500 lost ceiling", press(dead, RESTORE),
-      ([OK], ["ss_di_firearm", "userInfo_Player"], (0, W_ABS), (6986, 0)))
+      ([OK], ["ss_di_firearm", "userInfo_Player"], (W_ABS, W_ABS), (6986, 0)))
 check("short of the price, 839 for 840: 21, nothing moves",
       short(thing(WALTHER, 0, W_ABS), REP, afro=839),
       ([inventory.RES_NO_MONEY], [], (0, W_ABS), (0, 0)))
@@ -334,10 +334,10 @@ check("the G vest half worn, for afro: 11250,"
                                              (1125, 1125), (11250, 0)))
 rstore.update_item(vest["uniq"], brk=100)
 check("  ..for gold: 0.41 G, to 1012", press(vest, GOLD)[2:], ((1012, 1012), (0, 41)))
-check("  ..restore pays for 238/1250 lost ceiling: 0.57 G, current wear unchanged",
-      press(vest, RESTORE), ([OK], ["ss_di_wear", "userInfo_Player"], (1012, G_ABS), (0, 57)))
-check("  ..with full ceiling, restoration cannot repair current wear",
-      press(vest, RESTORE), ([inventory.RES_REFUSED], [], (1012, G_ABS), (0, 0)))
+check("  ..restore pays for 238/1250 lost ceiling: 0.57 G, both current and maximum factory fresh",
+      press(vest, RESTORE), ([OK], ["ss_di_wear", "userInfo_Player"], (G_ABS, G_ABS), (0, 57)))
+check("  ..at factory condition, restoration is an idle success",
+      press(vest, RESTORE), ([OK], ["ss_di_wear", "userInfo_Player"], (G_ABS, G_ABS), (0, 0)))
 rstore.update_item(vest["uniq"], brk=416)
 check("  ..ordinary damage with no lost ceiling cannot be restored for free",
       press(vest, RESTORE), ([inventory.RES_REFUSED], [], (416, G_ABS), (0, 0)))
@@ -348,7 +348,7 @@ check("  ..and the chat offers the restore", ["восстановлением з
       [True])
 check("  ..a restore short of 3.00 G: 21", short(worn_out, RESTORE, gold=299)[::2],
       ([inventory.RES_NO_MONEY], (0, 1)))
-check("  ..with it, only the ceiling restored", press(worn_out, RESTORE)[2:], ((0, G_ABS), (0, 300)))
+check("  ..with it, factory condition restored", press(worn_out, RESTORE)[2:], ((G_ABS, G_ABS), (0, 300)))
 
 minv.trade = inventory.TradeSession(1, DEMIR)
 check("Демир registers trophies and mends nothing (can_repair=0): a repair frame at him is"
@@ -589,7 +589,7 @@ try:
              ("Walther at 96%, afro", WALTHER, W_ABS * 96 // 100, W_ABS, REP),
              ("G vest half worn, afro", GVEST, G_ABS // 2, G_ABS, REP),
              ("G vest half worn, gold", GVEST, G_ABS // 2, G_ABS, GOLD),
-             ("G vest sagged, restore", GVEST, G_ABS // 3, G_ABS - G_ABS // 5, RESTORE),
+             ("G vest repaired to lowered ceiling, restore", GVEST, G_ABS - G_ABS // 5, G_ABS - G_ABS // 5, RESTORE),
              ("G vest 0 of 1, restore", GVEST, 0, 1, RESTORE),
              ("G Walther half worn, afro", GWALTHER, 250, 500, REP),
              ("G Walther half worn, gold", GWALTHER, 250, 500, GOLD)]
@@ -667,7 +667,7 @@ try:
         else:
             pay = (min(a, share[0]) if share else 0, 0)
         abs_top = si[t]["max_break_abs"]
-        new = (brk, abs_top) if code == RESTORE else (max(int(top * 0.9), brk),) * 2
+        new = (abs_top, abs_top) if code == RESTORE else (max(int(top * 0.9), brk),) * 2
         wants[label] = ([0], pay, [new])
     check("each press charged what the window computes from the frames, and the thing came"
           " back as the rule says", results, wants)

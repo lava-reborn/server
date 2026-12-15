@@ -44,6 +44,9 @@ class BlueprintLevels(unittest.TestCase):
         for row in rows:
             recipe = row['craft']
             city = recipe['key'].split(':')[1]
+            if city == 'festival':
+                self.assertEqual((recipe['family'], recipe['line']), ('upgrade', 'Q'))
+                city = 'halfa'  # The festival uses Halfa's Q masters.
             generated = service(dict(name=city, band=bands[city]), dict(craft=recipe))
             with self.subTest(quest=row['type']):
                 if recipe['family'] == 'salvage':

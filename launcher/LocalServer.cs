@@ -41,16 +41,16 @@ class LocalServer
     TcpListener listener;
     volatile bool running;
 
-    // Set the moment the credential is known and before the game starts. Null
-    // until then, and the client is never pointed here before it is set.
-    public volatile string Hash;
+    // Issued for one launch. Never serve the reusable account credential.
+    public string Ticket;
 
     public int Port { get; private set; }
 
-    // Raised on the first request for a location, which is the client leaving
-    // the loading screen and building the world. The window waits for it.
-    public event Action WorldLoading;
-    int worldSignalled;
+    // Reveal the world on its first served location, or the native creator
+    // once its login bootstrap and avatar list have both been delivered.
+    public event Action ScreenLoading;
+    int screenSignalled, credentialDelivered, avatarsDelivered;
+    readonly bool creatingCharacter;
 
     // Raised when the client says why it is closing instead of going back to
     // the original's login frame (tools/widescreen.py, patch 10): kicked by
@@ -63,7 +63,7 @@ class LocalServer
     // the game than any number of seconds guessed in advance.
     public volatile int LastRequest;
 
-    public LocalServer(Sync sync, byte[] wrapperSwf, string host, int port)
+    public LocalServer(Sync sync, byte[] wrapperSwf, string host, int port, bool creatingCharacter = false)
     {
         this.sync = sync;
         release = sync.Current;
@@ -71,6 +71,7 @@ class LocalServer
         wrapper = wrapperSwf;
         gameHost = host;
         gamePort = port;
+        this.creatingCharacter = creatingCharacter;
     }
 
     public void Start()
@@ -90,6 +91,7 @@ class LocalServer
 
     public void Stop()
     {
+        Interlocked.Exchange(ref Ticket, null);
         running = false;
         try { if (listener != null) listener.Stop(); }
         catch { }
@@ -158,7 +160,7 @@ class LocalServer
         bool keep = parts.Length < 3 || parts[2].IndexOf("1.1", StringComparison.Ordinal) >= 0;
 
         int length = 0;
-        string host = null;
+        string host = null, origin = null;
         while (true)
         {
             string h = ReadLine(inp);
@@ -167,7 +169,15 @@ class LocalServer
             if (h.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
                 int.TryParse(h.Substring(15).Trim(), out length);
             else if (h.StartsWith("Host:", StringComparison.OrdinalIgnoreCase))
+            {
+                if (host != null) return false;
                 host = h.Substring(5).Trim();
+            }
+            else if (h.StartsWith("Origin:", StringComparison.OrdinalIgnoreCase))
+            {
+                if (origin != null) return false;
+                origin = h.Substring(7).Trim();
+            }
             else if (h.StartsWith("Connection:", StringComparison.OrdinalIgnoreCase) &&
                      h.IndexOf("close", StringComparison.OrdinalIgnoreCase) >= 0)
                 keep = false;
@@ -175,8 +185,8 @@ class LocalServer
 
         // Only this machine's own names. A web page that points a name of its
         // own at 127.0.0.1 (DNS rebinding) reaches this port with that name in
-        // Host, and must not read loaduser's answer -- the account's hash.
-        if (host != null &&
+        // Host, and must not read the launch ticket.
+        if (host == null || (origin != null && origin != "http://" + host) ||
             !string.Equals(host, "127.0.0.1:" + Port, StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(host, "localhost:" + Port, StringComparison.OrdinalIgnoreCase))
         {
@@ -226,17 +236,18 @@ class LocalServer
             return;
         }
 
-        if (path.StartsWith("/exe/lavaclient/loaduser", StringComparison.OrdinalIgnoreCase))
+        if (path.TrimEnd('/').Equals("/exe/lavaclient/loaduser", StringComparison.OrdinalIgnoreCase))
         {
-            // Session.getHashHostPort reads "<host>:<port> <hash>": host up to
-            // the colon, port up to the first space after it, the digest after
-            // that. Sent raw -- a value with no percent signs survives
-            // LoadVars' unescape either way, and this way it survives a
-            // player that does not unescape at all.
-            string h = Hash;
+            // Flash reads the value following the address as its login string.
+            string h = Interlocked.Exchange(ref Ticket, null);
             string body = gameHost + ":" + gamePort + (string.IsNullOrEmpty(h) ? "" : " " + h);
             Send(outp, 200, "application/x-www-form-urlencoded",
                  Encoding.UTF8.GetBytes("data=" + body), keep);
+            if (!string.IsNullOrEmpty(h))
+            {
+                Interlocked.Exchange(ref credentialDelivered, 1);
+                SignalScreen(false);
+            }
             return;
         }
 
@@ -244,7 +255,7 @@ class LocalServer
         {
             Send(outp, 200, "text/x-cross-domain-policy", Encoding.UTF8.GetBytes(
                 "<?xml version=\"1.0\"?><cross-domain-policy>" +
-                "<allow-access-from domain=\"*\" to-ports=\"*\"/>" +
+                "<allow-access-from domain=\"127.0.0.1\" to-ports=\"*\"/>" +
                 "</cross-domain-policy>"), keep);
             return;
         }
@@ -293,13 +304,6 @@ class LocalServer
             return;
         }
 
-        if (rel.StartsWith("locations/", StringComparison.OrdinalIgnoreCase) &&
-            Interlocked.Exchange(ref worldSignalled, 1) == 0)
-        {
-            Action f = WorldLoading;
-            if (f != null) try { f(); } catch { }
-        }
-
         byte[] served = sync.Serve(e);
         if (served == null)
         {
@@ -307,6 +311,23 @@ class LocalServer
             return;
         }
         Send(outp, 200, Mime(rel), served, keep);
+        if (rel.Equals("avatars/list.xml", StringComparison.OrdinalIgnoreCase))
+        {
+            Interlocked.Exchange(ref avatarsDelivered, 1);
+            SignalScreen(false);
+        }
+        else if (rel.StartsWith("locations/", StringComparison.OrdinalIgnoreCase))
+            SignalScreen(true);
+    }
+
+    void SignalScreen(bool world)
+    {
+        if (!world && !(creatingCharacter &&
+            Interlocked.CompareExchange(ref credentialDelivered, 0, 0) != 0 &&
+            Interlocked.CompareExchange(ref avatarsDelivered, 0, 0) != 0)) return;
+        if (Interlocked.Exchange(ref screenSignalled, 1) != 0) return;
+        Action f = ScreenLoading;
+        if (f != null) try { f(); } catch { }
     }
 
     string Csettings()

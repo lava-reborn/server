@@ -107,6 +107,31 @@ class EquipmentLoot(unittest.TestCase):
             stats.level = 25
             self.assertTrue(all(inventory.item_level(t) <= 17 for t in caravan_loot.weapon_types(stats)))
 
+    def test_northern_base_all_weapon_classes_and_future_mob_levels_keep_release_caps(self):
+        import world
+        stats = NS(**vars(mobs.stats(1732)))
+        for loc, ambush in ((263, None), (274, None), (world.pack(6270, 1954), 263)):
+            for level in (16, 17, 18, 19, 20, 23, 30):
+                for kind in equipment.POUCHES:
+                    with self.subTest(loc=loc, level=level, kind=kind):
+                        stats.level, stats.weapon_class, stats.ranged = level, kind, kind != 'knife'
+                        armour, weapons, pouch = equipment.categories(stats, loc, ambush)
+                        self.assertEqual((armour[2], weapons[2], pouch[2]), (.01, .005, .005))
+                        for type_id in armour[1]:
+                            self.assertLessEqual(inventory.item_level(type_id), min(level, 16))
+                        for type_id in weapons[1]:
+                            self.assertLessEqual(inventory.item_level(type_id), min(level, 18))
+                            self.assertFalse(items.premium(type_id))
+                            self.assertFalse(items.params_of(type_id).get('g_cost'))
+        # Both native level-20 machine-gun lines, including Pecheneg and
+        # modifications/qualities, are blocked even if a legacy table names one.
+        upper = [t for t, (_root, name) in items.catalogue().items()
+                 if name.startswith(('machine_gun_1_lvl_20_', 'machine_gun_2_lvl_20_'))]
+        self.assertTrue(upper)
+        for type_id in upper:
+            self.assertTrue(items.acquisition_blocked(type_id), type_id)
+            self.assertFalse(equipment.random_drop_allowed(type_id), type_id)
+
     def test_personal_a_reward_wins_and_guaranteed_g_does_not_suppress(self):
         stats = mobs.stats(365)
         a = camp_loot.piece_types(stats, 93)[0]

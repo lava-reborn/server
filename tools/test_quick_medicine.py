@@ -23,8 +23,9 @@ class Item:
         return self.props.get(key, 0)
 
 def run(entries, bag, war, array='healArr', max_ap=100, location=None, now_ms=0,
-        health=30, stamina=20):
-    gamer = NS(apManager=NS(maxAP=max_ap), attributes=NS(
+        health=30, stamina=20, premium=0, medicine=0):
+    gamer = NS(apManager=NS(maxAP=max_ap), premium=premium, attributes=NS(
+        skillArray=[None, None, NS(level=medicine)],
         health=health, maxHealth=100, stamina=stamina, maxStamina=100))
     master = NS(currentLocation=location or NS(warStatus=war), gamer=gamer)
     global_obj = NS(lol=NS(core=NS(Master=NS(getInstance=lambda: master))))
@@ -43,6 +44,22 @@ def run(entries, bag, war, array='healArr', max_ap=100, location=None, now_ms=0,
     return sent
 peace = Item('peace', 500, 0)
 combat = Item('combat', 150, 6)
+for array in ('healArr', 'eatArr'):
+    for war in (False, True):
+        basic = Item('basic', 100, 9 if war else 0)
+        bandage = Item('bandage', 490, 21 if war else 0, need_skills=[0, 0, 8])
+        for skill, expected in ((7, 'basic'), (8, 'bandage')):
+            check(f'{array} ordinary medicine {skill} war={war}',
+                  run([basic, bandage], [basic, bandage], war, array=array, medicine=skill),
+                  [expected])
+    for level in range(0, 11, 2):
+        kits = [Item('P', 1035, 20, premium=1, use_count=5,
+                     need_skills=[None, None, level] if level else None) for _ in range(20)]
+        for status, skill in ((0, 10), (1, level), (2, max(0, level-1)), (2, 10)):
+            expected = 'P' if status and skill >= level else 'combat'
+            check(f'{array} P requirement {level}, status {status}, medicine {skill}',
+                  run([combat] + kits, kits, True, array=array, premium=status, medicine=skill),
+                  [expected])
 buff = Item('buff', 1000, 0, bonus_act_time=300)
 check('room war selects battle medicine even before personal damage', run([peace, combat, buff], [peace, combat, buff], True), ['combat'])
 check('peace prefers ordinary medicine in the bag', run([peace, combat, buff], [peace, combat, buff], False), ['peace'])

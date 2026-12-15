@@ -81,6 +81,7 @@ server/craft.py stock_extra); "types": every key ever given a type.
 Output is deterministic: sort_keys, indent=1, ensure_ascii=False, no dates.
 """
 import collections
+import copy
 import json
 import math
 import os
@@ -286,7 +287,7 @@ CITIES = [
     dict(name="dongola", band=(9, 16),
          masters={("assault", "A"): [335], ("assault", "G"): [382],
                   ("mg", "A"): [345], ("mg", "G"): [385],
-                  ("mg", "Q"): [345],  # native Lewis services, same class master
+                  ("mg", "Q"): [345, 5771, 7548],  # Lewis also retains its original master
                   ("rifle", "A"): [346], ("rifle", "G"): [386],
                   ("smg", "A"): [347], ("smg", "G"): [387]},
          camps=[((12, 14), (93, 91)), ((15, 16), (98, 99))],
@@ -345,10 +346,7 @@ CITIES = [
 # (server/test_shops.py holds his list): the valley's 2у/4у blueprints are
 # the owner's to add there.
 Q_STALL = 5770
-# The Mauser keeps its already released twelve numbered services.
-# Other Q guns require their own documented modification tables;
-# restoring a base article must not open placeholder Mod objects.
-Q_TEMPLATE_GUNS = frozenset((25666,))
+# Keep all twelve released level-2 Mauser services. Other Q rewards use festival_additions.
 EXTRA_STALLS = {1152: dict(blueprints=(5192, 2279), knives=(2279,))}
 # The knife stalls whose list is the owner's file's (data/npcs.json 'stock',
 # --stock prints it), by the whetstones whose blueprints they sell:
@@ -581,7 +579,7 @@ def recipe_row(city, gun, line, effect, level, givers, ids, texts, numbered):
     mod = mod_type(gun, effect)
     bp = blueprint(effect, level, line, numbered)
     why = "%d %s" % (ids[0], texts[ids[0]])
-    if line == "Q" and gun not in Q_TEMPLATE_GUNS and mod not in WIKI:
+    if line == "Q" and gun != 25666:
         report["upgrade"].append("%s: no documented Q modification %s" % (why, effect))
         return None
     if not givers:
@@ -984,6 +982,8 @@ def build(texts, types=None):
             city, assembly, fams['salvage'], service=service, native=fams['assembly'])
         fams["assembly"] += assembly
         fams["decode"] += decode_rows(city, texts, ups)
+    public = level18_additions(fams['upgrade']) + festival_additions(fams['upgrade'])
+    fams['upgrade'] += public
     fams['upgrade'] += weaponcraft_completion.residence_additions(fams['upgrade'])
     rows, types = number(fams, types)
     return {"_": __doc__.split("\n\n")[0], "quests": rows,
@@ -1109,6 +1109,60 @@ def extra_stock(rows):
     return out
 
 
+def festival_additions(existing):
+    """Complete Joe's rewards using the native Q masters and numbered prints."""
+    known = {(r['craft']['gun'], r['craft']['effect']) for r in existing}
+    city = next(c for c in CITIES if c.get('q_masters'))
+    added = []
+    for target, (gun, effect) in sorted(craft.festival_upgrades().items()):
+        if (gun, effect) in known:
+            continue
+        level = max(items.params_of(gun)['need_skills'])
+        bp = blueprint(effect, level, 'Q', numbered=True)
+        if not bp or not all(servable(t) for t in (gun, target, bp)):
+            raise ValueError((gun, target, bp))
+        title = names.text(items.STRING_ID_OFFSET + gun).split('$')[0]
+        label = EFFECT_TITLE[effect]
+        givers = [{26087: 339, 25556: 347, 25851: 346, 25335: 335, 25145: 345}[gun], *city['q_masters']]
+        added.append(service(city, dict(
+            craft=dict(family='upgrade', key=f'upgrade:festival:{gun}-{effect}',
+                       gun=gun, mod=target, line='Q', level=level, effect=effect, blueprint=bp),
+            name=f'{title}: {label.lower()}', kind='bring_l_obj',
+            start=f'Принеси {title} и чертёж «{label}» ({level}у). '
+                  'Каждый экземпляр оружия можно улучшить только один раз.',
+            notfinish='Само собой ничего не сделается.', finish='Готово, пользуйся.',
+            give=givers, take=givers, objs=[dict(obj=gun, num=1), dict(obj=bp, num=1)],
+            rew_obj=[target], num_rew_obj=[1],
+            why=f'Festival reward {gun}, numbered blueprint {bp}, native result {target}.')))
+    return added
+
+
+def level18_additions(existing):
+    """Reuse the released gun's smith, eligibility and camp drop pool."""
+    known = {row['craft']['mod'] for row in existing}
+    templates = {row['craft']['gun']: row for row in existing}
+    added = []
+    for target, (base, effect) in sorted(craft.level18_upgrades().items()):
+        if target in known:
+            continue
+        row = copy.deepcopy(templates[base])
+        rec = row['craft']
+        bp = blueprint(effect, 18, rec['line'])
+        if not bp:
+            raise ValueError((base, effect))
+        rec.update(key=f'upgrade:abu_hamed:mod_{target}', mod=target,
+                   blueprint=bp, effect=effect)
+        row['objs'][1]['obj'] = bp
+        title = EFFECT_TITLE[effect].lower()
+        gun = names.text(items.STRING_ID_OFFSET + base).split('$')[0]
+        row.update(name=f'{gun}: {title}', rew_obj=[target],
+                   start=f'Принеси {gun} и чертеж «{title}» (18у). '
+                         'Каждый экземпляр оружия можно улучшить только один раз.',
+                   why=f'Level 18 upgrade of {base} with blueprint {bp}.')
+        added.append(row)
+    return added
+
+
 def refresh_residence(doc):
     """Regenerate derived P rows from the preserved canonical A/G recipes.
 
@@ -1120,12 +1174,16 @@ def refresh_residence(doc):
         if row['craft'].get('line') != 'P':
             row = dict(row)
             row.pop('type')
+            if row['craft'].get('mod') in (25146, 25147):
+                row['give'] = row['take'] = [345, 5771, 7548]
             fams[row['craft']['family']].append(row)
+    public = level18_additions(fams['upgrade']) + festival_additions(fams['upgrade'])
+    fams['upgrade'] += public
     added = weaponcraft_completion.residence_additions(fams['upgrade'])
     fams['upgrade'] += added
     rows, types = number(fams, doc['types'])
-    return dict(doc, quests=rows, types=types,
-                items=dict(doc['items'], **item_table(added, {})))
+    return dict(doc, quests=rows, types=types, stock=extra_stock(rows),
+                items=dict(doc['items'], **item_table(public + added, {})))
 
 
 def main():

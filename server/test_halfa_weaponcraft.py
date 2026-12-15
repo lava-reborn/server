@@ -87,7 +87,7 @@ MASTERS_CAMP, QUARTER, OASIS, BLACK_MARKET, SMITHS, CRAFTSMEN_I = 124, 447, 62, 
 AZAM_P, QUARTER_MASTER, JOSEPH = 704, 5771, 7548
 ITZHAK, PISTOL_SMITH, WHETSTONE = 338, 242, 2279
 BERETTA, BERETTA_DAMAGE, DAMAGE_2 = 25586, 25589, 717
-MAUSER_Q, MAUSER_PRECISION, PRECISION_2 = 25666, 43546, 723
+MAUSER_Q, MAUSER_RANGE, RANGE_2 = 25666, 25668, 722
 TESAK_G, TESAK_SHARP, SHARPEN_6 = 6241, 6242, 6614
 NAGAN = 25566                     # Наган 1895, a pistol of the 1st level: class 2 (the
                                   # starter pistol, Самострел, is in the hands)
@@ -112,7 +112,7 @@ def city_of(r):
 # band 9-16, its own masters, stalls, gunsmiths, decoder and whetstone) are
 # server/test_dongola_trade.py's, Абу-Хамед's (2026-10-14, its band 17-20)
 # server/test_abuhamed_trade.py's.
-LATER = ("dongola", "abu_hamed")
+LATER = ("dongola", "abu_hamed", "festival")
 
 
 def family(name):
@@ -226,10 +226,15 @@ try:
 
     # The generator is one for every city: another band, other rows.
     sys.path.insert(0, DATA)
+    import build_weaponcraft  # noqa: E402
+    legacy = {719, 720, 721, 732, 733, 734, 45329, 45330}
+    labels = build_weaponcraft.item_table(ROWS, {})
+    check("all eight generated Mauser labels survive rebuild and the prints remain on sale",
+          ({t: labels.get(str(t)) for t in legacy}, legacy.intersection(items.stock_for(Q_STALL))),
+          ({t: DOC["items"][str(t)] for t in legacy}, legacy))
     source = os.environ.get("LAVA_ORIG_TEXTS") or "/mnt/c/Users/gmkrt/Downloads/texts.xml"
     if os.path.isfile(source):
         import build_orig_misc  # noqa: E402
-        import build_weaponcraft  # noqa: E402
         texts, _md5, _size = build_orig_misc.load_texts(source)
         abri = dict(name="abri", band=(9, 12),
                     masters={(c, v): [1] for c in craft.WEAPONS for v in "AGQ"})
@@ -354,11 +359,11 @@ try:
           {cls: [set(items.stock_for(s)) == set().union(*(by_class[c] for c, peers in STALLS.items() if s in peers)) for s in stalls]
            for cls, stalls in STALLS.items()},
           {cls: [True] * len(stalls) for cls, stalls in STALLS.items()})
-    check("  ..the quarter's trader the [Q] Маузер's twelve and Lewis's two native blueprints,"
+    check("  ..the quarter's trader all festival blueprints,"
           " Однопальцый (1152) the valley's and Вади-Хальфа's whetstones' blueprints; the"
           " valley's Одноглазый his knife line alone (test_shops)",
-          (set(items.stock_for(Q_STALL)) == {r["craft"]["blueprint"] for r in ups
-                                            if r["craft"]["line"] == "Q"} | {867, 882},
+          (set(items.stock_for(Q_STALL)) == {r["craft"]["blueprint"] for r in ROWS
+                                            if r["craft"].get("line") == "Q"},
            {r["craft"]["blueprint"] for r in family("knife")
             if r["give"][0] in (5192, WHETSTONE)} <= set(items.stock_for(1152)),
            [t for t in items.stock_for(5222) if items.root_of(t) != items.COLD_ARM]),
@@ -529,11 +534,11 @@ try:
            QUARTER_MASTER in stood(QUARTER),
            [(quests.get(t).give, quests.get(t).take) for t in (WAY_IN, WAY_OUT)]),
           (None, None, False, False, True, [([], [])] * 2))
-    check("the upgrader's window at the [Q] masters: the Маузер in, its twelve out; empty"
+    check("the upgrader's window at the [Q] masters: all six festival weapons; empty"
           " anywhere else",
-          (craft.upgrader_lists(JOSEPH)["in_types"] == [MAUSER_Q] * 12,
+          (len(craft.upgrader_lists(JOSEPH)["in_types"]) == 31,
            sorted(craft.upgrader_lists(QUARTER_MASTER)["out_types"]) ==
-           sorted(r["craft"]["mod"] for r in ups if r["give"] == Q_MASTERS),
+           sorted(r["craft"]["mod"] for r in ROWS if QUARTER_MASTER in r["give"]),
            craft.upgrader_lists(93)), (True, True, {"in_types": [], "out_types": [], "costs": []}))
 except Exception:
     import traceback
@@ -768,32 +773,35 @@ try:
 
     # --- the upgrader's window at Жозеф де Гобино -------------------------------------------
     here = goto(c, OASIS)
+    _, shop_kind, shop_info = here[Q_STALL]
+    check("Hugo offers every festival print beside Joe and Joseph in the accessible oasis",
+          (103 in here, shop_kind, shop_info.get("type_list")),
+          (True, "userInfo_Trader", items.stock_for(Q_STALL, QUARTER)))
     eid, kind, info = here[JOSEPH]
-    check("Жозеф: the Mauser's twelve weapon recipes remain alongside fifty G-set upgrades",
+    check("Жозеф: the Mauser remains first among 31 recipes alongside fifty G-set upgrades",
           (kind, info.get("in_types", [])[:12], info.get("out_types", [])[:12],
            info.get("costs", [])[:12], len(info.get("out_types", []))),
           ("userInfo_Upgrader", [MAUSER_Q] * 12,
-           craft.upgrader_lists(JOSEPH)["out_types"], [0] * 12, 62))
+           craft.upgrader_lists(JOSEPH)["out_types"][:12], [0] * 12, 81))
     gun = give(c, MAUSER_Q)[0]
     c.send("ss_create;s_type=5;target=%d;" % eid)
     check("  ..the window opens", acks(c.frames()), [0])
-    c.send("ss_upd;s_status=1;obj=%s;param=%d;" % (wire(gun), MAUSER_PRECISION))
+    c.send("ss_upd;s_status=1;obj=%s;param=%d;" % (wire(gun), MAUSER_RANGE))
     got = c.frames()
     check("  ..no blueprint in the bag: refused, the gun untouched",
-          (acks(got), owned().get(MAUSER_Q), owned().get(MAUSER_PRECISION, 0)),
+          (acks(got), owned().get(MAUSER_Q), owned().get(MAUSER_RANGE, 0)),
           ([inventory.RES_REFUSED], 1, 0))
-    give(c, PRECISION_2)
-    c.send("ss_upd;s_status=1;obj=%s;param=%d;" % (wire(gun), MAUSER_PRECISION))
+    give(c, RANGE_2)
+    c.send("ss_upd;s_status=1;obj=%s;param=%d;" % (wire(gun), MAUSER_RANGE))
     got = c.frames()
     have = owned()
-    check("  ..with «Точность (2у)»: that very gun and the blueprint gone, the «точность на"
-          " 20%» Маузер in",
+    check("  ..with «Дистанция стрельбы (2у)»: that very gun and the blueprint gone, the range Маузер in",
           (acks(got), [p["status"] for p in named(got, "ss_obj_status")],
-           have.get(MAUSER_Q, 0), have.get(PRECISION_2, 0), have.get(MAUSER_PRECISION)),
+           have.get(MAUSER_Q, 0), have.get(RANGE_2, 0), have.get(MAUSER_RANGE)),
           ([0], [0, 0, 1], 0, 0, 1))
     new = [str(p["obj"]).lstrip("x") for p in named(got, "ss_obj_status") if p["status"] == 1][0]
-    give(c, PRECISION_2)
-    c.send("ss_upd;s_status=1;obj=%s;param=%d;" % (wire(new), MAUSER_PRECISION))
+    give(c, RANGE_2)
+    c.send("ss_upd;s_status=1;obj=%s;param=%d;" % (wire(new), MAUSER_RANGE))
     check("  ..and what came out is no gun the window takes: refused",
           acks(c.frames()), [inventory.RES_NOT_FOUND])
     c.send("ss_upd;s_status=0;obj=x0;")
@@ -802,12 +810,12 @@ try:
     c.send("ss_create;s_type=5;target=%d;" % eid)
     c.frames()
     goto(c, CRAFTSMEN_I)
-    c.send("ss_upd;s_status=1;obj=%s;param=%d;" % (wire(gun), MAUSER_PRECISION))
+    c.send("ss_upd;s_status=1;obj=%s;param=%d;" % (wire(gun), MAUSER_RANGE))
     got = c.frames()
     have = owned()
     check("  ..a window left open while the player went elsewhere upgrades nothing: refused,"
           " the gun and the blueprint where they were",
-          (acks(got)[-1:], have.get(MAUSER_Q), have.get(PRECISION_2), have.get(MAUSER_PRECISION)),
+          (acks(got)[-1:], have.get(MAUSER_Q), have.get(RANGE_2), have.get(MAUSER_RANGE)),
           ([inventory.RES_NOT_FOUND], 1, 1, 1))
 
     # Caravan salvage reopened; assembly and other mountain craft stay closed.
@@ -911,7 +919,7 @@ try:
           " [Q] recipes",
           (here.get(QUARTER_MASTER, (0, ""))[1], len(here.get(QUARTER_MASTER, (0, "", {}))[2]
                                                        .get("in_types", []))),
-          ("userInfo_Upgrader", 12))
+          ("userInfo_Upgrader", 31))
 
     # --- an upgrade keeps the wear --------------------------------------------------------------
     # At a hand-in: the take takes the oldest Беретта in the bag (Inventory.
@@ -947,17 +955,17 @@ try:
     a_mau = items.params_of(MAUSER_Q)["max_break_abs"]
     gun = give(c, MAUSER_Q)[0]
     wear_to(inventory.parse_oid(gun)[0], brk=a_mau // 4, max_break_cur=a_mau - 30)
-    give(c, PRECISION_2)
+    give(c, RANGE_2)
     c.send("ss_create;s_type=5;target=%d;" % here[JOSEPH][0])
     c.frames()
-    mods0 = worn(MAUSER_PRECISION)
-    c.send("ss_upd;s_status=1;obj=%s;param=%d;" % (wire(gun), MAUSER_PRECISION))
+    mods0 = worn(MAUSER_RANGE)
+    c.send("ss_upd;s_status=1;obj=%s;param=%d;" % (wire(gun), MAUSER_RANGE))
     got = c.frames()
     want = setcraft.worn_as((a_mau // 4, a_mau - 30, a_mau),
-                            items.params_of(MAUSER_PRECISION)["max_break_abs"])
-    check("  ..and in the upgrader's window: the Маузер at %d/%d comes out a «точность» Маузер"
+                            items.params_of(MAUSER_RANGE)["max_break_abs"])
+    check("  ..and in the upgrader's window: the Маузер at %d/%d comes out a range Маузер"
           " at %d/%d, so told" % ((a_mau // 4, a_mau - 30) + want),
-          (acks(got), [w[:2] for u, w in worn(MAUSER_PRECISION).items() if u not in mods0],
+          (acks(got), [w[:2] for u, w in worn(MAUSER_RANGE).items() if u not in mods0],
            last_wear(got, "ss_di_firearm")), ([0], [want], want))
     c.send("ss_upd;s_status=0;obj=x0;")
     c.frames(0.3)

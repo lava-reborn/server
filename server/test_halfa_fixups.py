@@ -458,24 +458,22 @@ check("  ..and on a database from before the ledger: the re-seed, then the openi
       " rest", ([(r["source"], r["afro"], r["gold"]) for r in st.ledger(_cid)],
                 adds_up(st, _cid)[0] == adds_up(st, _cid)[1]),
       ([("start", progression.START_AFRO - 5, -7), ("opening", 5, 7)], True))
-# Deleted as tools/admin_account.py deletes one, then a new character: on
-# SQLite the new one takes the old id (INTEGER PRIMARY KEY, no AUTOINCREMENT).
+# Delete the character, then create another. Both storage backends must
+# preserve the former owner's identity and isolate the newcomer's history.
 st.note_lent(_cid, LENT_Q)
 for _table in ("char_quests", "char_quests_done", "char_stats", "items"):
     st.db.execute("DELETE FROM %s WHERE char_id = ?" % _table, (_cid,))
 st.db.execute("DELETE FROM characters WHERE id = ?", (_cid,))
 st.db.commit()
 _new, _ = st.create_character(_acc, "Newcomer", 0, "1")
-if not storage.using_postgres():
-    check("a new character after the last one deleted takes its id (SQLite)", _new, _cid)
+check("a new character cannot reuse the last deleted one's id", _new > _cid, True)
 check("  ..and inherits neither its ledger nor its loans: its one row is its own start",
       ([(r["source"], r["afro"], r["gold"]) for r in st.ledger(_new)],
        st.lent_at(_new, LENT_Q), adds_up(st, _new)),
       ([("start", progression.START_AFRO, 0)], None,
        ((progression.START_AFRO, 0), (progression.START_AFRO, 0))))
-if not storage.using_postgres():
-    check("  ..the old rows stay history, under the id negated",
-          [r["source"] for r in st.ledger(-_cid)], ["start", "opening"])
+check("  ..the old ledger remains under its original owner's id",
+      [r["source"] for r in st.ledger(_cid)], ["start", "opening"])
 st.close()
 
 

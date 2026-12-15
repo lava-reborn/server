@@ -357,6 +357,9 @@ def di_params(row, store=None):
     if root == items.HEAL:
         p["use_count"] = row["use_count"]
         p['size'] = row['count']
+        # Native updateProperties uses Heapable's weight setter. Publish the
+        # remaining unit weight once, rather than recalculate it on every UI read.
+        p['weight'] = weight_of(dict(row, count=1))
     elif items.heapable(row["type_id"]):
         p["size"] = row["count"]
     elif root == items.TROPHY:
@@ -533,11 +536,25 @@ def fill_offline_gifts(db):
                            (json.dumps(snaps), row["id"]))
 
 
-def weight_of(row):
-    """Grams, the way WeightPan reads it: per piece, times the stack."""
-    si = items.params_of(row["type_id"]) or {}
-    w = si.get("weight", 0)
-    return w * row["count"] if row["root"] == items.HEAL or items.heapable(row["type_id"]) else w
+def weight_of(row, *, unit_weights=None):
+    """Grams per remaining dose, rounded up per kit, then per physical stack."""
+    if unit_weights is not None:
+        key = row['type_id'], row['root']
+        if key not in unit_weights:
+            si = items.params_of(row['type_id']) or {}
+            unit_weights[key] = (si.get('weight', 0),
+                row['root'] == items.HEAL or items.heapable(row['type_id']),
+                max(1, si.get('use_count', 1)) if row['root'] == items.HEAL else 0)
+        w, multiply, uses = unit_weights[key]
+    else:
+        si = items.params_of(row["type_id"]) or {}
+        w = si.get("weight", 0)
+        multiply = row['root'] == items.HEAL or items.heapable(row['type_id'])
+        uses = max(1, si.get('use_count', 1)) if row['root'] == items.HEAL else 0
+    if uses:
+        remaining = max(0, min(uses, row.get('use_count', uses)))
+        w = math.ceil(w * remaining / uses)
+    return w * row['count'] if multiply else w
 
 
 def fits(row, slot):
@@ -1134,10 +1151,14 @@ class Inventory:
         self.acks += 1
         self.send("cmdAck", res=res)
 
-    def rows(self, char_id=None, *, slots=None):
+    def rows(self, char_id=None, *, slots=None, exclude_slot=None):
         """Fresh owned rows; hot equipment reads leave bag/bank rows in SQL."""
         char_id = self.char_id if char_id is None else char_id
-        return self.store.items_of(char_id, slots=slots) if char_id else []
+        if not char_id:
+            return []
+        if exclude_slot is not None:
+            return self.store.items_of(char_id, slots=slots, exclude_slot=exclude_slot)
+        return self.store.items_of(char_id, slots=slots)
 
     def _own_row(self, text):
         """The row behind a wire id, if it exists and is this character's,
@@ -1185,7 +1206,7 @@ class Inventory:
             if self.char_id else []
 
     def carried(self):
-        return [r for r in self.rows() if r["slot"] != BANK]
+        return self.rows(exclude_slot=BANK)
 
     def in_slot(self, slot):
         return next(iter(self.rows(slots=(slot,))), None)
@@ -1201,7 +1222,8 @@ class Inventory:
     def total_weight(self):
         """What the character carries: worn, held and the bag -- not the
         bank, or a full storage would stop them buying a single round."""
-        return sum(weight_of(r) for r in self.carried())
+        unit_weights = {}
+        return sum(weight_of(r, unit_weights=unit_weights) for r in self.carried())
 
     def normalize_magazines(self, rows, notify=False):
         """Conserve claimed legacy overflow before describing owned inventory."""
@@ -1968,10 +1990,6 @@ class Inventory:
             # moving it anyway would leave a ghost in one of the two places.
             self.ack(RES_NOT_FOUND)
             return
-        if row['root'] == items.HEAL and row['count'] > 1 and dst in (PRIMARY, SECONDARY):
-            self.ack(RES_REFUSED)
-            self.sess.answer('Отделите одну хилку от стопки, чтобы взять её в руку.')
-            return
         if not fits(row, dst):
             self.ack(RES_NO_ITEM)
             return
@@ -1994,9 +2012,38 @@ class Inventory:
                 self.ack(RES_LEVEL)
                 self.sess.answer(weapon_requirement_error(thing, ch) or level_line(thing, level))
                 return
-        self.store.update_item(row["uniq"], slot=dst)
-        if displaced:
-            self.store.update_item(displaced["uniq"], slot=src)
+        remainder = None
+        if row["root"] == items.HEAL and row["count"] > 1 and dst in HAND_SLOTS:
+            if src != BAG or row["use_count"] != 1 or not items.heapable(row["type_id"]):
+                self.ack(RES_REFUSED)
+                return
+            # The client moves the requested id on ACK. Keep that id on the
+            # equipped piece and introduce the remainder as a new bag item.
+            try:
+                with storage.atomic(self.store.db):
+                    if (not self.store.lock_quest_character(self.char_id)
+                            or self.find(p["obj"]) != row or self.in_slot(dst) != displaced):
+                        self.ack(RES_REFUSED)
+                        return
+                    if displaced:
+                        self.store.update_item(displaced["uniq"], slot=BAG)
+                    self.store.update_item(row["uniq"], slot=dst, count=1)
+                    remainder = self.store.create_item(
+                        self.char_id, row["type_id"], row["root"], slot=BAG,
+                        count=row["count"] - 1,
+                        **{key: row[key] for key in self.store.SPLIT_COPY})
+            except storage.CommitError:
+                self.close_after_uncertain_commit()
+                return
+            except Exception:
+                log.exception("Medicine equip failed for character %s", self.char_id)
+                self.ack(RES_REFUSED)
+                return
+            row = dict(row, slot=dst, count=1)
+        else:
+            self.store.update_item(row["uniq"], slot=dst)
+            if displaced:
+                self.store.update_item(displaced["uniq"], slot=src)
         self.ack(RES_OK)
         if PRIMARY in (src, dst):
             # Only an accepted move changes the active weapon. An unrelated
@@ -2004,6 +2051,10 @@ class Inventory:
             self.sess.combat.primary_changed()
         self.send("ss_obj_move", id=0, obj=BigUInt(oid_of(row)), to=dst,
                   **{"from": src})
+        if remainder is not None:
+            self.push_di(row)
+            self.push_status(remainder, 1)
+            self.push_di(remainder)
         if PRIMARY in (src, dst) and self.sess.room is not None:
             # A remote PersEquip only replaces the active hand when `to`
             # names PRIMARY; replaying PRIMARY -> BAG would leave its old
@@ -2496,10 +2547,11 @@ class Inventory:
                 from a purse that holds its price, and in «Отремонтировать
                 все» the client's «Некоторые предметы не удалось
                 отремонтировать» says the truth.
-          7     A/G restoration: server-selected price times the lost factory share
-                lost through repairs, rounded to hundredths (minimum 0.01 G
+          7     A/G/P restoration: server-selected price times the lost factory share
+                lost through repairs, rounded to the currency unit (minimum one
                 for positive loss). Durability and ceiling both become factory
-                fresh. With no lost ceiling, ordinary damage is not restored.
+                fresh after ordinary repair. Only exhausted 0/1 bypasses that
+                prerequisite. With no lost ceiling, ordinary damage is not restored.
 
         The window lists what is worn and held (getBreakedItems); a thing in
         the bag is mended by the same rule if a frame names it. Only a
@@ -2616,7 +2668,7 @@ class Inventory:
         return row
 
     def restore(self, p):
-        """Restore only the factory ceiling; current wear still needs ordinary repair."""
+        """Restore repaired equipment to factory condition without a cheap repair bypass."""
         try:
             with storage.atomic(self.store.db):
                 if not self.store.lock_quest_character(self.char_id):
@@ -2652,6 +2704,10 @@ class Inventory:
                         or (not price and row["brk"] != factory)):
                     self.ack(RES_REFUSED)
                     return
+                if not restore_policy.ready(row["brk"], row["max_break_cur"]):
+                    self.ack(RES_REFUSED)
+                    self.sess.say("Перед восстановлением сначала отремонтируйте предмет")
+                    return
                 owner = self.store.character(self.char_id)
                 afro, gold = owner["afro"], owner["gold"]
                 if (gold if currency == "gold" else afro) < price:
@@ -2666,7 +2722,7 @@ class Inventory:
                         afro -= price
                     with self.booked("repair", row["type_id"]):
                         self.store.set_money(self.char_id, afro, gold)
-                    self.store.update_item(row["uniq"], max_break_cur=factory)
+                    self.store.update_item(row["uniq"], brk=factory, max_break_cur=factory)
         except storage.CommitError:
             self.close_after_uncertain_commit()
             return
@@ -3186,8 +3242,11 @@ class Inventory:
         steps = (row["bank_steps"] or 0) if row is not None else 0
         return BANK_BASE + steps * BANK_STEP
 
-    def bank_weight(self):
-        return sum(weight_of(r) for r in self.banked())
+    def bank_weight(self, rows=None):
+        unit_weights = {}
+        if rows is None:
+            rows = self.banked()
+        return sum(weight_of(r, unit_weights=unit_weights) for r in rows)
 
     # Bank.ss_upd reads obj as Number("0x" + obj), and the parser hands an
     # x-value over as the raw string (SCDataParser.getBigUINTData), so the
@@ -3251,12 +3310,16 @@ class Inventory:
         if not self.npc_reachable(target):
             self.ack(progression.ERR_TOO_FAR)
             return
+        # Prepare both counters before telling Flash to open the window.
+        # Reuse the committed rows only for this command.
+        capacity = self.bank_max()
+        rows = bank_storage.consolidate(self.store, self.char_id, BANK)
+        grams = self.bank_weight(rows)
         self.trade = None
-        bank_storage.consolidate(self.store, self.char_id, BANK)
         self.bank = target
         self.ack(RES_OK)
-        self.push_bank_max()
-        self.push_bank_cur()
+        self.send("ss_upd", s_status=BANK_MAX, obj=BigUInt("%x" % capacity))
+        self.send("ss_upd", s_status=BANK_CUR, obj=BigUInt("%x" % grams))
 
     def bank_upd(self, p):
         """An operation in the open bank. False when none is open, so the
@@ -3319,7 +3382,8 @@ class Inventory:
             token = int(p.get('bank_request', 0))
             if not (0 < token <= 2**53 - 1 and 0 < count <= expected <= bank_storage.MAX_COUNT):
                 raise bank_storage.Refused('Обновите клиент или выберите количество заново')
-            signature = (str(p.get('obj')), count, expected, putting)
+            grouped = int(p.get('bank_group', 0)) == 1
+            signature = (str(p.get('obj')), count, expected, putting, grouped)
             recent = getattr(self, '_bank_requests', {})
             if token in recent:
                 self.ack(RES_OK if recent[token] == signature else RES_REFUSED)
@@ -3330,7 +3394,7 @@ class Inventory:
             if not self.npc_reachable(self.bank):
                 self.ack(progression.ERR_TOO_FAR)
                 return
-            result = bank_storage.transfer(self, p.get('obj'), count, expected, putting)
+            result = bank_storage.transfer(self, p.get('obj'), count, expected, putting, grouped=grouped)
         except bank_storage.Refused as exc:
             self.sess.say(str(exc))
             self.ack(RES_REFUSED)
@@ -3352,6 +3416,7 @@ class Inventory:
         self._bank_last_request = token
         self.ack(RES_OK)
         bank = []
+        withdrawn = []
         for old, new in result.changes:
             if old and old['slot'] == BAG and (new is None or new['slot'] != BAG):
                 self.forget_reload(old['uniq'])
@@ -3359,6 +3424,14 @@ class Inventory:
             if new and new['slot'] == BAG:
                 if old is None or old['slot'] != BAG:
                     self.push_status(new, 1)
+                if not putting:
+                    entry = oid_of(new) + ':' + str(new['count'])
+                    if old is None and new['root'] == items.HEAL:
+                        # A split has no cached instance. Supply the same
+                        # charges and unit weight as its queued DI response.
+                        info = di_params(new)
+                        entry += f":{info['use_count']}:{info['weight']}"
+                    withdrawn.append(entry)
                 # A new id requests DI through ItemFactory itself. Existing
                 # ids need an update because their count may have changed.
                 if old is not None:
@@ -3367,7 +3440,10 @@ class Inventory:
                 bank.append(oid_of(old) + ':0')
             if new and new['slot'] == BANK:
                 bank.append(oid_of(new) + ':' + str(new['count']))
-        self.send('ss_upd', s_status=7, obj=EMPTY, bank_delta=Str(','.join(bank)))
+        # Include the actual destinations (merged, reused or newly split).
+        # The open bag can render them before the initial item queue drains.
+        extra = {'bag_delta': Str(','.join(withdrawn))} if withdrawn else {}
+        self.send('ss_upd', s_status=7, obj=EMPTY, bank_delta=Str(','.join(bank)), **extra)
         # The delta carries heap sizes; a newly seen bank id requests its
         # other properties once through the normal ItemFactory queue.
         self.send("ss_upd", s_status=BANK_CUR, obj=BigUInt("%x" % result.bank_weight))

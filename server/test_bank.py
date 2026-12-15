@@ -215,7 +215,8 @@ inv, sess, _rows = fake(FakeRoom(BANKER), broken=("character",))
 from unittest.mock import patch
 with patch.object(inventory.bank_storage, 'consolidate'):
     inv.open_bank({"target": "40", "s_type": "3"})
-check("open: a failure after the answer adds no second one", acks(sess), [0])
+check("open: missing capacity refuses before publishing the window",
+      (acks(sess), inv.bank), ([inventory.RES_REFUSED], None))
 inv, sess, rows = fake(FakeRoom(BANKER), broken=("update",))
 inv.bank = 40
 handled = inv.bank_upd({"s_status": "1", "obj": inventory.oid(5, ROUNDS, items.AMMO)})

@@ -24,6 +24,7 @@ import re
 import signal
 import sys
 import time
+import secrets
 
 import errlog
 # Before the game's own modules: they read their tables and the environment
@@ -43,6 +44,8 @@ import clans
 import combat
 import craft
 import disconnected
+import boss_switch
+import login_history
 import encounters
 import caravans
 import transmutation
@@ -83,6 +86,8 @@ import world
 import weapon_durability_migration
 import location_entry
 from training import api as training_ground
+import outbound
+import packetlog
 from protocol import BigUInt, FrameReader, FrameTooLarge, RawList, decode, frame, Str
 
 HOST = os.environ.get("LAVA_HOST", "0.0.0.0")
@@ -326,6 +331,7 @@ def pick_start():
 # body, because PersInfo.set sex assigns persType as a side effect. Row 0 is
 # the one the creation screen offers first.
 AVATARS = world.avatars()
+MAX_CHARACTERS_PER_ACCOUNT = 6
 START_AVATAR = int(os.environ.get("LAVA_AVATAR", "0"))
 
 MOB_TYPES = world.mob_types()
@@ -490,6 +496,41 @@ MONEY_CAUSE = {"q_co": "quest", "q_st": "quest_fee", "q_ca": "quest_refund",
 FEE_PAID = "fee_paid"
 
 
+# Game sessions run on one event loop. Tickets never leave this process
+# except for the opaque random value sent to the requesting launcher.
+_LAUNCH_TICKETS = {}
+_LAUNCH_ACCOUNT_TICKETS = {}
+_LAUNCH_TTL = 60
+_LAUNCH_LIMIT = 4096
+
+
+def take_launch_ticket(token):
+    ticket = _LAUNCH_TICKETS.pop(token, None)
+    if ticket and _LAUNCH_ACCOUNT_TICKETS.get(ticket[2]) == token:
+        del _LAUNCH_ACCOUNT_TICKETS[ticket[2]]
+    return ticket
+
+
+def launch_ticket(account, selection, address):
+    now = time.monotonic()
+    while _LAUNCH_TICKETS:
+        oldest = next(iter(_LAUNCH_TICKETS))
+        if _LAUNCH_TICKETS[oldest][0] > now:
+            break
+        take_launch_ticket(oldest)
+    # One pending launch per account, across all addresses and characters.
+    # Refreshing a launcher cannot monopolise the global ticket capacity.
+    previous = _LAUNCH_ACCOUNT_TICKETS.get(account['id'])
+    if previous is not None:
+        take_launch_ticket(previous)
+    if len(_LAUNCH_TICKETS) >= _LAUNCH_LIMIT:
+        return None
+    token = 'T' + secrets.token_hex(16)
+    _LAUNCH_TICKETS[token] = (now + _LAUNCH_TTL, address, account['id'], account['hash'], selection)
+    _LAUNCH_ACCOUNT_TICKETS[account['id']] = token
+    return token
+
+
 class Session:
     def __init__(self, writer, peer):
         self.writer = writer
@@ -512,11 +553,10 @@ class Session:
         self.logged_in = False
         # Patched clients opt into the HUD counter in hello. Old clients
         # keep their original frame sequence, but still count as players.
-        # online=2 also asks for the names behind the count.
         self.online_counter = False
-        self.online_names = False
         self.account = None
         self.characters = []
+        self.launcher_character_id = None
         self.char_id = None
         self.active = None
         # progression.Character of the selected one; None until selPers/newPers
@@ -531,6 +571,7 @@ class Session:
         # characters table: Character.save does not carry these two columns,
         # so nothing overwrites a rental on the way out.
         self.transport = None
+        self.boss_switch_until = 0.0
         self.residence_timer = None
         self.loc = world.location(START_LOC)
         self.pos = self.loc.entry_cell()
@@ -604,6 +645,17 @@ class Session:
 
     # --- plumbing --------------------------------------------------------
     def send(self, *_cmd, **params):
+        self._send(_cmd[0], params)
+
+    def send_batched(self, command, params, batch):
+        # Training clones and test/custom sinks override send; retain their
+        # ownership/filter policy rather than reaching their original writer.
+        if getattr(self.send, '__func__', None) is not Session.send:
+            self.send(command, **params)
+            return
+        self._send(command, params, batch)
+
+    def _send(self, command, params, batch=None):
         """Send one frame. The command name is positional, because several
         commands carry a parameter literally called "name".
 
@@ -612,13 +664,13 @@ class Session:
         the journal's own ask -- so a quest with a fee is complete on the
         client only while the purse covers it. skill_gate also keeps a
         talk incomplete until its base skill goals have been reached."""
-        if self.closed:
+        if self.closed or getattr(self, '_failed_fanout_writer', None) is self.writer:
             return
-        if _cmd[0] == "userMsg":
+        if command == "userMsg":
             restrictions = getattr(self, 'chat_blacklist', None)
             if restrictions is not None and restrictions.blocks_frame(params):
                 return
-        if _cmd[0] == "userMsg" and params.get("from"):
+        if command == "userMsg" and params.get("from"):
             confined = eden.confined(self)
             group = params.get("group")
             if confined and group not in (0, 2):
@@ -628,19 +680,18 @@ class Session:
                 if sender is not None and confined != eden.confined(sender):
                     return
         if getattr(self, 'training_ground', None) is not None:
-            params = training_ground.outgoing(self, _cmd[0], params)
+            params = training_ground.outgoing(self, command, params)
             if params is None:
                 return
-        if _cmd[0].startswith("q_di_"):
+        if command.startswith("q_di_"):
             params = self.fee_gate(params)
             params = self.skill_gate(params)
-        data = frame(_cmd[0], **params)
-        import packetlog
-        packetlog.outgoing(_cmd[0], params, data)
+        data = batch.frame(command, params) if batch is not None else frame(command, **params)
+        packetlog.outgoing(command, params, data)
         self.writer.write(data)
+        outbound.observe(self, len(data))
 
     def handle(self, cmd, params):
-        import packetlog
         packetlog.incoming(cmd, params)
         # A closed session acts on nothing. Its socket can still hold frames
         # that arrived before the close -- the same character logging in on
@@ -738,8 +789,10 @@ class Session:
     def cmd_hello(self, p):
         # The client ignores these params; it only needs a frame named "hello"
         # within 20s, or Session.helloTimeOutFunction drops the connection.
+        if getattr(self, 'account', None) is not None:
+            self.send("hello", minor=2, major=0)
+            return
         self.online_counter = p.get("online") in (1, 2)
-        self.online_names = p.get("online") == 2
         self.via_gateway = DEVICE_GUARD.is_gateway_hello(self.peer_ip, p)
         self.effective_ip, self.device_id = DEVICE_GUARD.resolve_hello(self.peer_ip, p)
         self.send("hello", minor=2, major=0)
@@ -751,21 +804,77 @@ class Session:
         is nothing else to check it against: the digest identifies the account
         by itself. res=1 is what the client words as a wrong login, 2 as a ban.
         """
-        self.hash = p.get("hash") or ""
-        row = STORE.by_credential(self.hash)
-        if not row:
-            log.info("  ..    unknown credential, refusing")
+        # A selected Fighter must keep the account it was authenticated for.
+        # Re-login on the same socket cannot rebind its future boss damage.
+        if self.char_id is not None or self.char is not None:
             self.send("cmdAck", res=1)
             return
-        if row["banned"]:
-            self.send("cmdAck", res=2)
+        # A failed identity/history read during a second authentication must
+        # not leave the previous account's character list under the new owner.
+        boss_switch.unbind(STORE, self)
+        self.hash = p.get("hash") or ""
+        self.account, self.characters, self.logged_in = None, [], False
+        self.launcher_character_id = None
+        issue = p.get("launch", 0)
+        if not isinstance(self.hash, str) or type(issue) is not int or issue not in (0, 1):
+            self.send("cmdAck", res=1)
             return
+        selection = None
+        if self.hash.startswith("T"):
+            ticket = take_launch_ticket(self.hash)
+            if (issue or not ticket or ticket[0] <= time.monotonic()
+                    or ticket[1] != self.effective_ip):
+                self.send("cmdAck", res=1)
+                return
+            _, _, aid, self.hash, selection = ticket
+            row = STORE.account_by_id(aid)
+            if row and row["hash"] != self.hash:
+                row = None
+        else:
+            match = re.fullmatch(r'([0-9a-fA-F]{32})(?:\.(create|[1-9][0-9]{0,18}))?', self.hash)
+            if not match:
+                self.send("cmdAck", res=1)
+                return
+            self.hash, selection = match.groups()
+            row = STORE.by_credential(self.hash)
+        if not row or row["banned"]:
+            self.send("cmdAck", res=2 if row else 1)
+            return
+        creating = selection == 'create'
+        selected_id = int(selection) if selection and not creating else None
+        characters = [dict(r) for r in STORE.characters(row["id"])]
+        if ((creating and len(characters) >= MAX_CHARACTERS_PER_ACCOUNT) or
+                (selected_id is not None and not any(c['id'] == selected_id for c in characters))):
+            self.send("cmdAck", res=1)
+            return
+        if issue:
+            if selection is None:
+                self.send("cmdAck", res=1)
+                return
+            token = launch_ticket(row, selection, self.effective_ip)
+            if token:
+                self.send("cmdAck", res=0, token=Str(token))
+            else:
+                self.send("cmdAck", res=1)
+            return
+        STORE.record_login(row['id'], time.time(), self.effective_ip,
+                           self.device_id, self.via_gateway)
         self.account = row
-        self.characters = [dict(r) for r in STORE.characters(row["id"])]
+        try:
+            boss_switch.bind(STORE, self, DEVICE_GUARD, history=True)
+        except Exception:
+            self.account = None
+            raise
+        self.characters = characters
+        self.launcher_character_id = selected_id
         self.logged_in = True
         log.info("  ..    %s logged in, %d character(s)",
                  row["login"], len(self.characters))
         self.send("cmdAck", res=0)
+        # Flash auto-selects slot zero on persInfo. In creator mode expose
+        # no selectable slots until newPers has reloaded the full account.
+        if creating:
+            self.characters = []
         self.send_account()
         # A stop already announced (stopwarn.py) is news to whoever comes in
         # during it: the time left, as an unsolicited frame outside the
@@ -798,7 +907,10 @@ class Session:
                   gold_repair_price_mod=inventory.GOLD_RESTORE_PRICE_MOD,
                   gold_repair_mod=inventory.GOLD_REPAIR_MOD,
                   daily_max=DAILY_MAX, daily_reset_time=DAILY_RESET_TIME)
-        for pers in self.characters:
+        visible = self.characters
+        if self.launcher_character_id is not None:
+            visible = [c for c in visible if c['id'] == self.launcher_character_id]
+        for pers in visible:
             # death is a flag, not a count: PersGenerator.persInfo takes it
             # as Boolean(param.death) into PersInfo.dead, and that is what
             # Master.lenter and Master.gmap check to open the regeneration
@@ -807,19 +919,68 @@ class Session:
             # level and loc are the launcher's, for its account card
             # (GameProbe.Characters). The client copies the five fields it
             # knows by name out of obj.param and never looks at the rest.
-            self.send("persInfo", num=pers["slot"], name=Str(pers["name"]),
+            self.send("persInfo", num=0 if self.launcher_character_id is not None else pers["slot"],
+                      cid=pers['id'], name=Str(pers["name"]),
                       sex=pers["sex"], death=int(bool(pers["death"])),
                       res=Str(str(pers["res"])),
                       level=int(pers["level"] or 0),
                       loc=Str(saved_place(pers)))
-        # can_create must be falsy once the account has someone, or the client
-        # opens the creation screen instead of selecting: PersGenerator acts on
-        # the flag alone and never looks at how many characters arrived.
-        self.send("accountInfo", nPers=len(self.characters),
-                  can_create=0 if self.characters else 1)
+        # Flash opens its creator whenever can_create is true.
+        self.send("accountInfo", nPers=len(visible),
+                  can_create=0 if visible else 1)
 
     def cmd_logout(self, p):
         self.close()
+
+    def refuse_boss_switch(self, char_id=None, *, with_ack=False, lock=None):
+        if not self.account:
+            return False
+        if lock is None:
+            lock = boss_switch.restriction(STORE, self, char_id)
+        if lock is None or lock.get('kind') == 'ip':
+            return False
+        seconds = max(1, math.ceil(lock['deadline'] - time.time()))
+        reason = ('После участия в бою с боссом смена персонажа недоступна ещё %d:%02d. '
+                  'Вы можете вернуться к прежнему персонажу.') % divmod(seconds, 60)
+        try:
+            if with_ack:
+                self.send('cmdAck', res=4)
+            self.send('sessionBlocked', reason=Str('boss_switch_lock'))
+            self.send('kickban', admin=Str('Сервер'), seconds=0, reason=Str(reason))
+        finally:
+            self.close()
+        return True
+
+    def boss_switch_updated(self, owner, lock):
+        # Identity subscribers include selected windows and historical devices.
+        # Unrelated sessions are never scanned, including on the first hit.
+        for sess in boss_switch.affected(STORE, self):
+            if not sess.char_id or sess.closed or not sess.account:
+                continue
+            try:
+                blocked = boss_switch.restriction(STORE, sess)
+                if blocked is not None and blocked['kind'] == 'strict':
+                    # The damage callback already resolved this account lock.
+                    # Do not retry an uncertain DB write for each recipient.
+                    sess.refuse_boss_switch(sess.char_id, lock=blocked)
+                else:
+                    was_active = sess.boss_switch_until > time.time()
+                    sess.boss_switch_until = boss_switch.deadline(STORE, sess)
+                    manager = getattr(sess, 'effects', None)
+                    if manager is not None:
+                        if not was_active or manager.status_timer is None:
+                            manager.send_list()
+                        else:
+                            # Flash requests fresh time only after e_list.
+                            # Coalesce renewals without unsolicited e_di, which
+                            # would decrement its outstanding-request counter.
+                            loop = asyncio.get_running_loop()
+                            refresh_at = loop.time() + boss_switch.STATUS_REFRESH_SECONDS
+                            if manager.status_timer.when() > refresh_at:
+                                manager.status_timer.cancel()
+                                manager.status_timer = loop.call_at(refresh_at, manager.send_list)
+            except Exception:
+                log.exception('Could not publish boss switch status to character %s', sess.char_id)
 
     def refuse_device_in_use(self, nick, conflict, *, with_ack=False):
         """Refuse entry when another account already holds this device or IP.
@@ -905,6 +1066,10 @@ class Session:
         row. A repeated transport close is a no-op; force finalizes a
         lingering body on timeout, death, kick or server shutdown.
         """
+        outbound.cancel(self)
+        match = getattr(self, 'local_test_skirmish', None)
+        if match is not None:
+            match.exit()
         training_ground.cancel_entry(self)
         was_training = getattr(self, 'training_ground', None) is not None
         if was_training:
@@ -913,6 +1078,8 @@ class Session:
         if self.closed and (not force or self.linger is None):
             return
         retain = not force and not self.closed and self.should_linger()
+        if not self.closed:
+            boss_switch.remember_disconnect(self)
         started = asyncio.get_running_loop().time() if retain else None
         # Freeze before any persistence work, not at the end of a route or
         # after a potentially slow database write of paused effect time.
@@ -956,7 +1123,7 @@ class Session:
                 self._failed_location_entry = True
                 self.close(force=True)
             finally:
-                self.writer.close()
+                outbound.close_writer(self.writer)
             log.info("  ..    %s disconnected: ordinary %s seconds, maximum %s",
                      self.nick, duration, disconnected.MAX_DURATION)
             return
@@ -964,6 +1131,7 @@ class Session:
             self.linger.cancel()
             self.linger = None
         self.closed = True
+        boss_switch.unbind(STORE, self)
         if getattr(self, "residence_timer", None) is not None:
             self.residence_timer.cancel()
             self.residence_timer = None
@@ -1005,7 +1173,7 @@ class Session:
             if self.char and not getattr(self, "_failed_entry_before_presence", False):
                 self.char.save(STORE)
         finally:
-            self.writer.close()
+            outbound.close_writer(self.writer)
 
     def shutdown(self):
         """The server is going: say so, then close as on logout.
@@ -1045,7 +1213,7 @@ class Session:
 
     def leave_room(self):
         match = getattr(self, 'local_test_skirmish', None)
-        if match is not None:
+        if match is not None and not match.endurance:
             match.exit()
         # A barter is between two people standing side by side, so it ends
         # with the room, whichever way out this is.
@@ -1118,6 +1286,9 @@ class Session:
         # The rental rides in the same row and is read in the same breath.
         row = STORE.character(char_id)
         self.combat.restore(row)
+        if not hasattr(self, '_boss_keys'):
+            boss_switch.bind(STORE, self, DEVICE_GUARD, history=True)
+        self.boss_switch_until = boss_switch.deadline(STORE, self)
         import effects
         previous = getattr(self, 'effects', None)
         if previous is not None:
@@ -1229,6 +1400,7 @@ class Session:
         self._pos = cell
         self.walk = None
         self._completed_walk = None
+        self._walk_origins = ()
 
     def live_cell(self, t=None):
         """The last hex the figure has finished stepping onto: the client's
@@ -1266,8 +1438,12 @@ class Session:
         t = asyncio.get_running_loop().time()
         walking = self.walk
         cell = self.live_cell(t)
+        origins = self._walk_origins
         self.pos = cell
         if walking is not None:
+            # An action stops the current edge, but earlier, already crossed
+            # origins are still valid for clicks in flight from before a turn.
+            self._walk_origins = origins
             cells, began = walking
             index = min(len(cells) - 1, max(0, movement.elapsed_ms(t, began) // mobs.HEX_MS))
             self._completed_walk = (cells[:index + 1], began)
@@ -1303,7 +1479,8 @@ class Session:
         # Derive its index from time, rather than the first matching cell.
         index = min(len(walking) - 1, max(0, movement.elapsed_ms(now, old_began) // mobs.HEX_MS))
         passed = walking[:index + 1]
-        if not (cells[0] in passed or mobs.adjacent(cells[0], here, loc)):
+        if not (cells[0] in passed or cells[0] in getattr(self, '_walk_origins', ())
+                or mobs.adjacent(cells[0], here, loc)):
             return None
         if cells[-1] == here:
             return ([here], now)
@@ -1328,7 +1505,15 @@ class Session:
                     blocked.add(player.live_cell(now))
                     blocked.add(player.pos)
             blocked.discard(anchor)
-            tail = mobs.find_path(loc, anchor, lambda cell: cell == cells[-1], blocked)
+            # A queued click can predate both the action stop and another
+            # player's arrival. A blocked goal is complete from beside it.
+            goal = cells[-1]
+            if goal in blocked:
+                tail = mobs.find_path(loc, anchor,
+                    lambda c: progression.within_reach(c, goal, loc.width, loc.height),
+                    blocked, toward=goal) or [anchor]
+            else:
+                tail = mobs.find_path(loc, anchor, lambda cell: cell == goal, blocked)
             if tail is None:
                 return None
         return (prefix + tail[1:], began)
@@ -1360,15 +1545,40 @@ class Session:
         return None
 
     # --- character -------------------------------------------------------
+    def current_account(self):
+        if not self.account or not self.hash:
+            return False
+        row = STORE.account_by_id(self.account["id"])
+        return bool(row and not row["banned"] and row["hash"] == self.hash)
+
     def cmd_newPers(self, p):
-        if not self.account:
+        if not self.current_account():
             self.send("cmdAck", res=1)
             return
-        if self.char_id is not None or self.char is not None:
+        if self.char_id is not None or self.char is not None or self.launcher_character_id is not None:
             self.send("cmdAck", res=1)
             return
-        name = (p.get("name") or "").strip()
-        if not name:
+        boss_switch.bind(STORE, self, DEVICE_GUARD, history=True)
+        if self.refuse_boss_switch(with_ack=True):
+            return
+        if len(STORE.characters(self.account["id"])) >= MAX_CHARACTERS_PER_ACCOUNT:
+            self.send("cmdAck", res=1)
+            return
+        conflict = DEVICE_GUARD.conflict(self, ONLINE, STORE)
+        if conflict is not None:
+            self.refuse_device_in_use(self.account["login"], conflict, with_ack=True)
+            return
+        raw = p.get("name")
+        name = raw.strip() if isinstance(raw, str) else ""
+        sex = p.get("sex", 0)
+        avatar = str(p.get("res", AVATARS[0][0]))
+        # Older clients use portrait 1 with body 0 even when the current
+        # creation catalogue no longer lists it. Preserve that existing
+        # request without allowing arbitrary portrait/body combinations.
+        legacy_avatar = (avatar, sex) == ("1", 0)
+        if (not 2 <= len(name) <= 20 or not name.isprintable()
+                or any(c in name for c in ";@<>|") or type(sex) is not int
+                or ((avatar, sex) not in AVATARS and not legacy_avatar)):
             self.send("cmdAck", res=5)          # invalid characters in name
             return
         # The auction house signs its letters "Аукцион" (mail.SYSTEM_NAME),
@@ -1382,11 +1592,8 @@ class Session:
         # save, /home and a resurrection all find it there.
         start = pick_start()
         char_id, slot = STORE.create_character(
-            self.account["id"], name, int(p.get("sex", 0)),
-            p.get("res", AVATARS[0][0]), home=start)
+            self.account["id"], name, sex, avatar, home=start)
         self.characters = [dict(r) for r in STORE.characters(self.account["id"])]
-        # An id SQLite hands out again carries nothing of the deleted
-        # character's: the database's side is create_character's.
         CLANS.forget(char_id)
         self.char_id = char_id
         self.active = next(c for c in self.characters if c["slot"] == slot)
@@ -1413,9 +1620,26 @@ class Session:
             # the life of this connection. A different choice needs a login.
             log.warning("  ??    selPers on an active character, ignoring")
             return
-        slot = int(p.get("num", 0))
-        for c in self.characters:
-            if c["slot"] == slot:
+        slot = p.get("num")
+        if not self.current_account() or type(slot) is not int or not 0 <= slot < 100:
+            self.close(force=True)
+            return
+        cid = self.launcher_character_id
+        if cid is not None and slot != 0:
+            self.close(force=True)
+            return
+        key, target = ("slot", slot) if cid is None else ("id", cid)
+        for listed in self.characters:
+            if listed[key] == target:
+                row = STORE.character(listed["id"])
+                if (row is None or row["account_id"] != self.account["id"] or
+                        (cid is None and row["slot"] != slot)):
+                    self.close(force=True)
+                    return
+                c = dict(row)
+                boss_switch.bind(STORE, self, DEVICE_GUARD, history=True)
+                if self.refuse_boss_switch(c['id']):
+                    return
                 conflict = DEVICE_GUARD.conflict(self, ONLINE, STORE)
                 if conflict is not None:
                     self.refuse_device_in_use(c["name"], conflict)
@@ -1441,18 +1665,23 @@ class Session:
                         old.linger.cancel()
                         old.linger = None
                         old.writer, old.peer = self.writer, self.peer
+                        old._failed_fanout_writer = None
                         old.peer_ip = self.peer_ip
                         old.effective_ip = self.effective_ip
                         old.device_id = self.device_id
                         old.inv.shown.clear()
                         old.inv.acked.clear()
                         old.closed = False
+                        old.via_gateway = self.via_gateway
+                        boss_switch.adopt(STORE, old, self)
+                        # This body never left combat. Only a fresh load from
+                        # storage needs the offline spawn/grace check.
+                        old._boss_offline_anchor = None
                         # Reattach the absolute status deadline as well as the
                         # transport; a retained body never gains extra P time.
                         old.schedule_residence()
                         old.resume_loading = True
                         old.online_counter = self.online_counter
-                        old.online_names = self.online_names
                         old.clan_view = clans.View()
                         self.closed = True
                         self.resumed = old
@@ -1468,7 +1697,8 @@ class Session:
                             GMAP.enter(old, resumed=True)
                         else:
                             old.send("lcall", id=old.loc.id, ws=int(old.room.ws),
-                                     ie=0, g_id=travel.geo_id(old.loc, old.gx, old.gy))
+                                     ie=0, g_id=travel.geo_id(old.loc, old.gx, old.gy),
+                                     **mail.location_fields(old))
                         return
                 self.active = c
                 self.char_id = c["id"]
@@ -1482,12 +1712,9 @@ class Session:
                     log.info("  ..    starter kit handed to %s", c["name"])
                 self.load_character(c["id"])
                 global_entry = self.restore(c)
+                self._boss_offline_anchor = self.loc.id if not self.on_map else None
                 break
         else:
-            # A socket that never logged in, or names a slot it does not
-            # have, gets no lcall: the client itself only allows selPers in
-            # ENTER_STATE after a login (FilterManager.createEnterFilter),
-            # so anything else is not the client.
             log.warning("  ??    selPers without a character, ignoring")
             return
         self.enter_location(global_entry=global_entry)
@@ -1607,6 +1834,14 @@ class Session:
         if not self.char_id:
             self.send("cmdAck", res=1)
             return
+        row = STORE.character(self.char_id)
+        if not self.current_account() or not row or row["account_id"] != self.account["id"]:
+            self.send("cmdAck", res=1)
+            self.close(force=True)
+            return
+        boss_switch.bind(STORE, self, DEVICE_GUARD, history=True)
+        if self.refuse_boss_switch(self.char_id, with_ack=True):
+            return
         conflict = DEVICE_GUARD.conflict(self, ONLINE, STORE)
         if conflict is not None:
             self.refuse_device_in_use(self.nick, conflict, with_ack=True)
@@ -1619,6 +1854,8 @@ class Session:
     def enforce_event_entry(self):
         if not self.char_id or self.loc is None:
             return False
+        if boss_switch.entering(self, STORE, ROOMS):
+            return True
         base = holdings.base_for(self.loc.id)
         if (base is not None and self.loc.id != base.loc
                 and holdings.paid_base_for(STORE, self.loc.id, self.char_id) is None):
@@ -1707,7 +1944,8 @@ class Session:
         events.take_back(self, reason=reason, source_loc=source_loc)
         self.send("lcall", id=self.loc.id,
                   ws=int(ROOMS.get(self.room_key()).ws),
-                  ie=0, g_id=travel.geo_id(self.loc, self.gx, self.gy))
+                  ie=0, g_id=travel.geo_id(self.loc, self.gx, self.gy),
+                  **mail.location_fields(self))
         if self.closed and self.linger is not None:
             self.linger.entered(reason=reason)
             if self.linger is not None:
@@ -1878,6 +2116,7 @@ class Session:
         if self.enforce_event_entry():
             return
         self.room.enter(self)
+        self._boss_offline_anchor = None
         self.combat.entered()
         # PlayerRegister keeps existing player entities between visits and
         # only reloads their gear. Refresh cached bars after the placements,
@@ -2223,10 +2462,16 @@ class Session:
                                              "/skill", "/spec", "/base-respawn", "/boss-now",
                                              "/base-now", "/boss-spawn", "/test-bot", "/test-bot-stop", "/test-time-reset",
                                              "/test-allies", "/test-allies-stop", "/lab-respawn", "/box-now", "/test-contact",
-                                             "/test-skirmish", "/test-skirmish-stop"):
+                                             "/test-skirmish", "/test-skirmish-stop", "/test-load", "/test-load-stop"):
             args = text.split()[1:]
             try:
-                if text.split()[0] in ('/test-skirmish', '/test-skirmish-stop'):
+                if text.split()[0] in ('/test-load', '/test-load-stop'):
+                    stop = text.split()[0] == '/test-load-stop'
+                    out = ('Используйте /test-load [пары 1–8] [минуты 1–30] или /test-load-stop.'
+                           if len(args) > 2 or stop and args else self.admin_test_skirmish(
+                               int(args[0]) if args else 5, int(args[1]) if len(args) == 2 else 20,
+                               stop=stop, endurance=True))
+                elif text.split()[0] in ('/test-skirmish', '/test-skirmish-stop'):
                     stop = text.split()[0] == '/test-skirmish-stop'
                     out = ('Используйте /test-skirmish [пары 1–8] [минуты 1–30] [мин. уровень] [макс. уровень] или /test-skirmish-stop.'
                            if len(args) > 4 or stop and args else self.admin_test_skirmish(
@@ -2685,7 +2930,8 @@ class Session:
         return ('Босс появился рядом со штатной охраной этой локации. '
                 'Часы тестового сервера переведены к его окну появления.')
 
-    def admin_test_skirmish(self, pairs=5, minutes=10, stop=False, *, min_level=None, max_level=None):
+    def admin_test_skirmish(self, pairs=5, minutes=10, stop=False, *, min_level=None, max_level=None,
+                            endurance=False):
         if not CHEATS:
             return 'Команда доступна только в локальном тестовом комплекте.'
         previous = getattr(self, 'local_test_skirmish', None)
@@ -2709,7 +2955,9 @@ class Session:
         # Reserve respawn slots too: a dead actor may already have left the
         # room while its match is still active and about to recreate it.
         matches = {id(match): match for actor in self.room.players
-                   if (match := getattr(actor, 'local_test_skirmish', None)) is not None}
+                   if (match := getattr(actor, 'local_test_skirmish', None)) is not None
+                   and getattr(match, 'room', self.room) is self.room}
+        matches.update((id(m), m) for m in getattr(self.room, '_load_matches', ()))
         reserved = sum(len(match.actors) for match in matches.values()
                        if match is not previous and not match.closed)
         reserved += sum(getattr(actor, 'peer', None) == 'local-test-bot'
@@ -2719,7 +2967,11 @@ class Session:
             return 'На локации допускается не больше 16 тестовых ботов.'
         if previous is not None:
             previous.exit()
-        training_ground.local_skirmish(self, pairs, minutes, levels=levels)
+        training_ground.local_skirmish(self, pairs, minutes, levels=levels, endurance=endurance)
+        if endurance:
+            return ('Нагрузочный бой %d на %d в локации %d на %d мин. Боты ответят на атаку. '
+                    'Бой продолжится после смерти и ухода. Остановка — /test-load-stop.'
+                    % (pairs, pairs, self.loc.id, minutes))
         return ('Начат тестовый бой: %d против %d на %d минут. Боты копируют ваше снаряжение, '
                 'сражаются между собой и возвращаются через 5 секунд после смерти. '
                 'Для остановки: /test-skirmish-stop.') % (pairs, pairs, minutes)
@@ -3308,24 +3560,27 @@ class Session:
             self.combat.sync_ap_ceiling()
         self.skill_recount()
 
-    def send_other_player_info(self, pid):
-        """Answer getInfo;type=0 about another player.
-
-        The asking client just built a Player entity for an id it saw in
-        lch;newUser or on the map, and the entity asked by itself
-        (Entity.as:38-41). Whoever it is may stand in this room or anywhere
-        on the map, so the lookup is by who is online, not by room. The
-        health bars over the figure are filled only by usrUp, so it follows
-        at once.
-        """
+    def _visible_player(self, pid):
+        """Use the same visibility boundary for player cards and equipment."""
         other = ONLINE.by_pid(pid)
-        if other is None and CHEATS and self.room is not None:
+        if other is None or other.active is None or self.closed:
+            return None
+        if self.on_map:
+            return other if GMAP.can_see(self, other) else None
+        if (self.room is not None and other.room is self.room and not other.on_map
+                and self in self.room.players and other in self.room.players):
+            return other
+        return None
+
+    def send_other_player_info(self, pid):
+        """Only describe players visible in this room or on the map."""
+        other = self._visible_player(pid)
+        if other is None and CHEATS and not self.on_map and self.room is not None:
             candidate = self.room.player(pid)
             if candidate is not None and candidate.peer == 'local-test-bot':
                 training_ground.local_player_info(self, candidate)
                 return
-        if other is None or other.active is None:
-            log.info("  ..    getInfo about %d, who is not online", pid)
+        if other is None:
             return
         self.send("userInfo_Player", **rooms.player_info(other))
         self.send("usrUp", **rooms.player_health(other))
@@ -3340,12 +3595,11 @@ class Session:
         (ss_get;target=<id>;slot=3) so it can draw them. None for anything
         that is not a player -- the location's own inhabitants included --
         and the answer is then bare hands, which is what the client draws
-        for a creature anyway. Another player's gear comes from their own
-        character, wherever they stand.
+        for a creature anyway. Hidden players receive the same empty answer.
         """
         if not rooms.is_player_id(entity_id):
             return None
-        other = ONLINE.by_pid(entity_id)
+        other = self._visible_player(entity_id)
         return other.char_id if other is not None else None
 
     def send_npc_info(self, npc_id):
@@ -5648,12 +5902,38 @@ class Session:
                 route = prefix + found[1:] if found else prefix
                 walk = (route, began) if len(route) > 1 else None
                 cells = route
+        # A delayed stop or a blocked adjacent goal can resolve to no step.
+        # Consume the Flash callback, but do not reset an action's timer or
+        # send actionCancel (which also clears the owner's progress bar).
+        if self.walk is None and (walk is None or len(walk[0]) == 1):
+            pending = any(getattr(self.combat, name, None) is not None
+                          for name in ('aim', 'strike', 'healing', 'reloading'))
+            # Switching the primary slot stops the walk without a timer.
+            # Assigning pos again would forget the crossed cells needed by
+            # the next queued click, even though we never left this hex.
+            if pending or self._completed_walk is not None:
+                self.send("cmdAck", res=0, walk_stopped=1)
+                if not pending and self.passage is None:
+                    self.arm_passage(1)
+                return
         # A genuinely new route replaces the pending walk-in as before.
         self.cancel_passage()
         self.send("cmdAck", res=0)
         if walk is not None:
             cells = walk[0]
+        # Replacing a walk drops its prefix. Flash can still have clicks
+        # in flight from those hexes. Remember only actually crossed origins,
+        # never a planned tail. A stop, collision or teleport clears them.
+        origins = ()
+        # A stopped action keeps only its traversed prefix. Carry that
+        # prefix through the first restart too: several clicks can be queued.
+        previous = self.walk or self._completed_walk
+        if walk is not None and previous is not None:
+            old_cells, old_began = previous
+            crossed = min(len(old_cells) - 1, movement.elapsed_ms(walk[1], old_began) // mobs.HEX_MS)
+            origins = (self._walk_origins + tuple(old_cells[max(0, crossed - 8):crossed]))[-8:]
         self.pos = cells[-1]
+        self._walk_origins = origins
         # The figure starts from cells[0] on the echo below and is not at
         # pos for another HEX_MS a step (live_cell).
         self.walk = walk
@@ -5905,7 +6185,6 @@ async def handle_client(reader, writer):
                 try:
                     name, params = decode(raw)
                 except Exception as exc:
-                    import packetlog
                     packetlog.malformed(raw, exc)
                     # One answer to every command the client waits on, even
                     # one that cannot be read (a modified client's
@@ -5974,7 +6253,6 @@ async def main():
     # shows (errlog, README «Журнал ошибок»). What goes to stderr stays as
     # it is: the deploy gate reads it.
     errlog.install()
-    import packetlog
     packetlog.configure()
     # Content is read before the first socket is open, never inside a
     # handler: a lazy load of the wiki tables once stalled the loop for two
@@ -6046,6 +6324,7 @@ async def main():
     # Lots that ran out while the server was down are settled by the first
     # pass, before anybody can search for them.
     auction_task = asyncio.ensure_future(auction.run(STORE, ONLINE))
+    history_task = asyncio.ensure_future(login_history.maintain(STORE))
     if POLICY_PORT:
         try:
             pol = await asyncio.start_server(handle_policy, HOST, POLICY_PORT)
@@ -6084,6 +6363,7 @@ async def main():
     await stopping.wait()
     admin_task.cancel()
     auction_task.cancel()
+    history_task.cancel()
     prison_armbands.stop(STORE)
     await shutdown(servers)
 
@@ -6291,32 +6571,18 @@ def apply_admin_action(row):
 
 
 def broadcast_online_count():
-    """HUD presence: entered characters, including people on the map.
+    """Publish only the entered-player count, never a global roster.
 
     Directory membership survives room changes and excludes the login and
-    character creation screens. Only hello;online=1 or 2 clients receive this
-    unsolicited frame; it never participates in the cmdAck queue.
-
-    hello;online=2 clients get the same frame with the names as well, for
-    the list under the counter: names=|@a@|@b@|, raw (protocol.RawList),
-    ordered without regard to case. The client offers each name for a
-    private message, which the server routes by the exact nick, so an
-    item is the nick itself; clans.list_safe only stands in for the few
-    characters a raw list cannot carry, which no nick should have anyway.
+    character creation screens. Legacy hello;online=2 still opts into the
+    count, but cannot request names. Unpatched clients keep their original
+    frame sequence; this push never participates in the cmdAck queue.
     """
     connected = [s for s in ONLINE if not s.closed]
     count = len(connected)
-    names = None
     for sess in connected:
-        if not sess.online_counter or sess.closed:
-            continue
-        if not sess.online_names:
+        if sess.online_counter and not sess.closed:
             rooms.send_to(sess, "online", dict(count=count))
-            continue
-        if names is None:
-            names = RawList(sorted((clans.list_safe(s.nick) for s in connected),
-                                   key=lambda n: (n.casefold(), n)))
-        rooms.send_to(sess, "online", dict(count=count, names=names))
 
 
 def publish_online():
@@ -6324,8 +6590,8 @@ def publish_online():
 
     It cannot see the sessions -- they are objects in this one -- so the
     snapshot goes through the database with the rest of the traffic between
-    the two. Rewritten whole on every pass rather than patched, because a
-    session that ends abruptly leaves no event to patch it by.
+    the two. Each pass samples all sessions so an abrupt end needs no extra
+    event. Store replaces a changed snapshot and stamps an unchanged one.
     """
     rows = []
     for sess in list(SESSIONS):

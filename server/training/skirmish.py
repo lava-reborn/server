@@ -4,16 +4,25 @@ Actors use ordinary player combat and private stores. Clan badges identify
 the teams visually; they confer no ownership or rewards in the live store.
 """
 import asyncio
+import copy
 import logging
 
 import combat
 import mobs
-from training.bot import LocalOpponent, turn
+from training.bot import LocalOpponent, copied_equipment, turn
 
 
 class Skirmish:
-    def __init__(self, owner, pairs, minutes, *, levels=None):
+    def __init__(self, owner, pairs, minutes, *, levels=None, endurance=False):
         self.owner, self.room = owner, owner.room
+        self.endurance = endurance
+        self.owner_id = owner.char_id
+        if endurance:
+            self.character = copy.deepcopy(owner.character())
+            self.equipment = copied_equipment(owner)
+            if not hasattr(self.room, '_load_matches'):
+                self.room._load_matches = set()
+            self.room._load_matches.add(self)
         self.pairs, self.levels = pairs, levels
         self.deadline = combat.now() + minutes * 60
         self.closed, self.timer = False, None
@@ -34,7 +43,7 @@ class Skirmish:
         return self.levels[index // 2 % len(self.levels)] if self.levels else None
 
     def spawn_cell(self, index):
-        if not self.levels:
+        if not self.levels and not self.endurance:
             return self.owner.live_cell()
         loc = self.room.loc
         x = min(2, loc.width - 1) if index % 2 == 0 else max(0, loc.width - 3)
@@ -51,11 +60,17 @@ class Skirmish:
             self.timer = asyncio.get_running_loop().call_later(combat.AI_TICK, self.step)
 
     def target(self, source):
+        if self.endurance and self.owner.room is self.room and not self.owner.combat.dead:
+            # Native duels are established by a real hostile action, including
+            # a miss, and are cleared on death/leave. Idle observers stay neutral.
+            duel = source.enemy.combat.duels.get(self.owner.combat)
+            if duel is not None and combat.now() - duel < 8 and self.owner in self.room.players:
+                return self.owner.combat
         candidates = [b.enemy.combat for index, b in self.actors.items()
                       if index % 2 != source.index % 2 and not b.closed
                       and not b.enemy.combat.dead and b.enemy in self.room.players]
         return min(candidates, key=lambda actor: (
-            mobs.hex_distance(source.enemy.pos, actor.cell, self.owner.loc.width), actor.eid),
+            mobs.hex_distance(source.enemy.pos, actor.cell, self.room.loc.width), actor.eid),
             default=None)
 
     def died(self, actor):
@@ -64,8 +79,9 @@ class Skirmish:
 
     def step(self):
         self.timer = None
-        if (self.closed or self.owner.closed or self.owner.room is not self.room
-                or self.owner.combat.dead or combat.now() >= self.deadline):
+        if (self.closed or self.owner.closed or self.owner.char_id != self.owner_id
+                or not self.endurance and (self.owner.room is not self.room or self.owner.combat.dead)
+                or combat.now() >= self.deadline):
             self.exit()
             return
         try:
@@ -91,6 +107,9 @@ class Skirmish:
         if self.closed:
             return
         self.closed = True
+        if self.endurance:
+            self.room._load_matches.discard(self)
+            self.equipment = self.character = None
         if self.timer is not None:
             self.timer.cancel()
             self.timer = None

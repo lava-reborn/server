@@ -49,7 +49,7 @@ def _locked_rows(store, char_id, slot=None, *, type_ids=None):
 
 
 def consolidate(store, char_id, slot, *, type_ids=None, limit=MAX_COUNT, locked=()):
-    """Merge whole compatible rows before their IDs are published.
+    """Merge whole compatible rows and return the surviving selected rows.
 
     The bank keeps its existing integer limit. A typed login caller may use
     the bag's catalogue cap; oversized legacy rows remain untouched.
@@ -60,7 +60,8 @@ def consolidate(store, char_id, slot, *, type_ids=None, limit=MAX_COUNT, locked=
         if not store.lock_quest_character(char_id):
             raise Refused('Персонаж не найден')
         groups, totals, donors = {}, {}, []
-        for row in _locked_rows(store, char_id, slot, type_ids=type_ids):
+        rows = _locked_rows(store, char_id, slot, type_ids=type_ids)
+        for row in rows:
             if row['uniq'] in locked or not 1 <= row['count'] <= limit:
                 continue
             group = key(row)
@@ -76,8 +77,19 @@ def consolidate(store, char_id, slot, *, type_ids=None, limit=MAX_COUNT, locked=
         # Write each surviving stack once, rather than once for every donor.
         for uniq, count in totals.items():
             store.update_item(uniq, count=count)
-        for uniq in donors:
-            store.delete_item(uniq)
+        # All donors are already locked. Delete in bounded batches instead of
+        # a database round trip for every legacy row; keep the same atomic unit.
+        for offset in range(0, len(donors), 200):
+            batch = donors[offset:offset + 200]
+            marks = ','.join('?' for _ in batch)
+            deleted = store.db.execute('DELETE FROM items WHERE char_id=? AND slot=? AND uniq IN ('+marks+')',
+                                      (char_id, slot, *batch)).rowcount
+            if deleted != len(batch):
+                raise Refused('Содержимое хранилища изменилось')
+    if not donors:
+        return rows
+    removed = set(donors)
+    return [row for row in rows if row['uniq'] not in removed]
 
 
 def _update(store, changes, row, **fields):
@@ -86,7 +98,7 @@ def _update(store, changes, row, **fields):
     changes[row['uniq']] = (old, dict(row, **fields))
 
 
-def transfer(inv, text, count, expected, putting):
+def transfer(inv, text, count, expected, putting, *, grouped=False):
     """Return committed changes and bank grams from one locked item snapshot.
 
     Only touched rows are copied. No second full read or persistent weight
@@ -104,11 +116,12 @@ def transfer(inv, text, count, expected, putting):
             raise Refused('Предмет уже перемещён или недоступен')
         rows = _locked_rows(store, inv.char_id)
         row = None
+        unit_weights = {}  # Static units only, discarded with this locked transfer.
         bank_weight, carry_weight = 0, 0
         for candidate in rows:
             if candidate['uniq'] == parsed[0]:
                 row = candidate
-            grams = inventory.weight_of(candidate)
+            grams = inventory.weight_of(candidate, unit_weights=unit_weights)
             if candidate['slot'] == inventory.BANK:
                 bank_weight += grams
             else:
@@ -119,12 +132,34 @@ def transfer(inv, text, count, expected, putting):
         import prison_armbands
         if row['type_id'] == prison_armbands.TYPE:
             raise Refused('Тюремные повязки нельзя хранить в банке')
-        if row['count'] != expected or not 1 <= count <= expected:
-            raise Refused('Количество изменилось; откройте выбор заново')
         group = key(row)
-        if group is None and count != 1:
-            raise Refused('Этот предмет нельзя разделить')
-        weight = inventory.weight_of(dict(row, count=count))
+        sources = [row]
+        if grouped:
+            # One displayed card can represent multiple real IDs. Keep
+            # charged kits separate in storage, including partially used ones.
+            if row['root'] != items.HEAL and group is None:
+                raise Refused('Этот предмет нельзя разделить')
+            if (items.params_of(row['type_id']) or {}).get('quest'):
+                raise Refused('Этот предмет нельзя объединить')
+            sources.extend(r for r in rows if r['slot'] == source_slot
+                           and r['uniq'] != row['uniq'] and r['type_id'] == row['type_id']
+                           and r['root'] == row['root']
+                           and all(r[k] == row[k] for k in STATE))
+        if sum(r['count'] for r in sources) != expected or not 1 <= count <= expected:
+            raise Refused('Количество изменилось; откройте выбор заново')
+        take = []
+        left = count
+        for src in sources:
+            if src['uniq'] in inv.locked or src['count'] < 1:
+                raise Refused('Предмет уже перемещён или недоступен')
+            if group is None and src['count'] != 1:
+                raise Refused('Этот предмет нельзя разделить')
+            n = min(left, src['count'])
+            take.append((src, n))
+            left -= n
+            if not left:
+                break
+        weight = inventory.weight_of(dict(row, count=count), unit_weights=unit_weights)
         if putting:
             if bank_weight + weight > inv.bank_max():
                 raise Refused('Недостаточно места в хранилище')
@@ -132,12 +167,14 @@ def transfer(inv, text, count, expected, putting):
             raise Refused('Превышен переносимый вес')
         changes = {}
         if group is None:
-            _update(store, changes, row, slot=dest_slot)
+            for src, _ in take:
+                _update(store, changes, src, slot=dest_slot)
         else:
             limit = MAX_COUNT if putting else int(items.params_of(row['type_id'])['max_count'])
             remaining = count
             for dest in rows:
-                if dest['slot'] == dest_slot and key(dest) == group and dest['count'] < limit:
+                if (dest['slot'] == dest_slot and dest['uniq'] not in inv.locked
+                        and key(dest) == group and dest['count'] < limit):
                     n = min(remaining, limit - dest['count'])
                     _update(store, changes, dest, count=dest['count'] + n)
                     remaining -= n
@@ -149,7 +186,7 @@ def transfer(inv, text, count, expected, putting):
             reused = False
             while remaining:
                 n = min(remaining, limit)
-                if count == row['count'] and not reused:
+                if take[0][1] == row['count'] and not reused:
                     _update(store, changes, row, slot=dest_slot, count=n)
                     reused = True
                 else:
@@ -157,12 +194,14 @@ def transfer(inv, text, count, expected, putting):
                                                 slot=dest_slot, count=n, **fields)
                     changes[created['uniq']] = (None, created)
                 remaining -= n
-            if count == row['count']:
-                if not reused:
-                    store.delete_item(row['uniq'])
-                    changes[row['uniq']] = (row, None)
-            else:
-                _update(store, changes, row, count=row['count'] - count)
+            for src, amount in take:
+                if reused and src is row:
+                    continue
+                if amount == src['count']:
+                    store.delete_item(src['uniq'])
+                    changes[src['uniq']] = (src, None)
+                else:
+                    _update(store, changes, src, count=src['count'] - amount)
         result = TransferResult([changes[u] for u in sorted(changes)],
                                 bank_weight + weight if putting else bank_weight - weight)
     return result

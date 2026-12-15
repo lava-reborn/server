@@ -524,6 +524,26 @@ CREATE TABLE IF NOT EXISTS event_reward_protection (
     loc_id INTEGER PRIMARY KEY,
     protected_until REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS login_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER NOT NULL,
+    at REAL NOT NULL,
+    ip TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    via_gateway INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS login_history_account_at ON login_history(account_id, at);
+CREATE INDEX IF NOT EXISTS login_history_ip_at ON login_history(ip, at);
+CREATE INDEX IF NOT EXISTS login_history_device_at ON login_history(device_id, at);
+CREATE INDEX IF NOT EXISTS login_history_at ON login_history(at);
+CREATE TABLE IF NOT EXISTS boss_switch_locks (
+    scope_kind TEXT NOT NULL,
+    scope_key TEXT NOT NULL,
+    char_id INTEGER NOT NULL,
+    deadline REAL NOT NULL,
+    PRIMARY KEY (scope_kind, scope_key)
+);
+CREATE INDEX IF NOT EXISTS boss_switch_deadline ON boss_switch_locks(deadline);
 CREATE TABLE IF NOT EXISTS holding_battles (
     site TEXT PRIMARY KEY,
     slot REAL NOT NULL,
@@ -906,6 +926,13 @@ def migrate(db):
     included: they had none stored, and the server they were made under
     showed everyone the same fixed figures anyway.
     """
+    if not storage.using_postgres(db):
+        # Existing SQLite tables use plain rowids. Keep the highest issued ID
+        # across deletions so a stale launcher selection cannot name a new row.
+        db.execute("CREATE TABLE IF NOT EXISTS character_sequence "
+                   "(singleton INTEGER PRIMARY KEY, last_id INTEGER NOT NULL)")
+        db.execute("INSERT OR IGNORE INTO character_sequence "
+                   "SELECT 1, COALESCE(MAX(id), 0) FROM characters")
     for table, wanted in (("characters", CHARACTER_COLUMNS),
                           ("trophies", TROPHY_COLUMNS),
                           ("accounts", ACCOUNT_COLUMNS),
@@ -929,6 +956,7 @@ def migrate(db):
     for row in orphans:
         seed_stats(db, row["id"])
     db.commit()
+    run_once(db, 'boss-switch-scopes-2026-12-12', preserve_boss_switch_locks)
     run_once(db, "trophy-drop-cooldown-2026-12-02", preserve_trophy_drop_times)
     run_once(db, "trophy-drop-pairs-2026-12-03", preserve_trophy_drop_pairs)
     run_once(db, "death-loot-finisher-marks-2026-12-06", preserve_finisher_marks)
@@ -1150,6 +1178,16 @@ def preserve_bert_exchanges(db):
 def ran(db, name):
     """Whether the fix of this name has run on this database (run_once)."""
     return db.execute("SELECT 1 FROM migrations WHERE name = ?", (name,)).fetchone() is not None
+
+
+def preserve_boss_switch_locks(db):
+    """Keep confirmed account deadlines when upgrading the first implementation."""
+    if not db.columns('account_boss_switch_locks'):
+        return
+    db.execute('''INSERT INTO boss_switch_locks(scope_kind, scope_key, char_id, deadline)
+                  SELECT 'account', CAST(account_id AS TEXT), char_id, deadline
+                  FROM account_boss_switch_locks WHERE 1=1
+                  ON CONFLICT(scope_kind, scope_key) DO NOTHING''')
 
 
 def run_once(db, name, fix):
@@ -1986,6 +2024,82 @@ class Store:
         self.quest_revisions = {}
         self._combat_clans = {}
 
+    def boss_switch_lock(self, account_id):
+        row = self.db.execute(
+            "SELECT char_id, deadline FROM boss_switch_locks WHERE scope_kind='account' AND scope_key=?",
+            (str(account_id),)).fetchone()
+        return dict(row) if row is not None else None
+
+    def extend_boss_switch_lock(self, account_id, char_id, deadline, now):
+        row = self.extend_boss_scope_locks([('account', str(account_id))], char_id, deadline, now)[0]
+        return dict(char_id=row['char_id'], deadline=row['deadline'])
+
+    def boss_scope_locks(self, keys, now):
+        rows = []
+        # A long-lived account can have more devices than SQLite's binding
+        # limit. Do not silently drop old devices from the security check.
+        for offset in range(0, len(keys), 100):
+            batch = keys[offset:offset+100]
+            clauses = ' OR '.join('(scope_kind=? AND scope_key=?)' for _ in batch)
+            rows.extend(dict(row) for row in self.db.execute(
+                'SELECT scope_kind, scope_key, char_id, deadline FROM boss_switch_locks'
+                ' WHERE deadline>? AND (' + clauses + ')',
+                (now, *(part for key in batch for part in key))).fetchall())
+        return rows
+
+    def extend_boss_scope_locks(self, keys, char_id, deadline, now):
+        """Keep the active owner; an alternate cannot steal a live lock."""
+        if not keys:
+            return []
+        values = ','.join('(?, ?, ?, ?)' for _ in keys)
+        rows = self.db.execute('''
+            INSERT INTO boss_switch_locks(scope_kind, scope_key, char_id, deadline)
+            VALUES ''' + values + '''
+            ON CONFLICT(scope_kind, scope_key) DO UPDATE SET
+                char_id=CASE WHEN boss_switch_locks.deadline > ?
+                             THEN boss_switch_locks.char_id ELSE excluded.char_id END,
+                deadline=CASE WHEN boss_switch_locks.deadline > excluded.deadline
+                              THEN boss_switch_locks.deadline ELSE excluded.deadline END
+            RETURNING scope_kind, scope_key, char_id, deadline
+        ''', (*(part for key in keys for part in (*key, char_id, deadline)), now)).fetchall()
+        self.db.commit()
+        return [dict(row) for row in rows]
+
+    def record_login(self, account_id, at, ip, device_id, via_gateway, *, window=30):
+        """Coalesce rapid reconnects only for the same authenticated identity."""
+        cur = self.db.execute('''
+            INSERT INTO login_history(account_id, at, ip, device_id, via_gateway)
+            SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (
+                SELECT 1 FROM login_history WHERE account_id=? AND at>=?
+                AND ip=? AND device_id=? AND via_gateway=?)
+        ''', (account_id, at, ip, device_id, int(via_gateway), account_id,
+              at-window, ip, device_id, int(via_gateway)))
+        self.db.commit()
+        return cur.rowcount
+
+    def login_devices(self, account_id, since, *, last_seen=False):
+        rows = self.db.execute(
+            "SELECT device_id, MAX(at) AS seen FROM login_history"
+            " WHERE account_id=? AND at>=? AND device_id<>'' GROUP BY device_id",
+            (account_id, since)).fetchall()
+        if last_seen:
+            return {row['device_id']: row['seen'] for row in rows}
+        return [row['device_id'] for row in rows]
+
+    def prune_login_history(self, before, *, limit=500):
+        cur = self.db.execute('DELETE FROM login_history WHERE id IN ('
+                              'SELECT id FROM login_history WHERE at<? ORDER BY at, id LIMIT ?)',
+                              (before, limit))
+        self.db.commit()
+        return cur.rowcount
+
+    def prune_boss_switch_locks(self, now, *, limit=500):
+        cur = self.db.execute('DELETE FROM boss_switch_locks WHERE (scope_kind, scope_key) IN ('
+                              'SELECT scope_kind, scope_key FROM boss_switch_locks'
+                              ' WHERE deadline<=? ORDER BY deadline LIMIT ?)', (now, limit))
+        self.db.commit()
+        return cur.rowcount
+
     @classmethod
     def temporary(cls):
         """An isolated SQLite store, even when the real server uses Postgres."""
@@ -2278,19 +2392,31 @@ class Store:
 
     # --- who is in the game ----------------------------------------------
     def set_online(self, rows):
-        """Replace the snapshot. rows: dicts with the online columns."""
+        """Publish the complete current presence; stamp unchanged rows in place."""
         now = int(time.time())
+        snapshot = tuple(sorted(
+            (r["char_id"], r["nick"], r.get("login", ""), r.get("loc"),
+             r.get("title", ""), r.get("gx"), r.get("gy"), r.get("since", now))
+            for r in rows))
+        unchanged = getattr(self, '_online_snapshot', None) == snapshot
+        # A driver can lose the COMMIT acknowledgement after it took effect.
+        # Do not let a previous fingerprint survive that uncertain outcome.
+        self._online_snapshot = None
         with self.db:
-            self.db.execute("DELETE FROM online")
-            self.db.executemany(
-                "INSERT INTO online (char_id, nick, login, loc, title, gx, gy,"
-                " since, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [(r["char_id"], r["nick"], r.get("login", ""), r.get("loc"),
-                  r.get("title", ""), r.get("gx"), r.get("gy"),
-                  r.get("since", now), now) for r in rows])
+            if unchanged:
+                self.db.execute('UPDATE online SET seen_at=?', (now,))
+            else:
+                self.db.execute("DELETE FROM online")
+                self.db.executemany(
+                    "INSERT INTO online (char_id, nick, login, loc, title, gx, gy,"
+                    " since, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [(*row, now) for row in snapshot])
             self.db.execute(
                 "INSERT INTO heartbeat (id, at) VALUES (1, ?)"
                 " ON CONFLICT(id) DO UPDATE SET at = excluded.at", (now,))
+        # A surrounding transaction can still roll back this publication.
+        # A fresh process/store always replaces any previous server snapshot.
+        self._online_snapshot = None if getattr(self.db, '_atomic_depth', 0) else snapshot
 
     def online(self):
         """Who the game server last said was playing, and when it last said.
@@ -2394,16 +2520,20 @@ class Store:
         used = [r["slot"] for r in self.characters(account_id)]
         slot = next(i for i in range(100) if i not in used)
         loc, gx, gy = home if home is not None else (None, None, None)
+        # PostgreSQL already has a non-recycling identity. SQLite serializes
+        # the counter update and insert in the same write transaction.
+        columns, values = "", ""
+        if not storage.using_postgres(self.db):
+            self.db.execute("UPDATE character_sequence SET last_id = "
+                            "MAX(last_id, COALESCE((SELECT MAX(id) FROM characters), 0)) + 1 "
+                            "WHERE singleton=1")
+            columns, values = "id, ", "(SELECT last_id FROM character_sequence WHERE singleton=1), "
         char_id = self.db.insert(
-            "INSERT INTO characters (account_id, slot, name, sex, res, loc, gx, gy,"
-            " home_loc, home_gx, home_gy) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            f"INSERT INTO characters ({columns}account_id, slot, name, sex, res, loc, gx, gy,"
+            f" home_loc, home_gx, home_gy) VALUES ({values}?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (account_id, slot, name, sex, str(res), loc, gx, gy, loc, gx, gy),
             returning="id")
-        # SQLite gives the id of a deleted last character to the next one
-        # (INTEGER PRIMARY KEY without AUTOINCREMENT; a Postgres identity
-        # never comes back): what outlives a character under its id is not
-        # the newcomer's -- the loans of its quests go, its ledger rows stay
-        # history under the id negated.
+        # Clear any orphaned records left by older SQLite databases.
         self.db.execute("DELETE FROM char_lent WHERE char_id = ?", (char_id,))
         self.db.execute("UPDATE money_ledger SET char_id = ? WHERE char_id = ?",
                         (-char_id, char_id))
@@ -2547,7 +2677,17 @@ class Store:
     # One row per item instance; a stack of ammunition is one row with a
     # count. The wire id is derived from (uniq, type_id, root) by
     # inventory.oid, never stored, so the layout can change in one place.
-    def items_of(self, char_id, *, type_id=None, slots=None):
+    def owned_types(self, char_id, types):
+        """Check event loans across all slots without loading the bank."""
+        if not types:
+            return set()
+        marks = ", ".join("?" for _ in types)
+        rows = self.db.execute(
+            "SELECT DISTINCT type_id FROM items WHERE char_id = ? AND type_id IN (%s)" % marks,
+            [char_id, *types]).fetchall()
+        return {row["type_id"] for row in rows}
+
+    def items_of(self, char_id, *, type_id=None, slots=None, exclude_slot=None, root=None):
         """Current owned rows, optionally limited to a piece type and slots.
 
         Piece reclamation must not materialize the whole bank for each
@@ -2555,6 +2695,9 @@ class Store:
         inventory snapshot retained across commands.
         """
         where, values = ["char_id = ?"], [char_id]
+        if root is not None:
+            where.append("root = ?")
+            values.append(root)
         if type_id is not None:
             where.append("type_id = ?")
             values.append(type_id)
@@ -2564,6 +2707,16 @@ class Store:
                 return []
             where.append("slot IN (%s)" % ", ".join("?" for _ in slots))
             values.extend(slots)
+        if exclude_slot is not None:
+            # Two indexed ranges skip the bank itself, including its index
+            # entries. A slot != predicate would still walk a large bank.
+            # Preserve unknown legacy slots and the oldest-first API order.
+            predicate = " AND ".join(where)
+            sql = ("SELECT * FROM items WHERE " + predicate + " AND slot < ?"
+                   " UNION ALL SELECT * FROM items WHERE " + predicate + " AND slot > ?"
+                   " ORDER BY uniq")
+            return [dict(r) for r in self.db.execute(
+                sql, [*values, exclude_slot, *values, exclude_slot]).fetchall()]
         # A multi-slot read follows the slot index instead of scanning a large
         # bank to satisfy ORDER BY uniq. Restore the API's oldest-first order
         # over the selected rows, never over the owner's unrelated inventory.
@@ -3660,7 +3813,16 @@ class Store:
                         raise _Stale(row["uniq"])
         except _Stale:
             return None
-        return [self.item(u) for u in placed]
+        # Keep the caller's order, fetching only the moved serials. A death
+        # with hundreds of separate equal items must not read each one with
+        # a separate round trip, or reread the victim's bank.
+        found = {}
+        for offset in range(0, len(placed), 200):
+            batch = placed[offset:offset + 200]
+            marks = ','.join('?' for _ in batch)
+            found.update((r['uniq'], dict(r)) for r in self.db.execute(
+                'SELECT * FROM items WHERE uniq IN (' + marks + ')', batch).fetchall())
+        return [found.get(uniq) for uniq in placed]
 
     # --- trophies (trophies.py) ------------------------------------------------
     # A trophy is an ordinary items row (root 6) while it is a thing, and its

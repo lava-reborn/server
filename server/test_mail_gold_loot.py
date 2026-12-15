@@ -197,6 +197,53 @@ class EdenMailTests(unittest.TestCase):
             self.cid, self.recipient if sender is None else sender, kind,
             'old parcel', 'old parcel', afro, gold, json.dumps(snaps))
 
+    def test_bunker_exit_fetches_the_held_letter_once_and_resumes_pushes(self):
+        for outside, inside in ((118, 609), (1442, 1443), (1444, 1445)):
+            self.s.loc.id = outside
+            self.box.chkml({})
+            self.s.loc.id = inside
+            self.s.mail = self.box
+            self.assertEqual(mail.location_fields(self.s), {'mail_locked': 1})
+            self.assertFalse(self.box.synced)
+            self.frames.clear()
+            held = self.old_parcel(item=False)
+            self.box.arrived(held)
+            self.assertFalse(self.frames)
+            self.s.loc.id = outside
+            self.assertEqual(mail.location_fields(self.s), {})
+            self.box.chkml({})
+            self.assertEqual(list(map(str, self.frames[-1][1]['id'])).count(str(held['id'])), 1)
+            self.frames.clear()
+            fresh = self.old_parcel(item=False)
+            self.box.arrived(fresh)
+            self.assertEqual([cmd for cmd, _ in self.frames], ['lsml'])
+            self.assertEqual(list(map(str, self.frames[0][1]['id'])), [str(fresh['id'])])
+
+    def test_banker_blocks_mail_only_inside_each_clan_bunker(self):
+        letter = self.old_parcel()
+        for outside, inside in ((118, 609), (1442, 1443), (1444, 1445)):
+            self.s.loc.id = inside
+            before = self.state()
+            self.frames.clear()
+            self.box.synced = True
+            self.box.arrived(letter)
+            self.assertFalse(self.box.synced)
+            self.assertFalse(self.frames)
+            for mode in (0, 1):
+                self.box.chkml(dict(mode=mode))
+                self.assertEqual(self.frames[-1][1]['id'], [])
+            for fn in (self.box.getml, self.box.sndml, self.box.uldml,
+                       self.box.rmvml, self.box.chkml):
+                self.frames.clear()
+                fn(dict(id=str(letter['id']), loc=outside, mode=255))
+                self.assertEqual(len(self.frames), 1)
+                self.assertNotEqual(self.frames[0][1]['res'], mail.RES_OK)
+                self.assertEqual(self.state(), before)
+            self.s.loc.id = outside
+            self.box.chkml({})
+            self.assertTrue(self.frames[-1][1]['id'])
+            self.assertTrue(self.box.synced)
+
     def test_all_eden_rooms_block_old_parcels_cod_and_auction_payments_without_loss(self):
         cases = ((mail.LETTER, self.recipient, 100, 20, True),
                  (mail.LETTER_EXPRESS, self.recipient, 100, 20, False),

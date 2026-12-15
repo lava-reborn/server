@@ -123,6 +123,8 @@ class RespawnClient(unittest.TestCase):
     def test_removed_location_stops_global_ap_resize_chat_and_key_callbacks(self):
         master = self.master()
         old = dict(master=master, chWAck=lambda e:None, __lifeLocationKillOrig=lambda:None)
+        old['locationFrame'] = bus()
+        subscribe(old['locationFrame'], 'position', old)
         current = dict(chWAck=lambda e:None)
         for target in (old, current):
             subscribe(master, 'changeWorld', target, target['chWAck'])
@@ -133,7 +135,8 @@ class RespawnClient(unittest.TestCase):
         for source in (master, master['gamer']['apManager'], self.shifter, self.chat):
             self.assertEqual(len(source['entries']), 1)
             self.assertIs(source['entries'][0][1], current)
-        self.assertEqual(self.keys, [old])
+        self.assertEqual(self.keys, [old, old['locationFrame']])
+        self.assertEqual(old['locationFrame']['entries'], [])
 
 
 if __name__ == '__main__':

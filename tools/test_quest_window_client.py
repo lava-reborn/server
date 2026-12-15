@@ -63,6 +63,12 @@ class QuestWindow(unittest.TestCase):
         queue.clear()
         callback.invoke(reporter, [failed])
         self.assertEqual(native, [failed] * 3)
+        native.clear()
+        for code in (12, 17, 4):
+            callback.invoke(reporter, [dict(param=dict(res=code, attack_retry=1))])
+            callback.invoke(reporter, [dict(param=dict(res=code))])
+        self.assertEqual([x['param']['res'] for x in native], [12, 17, 4, 4])
+        self.assertFalse(queue)
 
     def test_game_refusals_do_not_replace_login_or_local_timeouts(self):
         native, reports = [], []

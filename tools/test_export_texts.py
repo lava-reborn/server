@@ -203,9 +203,12 @@ try:
             break
     if not up:
         raise SystemExit("bootstrap http did not start")
-    served = urllib.request.urlopen(
-        base + "/res/database/texts.xml?all=1", timeout=60).read()
-    check("export matches what ?all=1 serves", served, blob)
+    for attempt in range(2):
+        with urllib.request.urlopen(base + "/res/database/texts.xml?all=1", timeout=60) as response:
+            served = response.read()
+            check("UTF-8 XML on load %d" % attempt, response.headers.get_content_charset(), "utf-8")
+            check("complete byte length on load %d" % attempt, int(response.headers["Content-Length"]), len(blob))
+            check("export matches load %d" % attempt, served, blob)
 finally:
     srv.terminate()
     try:

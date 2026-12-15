@@ -89,7 +89,7 @@ def serve_http():
             try:
                 import bootstrap_http as web
                 state.update(15, 'Подготовка игровых данных…')
-                web.names.document()
+                web.names.document_bytes()
                 state.update(35, 'Подготовка глобальной карты…')
                 from tester_map_cache import prepare as prepare_map
                 def map_progress(percent, phase):

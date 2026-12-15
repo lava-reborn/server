@@ -509,7 +509,7 @@ class WeaponModeBalance(unittest.TestCase):
             self.assertEqual(items.params_of(source), ordinary)
             self.assertEqual(battle_balance.data()['equipment'].get(str(source), {}), fixed)
 
-    def test_real_resolver_matches_card_bounds_per_projectile_without_double_counting(self):
+    def test_real_resolver_applies_base_and_blueprint_once_per_projectile(self):
         character = progression.Character()
         character.skill[progression.SHOOTING][0] = 20
         shooter = NS(cell=0, level=20, is_player=True, character=lambda: character)
@@ -541,12 +541,20 @@ class WeaponModeBalance(unittest.TestCase):
                         combat.SPEC_OF_WEAPON.get(params['weapon_type']))
                     prepared = battle_balance.weapon(weapon, character,
                         dict(type_id=source, cur_mode=mode), {})
+                    base, effect = craft.mod_of(source) or (source, None)
+                    damage_mod = effect in ('damage', 'damage_clipsize')
+                    raw = items.params_of(base) if damage_mod else params
                     self.assertEqual((prepared.dmin, prepared.dmax),
-                        (max(1, weapon.dmin), max(1, weapon.dmax)), (source, mode))
+                        (max(1, raw['h_damage_min'][mode]), max(1, raw['h_damage_max'][mode])), (source, mode))
+                    self.assertAlmostEqual(prepared.hp_multiplier, 1.1 if damage_mod else 1)
+                    # Isolate the HP channel from stamina overflow in this fixture.
+                    prepared = prepared._replace(sdmin=0, sdmax=0)
                     low = prepared.dmin
                     if prepared.opt_lo <= 1 <= prepared.opt_hi:
                         low += (prepared.dmax - low) // 2
                     for upper, expected in ((False, low), (True, prepared.dmax)):
+                        if damage_mod:
+                            expected = expected * 11 // 10
                         choose = (lambda lo, hi: hi) if upper else (lambda lo, hi: lo)
                         with patch.object(combat.RNG, 'randint', side_effect=choose):
                             pairs, struck = room.resolve(shooter, target, target.cell, prepared, shots)

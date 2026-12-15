@@ -646,6 +646,13 @@ try:
     left_on = pos_b
     b.drop()
     time.sleep(HOLD + RETRY)
+    # Prepare the offline character for both bandage cases below. Even a
+    # maximum first roll must leave room for the second heal to start.
+    _st = accounts.Store(DB)
+    try:
+        _st.save_character_state(_st.character_by_name("stayer")["id"], hp=1, sp=1)
+    finally:
+        _st.close()
     b, first = log_in(CRED_B)
     check("back, he is in the mine still", first, [TIER1])
     got, pos_b = enter(b)

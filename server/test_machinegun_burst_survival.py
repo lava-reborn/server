@@ -63,6 +63,16 @@ class MachinegunBurstSurvival(unittest.TestCase):
                 patch.object(combat.eden_harvest, 'before_native_damage'):
             return rc.burst(shooter, target, target.cell, weapon, weapon.num_shots)
 
+    def test_stamina_only_bonus_never_leaks_into_pvp_health(self):
+        for armour, expected in ((0, (88, 0)), (187, (62, 29)), (234, (58, 30)), (852, (58, 30))):
+            shooter, target = Player(18, 0), Player(18)
+            target.ch.sp = 30
+            target.armor = lambda: armour
+            rc, weapon, _ = self.scene(shooter, target, shots=1, critical=False)
+            weapon = weapon._replace(dmin=80, dmax=80, piercing=1,
+                                     hp_multiplier=1.1, sp_multiplier=1.3)
+            self.assertEqual(tuple(self.burst(rc, shooter, target, weapon)[:2]), expected)
+
     def test_healthy_player_keeps_thirty_percent_of_impact_hp_then_can_be_finished(self):
         for gap in (-1, 0, 1, 2):
             for critical in (False, True):

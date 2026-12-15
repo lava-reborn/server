@@ -61,6 +61,7 @@ v1 = {
     "mobs/b.swf": b"same bytes" * 50,
     "mobs/old.swf": b"dropped in release 2",
     "hints/hints.xml": b"\xef\xbb\xbf<?xml version='1.0'?><data/>",
+    "avatars/list.xml": b"<?xml version='1.0'?><data/>",
 }
 v2 = dict(v1)
 v2["main.swf"] = b"CWS\x09main v2" + b"\x00" * 3001

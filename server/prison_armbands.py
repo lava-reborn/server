@@ -153,7 +153,8 @@ def valid_ids(sess, rows):
     here = prison_of(getattr(getattr(sess, 'loc', None), 'id', None))
     metas = {r['uniq']:r for r in sess.inv.store.db.execute(
         'SELECT b.* FROM prison_armbands b JOIN items i ON i.uniq=b.uniq '
-        'WHERE i.char_id=? AND i.type_id=?', (sess.char_id, TYPE)).fetchall()}
+        'WHERE i.char_id=? AND i.slot=? AND i.type_id=?',
+        (sess.char_id, inventory.BAG, TYPE)).fetchall()}
     return {r['uniq'] for r in rows if r['type_id'] == TYPE and r['slot'] == inventory.BAG
             and r['uniq'] in metas and live(metas[r['uniq']], now)
             and (here == metas[r['uniq']]['prison']
@@ -230,7 +231,7 @@ def take_pieces(inv, n, slots):
     with storage.atomic(inv.store.db):
         if not inv.store.lock_quest_character(inv.char_id):
             return 0
-        rows = inv.rows()
+        rows = inv.rows(slots=(inventory.BAG,))
         valid = valid_ids(inv.sess, rows)
         for row in rows:
             if taken >= n:
@@ -273,7 +274,7 @@ def death_drop(inv, ordinary_plan):
                 return plan, None
             with operation(sess):
                 here = event_for(getattr(sess.loc, 'id', None), clock(sess))
-                rows = inv.rows()
+                rows = inv.rows(slots=(inventory.BAG,)) if here else []
                 valid = valid_ids(sess, rows) if here else set()
                 rows = [r for r in rows if r['uniq'] in valid and r['uniq'] not in inv.locked]
                 left = sum(r['count'] for r in rows) * 30 // 100

@@ -56,6 +56,9 @@ def residence_additions(existing):
             p.pop('type', None)
             title = names.text(items.STRING_ID_OFFSET + source).split('$')[0]
             blueprint = names.text(items.STRING_ID_OFFSET + c['blueprint']).split('$')[0]
+            # New blueprint labels may not yet be installed on the first build.
+            if blueprint.startswith('#') and c['key'].startswith('upgrade:abu_hamed:mod_'):
+                blueprint = row['name'].rsplit(': ', 1)[1].capitalize() + ' (18у)'
             p.update(name=title + ': ' + blueprint,
                      start=('Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж '
                             'и само оружие.<Br><Br><b>Задача:</b> принести %s и чертёж «%s».'
@@ -106,6 +109,8 @@ MISSING_GUNS = frozenset({
 def owns_recipe(row):
     """Keep completion keys stable even if a repaired source row now resolves."""
     c = row["craft"]
+    if c.get("key", "").startswith("upgrade:festival:"):
+        return False
     return c["gun"] in MISSING_GUNS or (c["gun"] == 25006 and c["effect"] == "attrition_x2")
 
 

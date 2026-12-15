@@ -47,6 +47,10 @@ def __lifeWeaponKill():
 def __lifeLocationKill():
     # All sources below outlive the removed location MovieClip.
     Key.removeListener(this)
+    # ViewFrame adds itself to the global keyboard broadcaster in its constructor.
+    if this.locationFrame:
+        Key.removeListener(this.locationFrame)
+        this.locationFrame.removeEventListener("position", this)
     this.master.removeEventListener("changeWorld", this, this.chWAck)
     this.master.gamer.apManager.removeEventListener("actionPoints", this)
     lol.core.SceneShifter._ref.removeEventListener("resizeStage", this)

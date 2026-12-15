@@ -2,9 +2,8 @@
 
 The patched XMLConnection opts in through hello;online=1 and consumes a
 standalone online;count=N push, without registering a cmdAck handler.
-hello;online=2 asks for the names too, for the list under the counter:
-the same frame with names=|@...@|. Unpatched clients count too, but keep
-their original frame sequence.
+Legacy hello;online=2 also receives only the count, never names.
+Unpatched clients count too, but keep their original frame sequence.
 """
 import asyncio
 import logging
@@ -28,7 +27,7 @@ from protocol import decode  # noqa: E402
 from testkit import check, connect, fails  # noqa: E402
 import server  # noqa: E402
 
-for login in ("alice", "bob", "legacy", "carol"):
+for login in ("alice", "bob", "legacy", "carol", "compat"):
     server.STORE.register(login, "secret")
 
 
@@ -63,11 +62,11 @@ def run(sess, text):
 
 
 # --- lifecycle, in process -------------------------------------------------
-async def lifecycle():
+async def one_lifecycle(login, nick, version):
     alice = server.Session(Writer(), "alice")
-    run(alice, "hello;minor=2;major=0;online=1;")
-    run(alice, command("alice"))
-    run(alice, "newPers;res=1;sex=0;name=@Alice@;")
+    run(alice, "hello;minor=2;major=0;online=%d;" % version)
+    run(alice, command(login))
+    run(alice, "newPers;res=1;sex=0;name=@%s@;" % nick)
     check("creation and authentication alone do not count as playing",
           (len(server.ONLINE.by_char), counts(alice.writer.frames)), (0, []))
     alice.writer.frames.clear()
@@ -75,6 +74,8 @@ async def lifecycle():
     check("activation sends one ack, one count and the location",
           [n for n, _ in alice.writer.frames], ["cmdAck", "online", "lcall"])
     check("the first player includes herself", counts(alice.writer.frames), [1])
+    check("activation never discloses a global roster, including online=2",
+          names(alice.writer.frames), [None])
     alice.writer.frames.clear()
     alice.enter_location()
     check("re-entering a location cannot add another player or another push",
@@ -82,6 +83,11 @@ async def lifecycle():
     alice.close()
     alice.close()
     check("repeated cleanup leaves no ghost", len(server.ONLINE.by_char), 0)
+
+
+async def lifecycle():
+    await one_lifecycle('alice', 'Alice', 1)
+    await one_lifecycle('compat', 'Compat', 2)
 
 
 logging.getLogger("lava").disabled = True
@@ -197,19 +203,19 @@ try:
     bob3.send("logout;")
     check("logout updates the remaining player", counts(alice.frames()), [2])
 
-    # --- the names behind the count, for hello;online=2 -------------------
+    # --- old roster opt-in must receive only the count -------------------
     carol = Client("carol", level=2)
     entered = carol.enter("carol")
-    check("names change no ack: activation is still ack, count, location",
+    check("legacy online=2 preserves ack, count, location",
           [n for n, _ in entered], ["cmdAck", "online", "lcall"])
-    check("a names client gets the count with every name, case aside",
-          (counts(entered), names(entered)), ([3], [["Alice", "carol", "Legacy"]]))
+    check("legacy online=2 cannot recover names",
+          (counts(entered), names(entered)), ([3], [None]))
     check("an online=1 client keeps the frame without names",
           names(alice.frames()), [None])
     legacy.sock.close()
     left = carol.frames()
-    check("a player leaving updates the names", (counts(left), names(left)),
-          ([2], [["Alice", "carol"]]))
+    check("a player leaving updates only the count", (counts(left), names(left)),
+          ([2], [None]))
 except Exception:
     import traceback
     fails.append("socket crash:\n" + traceback.format_exc())

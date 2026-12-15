@@ -483,6 +483,9 @@ class Build:
                 lines.append("own item:  %d %s, %s" % (t, name,
                              "custom icon " + custom if custom is not None else
                              "the picture of %d %s" % (like, cat[like][1])))
+            for target, source in own_items.upgrade_icons(cat).items():
+                if target.lower() not in low:
+                    out[target] = self.original(source)
             return out, lines
         finally:
             sys.path.pop(0)

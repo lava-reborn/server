@@ -108,6 +108,8 @@ def item_catalogue():
                            root in (items.HEAL, items.AMMO) and
                            (t in items.wiki() or t in items.heal_manual()))}
     eligible = (eligible | premium_sources) - excluded
+    # Public festival services have no registered private-range copies.
+    eligible = eligible.difference(craft.festival_upgrades())
     mod_labels = {}
     for rec in craft.rows().values():
         if rec.get('family') == 'upgrade' and rec.get('line') in ('A', 'G'):

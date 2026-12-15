@@ -20,8 +20,14 @@ MAX_EFFECTS = 32
 # Transient combat conditions project the existing authoritative deadline;
 # they never become consumables, persistent buffs or character-stat bonuses.
 CAMEL_SPIT_EFFECT = 200_001
+BOSS_SWITCH_EFFECT = 200_002
+BOSS_PARTICIPATION_EFFECT = 200_003
 STATUS_EFFECTS = {CAMEL_SPIT_EFFECT: dict(name=8_200_001, text='Плевок верблюда',
-    deadline='immobile_until', duration=5, immob=1, stun=0, res_icon=1)}
+    deadline='immobile_until', duration=5, immob=1, stun=0, res_icon=1),
+    BOSS_SWITCH_EFFECT: dict(name=8_200_002, text='Смена персонажа заблокирована',
+    duration=180, immob=0, stun=0, res_icon=1),
+    BOSS_PARTICIPATION_EFFECT: dict(name=8_200_003, text='Участие в бою с боссом ограничено',
+    duration=180, immob=0, stun=0, res_icon=1)}
 
 
 def strings():
@@ -100,6 +106,23 @@ def multiplier(session, name, *, bonus=0):
         return min(MAX_TOTAL_EXPERIENCE_MULTIPLIER, boost + bonus) * math.prod(
             value for value in values if value <= 1)
     return math.prod(values)
+
+
+REUSE_SECONDS = 2
+
+
+def reuse_status(target, value):
+    """Use the committed deadline, even when a periodic refresh keeps its phase."""
+    manager = getattr(target.sess, 'training_effects', None) or getattr(target.sess, 'effects', None)
+    current = manager.active.get(value['family']) if manager else None
+    if not current:
+        return None
+    old = definitions()[current.source]
+    elapsed = manager.active_clock(current.source) - (current.deadline - old['duration'])
+    if elapsed < REUSE_SECONDS:
+        ms = round((REUSE_SECONDS - max(0, elapsed)) * 1000)
+        return dict(source=current.source, time_ms=max(1, ms))
+    return None
 
 
 def use_error(fighter, target, type_id):
@@ -321,13 +344,17 @@ class Effects:
 
     def status_deadlines(self):
         fighter = self.session.combat
-        if getattr(fighter, 'dead', False):
-            return {}
-        deadlines = {kind: getattr(fighter, value['deadline'], 0)
-                     for kind, value in STATUS_EFFECTS.items()}
-        if not any(deadlines.values()):
-            return {}
         clock = asyncio.get_running_loop().time()
+        deadlines = {} if getattr(fighter, 'dead', False) else {
+            kind: getattr(fighter, value['deadline'], 0)
+            for kind, value in STATUS_EFFECTS.items() if 'deadline' in value}
+        remaining = getattr(self.session, 'boss_switch_until', 0) - time.time()
+        if remaining > 0:
+            import boss_switch
+            lock = boss_switch.restriction(fighter.store, self.session)
+            kind = (BOSS_PARTICIPATION_EFFECT if lock is not None and lock['kind'] == 'ip'
+                    else BOSS_SWITCH_EFFECT)
+            deadlines[kind] = clock + remaining
         return {kind: deadline for kind, deadline in deadlines.items() if deadline > clock}
 
     def send_list(self):
@@ -372,7 +399,7 @@ class Effects:
             remaining = max(0, deadline - asyncio.get_running_loop().time())
             elapsed = max(0, round((status['duration'] - remaining) * 1000))
             self.session.send('e_di', mobi_id=0, type=effect_type, time=elapsed,
-                              immob=int(remaining > 0), stun=0)
+                              immob=int(remaining > 0 and status['immob']), stun=status['stun'])
             return True
         source = effect_type - FIRST
         if source not in definitions():

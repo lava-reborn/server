@@ -24,8 +24,32 @@ def __icAddItem(item, pos):
     this.bagPan.content["item" + String(item.id)].__icBag = this
 
 def __icRemoveItem(index):
-    this.itemList[index].item_mc.__icBag = None
+    card = this.itemList[index].item_mc
+    # Native release selects the just-used card after double-click. A new
+    # representative can replace it before the next mouse press.
+    if this.currSelectItem == card:
+        this.currSelectItem = None
+    if this.selectItem_arr:
+        i = 0
+        while i < len(this.selectItem_arr):
+            if this.selectItem_arr[i] == card:
+                this.clearSelectList()
+                break
+            i = i + 1
+    card.__icBag = None
     return this.__icRemoveItemOrig(index)
+
+def __icBagDrag(obj):
+    # Dragging a different card must not move a previous selection.
+    selected = this.selectItem_arr
+    if selected:
+        i = 0
+        while i < len(selected):
+            if selected[i] == obj.target:
+                return this.__icBagDragOrig(obj)
+            i = i + 1
+        this.clearSelectList()
+    return this.__icBagDragOrig(obj)
 
 def __icBagKill():
     this.__icDead = True
@@ -132,6 +156,16 @@ def __icSlotRemove():
 
 def __icEquipSend():
     operation = this.currDDOperation
+    # Empty bag chrome (including the scrollbar) can route a drag back
+    # to its source. Native rollback removes the source twice in that
+    # case, hiding the whole representative stack until the next open.
+    # A different item in the bag can still be a valid interaction.
+    if operation and operation.fromSlot:
+        same = operation.toSlot == operation.fromSlot
+        if not operation.toSlot or (same and (not operation.toItem or operation.toItem == operation.fromItem)):
+            operation.failedOperation()
+            this.currDDOperation = None
+            return
     this.__icEquipSendOrig()
     if operation and this.currDDOperation == operation and not lol.core.SceneShifter._ref.UIPanels.queryWithCheckBox.instance:
         # Native premium rejection unblocks the card but keeps this pointer.
@@ -296,6 +330,7 @@ def patches(Asm, undef):
     specs = [
         ('BagInterface', '__addItem', '__icAddItem'),
         ('BagInterface', '__removeItem', '__icRemoveItem'),
+        ('BagInterface', 'startDragNDrop', '__icBagDrag'),
         ('BagInterface', 'kill', '__icBagKill'),
         ('ItemContainer', 'onReleaseBg', '__icRelease'),
         ('ItemContainer', 'onPressBg', '__icPress'),
