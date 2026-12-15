@@ -53,7 +53,7 @@ class ReFlashResources(unittest.TestCase):
         mob.update(infoLoaded=True,AnimationList=actions,composite=True,HR=dict(id=1),
                    __rfAFLoadedOrig=lambda obj:None)
         self.call('__rfAFLoaded',mob,dict(target=mob['HR'],
-                  data=dict(status=0,firstChild=dict(nodeName='data'))))
+                  data=dict(status=0,firstChild=dict(nodeName='data',firstChild=dict(nodeName='fist')))))
         target=factory('2')
         self.call('__rfAFInit',target)
         self.assertIs(target['AnimationList'],actions)
@@ -63,45 +63,54 @@ class ReFlashResources(unittest.TestCase):
         self.call('__rfAFInit',factory('3'))
         self.assertEqual(self.calls,['fetch','fetch'])
 
-    def test_only_current_mob_retries_failed_xml_once(self):
-        mob=dict(pType='mob',persName='1',__rfModelKey='mob:/shared.xml:',HR=dict(id=1),
-                 init=lambda:self.calls.append('retry'))
-        event=dict(target=mob['HR'])
-        self.call('__rfAFFailed',mob,event)
-        self.factories['mob1']=mob
-        self.call('__rfAFFailed',mob,dict(target=dict(id=2)))
-        self.assertEqual(self.calls,[])
-        self.call('__rfAFFailed',mob,event)
-        mob['HR']=dict(id=3)
-        self.call('__rfAFFailed',mob,dict(target=mob['HR']))
-        self.assertEqual(self.calls,['retry'])
+    def model(self, kind='player'):
+        def kill():
+            self.calls.append(('kill', af['HR']))
+            af['HR']=None
+        af=dict(pType=kind,persName='1',HR=dict(id=1),killHR=kill)
+        self.factories[kind+'1']=af
+        return af
 
-    def test_only_current_player_retries_failed_xml_once(self):
-        player=dict(pType='player',persName='1',HR=dict(id=1),
-                    init=lambda:self.calls.append('retry'))
-        self.factories['player1']=player
-        self.call('__rfAFFailed',player,dict(target=player['HR']))
-        player['HR']=dict(id=2)
-        self.call('__rfAFFailed',player,dict(target=player['HR']))
-        self.assertEqual(self.calls,['retry'])
-
-    def test_many_failure_callbacks_cannot_start_a_retry_storm(self):
-        player=dict(pType='player',persName='1',HR=dict(id=1),
-                    init=lambda:self.calls.append('retry'))
-        self.factories['player1']=player
-        for _ in range(1000):
-            self.call('__rfAFFailed',player,dict(target=player['HR']))
-        self.assertEqual(self.calls,['retry'])
+    def test_live_models_retry_once_then_release_both_requests(self):
+        self.global_.pop('__rfNonce')
+        self.env['lol']['services']['SSEmulator']['getMobInfoURL']=lambda name:'https://game/mobs/a.xml?v=3'
+        for kind,url in [('player','http://game/personages/1.xml?'),('mob','https://game/mobs/a.xml?v=3&')]:
+            with self.subTest(kind=kind):
+                self.calls.clear()
+                af=self.model(kind)
+                old=af['HR']
+                self.call('__rfAFFailed',af,dict(target=old))
+                retry=af['HR']
+                self.assertIsNot(retry,old)
+                self.assertEqual(self.calls,[('kill',old),('listen','onXML'),('listen','failed'),
+                                             ('xml',url+'reflash=auto-20000')])
+                self.call('__rfAFFailed',af,dict(target=old))
+                self.assertIs(af['HR'],retry)
+                self.call('__rfAFLoaded',af,dict(target=retry,data=dict(status=-6)))
+                self.assertIsNone(af['HR'])
+                self.assertTrue(af['__rfXmlFailed'])
+                for _ in range(1000):
+                    self.call('__rfAFFailed',af,dict(target=retry))
+                self.assertEqual(self.calls[4:],[('kill',retry)])
 
     def test_loaded_or_replaced_player_factory_never_retries(self):
-        player=dict(pType='player',persName='1',HR=dict(id=1),infoLoaded=True,
-                    init=lambda:self.calls.append('retry'))
-        self.factories['player1']=player
-        self.call('__rfAFFailed',player,dict(target=player['HR']))
-        player['infoLoaded']=False
-        self.factories['player1']=dict(replacement=True)
-        self.call('__rfAFFailed',player,dict(target=player['HR']))
+        af=self.model()
+        old=af['HR']
+        af['infoLoaded']=True
+        self.call('__rfAFFailed',af,dict(target=old))
         self.assertEqual(self.calls,[])
+        af['infoLoaded']=False
+        self.factories['player1']=dict(replacement=True)
+        self.call('__rfAFFailed',af,dict(target=old))
+        self.assertEqual(self.calls,[('kill',old)])
+        self.assertIsNone(af['HR'])
+
+    def test_zero_mob_id_uses_model_key_but_empty_name_does_not(self):
+        self.env['lol']['services']['SSEmulator']['getMobInfoURL']=lambda name:'/mobs/shared.xml'
+        for name in (0,'',None):
+            af=dict(pType='mob',persName=name,HR=None,__rfAFInitOrig=lambda:None)
+            self.call('__rfAFInit',af)
+            self.assertEqual('__rfModelKey' in af,name==0)
 
     def test_late_model_response_does_not_replace_current_or_completed_table(self):
         current=dict(id=1)
@@ -113,23 +122,24 @@ class ReFlashResources(unittest.TestCase):
 
     def test_successful_http_with_invalid_xml_never_becomes_a_loaded_model(self):
         for data in (dict(status=0,firstChild=dict(nodeName='html')),
-                     dict(status=0,firstChild=None),dict(status=-6)):
+                     dict(status=0,firstChild=None),dict(status=-6),
+                     dict(status=0,firstChild=dict(nodeName='data',firstChild=None))):
             with self.subTest(data=data):
                 self.calls.clear()
-                factory=dict(HR=dict(id=1),pType='player',persName='1',
-                             __rfAFLoadedOrig=lambda obj:self.calls.append('parse'),
-                             init=lambda:self.calls.append('retry'))
-                self.factories['player1']=factory
+                factory=self.model()
+                factory['__rfAFLoadedOrig']=lambda obj:self.fail('Invalid XML parsed')
                 self.call('__rfAFLoaded',factory,dict(target=factory['HR'],data=data))
                 self.assertFalse(factory['infoLoaded'])
+                self.assertEqual(self.calls[-1],('xml','http://game/personages/1.xml?reflash=auto-20000'))
+                self.call('__rfAFLoaded',factory,dict(target=factory['HR'],data=data))
+                self.assertIsNone(factory['HR'])
                 self.assertTrue(factory['__rfXmlFailed'])
-                self.assertEqual(self.calls,['retry'])
 
     def test_valid_player_xml_still_uses_native_parser(self):
         factory=dict(HR=dict(id=1),pType='player',
                      __rfAFLoadedOrig=lambda obj:self.calls.append('parse'))
         self.call('__rfAFLoaded',factory,dict(target=factory['HR'],
-                  data=dict(status=0,firstChild=dict(nodeName='data'))))
+                  data=dict(status=0,firstChild=dict(nodeName='data',firstChild=dict(nodeName='fist')))))
         self.assertEqual(self.calls,['parse'])
 
     def test_failed_sprite_is_retried_once_without_replacing_shared_object(self):
@@ -182,7 +192,7 @@ class ReFlashResources(unittest.TestCase):
         self.assertEqual(self.call('__rfFreshURL',None,'file:///game/model.swf'),'file:///game/model.swf')
 
     def test_model_xml_failure_is_retried_without_disposing_good_assets(self):
-        af=dict(infoLoaded=False,__rfXmlFailed=True,persName=10,
+        af=dict(infoLoaded=False,__rfXmlFailed=True,persName=10,HR=dict(id=1),
                 killHR=lambda:self.calls.append('kill-old-http'),AnimationList={'old':'partial'})
         self.call('__rfRetryXML',None,af)
         self.call('__rfRetryXML',None,af)
@@ -190,6 +200,7 @@ class ReFlashResources(unittest.TestCase):
                                      ('xml','http://game/personages/10.xml?reflash=20000-1')])
         self.assertEqual(self.global_['__rfResources'],1)
         self.assertEqual(af['AnimationList'],[])
+        self.assertTrue(af['__rfXmlRetried'])
 
     def test_loaded_and_recent_model_xml_are_left_alone(self):
         for af in (dict(infoLoaded=True),dict(infoLoaded=False,__rfXmlStarted=19000)):

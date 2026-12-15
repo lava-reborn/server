@@ -5,12 +5,12 @@ STALL_TIMEOUT_MS = 15_000
 MAX_RESOURCE_RETRIES = 8
 
 SOURCE = '''
-def __rfFreshURL(url):
+def __rfFreshURL(url, nonce):
     if url.indexOf("http://") == 0 or url.indexOf("https://") == 0:
         sep = "?"
         if url.indexOf("?") >= 0:
             sep = "&"
-        return url + sep + "reflash=" + _global.__rfNonce
+        return url + sep + "reflash=" + (nonce or _global.__rfNonce)
     return url
 
 def __rfSourceLoad(url):
@@ -64,16 +64,35 @@ def __rfRetrySource(source):
     source.__rfRetrying = False
     _global.__rfResources = (_global.__rfResources or 0) + 1
 
+def __rfRequestXML(af, url):
+    if af.HR:
+        af.killHR()
+    af.AnimationList = []
+    af.__rfXmlStarted = getTimer()
+    af.__rfXmlFailed = False
+    af.HR = new(lol.server.HTTPRequest)
+    af.HR.addEventListener("onXML", af)
+    af.HR.addEventListener("failed", af, _global.__rfAFFailed)
+    af.HR.Send("", url)
+
 def __rfAFFailed(obj):
     if not this.HR or obj.target != this.HR or this.infoLoaded:
         return
     this.__rfXmlFailed = True
-    # One retry per live factory, not per animation frame. A player XML
-    # failure must not require restarting Flash either.
-    if (this.pType == "mob" or this.pType == "player") and not this.__rfXmlRetried:
-        if lol.display.AnimationFactory.persList[this.pType + this.persName] == this:
-            this.__rfXmlRetried = True
-            this.init()
+    # Retire the failed request even when this factory has been replaced.
+    this.killHR()
+    if this.__rfXmlRetried or (this.pType != "mob" and this.pType != "player"):
+        return
+    if lol.display.AnimationFactory.persList[this.pType + this.persName] != this:
+        return
+    this.__rfXmlRetried = True
+    if this.pType == "mob":
+        url = lol.services.SSEmulator.getMobInfoURL(this.persName)
+    else:
+        url = lol.services.SSEmulator.getPersInfoURL(this.persName)
+    # A model may fail before the first manual ReFlash sets its nonce.
+    if url and url.indexOf("/undefined.xml") < 0:
+        _global.__rfRequestXML(this, _global.__rfFreshURL(url, "auto-" + String(getTimer())))
 
 def __rfBodySource(kind, action):
     # Some scenery actors (e.g. flags) have no movement sequence. Use
@@ -105,7 +124,7 @@ def __rfAFInit():
     # A resolved type gets its own factory on the next getAF lookup.
     if this.pType == "mob" and this.persName == None:
         return
-    if this.pType == "mob" and this.persName:
+    if this.pType == "mob" and len(String(this.persName)):
         # Distinct NPC types often use the same model. Match the exact XML
         # URL and let the native libraries own both tables and sprite frames.
         url = lol.services.SSEmulator.getMobInfoURL(this.persName)
@@ -134,7 +153,7 @@ def __rfAFLoaded(obj):
         return
     # XML.onLoad can succeed for an HTML error page or an empty document.
     # Native onXML would mark that empty animation table as loaded forever.
-    if obj.data.status != 0 or obj.data.firstChild.nodeName != "data":
+    if obj.data.status != 0 or obj.data.firstChild.nodeName != "data" or not obj.data.firstChild.firstChild:
         this.infoLoaded = False
         _global.__rfAFFailed.apply(this, [obj])
         return
@@ -161,14 +180,10 @@ def __rfRetryXML(af):
         if af.__rfXmlStarted == None or getTimer() - af.__rfXmlStarted < __STALL_TIMEOUT_MS__:
             return
     af.__rfXmlAttempt = _global.__rfGeneration
-    af.killHR()
-    af.AnimationList = []
-    af.__rfXmlStarted = getTimer()
-    af.__rfXmlFailed = False
-    af.HR = new(lol.server.HTTPRequest)
-    af.HR.addEventListener("onXML", af)
-    af.HR.addEventListener("failed", af, _global.__rfAFFailed)
-    af.HR.Send("", _global.__rfFreshURL(lol.services.SSEmulator.getPersInfoURL(af.persName)))
+    # A manual retry must not trigger another automatic request.
+    af.__rfXmlRetried = True
+    url = lol.services.SSEmulator.getPersInfoURL(af.persName)
+    _global.__rfRequestXML(af, _global.__rfFreshURL(url))
     _global.__rfResources = (_global.__rfResources or 0) + 1
 
 def __rfRetryPlayerResources(player):
