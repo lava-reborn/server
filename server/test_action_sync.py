@@ -220,7 +220,7 @@ class ActionSync(unittest.IsolatedAsyncioTestCase):
                     self.assertIs(getattr(f, kind), timer)
                     self.assertFalse(timer.cancelled())
                     self.assertEqual(f.action_revision, revision)
-                    self.assertEqual(events, [('cmdAck', dict(res=0))] * 3)
+                    self.assertEqual(events, [('cmdAck', dict(res=0, walk_stopped=1))] * 3)
                     self.assertEqual((s.pos, s.walk, f.ap), (2, None, 98))
                     timer.cancel()
                     for _ in range(2):
@@ -461,6 +461,24 @@ class ActionSync(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(s.pos, 3)
         self.assertEqual(f.ap, 97)
         self.assertFalse(any(cmd == 'userMove' for cmd, _ in events))
+
+    async def test_delayed_click_after_turn_and_action_keeps_crossed_origins(self):
+        f, s, room, events, _ = self.movement_session()
+        room.loc.pvp = True
+        with self.clock(100):
+            self.start_walk(f, s, list(range(11)))
+        with self.clock(100.45):
+            s.move_in_location(dict(path=list(range(10))))
+        with self.clock(100.46):
+            combat.Fighter.begin_action(f)
+            self.assertEqual(s.pos, 2)
+        events.clear()
+        with self.clock(100.55):
+            s.move_in_location(dict(path=[0, 1, 21, 41]))
+            self.assertEqual(s.walk, ([2, 21, 41], 100.55))
+            self.assertEqual(f.ap, 98)
+            self.assertEqual([cmd for cmd, _ in events].count('cmdAck'), 1)
+            self.assertNotIn('breakMv', [cmd for cmd, _ in events])
 
     async def test_delayed_click_after_action_replans_from_stop_without_teleport(self):
         f, s, room, events, row = self.movement_session()

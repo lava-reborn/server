@@ -1153,6 +1153,19 @@ def fn_walk_refused():
     return a
 
 
+def fn_walk_ack():
+    """Only release the destination of this no-step callback, never a newer goal."""
+    a = Asm()
+    a.var("obj").push(1).var("this").push("__walkAckOrig").op("callmethod").op("pop")
+    a.var("obj").member("param", "walk_stopped").op("not").iftrue("out")
+    a.push("walker").var("this").member("gamer", "walker").op("definelocal")
+    a.var("walker").op("not").iftrue("out")
+    a.var("walker").member("finishPos").var("obj").member("data").op("equals2").op("not").iftrue("out")
+    a.var("walker").push("finishPos").var("walker").member("numPos").op("setmember")
+    a.label("out")
+    return a
+
+
 def fn_walk_request():
     """Reject the already requested destination before native pathfinding.
 
@@ -2777,6 +2790,8 @@ def injected(training=None):
          ("obj",), fn_weight_item_info(dynamic=True)),
         (("core", "location", "Location"), "breakMv", "__walkRefuseOrig",
          ("obj",), fn_walk_refused()),
+        (("core", "location", "Location"), "moveCmdAck", "__walkAckOrig",
+         ("obj",), fn_walk_ack()),
         (("core", "location", "Location"), "movePlayer", "__walkRequestOrig",
          ("cell", "spliceNum"), fn_walk_request()),
         (("core", "location", "Location"), "findPath", "__walkPathOrig",

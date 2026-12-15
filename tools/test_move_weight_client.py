@@ -156,6 +156,20 @@ class MoveWeightClient(unittest.TestCase):
         execute(w.fn_walk_request().assemble(), dict(this=scene, cell=dict(num=9), spliceNum=None))
         self.assertEqual(events, ['native refusal', ('new request', 9)])
 
+    def test_blocked_goal_retries_without_releasing_a_newer_destination(self):
+        calls = []
+        walker = dict(finishPos=8, numPos=2)
+        scene = dict(gamer=dict(walker=walker), __walkAckOrig=calls.append,
+                     __walkRequestOrig=lambda cell, splice: calls.append(cell['num']))
+        ack = w.fn_walk_ack().assemble()
+        for goal, flag, expected in [(7, 1, 8), (8, 0, 8), (8, 1, 2)]:
+            obj = dict(data=goal, param=dict(res=0, walk_stopped=flag))
+            execute(ack, dict(this=scene, obj=obj))
+            self.assertEqual(walker['finishPos'], expected)
+        execute(w.fn_walk_request().assemble(), dict(this=scene, cell=dict(num=8), spliceNum=None))
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(calls[-1], 8)
+
     def test_repeated_destination_skips_path_search_and_send_but_stop_allows_retry(self):
         calls = []
         walker = dict(finishPos=8, numPos=2)

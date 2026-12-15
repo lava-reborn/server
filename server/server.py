@@ -1358,8 +1358,12 @@ class Session:
         t = asyncio.get_running_loop().time()
         walking = self.walk
         cell = self.live_cell(t)
+        origins = self._walk_origins
         self.pos = cell
         if walking is not None:
+            # An action stops the current edge, but earlier, already crossed
+            # origins are still valid for clicks in flight from before a turn.
+            self._walk_origins = origins
             cells, began = walking
             index = min(len(cells) - 1, max(0, movement.elapsed_ms(t, began) // mobs.HEX_MS))
             self._completed_walk = (cells[:index + 1], began)
@@ -5780,7 +5784,7 @@ class Session:
         if (self.walk is None and (walk is None or len(walk[0]) == 1)
                 and any(getattr(self.combat, name, None) is not None
                         for name in ('aim', 'strike', 'healing', 'reloading'))):
-            self.send("cmdAck", res=0)
+            self.send("cmdAck", res=0, walk_stopped=1)
             return
         # A genuinely new route replaces the pending walk-in as before.
         self.cancel_passage()

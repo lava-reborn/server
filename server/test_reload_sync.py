@@ -124,7 +124,7 @@ class ReloadSync(unittest.IsolatedAsyncioTestCase):
         self.frames.clear()
         for _ in range(100):
             self.s.move_in_location(dict(path=[0]))
-        self.assertEqual(self.frames, [('cmdAck', dict(res=0))] * 100)
+        self.assertEqual(self.frames, [('cmdAck', dict(res=0, walk_stopped=1))] * 100)
         self.assertEqual(self.resources(), (0, 50, 100))
         self.invoke(saved)
         self.invoke(saved)

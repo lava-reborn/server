@@ -190,6 +190,21 @@ def icon_path(root, name):
     return "classes/%s/%s/ico.swf" % (FOLDERS[root], name)
 
 
+# Native upgrade types with no standalone art. Keep the exact parent
+# variant (regular, residence or gold) in both HTTP and launcher builds.
+_UPGRADE_PARENTS = {
+    40177: 25055, 40178: 25057, 40179: 25056,  # M60
+    40784: 26242, 40787: 26242,                # AK
+    41397: 25683,                              # Rasheed P
+    43338: 25562, 43341: 25562,                # Crossbow
+}
+
+
+def upgrade_icons(catalogue):
+    return {icon_path(*catalogue[mod]): icon_path(*catalogue[parent])
+            for mod, parent in _UPGRADE_PARENTS.items() if mod in catalogue}
+
+
 def icons(read, own=None):
     """Our icon path -> the original's icon path it is a copy of: like's
     (rows())."""
