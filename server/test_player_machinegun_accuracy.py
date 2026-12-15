@@ -156,10 +156,11 @@ class PlayerMachinegunAccuracy(unittest.TestCase):
 
     def test_bren_active_bands_preserve_the_private_profile(self):
         from training.balance import before_release
-        for variants in ((25039,25042,25048,25051,26149), (25040,25043,25049,25052,26150),
-                         (25041,25044,25050,25053,26151)):
+        for variants in ((25039,25042,25048,25051,26149,40150), (25040,25043,25049,25052,26150,40152),
+                         (25041,25044,25050,25053,26151,40151)):
             for source in variants:
                 raw = items.params_of(source)
+                self.assertGreater(raw['target_size'][2], 0)
                 bonus = raw['max_range'][2] - 30
                 self.assertEqual(raw['opt_range'], [21,15,12])
                 self.assertEqual(raw['end_opt_range'], [27+bonus,25,22+bonus])

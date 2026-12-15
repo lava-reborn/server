@@ -294,6 +294,17 @@ class MachinegunBalance(unittest.TestCase):
         self.assertGreater(self.cycle_scores(25056,15)[0], self.cycle_scores(25026,15)[0])
         self.assertGreater(self.cycle_scores(25052,30)[0], self.cycle_scores(25056,30)[0])
 
+    def test_svd16_and_psg18_ladder_in_shared_optimal_band(self):
+        self.ch.set_skill(p.SHOOTING, 18)
+        self.ch.set_spec(combat.SPEC_OF_WEAPON[items.RIFLE], 3)
+        self.target.armor = lambda: 638
+        for distance in range(30, 39):
+            for stamina in (0, 500):
+                with self.subTest(distance=distance, stamina=stamina):
+                    scores = [self.cycle_scores(source, distance, stamina)[1]
+                              for source in (25804, 7067, 25819, 25821, 25820, 25823)]
+                    self.assertTrue(all(a < b for a, b in zip(scores, scores[1:])), scores)
+
     def test_long_range_ap_efficiency_against_tuned_and_native_mgs(self):
         self.ch.set_skill(p.SHOOTING, 18)
         self.shooter.level = self.target.level = 18

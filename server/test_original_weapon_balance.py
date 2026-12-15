@@ -36,8 +36,6 @@ PKM17_DAMAGE = dict(h_damage_min=[28, 31, 36], h_damage_max=[78, 81, 99])
 LEVEL18_DAMAGE = {
     25055: dict(h_damage_min=[27, 22, 22], h_damage_max=[99, 94, 104]),
     25056: dict(h_damage_min=[32, 27, 27], h_damage_max=[119, 113, 124]),
-    25819: dict(h_damage_min=[71, 0, 96], h_damage_max=[303, 0, 336]),
-    25820: dict(h_damage_min=[85, 0, 115], h_damage_max=[363, 0, 404]),
 }
 SMUGGLED_RIFLE_REFERENCES = {7065: 25756, 7066: 25785, 7067: 25804}
 
@@ -162,15 +160,17 @@ class OriginalWeaponBalance(unittest.TestCase):
         for source, bounds in expected.items():
             params = items.params_of(source)
             self.assertEqual((params['h_damage_min'], params['h_damage_max']), bounds)
-            # Keep accuracy, timing and magazine capacity from the native card.
+            # SVD 16 keeps its card except the reviewed mode III AP cost.
             native = items.wiki()[source]
             for field in ('fire_times', 'fire_costs', 'target_size'):
                 for mode, shots in enumerate(native['fire_mods']):
                     if shots:
-                        self.assertEqual(params[field][mode], native[field][mode], (source, field, mode))
+                        expected_value = 38 if (source, field, mode) == (7067, 'fire_costs', 2) else native[field][mode]
+                        self.assertEqual(params[field][mode], expected_value, (source, field, mode))
             self.assertEqual(params.get('clip_size'), native.get('clip_size'))
             frozen = before_release(source, copy.deepcopy(params))
             self.assertEqual((frozen['h_damage_min'], frozen['h_damage_max']), previous[source])
+            self.assertEqual(frozen['fire_costs'], native['fire_costs'])
 
     def test_all_supported_firearm_blueprints_use_the_restored_base_damage_once(self):
         checked = 0

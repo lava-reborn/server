@@ -791,6 +791,13 @@ class ReleaseCatalogue(unittest.TestCase):
         self.assertEqual(sources, set(references))
         for source, reference in references.items():
             with self.subTest(source=source):
+                if source == 7068:
+                    # Unreleased SVD 18 keeps its frozen profile independently of PSG-1.
+                    self.assertTrue(items.acquisition_blocked(source))
+                    inactive = items.params_of(source)
+                    self.assertEqual(inactive['h_damage_min'], [89, 0, 120])
+                    self.assertEqual(inactive['h_damage_max'], [381, 0, 424])
+                    continue
                 current, gold = items.params_of(source), items.params_of(reference)
                 self.assertEqual(inventory.item_level(source), inventory.item_level(reference))
                 self.assertGreater(gold['g_cost'], 0)
@@ -819,7 +826,10 @@ class ReleaseCatalogue(unittest.TestCase):
                 current = items.params_of(source)
                 frozen = battle_balance.data()['equipment'][str(source)]
                 for field in frozen.keys() - damage:
-                    self.assertEqual(current[field], frozen[field], (source, field))
+                    if source == 7067 and field == 'fire_costs':
+                        self.assertEqual(current[field], [28, 0, 38])
+                    else:
+                        self.assertEqual(current[field], frozen[field], (source, field))
                 old = balance.before_release(source, copy.deepcopy(current))
                 original = items.wiki()[source]
                 for field in damage:
