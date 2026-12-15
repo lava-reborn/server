@@ -178,13 +178,31 @@ fi
   ls data/test_*.py tools/test_*.py
   ls client/test_*.py 2>/dev/null
 } > "$OUT/list.static"
+# Read the previous summary once per pass, not once per suite. Keep the
+# first observation, including zero, and distinguish an empty first file.
+with_durations() {
+  local history=$PREV
+  [ -s "$history" ] || history=/dev/null
+  awk -v fallback="$1" '
+    FILENAME == ARGV[1] {
+      if (NF >= 3 && !($3 in duration)) {
+        sub(/s$/, "", $2)
+        duration[$3] = $2
+      }
+      next
+    }
+    {
+      name = $0
+      sub(/^.*\//, "", name)
+      sub(/[.]py$/, "", name)
+      print (name in duration ? duration[name] : fallback), $0
+    }' "$history" "$2"
+}
+
 if [ -s "$PREV" ]; then
   # "0 123s test_x" -> 123 for test_x; unknown ones 99999, so they go first,
   # in the static order among themselves (sort -s keeps it).
-  while read -r t; do
-    d=$(awk -v n="$(basename "$t" .py)" '$3 == n { sub(/s$/, "", $2); print $2; exit }' "$PREV")
-    echo "${d:-99999} $t"
-  done < "$OUT/list.static" | sort -s -k1,1rn | cut -d' ' -f2 > "$OUT/list.txt"
+  with_durations 99999 "$OUT/list.static" | sort -s -k1,1rn | cut -d' ' -f2 > "$OUT/list.txt"
 else
   cp "$OUT/list.static" "$OUT/list.txt"
 fi
@@ -199,11 +217,7 @@ if [ -n "$SHARD" ]; then
   # Longest first, each to the part with the least so far: the parts end
   # close together. Every shard computes the same cut from the same list and
   # the same durations, and keeps its own.
-  while read -r t; do
-    d=
-    [ -s "$PREV" ] && d=$(awk -v n="$(basename "$t" .py)" '$3 == n { sub(/s$/, "", $2); print $2; exit }' "$PREV")
-    echo "${d:-120} $t"
-  done < "$OUT/list.txt" | awk -v i="$SHARD_I" -v n="$SHARD_N" '
+  with_durations 120 "$OUT/list.txt" | awk -v i="$SHARD_I" -v n="$SHARD_N" '
     { best = 0
       for (k = 1; k < n; k++) if (load[k] < load[best]) best = k
       load[best] += $1
