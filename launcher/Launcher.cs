@@ -81,7 +81,8 @@ static class Launcher
 
     // What the window is built from, all on the UI thread.
     static bool? serverUp;                // null: not answered yet
-    static bool signedIn;
+    static bool signedIn, rememberAccount;
+    static int rosterRequest;
     static string hash;                   // the credential of the account shown
     static string who = "";               // its character's name
     static bool busy;                     // the password is being checked
@@ -170,9 +171,10 @@ static class Launcher
             // is shown at once; the server is asked again in the background,
             // and a refusal sends the form back to the login.
             signedIn = true;
+            rememberAccount = true;
             hash = savedHash;
             who = string.IsNullOrEmpty(savedName) ? savedLogin : savedName;
-            form.Auth.ShowAccount(who, "", "");
+            form.Auth.ShowAccount(who, null);
         }
         else
         {
@@ -191,9 +193,12 @@ static class Launcher
         form.Auth.About += delegate { Browse(SITE); };
         form.Auth.Wiki += delegate { Browse(WIKI_URL); };
         form.Auth.Cabinet += delegate { Browse(CABINET_URL); };
+        form.Auth.SelectionChanged += Render;
+        form.Auth.RetryRoster += Recheck;
         form.Settings += OpenSettings;
         form.Forum += delegate { Browse(FORUM_URL); };
-        form.Panel.Play += Play;
+        form.Panel.Play += delegate { Play(false); };
+        form.Auth.CreateCharacter += delegate { Play(true); };
         form.Panel.Action += PanelAction;
         form.Panel.VersionClick += OpenNews;
         form.Panel.NewsClick += OpenNews;
@@ -567,7 +572,9 @@ static class Launcher
         }
         form.Panel.Show(s);
         form.Panel.News = newsPending;
-        form.Panel.CanPlay = (sync.Playable || quiet) && signedIn && serverUp != false && !launching && !switching;
+        form.Auth.SelectionLocked = launching;
+        form.Panel.CanPlay = (sync.Playable || quiet) && signedIn && form.Auth.RosterReady && serverUp != false && !launching && !switching;
+        form.Auth.LaunchEnabled = form.Panel.CanPlay;
         form.Panel.Starting = launching && !inGame && launchError == null;
         form.Panel.InGame = inGame;
 
@@ -859,7 +866,8 @@ static class Launcher
                     Render();
                     return;
                 }
-                string name = chars.Length > 0 ? chars[0].Name : login;
+                string name = chars != null && chars.Length > 0 ? chars[0].Name : login;
+                rememberAccount = remember;
                 if (remember) Creds.Save(login, h, name);
                 else Creds.Forget();
                 Prefs.Set(Prefs.SignedOut, null);
@@ -871,21 +879,11 @@ static class Launcher
                 signedIn = true;
                 serverUp = true;
                 launchError = null;
-                Card(chars);
+                form.Auth.ShowAccount(who, chars);
+                if (chars == null) form.Auth.RosterUnavailable();
                 Render();
             });
         });
-    }
-
-    // The card: the first character's name, level and the place it comes
-    // back to, named as the minimap names it; the level written the way the
-    // concept writes it. A place too long for the card scrolls under the
-    // pointer (AuthPanel).
-    static void Card(Pers[] chars)
-    {
-        Pers c = chars.Length > 0 ? chars[0] : null;
-        form.Auth.ShowAccount(who, c != null && c.Level > 0 ? "Уровень " + c.Level : "",
-                              c != null ? c.Place : "");
     }
 
     static string Explain(Verdict v)
@@ -904,23 +902,39 @@ static class Launcher
     // administrator is found out here rather than at "ИГРАТЬ".
     static void Recheck()
     {
+        if (!signedIn || launching) return;
+        form.Auth.RosterLoading();
+        Render();
+        // Capture both on the UI thread, before the worker can be delayed.
         string h = hash;
+        int request = ++rosterRequest;
+        Start(delegate { ReadRoster(h, request); });
+    }
+
+    static void ReadRoster(string h, int request)
+    {
         Pers[] chars;
         Verdict v = GameProbe.Check(HOST, PORT, h, out chars);
         Say(delegate
         {
-            if (!signedIn || hash != h) return;
+            if (!signedIn || hash != h || request != rosterRequest) return;
             switch (v)
             {
                 case Verdict.Ok:
                     serverUp = true;
-                    if (chars.Length > 0 && chars[0].Name != who)
+                    if (chars == null)
                     {
-                        who = chars[0].Name;
-                        savedName = who;
-                        Creds.Save(savedLogin, savedHash, who);
+                        form.Auth.RosterUnavailable();
+                        break;
                     }
-                    Card(chars);
+                    string name = chars.Length > 0 ? chars[0].Name : savedLogin;
+                    if (name != who)
+                    {
+                        who = name;
+                        savedName = who;
+                        if (rememberAccount) Creds.Save(savedLogin, savedHash, who);
+                    }
+                    form.Auth.ShowAccount(who, chars);
                     break;
                 case Verdict.BadCredentials:
                 case Verdict.Banned:
@@ -933,7 +947,11 @@ static class Launcher
                     form.Auth.Hint(Explain(v), true);
                     break;
                 case Verdict.Unreachable:
+                    form.Auth.RosterUnavailable();
                     Down();
+                    break;
+                case Verdict.Unexpected:
+                    form.Auth.RosterUnavailable();
                     break;
             }
             Render();
@@ -947,6 +965,7 @@ static class Launcher
     {
         if (launching) return;
         string h, n;
+        rosterRequest++;
         bool kept = Creds.Load(out h, out n) != null && savedHash != null;
         signedIn = false;
         hash = null;
@@ -998,7 +1017,7 @@ static class Launcher
             });
         });
 
-        if (signedIn) Start(Recheck);
+        if (signedIn) Recheck();
 
         // The release check runs beside those, and unlike them it owns the
         // way in: until every file of the game is the published one,
@@ -1088,9 +1107,10 @@ static class Launcher
         catch { return Peeked.Unknown; }
     }
 
-    static void Play()
+    static void Play(bool create)
     {
-        if (!form.Panel.CanPlay || launching) return;
+        if (create && !form.Auth.CanCreate) return;
+        if (!form.Panel.CanPlay || launching || !form.Auth.RosterReady) return;
         // The second lock on the same door, for the day somebody wires up
         // another way in. Pressed during the quiet check, the game starts
         // once the check is over, if the release is still playable.
@@ -1108,7 +1128,8 @@ static class Launcher
         launching = true;
         launchError = null;
         Render();
-        string h = hash;
+        Pers selected = form.Auth.SelectedCharacter;
+        string accountHash = hash;
 
         Start(delegate
         {
@@ -1162,7 +1183,7 @@ static class Launcher
                 Say(delegate { launching = false; Render(); });
                 return;
             }
-            try { LaunchWeb(h); }
+            try { LaunchWeb(GameProbe.LaunchCredential(HOST, PORT, accountHash, selected, create), create || selected == null); }
             catch (Exception e)
             {
                 // Let the door open again. launched is a guard against two
@@ -1183,7 +1204,7 @@ static class Launcher
     }
 
     // The path this launcher exists for. See LocalServer for the why.
-    static void LaunchWeb(string hash)
+    static void LaunchWeb(string ticket, bool creatingCharacter)
     {
         // One click, one game. The button is disabled while the login is in
         // flight, but the check runs on a worker thread and a second click
@@ -1265,9 +1286,9 @@ static class Launcher
         }
         // The release the files were checked against. Submit only gets here
         // when Sync says the folder is playable, so it is there.
-        server = new LocalServer(sync, film, HOST, PORT);
-        server.Hash = hash;
-        server.WorldLoading += delegate { Start(Settle); };
+        server = new LocalServer(sync, film, HOST, PORT, creatingCharacter);
+        server.Ticket = ticket;
+        server.ScreenLoading += delegate { Start(Settle); };
         server.Bye += delegate(Goodbye g) { lastBye = g; };
         server.Start();
 
@@ -1440,7 +1461,7 @@ static class Launcher
         quiet = true;
         sync.Start();
         // A session moves the character on: a new level, another place.
-        if (signedIn) Start(Recheck);
+        if (signedIn) Recheck();
         Render();
         Goodbye g = lastBye;
         lastBye = null;
@@ -1575,7 +1596,7 @@ static class Launcher
             {
                 if (serverUp != false) return;
                 serverUp = true;
-                if (signedIn) Start(Recheck);
+                if (signedIn) Recheck();
                 Render();
             });
         });

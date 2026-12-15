@@ -279,7 +279,12 @@ async def main():
     # --- invitations --------------------------------------------------------------------
     carol = login("carol", nick("Carol"))
     oneil = login("oneil", oneil_name)
-    odd = login("odd", odd_name)
+    # Existing rows may contain names that the current creator rejects.
+    # Keep exercising their protocol escaping without creating an invalid
+    # new character through the public creation handler.
+    legacy_account = STORE.by_credential(accounts.credential("odd" + RUN, "secret"))
+    STORE.create_character(legacy_account['id'], odd_name, 0, '1', home=server.pick_start())
+    odd = login("odd", odd_name, new=False)
     zed = login("zed", nick("Zed"))
     zed.close()
     for s in (alice, bob, carol, dave, eve, oneil, odd):

@@ -1,9 +1,8 @@
 """Deleting an account closes its business on the auction.
 
-characters.id is INTEGER PRIMARY KEY without AUTOINCREMENT, so the character
-made right after the last one is deleted gets the same id back. A lot that
-still named the deleted seller then belonged to the newcomer, who could take
-it off (the item by mail) or sell it to its bidder for money. So the tool
+Character IDs used to be recycled in SQLite. An abandoned seller's lot could
+then belong to a newcomer. IDs now grow monotonically, and account deletion
+must still close all business and refund bidders. So the tool
 closes the seller's lots -- a bid on one going back to its bidder by mail,
 as auction.refund writes it -- and strikes out the seller's own bids on
 other players' lots, and says so before --yes. What it then does is taken
@@ -125,10 +124,7 @@ check("the outbid money comes back to its bidder by mail, from the house, in its
        (mail.SYSTEM_SENDER, mail.LETTER, 0, 250, "Аукцион: ставка возвращена")])
 a3, _ = st.register("carol", "secret3")
 carol, _ = st.create_character(a3, "Кэрол", 0, 1)
-if not storage.using_postgres():
-    # SQLite's rowid comes back; an identity column in Postgres never does,
-    # and the check below is then the whole of it.
-    check("the next character takes the deleted one's id", carol, bob)
+check("the next character cannot take the deleted one's id", carol > bob, True)
 check("  ..and inherits no lot of it", (st.auction_count(carol, time.time()),
                                        [l for l in st.auction_active(time.time())
                                         if l["seller"] == carol or l["bidder"] == carol]), (0, []))

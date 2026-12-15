@@ -926,6 +926,13 @@ def migrate(db):
     included: they had none stored, and the server they were made under
     showed everyone the same fixed figures anyway.
     """
+    if not storage.using_postgres(db):
+        # Existing SQLite tables use plain rowids. Keep the highest issued ID
+        # across deletions so a stale launcher selection cannot name a new row.
+        db.execute("CREATE TABLE IF NOT EXISTS character_sequence "
+                   "(singleton INTEGER PRIMARY KEY, last_id INTEGER NOT NULL)")
+        db.execute("INSERT OR IGNORE INTO character_sequence "
+                   "SELECT 1, COALESCE(MAX(id), 0) FROM characters")
     for table, wanted in (("characters", CHARACTER_COLUMNS),
                           ("trophies", TROPHY_COLUMNS),
                           ("accounts", ACCOUNT_COLUMNS),
@@ -2513,16 +2520,20 @@ class Store:
         used = [r["slot"] for r in self.characters(account_id)]
         slot = next(i for i in range(100) if i not in used)
         loc, gx, gy = home if home is not None else (None, None, None)
+        # PostgreSQL already has a non-recycling identity. SQLite serializes
+        # the counter update and insert in the same write transaction.
+        columns, values = "", ""
+        if not storage.using_postgres(self.db):
+            self.db.execute("UPDATE character_sequence SET last_id = "
+                            "MAX(last_id, COALESCE((SELECT MAX(id) FROM characters), 0)) + 1 "
+                            "WHERE singleton=1")
+            columns, values = "id, ", "(SELECT last_id FROM character_sequence WHERE singleton=1), "
         char_id = self.db.insert(
-            "INSERT INTO characters (account_id, slot, name, sex, res, loc, gx, gy,"
-            " home_loc, home_gx, home_gy) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            f"INSERT INTO characters ({columns}account_id, slot, name, sex, res, loc, gx, gy,"
+            f" home_loc, home_gx, home_gy) VALUES ({values}?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (account_id, slot, name, sex, str(res), loc, gx, gy, loc, gx, gy),
             returning="id")
-        # SQLite gives the id of a deleted last character to the next one
-        # (INTEGER PRIMARY KEY without AUTOINCREMENT; a Postgres identity
-        # never comes back): what outlives a character under its id is not
-        # the newcomer's -- the loans of its quests go, its ledger rows stay
-        # history under the id negated.
+        # Clear any orphaned records left by older SQLite databases.
         self.db.execute("DELETE FROM char_lent WHERE char_id = ?", (char_id,))
         self.db.execute("UPDATE money_ledger SET char_id = ? WHERE char_id = ?",
                         (-char_id, char_id))

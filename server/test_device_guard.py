@@ -252,7 +252,7 @@ class DeviceGuardCases(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(bob.closed)
         self.assertIs(self.online.by_char.get(original_char), alice)
 
-    async def test_same_device_cookie_blocks_second_account_on_actPlayer_even_different_ip(self):
+    async def test_same_device_cookie_blocks_creation_even_different_ip(self):
         self._register_with_char("alice", "Alice")
         self.store.register("carol", "secret")
 
@@ -263,11 +263,26 @@ class DeviceGuardCases(unittest.IsolatedAsyncioTestCase):
         carol = self._connect(("172.17.0.2", 50041))
         carol.handle("hello", {"minor": 2, "major": 0, "client_ip": "198.51.100.77", "device": DEV_A})
         carol.handle("login", {"hash": accounts.credential("carol", "secret")})
+        carol.writer.frames.clear()
         carol.handle("newPers", {"res": 1, "sex": 0, "name": "Carol"})
+        self.assertFalse(self.store.name_taken("Carol"))
+        self.assertTrue(carol.closed)
+        self.assertIn(("cmdAck", {"res": 4}), carol.writer.frames)
+        self.assertIn(("sessionBlocked", {"reason": "device_in_use"}), carol.writer.frames)
+
+    async def test_conflict_after_creation_still_blocks_activation(self):
+        self._register_with_char("alice", "Alice")
+        self.store.register("carol", "secret")
+        carol = self._connect(("203.0.113.10", 50041))
+        carol.handle("hello", {"minor": 2, "major": 0})
+        carol.handle("login", {"hash": accounts.credential("carol", "secret")})
+        carol.handle("newPers", {"res": 1, "sex": 0, "name": "Carol"})
+        self.assertIsNotNone(carol.char_id)
+        alice = self._enter("alice", ("203.0.113.10", 50040))
         carol.writer.frames.clear()
         carol.handle("actPlayer", {})
         self.assertTrue(carol.closed)
-        self.assertIn(("cmdAck", {"res": 4}), carol.writer.frames)
+        self.assertFalse(alice.closed)
         self.assertIn(("sessionBlocked", {"reason": "device_in_use"}), carol.writer.frames)
 
     async def test_ipv6_site_bucket_blocks_two_accounts_in_same_64(self):
@@ -414,13 +429,13 @@ class DeviceGuardCases(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(kick_frames[0]["seconds"], 0)
         self.assertIn("другой аккаунт", kick_frames[0]["reason"])
 
-        # Direct Flash actPlayer refusal also includes kickban.
+        # Direct Flash creation refusal also includes kickban.
         carol_flash = self._connect(("203.0.113.10", 50082))
         carol_flash.handle("hello", {"minor": 2, "major": 0})
         carol_flash.handle("login", {"hash": accounts.credential("carol", "secret")})
-        carol_flash.handle("newPers", {"res": 1, "sex": 0, "name": "Carol"})
         carol_flash.writer.frames.clear()
-        carol_flash.handle("actPlayer", {})
+        carol_flash.handle("newPers", {"res": 1, "sex": 0, "name": "Carol"})
+        self.assertFalse(self.store.name_taken("Carol"))
         self.assertTrue(carol_flash.closed)
         self.assertIn(("cmdAck", {"res": 4}), carol_flash.writer.frames)
         self.assertIn(("sessionBlocked", {"reason": "device_in_use"}), carol_flash.writer.frames)

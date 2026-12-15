@@ -11,16 +11,18 @@
 // account, and Session.close() on a session that picked nobody does nothing.
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
 
-// One character of the account, as persInfo lists it: the card shows the
-// first. Level 0 and an empty place are "not said" (an older server).
+// One character of the account, as persInfo lists it.
+// Level 0 and an empty place are "not said" (an older server).
 class Pers
 {
     public string Name = "", Place = "";
-    public int Level;
+    public long Id;
+    public int Slot, Level;
 }
 
 enum Verdict
@@ -34,6 +36,17 @@ enum Verdict
 
 static class GameProbe
 {
+    internal const int PageSize = 6;
+    // accounts.py allocates slot IDs independently of the roster size.
+    const int SlotLimit = 100;
+    const int RosterMs = 3000;
+    internal static string LaunchHash(string hash, Pers selected, bool create)
+    {
+        if (selected == null) return hash + ".create";
+        if (selected.Id == 0) return hash;
+        return hash + "." + (create ? "create" : selected.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     const int ConnectMs = 6000;
     const int ReadMs = 12000;
 
@@ -46,14 +59,22 @@ static class GameProbe
         s.Flush();
     }
 
-    static string Read(NetworkStream s)
+    static string Read(NetworkStream s, Stopwatch roster = null)
     {
         MemoryStream buf = new MemoryStream();
+        int timeout = 0;
         while (true)
         {
+            if (roster != null)
+            {
+                int remaining = RosterMs - (int)roster.ElapsedMilliseconds;
+                if (remaining <= 0) return null;
+                if (timeout != remaining) s.ReadTimeout = timeout = remaining;
+            }
             int c = s.ReadByte();
             if (c < 0) return null;          // closed under us
             if (c == 0) break;
+            if (buf.Length >= 65536) return null;
             buf.WriteByte((byte)c);
         }
         return Encoding.UTF8.GetString(buf.ToArray());
@@ -119,10 +140,35 @@ static class GameProbe
     }
 
     // The same question, and on a yes the account's characters as well: the
-    // server follows cmdAck with one persInfo per character and then
-    // accountInfo, unasked, and the card in the window shows the first.
+    // server follows cmdAck with one persInfo per character in slot
+    // order and then accountInfo, unasked.
     public static Verdict Check(string host, int port, string hash, out Pers[] chars)
     {
+        string ignored;
+        return Request(host, port, hash, false, out chars, out ignored);
+    }
+
+    internal static string Ticket(string host, int port, string selection)
+    {
+        Pers[] ignored;
+        string token;
+        Verdict result = Request(host, port, selection, true, out ignored, out token);
+        if (result != Verdict.Ok || token == null)
+            throw new IOException("Не удалось подтвердить вход. Обновите список персонажей.");
+        return token;
+    }
+
+    internal static string LaunchCredential(string host, int port, string hash, Pers selected, bool create)
+    {
+        string selection = LaunchHash(hash, selected, create);
+        // A roster without CIDs belongs to the legacy protocol, which has
+        // neither selected-character login nor one-use launch tickets.
+        return selected != null && selected.Id == 0 ? selection : Ticket(host, port, selection);
+    }
+
+    static Verdict Request(string host, int port, string hash, bool launch, out Pers[] chars, out string token)
+    {
+        token = null;
         chars = new Pers[0];
         TcpClient c = null;
         try
@@ -138,7 +184,7 @@ static class GameProbe
             if (frame == null) return Verdict.Unreachable;
             if (Name(frame) != "hello") return Verdict.Unexpected;
 
-            Send(s, "login;hash=@" + hash + "@;");
+            Send(s, "login;hash=@" + hash + "@;" + (launch ? "launch=1;" : ""));
 
             // cmdAck is first, but the server follows it with the account's
             // state without being asked, so read until the acknowledgement
@@ -151,7 +197,16 @@ static class GameProbe
 
                 string res;
                 if (!Params(frame).TryGetValue("res", out res)) return Verdict.Unexpected;
-                if (res == "0") chars = Characters(s);
+                if (res == "0" && launch)
+                {
+                    string value;
+                    if (!Params(frame).TryGetValue("token", out value)) return Verdict.Unexpected;
+                    value = Text(value);
+                    if (!System.Text.RegularExpressions.Regex.IsMatch(value, "^T[0-9a-f]{32}$"))
+                        return Verdict.Unexpected;
+                    token = value;
+                }
+                else if (res == "0") chars = Characters(s);
                 try { Send(s, "logout;"); } catch { }
                 switch (res)
                 {
@@ -172,34 +227,51 @@ static class GameProbe
     // Read on to accountInfo, which closes the account state, and keep the
     // persInfo frames on the way: name, level and the place the character
     // comes back to (server.py, Session.login). Strings on the wire are
-    // wrapped in @...@ and escaped. Any trouble here is not a failed login:
-    // the card is a nicety.
+    // wrapped in @...@ and escaped. An incomplete list cannot authorize play.
     static Pers[] Characters(NetworkStream s)
     {
         List<Pers> chars = new List<Pers>();
         try
         {
-            s.ReadTimeout = 3000;
-            for (int i = 0; i < 32; i++)
+            Stopwatch roster = Stopwatch.StartNew();
+            for (int i = 0; i < SlotLimit + 32; i++)
             {
-                string frame = Read(s);
+                string frame = Read(s, roster);
                 if (frame == null) break;
                 string name = Name(frame);
-                if (name == "accountInfo") break;
+                if (name == "accountInfo")
+                {
+                    string count;
+                    int expected;
+                    if (!Params(frame).TryGetValue("nPers", out count) ||
+                        !int.TryParse(count, out expected) || expected < 0 ||
+                        expected > SlotLimit || expected != chars.Count) return null;
+                    chars.Sort(delegate(Pers a, Pers b) { return a.Slot.CompareTo(b.Slot); });
+                    // Older servers only support the native default slot.
+                    if (chars.Count > 0 && chars[0].Id == 0)
+                        return chars[0].Slot == 0 ? new Pers[] { chars[0] } : null;
+                    return chars.ToArray();
+                }
                 if (name != "persInfo") continue;
                 Dictionary<string, string> p = Params(frame);
                 string v;
-                if (!p.TryGetValue("name", out v)) continue;
+                if (chars.Count >= SlotLimit || !p.TryGetValue("name", out v)) return null;
                 Pers c = new Pers();
                 c.Name = Text(v);
-                if (c.Name.Length == 0) continue;
+                if (p.TryGetValue("cid", out v) && (!long.TryParse(v, out c.Id) || c.Id <= 0)) return null;
+                if (chars.Count > 0 && (chars[0].Id == 0) != (c.Id == 0)) return null;
+                if (!p.TryGetValue("num", out v) ||
+                    !int.TryParse(v, out c.Slot) || c.Slot < 0 || c.Slot >= SlotLimit) return null;
+                foreach (Pers previous in chars)
+                    if (previous.Slot == c.Slot || (c.Id != 0 && previous.Id == c.Id)) return null;
+                if (string.IsNullOrWhiteSpace(c.Name)) return null;
                 if (p.TryGetValue("level", out v)) int.TryParse(v, out c.Level);
                 if (p.TryGetValue("loc", out v)) c.Place = Text(v);
                 chars.Add(c);
             }
         }
         catch { }
-        return chars.ToArray();
+        return null;  // A partial reply must not replace the previous roster.
     }
 
     // A string off the wire: @...@ taken off and XMLString.escape undone, in

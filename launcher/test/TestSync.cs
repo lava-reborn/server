@@ -138,10 +138,49 @@ static class TestSync
         Sync s = Start(game, 99, null, false);
         Check("install: ready", s.State, SyncState.Ready);
         Check("install: every file is release 1's", SameFiles(game, "v1"), true);
-        Check("install: two paths, one blob, one download", web.StoreHits, 7);
+        Check("install: two paths, one blob, one download", web.StoreHits, 8);
         Check("install: the accepted pointer is kept", File.Exists(Path.Combine(game, ".lava", "current.txt")), true);
         Check("install: the index is written", File.Exists(Path.Combine(game, ".lava", "index.tsv")), true);
         Check("install: staging is empty", Directory.GetFiles(Path.Combine(game, ".lava", "staging")).Length, 0);
+
+        LocalServer handoff = new LocalServer(s, null, "127.0.0.1", 9775);
+        handoff.Start();
+        string bootstrap = "http://127.0.0.1:" + handoff.Port + "/exe/lavaclient/loaduser/?ajax";
+        handoff.Ticket = "T" + new string('a', 32);
+        Check("serve: the projector gets its ticket once", Encoding.UTF8.GetString(Get(bootstrap)),
+              "data=127.0.0.1:9775 T" + new string('a', 32));
+        Check("serve: the ticket is cleared after delivery", Encoding.UTF8.GetString(Get(bootstrap)),
+              "data=127.0.0.1:9775");
+        handoff.Stop();
+
+        // A creator has no location to request until the player creates a
+        // character. Both bootstrap orders must reveal it without a timeout.
+        for (int order = 0; order < 2; order++)
+        {
+            LocalServer creator = new LocalServer(s, null, "127.0.0.1", 9775, true);
+            int screens = 0;
+            using (ManualResetEvent ready = new ManualResetEvent(false))
+            {
+                creator.ScreenLoading += delegate { Interlocked.Increment(ref screens); ready.Set(); };
+                creator.Start();
+                string root = "http://127.0.0.1:" + creator.Port;
+                Get(root + "/exe/lavaclient/loaduser/?ajax");
+                Get(root + "/res/avatars/missing.xml");
+                Check("creator: empty bootstrap and missing asset do not reveal", screens, 0);
+                creator.Ticket = "T" + new string('c', 32);
+                string avatars = root + "/res/avatars/list.xml";
+                string load = root + "/exe/lavaclient/loaduser/?ajax";
+                Get(order == 0 ? avatars : load);
+                Check("creator: one prerequisite cannot reveal", screens, 0);
+                Get(order == 0 ? load : avatars);
+                Check("creator: both prerequisites reveal before world requests", ready.WaitOne(2000), true);
+                Get(avatars);
+                Get(load);
+                Get(root + "/res/locations/libs/Abu%20Hamad.swf");
+                Check("creator: repeated requests and world reveal only once", screens, 1);
+                creator.Stop();
+            }
+        }
 
         // --- the next start ----------------------------------------------------------
         s = Start(game, 99, null, false);
@@ -203,11 +242,21 @@ static class TestSync
 
         // --- the game's web server -------------------------------------------------------------
         LocalServer ls = new LocalServer(s, null, "127.0.0.1", 9775);
+        int worldScreens = 0;
+        ManualResetEvent worldReady = new ManualResetEvent(false);
+        ls.ScreenLoading += delegate { Interlocked.Increment(ref worldScreens); worldReady.Set(); };
         ls.Start();
         string at = "http://127.0.0.1:" + ls.Port + "/res/";
+        ls.Ticket = "T" + new string('d', 32);
+        Get("http://127.0.0.1:" + ls.Port + "/exe/lavaclient/loaduser/?ajax");
+        Get(at + "avatars/list.xml");
+        Check("world: creator resources do not reveal a selected character", worldScreens, 0);
         Check("serve: a release file", Same(Get(at + "main.swf"), Expect("v2", "main.swf")), true);
         Check("serve: any case of its name", Same(Get(at + "MAIN.SWF"), Expect("v2", "main.swf")), true);
         Check("serve: a name with a space", Same(Get(at + "locations/libs/Abu%20Hamad.swf"), Expect("v2", "locations/libs/Abu Hamad.swf")), true);
+        Check("world: successful location reveals the game", worldReady.WaitOne(2000), true);
+        Get(at + "locations/libs/Abu%20Hamad.swf");
+        Check("world: repeated locations reveal once", worldScreens, 1);
         Check("serve: a file release 2 dropped is not served, though it is on the disk",
               Get(at + "mobs/old.swf") == null && File.Exists(Path.Combine(game, "res", "mobs", "old.swf")), true);
         Check("serve: nothing outside the release", Get(at + "../.lava/current.txt"), null);
@@ -240,6 +289,7 @@ static class TestSync
         Check("bye: anything but a kick is a lost connection",
               Goodbye.Parse(Encoding.ASCII.GetBytes("why=whatever")).Why, "lost");
         ls.Stop();
+        worldReady.Close();
 
         // --- what is refused -------------------------------------------------------------------
         web.Root = Served("stranger");
