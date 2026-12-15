@@ -226,10 +226,15 @@ try:
 
     # The generator is one for every city: another band, other rows.
     sys.path.insert(0, DATA)
+    import build_weaponcraft  # noqa: E402
+    legacy = {719, 720, 721, 732, 733, 734, 45329, 45330}
+    labels = build_weaponcraft.item_table(ROWS, {})
+    check("retired festival prints keep their labels on rebuild without returning to the stall",
+          ({t: labels.get(str(t)) for t in legacy}, legacy.intersection(items.stock_for(Q_STALL))),
+          ({t: DOC["items"][str(t)] for t in legacy}, set()))
     source = os.environ.get("LAVA_ORIG_TEXTS") or "/mnt/c/Users/gmkrt/Downloads/texts.xml"
     if os.path.isfile(source):
         import build_orig_misc  # noqa: E402
-        import build_weaponcraft  # noqa: E402
         texts, _md5, _size = build_orig_misc.load_texts(source)
         abri = dict(name="abri", band=(9, 12),
                     masters={(c, v): [1] for c in craft.WEAPONS for v in "AGQ"})
@@ -768,6 +773,10 @@ try:
 
     # --- the upgrader's window at Жозеф де Гобино -------------------------------------------
     here = goto(c, OASIS)
+    _, shop_kind, shop_info = here[Q_STALL]
+    check("Hugo offers every festival print beside Joe and Joseph in the accessible oasis",
+          (103 in here, shop_kind, shop_info.get("type_list")),
+          (True, "userInfo_Trader", items.stock_for(Q_STALL, QUARTER)))
     eid, kind, info = here[JOSEPH]
     check("Жозеф: the Mauser remains first among 21 recipes alongside fifty G-set upgrades",
           (kind, info.get("in_types", [])[:2], info.get("out_types", [])[:2],

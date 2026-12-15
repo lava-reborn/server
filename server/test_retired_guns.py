@@ -25,7 +25,7 @@ What the cut is, each part held here:
      twelve recipes of Донгола's sub-machine gun masters Басам (347) and
      Фахад (387) are gone from data/questgen_weaponcraft.json, their types
      kept in its registry so that no other recipe takes them, and the
-     masters offer 76/67 recipes after the approved A/G/P completion, UMP's
+     masters offer 80/67 recipes including four festival Suomi services, UMP's
      and Бизон's among them; no bench takes one apart;
   5. no hands: no letter, lot or barter takes one;
   6. the admin: no gift, in the game or out of it, with a line that says why;
@@ -306,7 +306,10 @@ check("the weapon craft: no recipe takes or gives one; the twelve of Донго�
        [t for t in RECIPES if quests.get(t) is not None],
        sorted(t for t in CRAFT["types"].values() if t in RECIPES)),
       ([], [], sorted(RECIPES)))
-check("  ..Басам has 76 recipes, Фахад 67 after P uses the A double blueprints; retired types stay out,"
+check("  ..Басам adds exactly the four festival Suomi services",
+      sorted((gun, mod) for _, gun, mod, _ in craft.recipes_of(BASAM) if gun == 25556),
+      [(25556, mod) for mod in (25557, 25558, 25559, 25560)])
+check("  ..Басам has 80 recipes, Фахад 67 after P uses the A double blueprints; retired types stay out,"
       " UMP's and Бизон ПП-19's three"
       " among them, none taking or giving one of the two",
       {npc: (len(quests.given_by(npc)), len(craft.upgrader_lists(npc)["in_types"]),
@@ -314,7 +317,7 @@ check("  ..Басам has 76 recipes, Фахад 67 after P uses the A double bl
              sorted(set(craft.upgrader_lists(npc)["in_types"]
                         + craft.upgrader_lists(npc)["out_types"]) & set(GONE)))
        for npc, guns in ((BASAM, (UMP, BIZON)), (FAHAD, (UMP_G, BIZON_G)))},
-      {BASAM: (76, 76, [3, 3], []), FAHAD: (67, 67, [3, 3], [])})
+      {BASAM: (80, 80, [3, 3], []), FAHAD: (67, 67, [3, 3], [])})
 check("  ..no bench takes one apart (craft.salvageable), as it takes UMP",
       ([t for t in GONE if craft.salvageable(t)], craft.salvageable(UMP)), ([], ("smg", 13)))
 
@@ -470,12 +473,12 @@ async def main():
            if n.startswith("userInfo") and n != "userInfo_Player" and "name" in p}
     kind, info = met.get(BASAM, (None, {}))
     offered = as_list(info.get("give_quests"))
-    check("Басам (347, the masters' camp 97): the recipes his frame offers are the table's 76,"
+    check("Басам (347, the masters' camp 97): the recipes his frame offers are the table's 80,"
           " none of the twelve, UMP's and Бизон's among them",
           (kind, len(offered), sorted(set(offered) & set(RECIPES)),
            sorted({quests.get(q).rew_obj[0] for q in offered} & set(GONE)),
            sorted({craft.rows()[q]["gun"] for q in offered} & {UMP, BIZON})),
-          ("userInfo_Commoner", 76, [], [], sorted([UMP, BIZON])))
+          ("userInfo_Commoner", 80, [], [], sorted([UMP, BIZON])))
     sess.writer.close()
 
 

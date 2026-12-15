@@ -99,7 +99,8 @@ UCHET, ZAKAZ, KAK_SLYSHNO, PORYADOK = (5970, 1725), (5977, 1727), (5974, 1738), 
 # ДСР's camp (the owner's Донгола, 2026-10-13); and the men of «Письмо
 # Президента Крюгера» in Абу-Хамед's camps, with the outpost's treasurer (the
 # owner's Абу-Хамед, 2026-10-14).
-HAND = {184: [(1135, [56, 88], False)],
+HAND = {62: [(5770, [14, 49], False)],  # Hugo beside Joe at the festival
+        184: [(1135, [56, 88], False)],
  31: [(566, [34, 61], True), (566, [30, 70], True), (566, [39, 70], True)],
  102: [(1188, [40, 59], False)],
  187: [(1188, [40, 72], False)],

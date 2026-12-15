@@ -1044,13 +1044,22 @@ def item_table(rows, parts):
             out[str(t)] = {"name": words,
                            "why": "RECOVERED: texts.xml %d-%d; the words line (quality and part) "
                                   "for the name, DESIGNED." % (i, i + 1)}
-    for r in rows:
-        rec = r["craft"]
-        bp = rec.get("blueprint")
-        if bp and bp not in orig and not items.wiki().get(bp) and rec.get("effect"):
-            out[str(bp)] = {"name": "%s (%dу)$BP" % (EFFECT_TITLE[rec["effect"]], rec["level"]),
+
+    def label_print(bp, effect, level):
+        if bp and bp not in orig and not items.wiki().get(bp) and effect:
+            out[str(bp)] = {"name": "%s (%dу)$BP" % (EFFECT_TITLE[effect], level),
                             "why": "DESIGNED: the recipe's own words for its blueprint, as the "
                                    "original names the blueprints it does name."}
+
+    # A full rebuild must keep the labels of existing Mauser prints in bags.
+    # This adds no recipes, vendor stock or drops.
+    for effect in ('aimtime', 'reloadspeed', 'shotspeed', 'attrition_x2', 'agility',
+                   'perception', 'precision_shotrange', 'damage_clipsize'):
+        label_print(blueprint(effect, 2, 'Q', numbered=True), effect, 2)
+    for r in rows:
+        rec = r["craft"]
+        if rec.get("blueprint") and rec.get("effect"):
+            label_print(rec["blueprint"], rec["effect"], rec["level"])
         mod = rec.get("mod")
         if mod and mod not in orig and not items.wiki().get(mod):
             out[str(mod)] = {"name": names.text(items.STRING_ID_OFFSET + rec["gun"]),
@@ -1115,7 +1124,7 @@ def extra_stock(rows):
 def festival_additions(existing):
     """Complete Joe's rewards using the native Q masters and numbered prints."""
     known = {(r['craft']['gun'], r['craft']['effect']) for r in existing}
-    masters = next(city['q_masters'] for city in CITIES if city.get('q_masters'))
+    city = next(c for c in CITIES if c.get('q_masters'))
     added = []
     for target, (gun, effect) in sorted(craft.festival_upgrades().items()):
         if (gun, effect) in known:
@@ -1126,18 +1135,17 @@ def festival_additions(existing):
             raise ValueError((gun, target, bp))
         title = names.text(items.STRING_ID_OFFSET + gun).split('$')[0]
         label = EFFECT_TITLE[effect]
-        givers = [{26087: 339, 25556: 347, 25851: 346, 25335: 335, 25145: 345}[gun], *masters]
-        added.append(dict(
+        givers = [{26087: 339, 25556: 347, 25851: 346, 25335: 335, 25145: 345}[gun], *city['q_masters']]
+        added.append(service(city, dict(
             craft=dict(family='upgrade', key=f'upgrade:festival:{gun}-{effect}',
                        gun=gun, mod=target, line='Q', level=level, effect=effect, blueprint=bp),
             name=f'{title}: {label.lower()}', kind='bring_l_obj',
             start=f'Принеси {title} и чертёж «{label}» ({level}у). '
                   'Каждый экземпляр оружия можно улучшить только один раз.',
             notfinish='Само собой ничего не сделается.', finish='Готово, пользуйся.',
-            give=givers, take=givers, level=max(0, level - 3), max_level=20,
-            repeatable=1, service=True, objs=[dict(obj=gun, num=1), dict(obj=bp, num=1)],
+            give=givers, take=givers, objs=[dict(obj=gun, num=1), dict(obj=bp, num=1)],
             rew_obj=[target], num_rew_obj=[1],
-            why=f'Festival reward {gun}, numbered blueprint {bp}, native result {target}.'))
+            why=f'Festival reward {gun}, numbered blueprint {bp}, native result {target}.')))
     return added
 
 
