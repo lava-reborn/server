@@ -1,4 +1,4 @@
-"""Configurable loot shortcut using the native settings and modal filters."""
+"""Loot window controls and bounded drawing of the ground items."""
 from avm_codegen import Compiler
 
 SOURCE = '''
@@ -11,8 +11,30 @@ def __lootFilters():
     this.lootArr.push("LOOT_TAKE_ALL")
 
 def __lootInit():
+    # Native addItem copies _addItem to onEnterFrame. Capture the complete
+    # handler (including grouping, if installed) before init queues items.
+    bag = this.lootBag_mc
+    if bag and bag._addItem and not bag.__lootStep:
+        bag.__lootStep = bag._addItem
+        bag._addItem = _global.__lootFrame
     this.__lootInitOrig()
     lol.core.SceneShifter.hotKeyManager.addEventListener("LOOT_TAKE_ALL", this, _global.__lootTakeKey)
+
+def __lootFrame():
+    queue = this.itemStack
+    started = getTimer()
+    steps = 0
+    # One native step normally starts one icon. Allow a small burst, leaving
+    # slow frames, retries, deduplication and completion to the native handler.
+    while steps < 6 and this.__lootStep:
+        before = len(queue)
+        this.__lootStep()
+        steps = steps + 1
+        if this.onEnterFrame != _global.__lootFrame or this.itemStack != queue:
+            return
+        # A step that already drained a full metadata batch has done enough.
+        if len(queue) == 0 or len(queue) >= before or before - len(queue) >= 64 or getTimer() - started >= 4:
+            return
 
 def __lootTakeKey():
     keys = lol.core.SceneShifter.hotKeyManager
@@ -20,6 +42,13 @@ def __lootTakeKey():
         this.transferAll()
 
 def __lootKill():
+    bag = this.lootBag_mc
+    if bag and bag.__lootStep:
+        if bag.onEnterFrame == _global.__lootFrame:
+            bag.onEnterFrame = None
+        if bag._addItem == _global.__lootFrame:
+            bag._addItem = bag.__lootStep
+        bag.__lootStep = None
     lol.core.SceneShifter.hotKeyManager.removeEventListener("LOOT_TAKE_ALL", this, _global.__lootTakeKey)
     if this.loot:
         this.loot.removeEventListener("transferAll", this, this.transferAllOk)

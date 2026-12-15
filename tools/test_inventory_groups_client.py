@@ -89,7 +89,7 @@ class InventoryGroups(unittest.TestCase):
             bag['itemStack'].push(dict(item=item, pos=pos))
         def draw(item, pos=None):
             bag['created'] += 1
-            bag['layouts'] += 1
+            self.call('BagInterface', 'align', bag)
             card = dict(item=item, amount_mc=dict(_x=135, _y=64), getNextHighestDepth=lambda: 1)
             def label(linkage, name, depth):
                 self.assertEqual(linkage, 'textCharCreate')
@@ -119,6 +119,7 @@ class InventoryGroups(unittest.TestCase):
             for entry in list(bag['itemList']):
                 remove(entry['item'])
         bag.update(__igQueueOrig=queue, __igDrawOrig=draw,
+                   __igAlignOrig=lambda: bag.update(layouts=bag['layouts'] + 1),
                    __igPumpOrig=pump, __igRemoveOrig=remove,
                    __igClearOrig=clear, __igWeightOrig=lambda: 999,
                    __igKillOrig=lambda: None,
@@ -217,6 +218,48 @@ class InventoryGroups(unittest.TestCase):
     def receive(self, owner, delta):
         self.helper('__bkDelta', owner['bank'], dict(param=dict(
             s_status=7, bank_delta='old:0', bag_delta=delta)))
+
+    def test_bank_batches_both_panes_in_order_and_aligns_once_per_frame(self):
+        owner = self.bank_view()
+        for bag in (owner['bag_mc'], owner['visavisBag_mc']):
+            for i in range(9):
+                self.add(bag, self.item(i, root=1))
+            for frame, count in enumerate((4, 8, 9), 1):
+                self.call('BagInterface', '_addItem', bag)
+                self.assertEqual((bag['created'], bag['layouts']), (count, frame))
+                self.assertEqual([row['item']['id'] for row in bag['itemList']], list(range(count)))
+            self.assertFalse(bag['itemStack'])
+            self.call('BagInterface', 'align', bag)
+            self.assertEqual(bag['layouts'], 4)
+        other = self.bag()
+        for i in range(5):
+            self.add(other, self.item(i, root=1))
+        self.assertEqual((self.drain(other), other['layouts']), (5, 5))
+
+    def test_bank_slow_card_yields_and_pending_layout_survives_attach_failure(self):
+        bag = self.bank_view()['visavisBag_mc']
+        for i in range(5):
+            self.add(bag, self.item(i, root=1))
+        env = self.functions['BagInterface', '_addItem'].closure
+        clock = iter((0, 3))
+        env['getTimer'] = lambda: next(clock)
+        self.call('BagInterface', '_addItem', bag)
+        self.assertEqual((bag['created'], bag['layouts'], len(bag['itemStack'])), (1, 1, 4))
+        env['getTimer'] = lambda: 0
+        draw = bag['__igDrawOrig']
+        def fail(item, pos):
+            if item['id'] == 2:
+                raise RuntimeError('attach')
+            draw(item, pos)
+        bag['__igDrawOrig'] = fail
+        with self.assertRaises(RuntimeError):
+            self.call('BagInterface', '_addItem', bag)
+        self.assertFalse(bag['__igPumping'])
+        self.assertEqual((bag['created'], bag['layouts']), (2, 2))
+        bag['__igDrawOrig'] = draw
+        self.drain(bag)
+        self.assertEqual(sorted(row['item']['id'] for row in bag['itemList']), list(range(5)))
+        self.assertEqual(bag['layouts'], 3)
 
     def test_bank_late_cards_on_both_sides_preserve_selected_categories(self):
         owner = self.bank_view()
@@ -605,6 +648,37 @@ class InventoryGroups(unittest.TestCase):
         item = self.item(100, use_count=1, max_use_count=10, _weight=11, size=3)
         self.assertEqual(item['getProp']('weight'), 33)
 
+    def test_map_relog_waits_for_real_transport_art_once_and_cleans_up_on_close(self):
+        for close_early in (False, True):
+            artwork = []
+            item = self.item(42, root=7, type_id=8, res=None)
+            card = dict(item=item, name_txt={}, __igCardUpdateOrig=lambda e: None,
+                        __igAttachIconOrig=lambda vehicle: artwork.append(vehicle['getProp']('res')))
+            card['itemUpdate'] = self.functions['ItemContainer', 'itemUpdate']
+            item['addEventListener'] = lambda event, owner: item['listeners'].append(owner)
+            item['removeEventListener'] = lambda event, owner: item['listeners'].remove(owner)
+            panel = dict(transport_mc=card, __igMarksKillOrig=lambda: None,
+                         __igMarksInitOrig=lambda: self.call('ItemContainer', 'attachIcon', card, item))
+            self.call('MarksAndPlayersPan', 'init', panel)
+            self.assertEqual(artwork, [])
+            self.assertIs(item['listeners'][0], card)
+            if close_early:
+                self.call('MarksAndPlayersPan', 'kill', panel)
+            item['props']['res'] = 3
+            for _ in range(2):
+                self.call('ItemContainer', 'itemUpdate', card, dict(target=item))
+            self.assertEqual(artwork, [] if close_early else [3])
+            if not close_early:
+                self.call('MarksAndPlayersPan', 'kill', panel)
+            self.assertFalse(item['listeners'])
+            self.assertIsNone(card['__igWaitingIcon'])
+
+    def test_already_loaded_vehicle_and_other_cards_use_native_icon_immediately(self):
+        for on_map, root, resource in ((True, 7, 5), (False, 7, None), (False, 1, None)):
+            card = dict(__igMapTransport=on_map, __igAttachIconOrig=lambda i: i['id'])
+            item = self.item(12, root=root, res=resource)
+            self.assertEqual(self.call('ItemContainer', 'attachIcon', card, item), 12)
+
     def test_retired_cards_remove_both_native_item_listeners(self):
         removed = []
         card = dict(item=dict(removeEventListener=lambda *args: removed.append(args)),
@@ -764,6 +838,83 @@ class InventoryGroups(unittest.TestCase):
         owner['__igBarterInterfaceKillOrig'] = child
         self.assertEqual(self.call('BarterInterface', 'kill', owner), 'done')
         self.assertEqual(calls, ['child', 'parent'])
+
+    def test_bank_late_snapshot_cards_keep_filter_but_transfers_still_reveal(self):
+        left, right = self.bag(), self.bag()
+        panel = self.open_panel(dict(bag=left, visavisBag=right))
+        panel['bank'] = dict(open=True)
+        mask = Arr([True] * 11)
+        flips = []
+        for i, bag in enumerate((left, right)):
+            original = bag['__igDrawOrig']
+            def native(item, pos, bag=bag, draw=original):
+                if not bag['firstAttaching']:
+                    mask[item['rootID']] = True
+                    flips.append(item['id'])
+                draw(item, pos)
+            bag.update(firstAttaching=True, sortMask=mask, __igDrawOrig=native)
+            item = self.item(10+i, use_count=None)
+            self.call('StaffInterface', 'initBag', panel,
+                      dict(id=('bag', 'visavisBag')[i], items=[item]))
+            self.drain(bag)
+            bag['firstAttaching'] = False  # native queue drained before DI
+            mask[2] = False
+            self.update(item, use_count=1)
+            self.drain(bag)
+            self.assertFalse(mask[2])
+            self.assertFalse(bag['firstAttaching'])
+            self.assertEqual(len(bag['itemList']), 1)
+        self.add(left, self.item(90, type_id=777))
+        self.drain(left)
+        self.assertTrue(mask[2])
+        self.assertEqual(flips, [90])
+
+    def test_buff_static_completion_waits_for_uses_and_ignores_removed_items(self):
+        left, right = self.bag(), self.bag()
+        items = [self.item(i, type_id=3561, quest=None, max_use_count=None,
+                           use_count=None) for i in (4, 5)]
+        for bag, item in zip((left, right), items):
+            self.add(bag, item)
+            self.drain(bag)
+        self.call('BagInterface', 'removeItem', right, items[1])
+        def initialize(obj, root):
+            for item in items:
+                item['props'].update(quest=0, max_use_count=1)
+        self.call('ItemFactory', 'initializeItem', dict(__igStaticOrig=initialize),
+                  dict(param=dict(type=3561)), 2)
+        for bag in (left, right):
+            self.assertNotIn('pendingt3561', bag['__igTypes'])
+            self.assertFalse(bag['itemStack'])
+        for item in items:
+            self.update(item, use_count=1)
+        self.drain(left)
+        self.drain(right)
+        self.assertEqual(len(left['itemList']), 1)
+        self.assertFalse(right['itemList'])
+
+    def test_withdrawn_buffs_finish_when_static_fields_follow_early_notification(self):
+        bag = self.bag()
+        buffs = [self.item(i, type_id=3561, quest=None, max_use_count=None,
+                           use_count=None) for i in (1, 2, 3)]
+        for item in buffs:
+            self.add(bag, item)
+        self.drain(bag)
+        for item in buffs:
+            self.update(item, use_count=1)
+        self.call('BagInterface', 'removeItem', bag, buffs[2])
+        def initialize(obj, root):
+            # Item.initialize dispatches its name update before assigning quest.
+            for item in buffs:
+                item['props']['max_use_count'] = 1
+                self.update(item)
+                item['props']['quest'] = 0
+        factory = dict(__igStaticOrig=initialize)
+        for _ in range(2):
+            self.call('ItemFactory', 'initializeItem', factory, dict(param=dict(type=3561)), 2)
+            self.drain(bag)
+            self.assertEqual(len(bag['itemList']), 1)
+            self.assertEqual(bag['itemList'][0]['item_mc']['amount'], '2')
+            self.assertNotIn('i3', bag['__igItems'])
 
     def test_metadata_pump_bounds_work_and_unknown_cards_wait_for_real_state(self):
         bag = self.bag()

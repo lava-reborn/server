@@ -29,7 +29,14 @@ def __bfLevelRead(arr, titleArr):
             return
     return this.__bfLevelReadOrig(arr, titleArr)
 
+def __bfSetInit(obj):
+    this.bonus_5_carry_kg = obj.bonus_5_carry_kg
+    return this.__bfSetInitOrig(obj)
+
 def __bfAnnotationRow(title, value):
+    if this.item and this.item.bonus_5_carry_kg and title and title.indexOf("<B>Комплект из 5 предметов</B>") >= 0:
+        title = title + "<BR> Переносимый вес"
+        value = value + "<BR>+" + String(this.item.bonus_5_carry_kg) + " кг"
     if title == "Необходимые\\rнавыки" or title == "Необходимые навыки":
         item = this.item
         level = None
@@ -462,6 +469,12 @@ def __bfVisualFlush(scene, figure, draw):
     figure.burstArr = []
     figure.__bfIncoming = None
     figure.__bfAdvanceReady = False
+    # Native Char.fire schedules another FIRE even if its event buffer has
+    # just been retired. End the current cycle without phantom repeats.
+    if figure.behavior == "fire" and figure.next == "fire":
+        figure.__fireCount = 0
+        figure.fireCount = 1
+        figure.next = "fire_out"
     figure.removeEventListener("finalFrame", scene, scene.shotgunFireAck)
     figure.removeEventListener("finalFrame", scene, scene.busrtFireAck)
     i = 0
@@ -487,6 +500,33 @@ def __bfVisualFlush(scene, figure, draw):
         i = i + 1
     scene.showFireAckReport()
     figure.removeEventListener("finalFrame", scene, _global.__bfVisualFinal)
+
+def __bfCancelVisualAim(figure):
+    pending = figure.__bfIncoming
+    queue = figure.__bfBursts
+    if not pending or pending.got > 0 or not queue or len(queue) == 0:
+        return
+    if queue[len(queue) - 1] != pending:
+        return
+    queue.pop()
+    figure.__bfIncoming = None
+    if len(queue) == 0:
+        figure.__bfAdvanceReady = False
+        figure.removeEventListener("finalFrame", figure.__bfScene, _global.__bfVisualFinal)
+
+def __bfLinkAim(figure):
+    # The last native fire callback already emitted its trace, sound and
+    # report. A newly accepted aim need not wait for the lowering frames.
+    queue = figure.__bfBursts
+    if figure.behavior != "fire_out" or not queue or len(queue) < 2:
+        return
+    current = queue[0]
+    if not current.active or current.melee or current.got < current.expected:
+        return
+    if figure.burstArr and len(figure.burstArr) > 0:
+        return
+    queue.shift()
+    _global.__bfVisualStart(figure.__bfScene, figure, queue[0])
 
 def __bfVisualFinal(obj):
     figure = obj.target
@@ -554,6 +594,8 @@ def __bfAim(obj):
     figure.addEventListener("finalFrame", this, _global.__bfVisualFinal)
     if len(figure.__bfBursts) == 1:
         _global.__bfVisualStart(this, figure, bundle)
+    elif figure.behavior == "fire_out":
+        _global.__bfLinkAim(figure)
 
 def __bfFire(event):
     figure = this.getWalker(event.gunnerID)
@@ -649,6 +691,7 @@ def patches(Asm, undef, *, training=False):
     wraps = []
     for path, method, keep, helper in (
         (('core','objects','Item'), 'parseNeedBonus', '__bfLevelNeedsOrig', '__bfLevelNeeds'),
+        (('core','sets','SetObject'), 'initSet', '__bfSetInitOrig', '__bfSetInit'),
         (('gpui','Annotation'), 'readArray', '__bfLevelReadOrig', '__bfLevelRead'),
         (('gpui','Annotation'), 'addItem', '__bfAnnotationRowOrig', '__bfAnnotationRow'),
         (('gpui','Annotation'), 'effectAnnotation', '__bfEffectAnnotationOrig', '__bfEffectAnnotation'),

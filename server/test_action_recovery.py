@@ -78,6 +78,44 @@ class ActionRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.case.store.item(self.gun['uniq'])['ammo_count'],8)
         self.assertIsNotNone(self.a.walk)
 
+    async def test_unloading_active_slot_during_aim_does_not_commit_a_dry_burst(self):
+        timer, callback, args, when = self.start_shot()
+        before_ap = self.a.combat.ap
+        before_hp = self.b.character().hp
+        before_brk = self.case.store.item(self.gun['uniq'])['brk']
+        before_stack = self.a.inv.bag_pieces().get(self.ammo, 0)
+        with self.case.at(100.1):
+            self.a.inv.use_unload(dict(obj=inventory.oid_of(self.gun)))
+        self.assertTrue(timer.cancelled())
+        self.assertIsNone(self.a.combat.aim)
+        with self.case.at(when):
+            callback(*args)
+            callback(*args)
+        row = self.case.store.item(self.gun['uniq'])
+        self.assertEqual((row['ammo_count'], row['brk']), (0, before_brk))
+        self.assertEqual(self.a.inv.bag_pieces().get(self.ammo), before_stack + 8)
+        self.assertEqual((self.a.combat.ap, self.b.character().hp), (before_ap, before_hp))
+        for seat in (self.a, self.b):
+            self.assertFalse(any(n == 'faShot' for n, _ in seat.writer.frames))
+            self.assertEqual(sum(n == 'actionCancel' and bool(p.get('stop_aim'))
+                                 for n, p in seat.writer.frames), 1)
+
+    async def test_unloading_spare_and_an_invalid_request_keep_active_aim(self):
+        spare = self.a.inv.create(25566, slot=inventory.SECONDARY)
+        self.case.store.update_item(spare['uniq'], ammo_count=2, ammo_type=self.ammo)
+        timer, callback, args, when = self.start_shot()
+        with self.case.at(100.1):
+            for oid in (inventory.oid_of(spare), inventory.oid_of(spare), 'ffffffff'):
+                self.a.inv.use_unload(dict(obj=oid))
+                self.assertIs(self.a.combat.aim, timer)
+                self.assertFalse(timer.cancelled())
+        timer.cancel()
+        with self.case.at(when):
+            callback(*args)
+        self.assertEqual(self.case.store.item(spare['uniq'])['ammo_count'], 0)
+        self.assertEqual(self.case.store.item(self.gun['uniq'])['ammo_count'], 7)
+        self.assertTrue(any(n == 'faShot' for n, _ in self.a.writer.frames))
+
     async def test_accepted_weapon_swap_cancels_aim_even_after_switching_back(self):
         other=self.a.inv.create(25566,slot=inventory.SECONDARY)
         timer,callback,args,when=self.start_shot()

@@ -2613,6 +2613,11 @@ def fn_scene_cancel_aim():
     a.push("walker").var("obj").member("id").push(1)
     a.var("this").push("getWalker").op("callmethod").op("definelocal")
     a.var("walker").op("not").iftrue("out")
+    # The currently animated burst may still own the sprite while a later
+    # accepted aim is queued. Retire only that unconfirmed visual request.
+    a.var("walker").member("__bfIncoming").op("not").iftrue("pose")
+    a.var("walker").push(1).var("_global").push("__bfCancelVisualAim").op("callmethod").op("pop")
+    a.label("pose")
     a.var("walker").member("behavior").push("fire_in").op("equals2").op("not").iftrue("out")
     a.var("walker").push("burstArr", 0).op("initarray").op("setmember")
     for field in ("fireCount", "__fireCount"):

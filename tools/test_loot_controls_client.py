@@ -13,6 +13,7 @@ from loot_controls_client import patches
 class LootControls(unittest.TestCase):
     def setUp(self):
         self.calls = []
+        self.now = 0
         def message(code,obj):
             result=dict(code=code,obj=obj)
             result['addProp']=lambda key,value: result.update({key:value})
@@ -26,6 +27,7 @@ class LootControls(unittest.TestCase):
             server=dict(mess=dict(CSM_SSUpdate=message),
                         XMLCCallStack=dict(addCall=lambda *a: self.calls.append(('ack', a))))))
         self.env['flash'] = dict(filters=dict(GlowFilter=lambda *args: args))
+        self.env['getTimer'] = lambda: self.now
         self.functions = {}
         for name, params, body in patches(w.Asm, w.UNDEF)['globals']:
             fn = Function(params, body.assemble(), self.env)
@@ -33,6 +35,74 @@ class LootControls(unittest.TestCase):
 
     def call(self, name, owner, *args):
         return self.functions[name].invoke(owner, args)
+
+    def loot_panel(self, count, cost=0):
+        drawn = []
+        ground = dict(itemStack=Arr(range(count)))
+        def step():
+            drawn.append(ground['itemStack'].shift())
+            self.now += cost
+            if not ground['itemStack']:
+                ground['onEnterFrame'] = None
+        ground['_addItem'] = step
+        def init():
+            ground['onEnterFrame'] = ground['_addItem']
+        panel = dict(lootBag_mc=ground, bag_mc=dict(_addItem=step),
+                     __lootInitOrig=init, __lootKillOrig=lambda: None)
+        self.call('__lootInit', panel)
+        self.assertIs(panel['bag_mc']['_addItem'], step)
+        self.assertIs(ground['onEnterFrame'], self.functions['__lootFrame'])
+        return panel, ground, drawn
+
+    def test_loot_starts_several_cards_in_order_and_keeps_native_completion(self):
+        panel, ground, drawn = self.loot_panel(14)
+        for expected in (6, 12, 14):
+            ground['onEnterFrame'].invoke(ground, [])
+            self.assertEqual(drawn, list(range(expected)))
+        self.assertIsNone(ground['onEnterFrame'])
+        self.assertEqual(ground['itemStack'], [])
+
+    def test_slow_frames_and_metadata_batches_yield_without_dropping_rows(self):
+        for cost, count in ((2, 2), (7, 1)):
+            _, ground, drawn = self.loot_panel(10, cost)
+            ground['onEnterFrame'].invoke(ground, [])
+            self.assertEqual(drawn, list(range(count)))
+            self.assertEqual(ground['itemStack'], list(range(count, 10)))
+        _, ground, _ = self.loot_panel(90)
+        ground['__lootStep'] = lambda: ground['itemStack'].splice(0, 64)
+        ground['onEnterFrame'].invoke(ground, [])
+        self.assertEqual(ground['itemStack'], list(range(64, 90)))
+
+    def test_loot_does_not_spin_on_retry_or_process_replacement_queue(self):
+        _, ground, _ = self.loot_panel(4)
+        def retry():
+            ground['itemStack'].push(ground['itemStack'].shift())
+        ground['__lootStep'] = retry
+        ground['onEnterFrame'].invoke(ground, [])
+        self.assertEqual(ground['itemStack'], [1, 2, 3, 0])
+        def replace():
+            self.calls.append('replace')
+            ground['itemStack'] = Arr([7, 8])
+        ground['__lootStep'] = replace
+        ground['onEnterFrame'].invoke(ground, [])
+        self.assertEqual(self.calls.count('replace'), 1)
+
+    def test_loot_close_stops_batch_and_preserves_unrelated_handlers(self):
+        panel, ground, drawn = self.loot_panel(8)
+        native = ground['__lootStep']
+        self.call('__lootInit', panel)
+        self.assertIs(ground['__lootStep'], native)
+        frame = ground['onEnterFrame']
+        self.call('__lootKill', panel)
+        frame.invoke(ground, [])
+        self.assertEqual(drawn, [])
+        self.assertIs(ground['_addItem'], native)
+        self.assertIsNone(ground['onEnterFrame'])
+        self.call('__lootInit', panel)
+        other = lambda: None
+        ground['onEnterFrame'] = other
+        self.call('__lootKill', panel)
+        self.assertIs(ground['onEnterFrame'], other)
 
     def test_default_is_a_native_configurable_setting(self):
         owner = dict(hotKeyArr={}, __lootDefaultsOrig=lambda: self.calls.append('native'))

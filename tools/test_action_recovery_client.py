@@ -710,6 +710,147 @@ class ActionRecoveryClient(unittest.TestCase):
                       to=dict(maskIndex=2,index=0))
         return equip,transfer,sent,callbacks,restored
 
+    def swap_hands(self, primary='A', secondary='B'):
+        equip,_,sent,callbacks,_=self.transfer_fixture([True])
+        self.master['gamer']['equipment']=equip
+        panel=dict(equipment=equip,changeFlag=True)
+        hands=[dict(maskIndex=2,index=i,item=dict(id=oid) if oid else None)
+               for i,oid in enumerate((primary,secondary))]
+        def change_primary():
+            # PersEquip.changePrimary always prefers the occupied secondary.
+            source,dest=hands[::-1] if hands[1]['item'] else hands
+            transfer={'from':source,'to':dest,'item':source['item']}
+            equip['transferStack'].push(transfer)
+            self.call('__bfTransferRequest',equip,transfer)
+        def change_weapon():
+            if panel['changeFlag']:
+                panel['changeFlag']=False
+                self.call('__bfRequest8',equip)
+        def apply(success):
+            transfer=equip['transferStack'].shift()
+            if success:
+                a,b=transfer['from'],transfer['to']
+                a['item'],b['item']=b['item'],a['item']
+                panel['changeFlag']=True
+        def ack(success=True):
+            self.assertEqual(len(callbacks),1)
+            self.assertEqual(callbacks.pop(0),('cmdAck',equip,'nativeAck'))
+            self.call('__bfApplyTransfer',equip,success)
+        equip.update(__bfRequestSwapOrig=change_primary,__bfApplyTransferOrig=apply)
+        panel.update(__bfPanelSwapOrig=change_weapon,
+                     changeWeapon=lambda:self.call('__bfPanelSwap',panel))
+        return panel['changeWeapon'],ack,hands,sent,callbacks
+
+    def test_double_swap_returns_to_original_hands_using_confirmed_slots(self):
+        for before,expected in (
+                (('A','B'),[(513,512,'B'),(513,512,'A')]),
+                (('A',None),[(512,513,'A'),(513,512,'A')]),
+                ((None,'B'),[(513,512,'B'),(512,513,'B')])):
+            with self.subTest(before=before):
+                press,ack,hands,sent,callbacks=self.swap_hands(*before)
+                self.global_['__bfMoveIntent']=dict(retried=False)
+                press()
+                press()
+                self.assertIsNone(self.global_['__bfMoveIntent'])
+                self.assertIn('stop-auto',self.executed)
+                self.assertEqual(sent,expected[:1])
+                ack()
+                self.assertEqual(sent,expected)
+                ack()
+                self.assertEqual(tuple(h['item'] and h['item']['id'] for h in hands),before)
+                self.assertEqual((callbacks,self.timers),([],[]))
+                self.assertIsNone(self.global_['__bfSwap'])
+
+    def test_rapid_swap_keeps_only_the_requested_final_hand(self):
+        for count in (1,3,4,10):
+            with self.subTest(count=count):
+                press,ack,hands,sent,callbacks=self.swap_hands()
+                for _ in range(count):
+                    press()
+                self.assertEqual(len(sent),1)
+                ack()
+                if count % 2 == 0:
+                    ack()
+                self.assertEqual(hands[0]['item']['id'],'B' if count % 2 else 'A')
+                self.assertEqual(callbacks,[])
+
+    def test_refused_first_swap_discards_repeat_and_next_press_still_works(self):
+        press,ack,hands,sent,callbacks=self.swap_hands()
+        press()
+        press()
+        ack(False)
+        self.assertEqual((len(sent),callbacks,hands[0]['item']['id']),(1,[],'A'))
+        press()
+        ack()
+        self.assertEqual((len(sent),callbacks,hands[0]['item']['id']),(2,[],'B'))
+
+    def test_move_after_double_swap_follows_return_and_only_keeps_last_click(self):
+        for accepted in (True,False):
+            with self.subTest(accepted=accepted):
+                press,ack,_,sent,callbacks=self.swap_hands()
+                moves=[]
+                owner=dict(__bfRequestMoveOrig=lambda cell,n:moves.append((cell,n,len(sent))))
+                owner['movePlayer']=lambda cell,n:self.call('__bfRequest0',owner,cell,n)
+                owner['movePlayer']('before',0)
+                press()
+                press()
+                owner['movePlayer']('first',1)
+                owner['movePlayer']('last',2)
+                self.call('__bfRetryMove',dict(__bfRetryMoveOrig=lambda obj:None),
+                          dict(param=dict(id=0,recovery_ms=80)))
+                self.assertEqual(moves,[('before',0,0)])
+                self.assertEqual(self.timers,[])
+                ack(accepted)
+                self.assertEqual(moves,[('before',0,0),('last',2,2 if accepted else 1)])
+                self.assertFalse(self.global_['__bfMoveIntent'].get('waitingSwap'))
+                if accepted:
+                    ack()
+                self.assertEqual((len(moves),callbacks),(2,[]))
+
+    def test_inventory_drag_cannot_claim_a_weapon_repeat(self):
+        press,ack,hands,sent,callbacks=self.swap_hands()
+        equip=self.master['gamer']['equipment']
+        transfer={'from':hands[1],'to':hands[0],'item':hands[1]['item']}
+        equip['transferStack'].push(transfer)
+        self.call('__bfTransferRequest',equip,transfer)
+        press()
+        ack()
+        self.assertEqual((len(sent),callbacks),(1,[]))
+
+    def test_swap_repeat_does_not_cross_scene_reset_or_other_inventory_transfer(self):
+        for event in ('leave','clear','other','new-owner'):
+            with self.subTest(event=event):
+                self.call('__bfClearInput',None)
+                press,ack,_,sent,callbacks=self.swap_hands()
+                press()
+                press()
+                if event == 'leave':
+                    self.master['currentLocation']=dict(name='elsewhere')
+                elif event == 'clear':
+                    self.call('__bfClearInput',None)
+                elif event == 'other':
+                    self.master['gamer']['equipment']['transferStack'].push(dict(item='other'))
+                else:
+                    self.master['gamer']['equipment']=dict(other=True)
+                ack()
+                self.assertEqual((len(sent),callbacks),(1,[]))
+
+    def test_double_swap_during_committed_recovery_cancels_only_unsent_toggle(self):
+        press,ack,_,sent,callbacks=self.swap_hands()
+        self.global_['__bfRecoveryUntil']=200
+        press()
+        press()
+        self.assertEqual(self.cleared,[1])
+        self.assertIsNone(self.global_['__bfPendingInput'])
+        self.assertEqual(self.global_['__bfRecoveryUntil'],200)
+        press()
+        self.assertEqual((sent,callbacks),([],[]))
+        self.now=200
+        self.call('__bfDrainInput',None)
+        self.assertEqual(len(sent),1)
+        ack()
+        self.assertEqual(callbacks,[])
+
     def test_locally_filtered_weapon_swap_does_not_leave_a_permanent_queue_lock(self):
         allowed=[False]
         equip,transfer,sent,callbacks,restored=self.transfer_fixture(allowed)

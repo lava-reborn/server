@@ -648,7 +648,7 @@ def _counted(on):
 
 
 def gear_bonus(rows, character=None):
-    """Everything the things on the body add, as sets.zero(): the character's
+    """Equipment stats and optional carry_grams: the character's
     bonus_* (Character.set_gear) for these item rows.
 
     An item's own bonus_* counts in any of the eight slots, whole or broken:
@@ -679,7 +679,11 @@ def gear_bonus(rows, character=None):
                     if value and attr is not None and character.spec[spec][0] >= 0:
                         bonus["attribs"][attr] += value
             _add(total, bonus)
-    _add(total, sets.bonuses(_counted(on)))
+    worn = _counted(on)
+    _add(total, sets.bonuses(worn))
+    capacity = sets.outfit_capacity(worn)
+    if capacity:
+        total["carry_grams"] = capacity
     return total
 
 
@@ -1711,6 +1715,7 @@ class Inventory:
             return
         before = ch.vitals()
         rows = self.rows(slots=BODY_SLOTS)
+        previous_capacity = ch.bonus_carry_grams
         changed = ch.set_gear(gear_bonus(rows, ch), card_repeat(rows, ch))
         fighter = self.sess.combat
         if push and getattr(fighter, 'amax_sent', None) is not None:
@@ -1722,7 +1727,7 @@ class Inventory:
         self.look = look
         if not push:
             return
-        if any(changed.values()):
+        if any(changed.values()) or ch.bonus_carry_grams != previous_capacity:
             self.sess.push_stats(**changed)
         after = ch.vitals()
         if after != before:
@@ -2336,6 +2341,12 @@ class Inventory:
             return
         self.ack(RES_OK)
         self.eject(gun)
+        # An accepted unload of the active slot retires its outstanding
+        # aim. Otherwise the saved callback plays a dry burst and bills AP.
+        fighter = getattr(self.sess, "combat", None)
+        if gun["slot"] == PRIMARY and getattr(fighter, "aim", None) is not None:
+            import combat
+            combat.Fighter.cancel_pending(fighter, notify=True)
         self.push_di(self.store.item(gun["uniq"]))
 
     def use_mode(self, p):

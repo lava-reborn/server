@@ -24,6 +24,16 @@ def __igKey(item, bag):
         quest = item.getProp("quest")
         maximum = item.getProp("max_use_count")
         if quest == None or (root == 2 and maximum == None):
+            # Item.initialize can publish the name before it sets quest.
+            # Remember only IDs, never a removed card or its model.
+            if root == 2:
+                node = bag.__igItems[unique]
+                if node and not node.waitStatic:
+                    pending = "pending" + typeKey
+                    if not bag.__igTypes[pending]:
+                        bag.__igTypes[pending] = []
+                    bag.__igTypes[pending].push(unique)
+                    node.waitStatic = True
             return "w" + String(item.id)
         meta = {"quest":quest, "uses":maximum}
         bag.__igTypes[typeKey] = meta
@@ -148,6 +158,8 @@ def __igAdd(item, pos, n):
     if this.__igItems[ident]:
         return
     node = {"item":item, "pos":pos, "allNext":this.__igFirst}
+    if this.__igSnapshot or (this.__bkOwner and not item.inited):
+        node.snapshot = True
     if this.__igFirst:
         this.__igFirst.allPrev = node
     this.__igFirst = node
@@ -164,31 +176,55 @@ def __igDraw(item, pos):
     if node.key == None:
         node.key = _global.__igKey(item, this)
         _global.__igJoin(this, node, True)
-    if node.group.head != node or node.key.substring(0, 1) == "w":
+    if node.key.substring(0, 1) == "w":
+        if this.__bkOwner:
+            node.snapshot = True
+        return
+    if node.group.head != node:
         return
     # Native _addItem already shifted the entry. Keep it until the card
     # exists so the pump's finally can recover from a failed attachIcon.
     this.__igDrawing = node
-    # Native drawing enables the item's category after firstAttaching.
-    # Late properties and group promotions are still part of the same view.
-    if this.__bkOwner:
+    # Delayed snapshot rows are not transfers. Native __addItem otherwise
+    # re-enables their category on both sides of the bank.
+    if node.snapshot and not node.received and not this.firstAttaching:
+        this.__igRestoreAttach = True
         this.firstAttaching = True
     this.__igDrawOrig(item, pos)
-    node.received = False
+    if this.__igRestoreAttach:
+        this.firstAttaching = False
+        this.__igRestoreAttach = False
     node.card = this.bagPan.content["item" + String(item.id)]
     if not node.card:
         return
+    this.__igPriority = node.received
+    node.received = False
     this.__igDrawing = None
     node.retry = None
     node.card.__igBag = this
     this.__igCreated = True
     _global.__igPaint(this, node.group)
 
+def __igAlign():
+    # Keep the existing clear wrapper in the chain. Only defer layouts
+    # inside a bank frame, never a normal add/remove or filter change.
+    if this.__igPumping and this.__bkOwner and not this.__ilClearing:
+        this.__igLayoutPending = True
+        return
+    return this.__igAlignOrig()
+
 def __igPump():
     if not this.__igEnabled:
         return this.__igPumpOrig()
-    # Native creation stays limited to one card per frame. Obsolete queued
-    # entries need no artwork, and can drain in a bounded batch.
+    # Both panes run on the same frame. Keep the native FIFO, progress
+    # events and teardown. Yield early on expensive cards or a withdrawal.
+    limit = 1
+    budget = 8
+    if this.__bkOwner:
+        limit = 4
+        budget = 3
+    queue = this.itemStack
+    made = 0
     i = 0
     began = getTimer()
     this.__igPumping = True
@@ -197,11 +233,19 @@ def __igPump():
         this.__igCreated = False
         this.__igPumpOrig()
         i = i + 1
-        if this.__igDrawing or this.__igCreated or len(this.itemStack) == 0 or getTimer() - began >= 8:
+        if this.__igCreated:
+            made = made + 1
+            if this.__igPriority or made >= limit:
+                break
+        if this.__igDrawing or this.itemStack != queue or len(queue) == 0 or getTimer() - began >= budget:
             break
+
 def __igEndPump(bag):
     if not bag.__igPumping:
         return
+    if bag.__igRestoreAttach:
+        bag.firstAttaching = False
+        bag.__igRestoreAttach = False
     bag.__igPumping = False
     pending = bag.__igPaintQueue
     bag.__igPaintQueue = None
@@ -225,6 +269,9 @@ def __igEndPump(bag):
             bag.__igQueueOrig(node.item, node.pos)
         else:
             node.retry = "waiting"
+    if bag.__igLayoutPending:
+        bag.__igLayoutPending = False
+        bag.__igAlignOrig()
     i = 0
     while i < len(pending):
         _global.__igPaint(bag, pending[i])
@@ -252,6 +299,27 @@ def __igChanged(event):
     _global.__igDetach(this, node)
     node.key = key
     _global.__igJoin(this, node)
+
+def __igStatic(obj, rootID):
+    result = this.__igStaticOrig(obj, rootID)
+    if rootID == 2 and _global.__igViews:
+        pending = "pendingt" + String(obj.param.type)
+        views = _global.__igViews.slice()
+        i = 0
+        while i < len(views):
+            bag = views[i]
+            ids = bag.__igTypes[pending]
+            if ids:
+                _global.__igDelete(bag.__igTypes, pending)
+                j = 0
+                while j < len(ids):
+                    node = bag.__igItems[ids[j]]
+                    if node and node.waitStatic and node.item.typeID == obj.param.type:
+                        node.waitStatic = False
+                        _global.__igChanged.apply(bag, [{"target":node.item}])
+                    j = j + 1
+            i = i + 1
+    return result
 
 def __igItemUpdate(param):
     result = this.__igItemUpdateOrig(param)
@@ -298,6 +366,7 @@ def __igReset(bag):
             node.card.__igBag = None
         node = node.allNext
     bag.__igDrawing = None
+    bag.__igLayoutPending = False
     bag.__igFirst = None
     bag.__igItems = None
     bag.__igGroups = None
@@ -328,6 +397,11 @@ def __igInitBag(target):
     bag = this.slots[target.id]
     if bag and (target.id == "bag" or target.id == "lootBag"):
         bag.__igEnabled = True
+    if bag and this.bank and (bag == this.bag_mc or bag == this.visavisBag_mc):
+        bag.__igSnapshot = True
+        result = this.__igInitBagOrig(target)
+        bag.__igSnapshot = False
+        return result
     return this.__igInitBagOrig(target)
 
 def __igDetachPan(pan):
@@ -447,6 +521,34 @@ def __igDisposeWeight(panel):
     panel.equipment = None
     panel.__igWeightAttrs = None
 
+def __igMarksInit():
+    if this.transport_mc:
+        this.transport_mc.__igMapTransport = True
+    return this.__igMarksInitOrig()
+
+def __igMarksKill():
+    # The map panel does not call the card destructor. The transport model
+    # lives in a shared factory and can finish loading after the map closes.
+    card = this.transport_mc
+    if card:
+        card.__igMapTransport = False
+        card.__igWaitingIcon = None
+        if card.item:
+            card.item.removeEventListener("itemUpdate", card)
+    return this.__igMarksKillOrig()
+
+def __igAttachIcon(item):
+    if this.__igMapTransport:
+        this.__igWaitingIcon = None
+        # The map assigns card.item before attachIcon. Vehicle type and
+        # artwork ID differ. Never cache transport/undefined.swf on relog.
+        if item and item.rootID == 7 and item.getProp("res") == None:
+            this.__igWaitingIcon = item
+            this.name_txt.text = "ЗАГРУЖАЕТСЯ..."
+            item.addEventListener("itemUpdate", this)
+            return
+    return this.__igAttachIconOrig(item)
+
 def __igCardKill():
     # Native kill detaches its window listener, but leaves item listeners.
     # Regrouping/repair must not retain retired cards on long-lived models.
@@ -455,10 +557,15 @@ def __igCardKill():
         item.removeEventListener("itemUpdate", this)
         item.removeEventListener("itemUpdate", this, this.attachAmmoMode)
     this.__igBag = None
+    this.__igWaitingIcon = None
     return this.__igCardKillOrig()
 
 def __igCardUpdate(event):
     result = this.__igCardUpdateOrig(event)
+    waiting = this.__igWaitingIcon
+    if waiting and waiting == this.item and waiting.getProp("res") != None:
+        this.__igWaitingIcon = None
+        this.__igAttachIconOrig(waiting)
     bag = this.__igBag
     if bag and this.item:
         node = bag.__igItems["i" + String(this.item.id)]
@@ -582,6 +689,7 @@ def patches(Asm, undef):
         ('gpui', 'BagInterface', 'addItem', '__igQueueOrig', '__igAdd'),
         ('gpui', 'BagInterface', '__addItem', '__igDrawOrig', '__igDraw'),
         ('gpui', 'BagInterface', '_addItem', '__igPumpOrig', '__igPump'),
+        ('gpui', 'BagInterface', 'align', '__igAlignOrig', '__igAlign'),
         ('gpui', 'BagInterface', 'removeItem', '__igRemoveOrig', '__igRemove'),
         ('gpui', 'BagInterface', 'removeAllItems', '__igClearOrig', '__igClear'),
         ('gpui', 'BagInterface', 'kill', '__igKillOrig', '__igKill'),
@@ -594,9 +702,13 @@ def patches(Asm, undef):
         ('gpui', 'StaffInterface', 'clearBag', '__igClearBagOrig', '__igClearBag'),
         ('gpui', 'EquipInterface', 'init', '__igEquipInitOrig', '__igEquipInit'),
         ('gpui', 'BankInterface', 'init', '__igBankInitOrig', '__igBankInit'),
+        ('gpui', 'MarksAndPlayersPan', 'init', '__igMarksInitOrig', '__igMarksInit'),
+        ('gpui', 'MarksAndPlayersPan', 'kill', '__igMarksKillOrig', '__igMarksKill'),
+        ('gpui', 'ItemContainer', 'attachIcon', '__igAttachIconOrig', '__igAttachIcon'),
         ('gpui', 'ItemContainer', 'kill', '__igCardKillOrig', '__igCardKill'),
         ('gpui', 'ItemContainer', 'itemUpdate', '__igCardUpdateOrig', '__igCardUpdate'),
         ('gpui', 'ItemContainer', 'showAmount', '__igShowAmountOrig', '__igShowAmount'),
+        ('core.objects', 'ItemFactory', 'initializeItem', '__igStaticOrig', '__igStatic'),
         ('core.objects', 'Item', 'itemUpdate', '__igItemUpdateOrig', '__igItemUpdate'),
         ('core.player', 'PersEquip', 'addHealItem', '__igAddHealOrig', '__igAddHeal'),
         ('core.player', 'PersEquip', 'parseBag', '__igParseBagOrig', '__igParseBag'),

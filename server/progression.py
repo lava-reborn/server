@@ -261,6 +261,7 @@ class Character:
         self.bonus_skills = [0] * SKILLS
         self.bonus_specs = [0] * SPECS
         # health, stamina, action points, crit and anti-crit from the gear
+        self.bonus_carry_grams = 0
         self.bonus_hp = 0
         self.bonus_st = 0
         self.bonus_od = 0
@@ -392,6 +393,7 @@ class Character:
             b = dict(b)
             for key in ('hp', 'st', 'od', 'cp', 'ce'):
                 b[key] += effects['sp' if key == 'st' else key]
+        self.bonus_carry_grams = b.get("carry_grams", 0)
         self.card_cp, self.card_ce = repeat
         changed = {"attribs": set(), "skills": set(), "specs": set()}
         for kind, have in (("attribs", self.bonus_attribs), ("skills", self.bonus_skills),
@@ -417,10 +419,10 @@ class Character:
         return self.premium or 0
 
     def max_weight(self):
-        """Authoritative grams: effective strength plus the fixed status bonus."""
+        """Authoritative grams: effective strength, residence and full outfit."""
         base = (30 + 2 * self.attr(STRENGTH)) * 1000
         import residence
-        return int(round(base)) + residence.WEIGHT[self.premium_level()]
+        return int(round(base)) + residence.WEIGHT[self.premium_level()] + self.bonus_carry_grams
 
     def vitals(self):
         """usrUp payload. Entity.userUpdate assigns hmax before hcur, so a
