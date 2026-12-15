@@ -5791,11 +5791,17 @@ class Session:
         # A delayed stop or a blocked adjacent goal can resolve to no step.
         # Consume the Flash callback, but do not reset an action's timer or
         # send actionCancel (which also clears the owner's progress bar).
-        if (self.walk is None and (walk is None or len(walk[0]) == 1)
-                and any(getattr(self.combat, name, None) is not None
-                        for name in ('aim', 'strike', 'healing', 'reloading'))):
-            self.send("cmdAck", res=0, walk_stopped=1)
-            return
+        if self.walk is None and (walk is None or len(walk[0]) == 1):
+            pending = any(getattr(self.combat, name, None) is not None
+                          for name in ('aim', 'strike', 'healing', 'reloading'))
+            # Switching the primary slot stops the walk without a timer.
+            # Assigning pos again would forget the crossed cells needed by
+            # the next queued click, even though we never left this hex.
+            if pending or self._completed_walk is not None:
+                self.send("cmdAck", res=0, walk_stopped=1)
+                if not pending and self.passage is None:
+                    self.arm_passage(1)
+                return
         # A genuinely new route replaces the pending walk-in as before.
         self.cancel_passage()
         self.send("cmdAck", res=0)

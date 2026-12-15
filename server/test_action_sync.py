@@ -528,6 +528,32 @@ class ActionSync(unittest.IsolatedAsyncioTestCase):
         with self.clock(100.65):
             self.assertEqual((s.live_cell(), f.ap), (3, 97))
 
+    async def test_queued_clicks_after_weapon_switch_without_action_timer(self):
+        f, s, room, events, row = self.movement_session()
+        room.loc.pvp = True
+        inv = self.movable_inventory(f, s, row)
+        with self.clock(100):
+            s.move_in_location(dict(path=[0, 1, 2, 3, 4]))
+        with self.clock(100.45):
+            inv.ss_move(dict(obj='weapon', **{'from': inventory.PRIMARY, 'to': inventory.SECONDARY}))
+            self.assertEqual(row['slot'], inventory.SECONDARY)
+            self.assertEqual((s.pos, s.walk, f.ap), (2, None, 98))
+            other = server.Session.__new__(server.Session)
+            other.pos = 21
+            room.players[other] = None
+            events.clear()
+            for path in ([0, 1, 21], [0, 1, 2], [2]):
+                s.move_in_location(dict(path=path))
+            self.assertEqual(events, [('cmdAck', dict(res=0, walk_stopped=1))] * 3)
+            self.assertEqual(s._completed_walk[0], [0, 1, 2])
+            self.assertEqual(getattr(f, 'reaim_after_move', 0), 0)
+            s.move_in_location(dict(path=[0, 1, 2, 3]))
+            self.assertEqual(s.walk, ([2, 3], 100.45))
+            self.assertNotIn('breakMv', [cmd for cmd, _ in events])
+            self.assertEqual(f.ap, 98)
+        with self.clock(100.65):
+            self.assertEqual((s.live_cell(), f.ap, row['ammo_count']), (3, 97, 10))
+
     async def test_delayed_click_after_turn_and_action_keeps_crossed_origins(self):
         f, s, room, events, _ = self.movement_session()
         room.loc.pvp = True
