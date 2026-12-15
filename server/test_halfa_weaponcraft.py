@@ -152,7 +152,7 @@ try:
           [("knife", (ABRI_WHETSTONE,))])
     check("  ..the families", {f: len(family(f)) for f in
                                ("upgrade", "knife", "salvage", "assembly", "decode")},
-          {"upgrade": 325, "knife": 24, "salvage": 10, "assembly": 34, "decode": 8})
+          {"upgrade": 335, "knife": 24, "salvage": 10, "assembly": 34, "decode": 8})
     check("  ..each row's type the one its key was given (the table's \"types\"), no type"
           " given twice",
           ([r["type"] for r in ROWS if DOC["types"].get(r["craft"]["key"]) != r["type"]],
@@ -229,9 +229,9 @@ try:
     import build_weaponcraft  # noqa: E402
     legacy = {719, 720, 721, 732, 733, 734, 45329, 45330}
     labels = build_weaponcraft.item_table(ROWS, {})
-    check("retired festival prints keep their labels on rebuild without returning to the stall",
+    check("all eight generated Mauser labels survive rebuild and the prints remain on sale",
           ({t: labels.get(str(t)) for t in legacy}, legacy.intersection(items.stock_for(Q_STALL))),
-          ({t: DOC["items"][str(t)] for t in legacy}, set()))
+          ({t: DOC["items"][str(t)] for t in legacy}, legacy))
     source = os.environ.get("LAVA_ORIG_TEXTS") or "/mnt/c/Users/gmkrt/Downloads/texts.xml"
     if os.path.isfile(source):
         import build_orig_misc  # noqa: E402
@@ -348,7 +348,7 @@ try:
           (sorted({o.get("one_of") for r in ROWS for o in r.get("objs", []) if o.get("drop")}),
            rolls),
           (["craft_blueprint"],
-           {(269, "craft_blueprint"): (7, 1, True), (313, "craft_blueprint"): (14, 1, True)}))
+           {(269, "craft_blueprint"): (15, 1, True), (313, "craft_blueprint"): (14, 1, True)}))
 
     # The stalls.
     by_class = {}
@@ -536,7 +536,7 @@ try:
           (None, None, False, False, True, [([], [])] * 2))
     check("the upgrader's window at the [Q] masters: all six festival weapons; empty"
           " anywhere else",
-          (len(craft.upgrader_lists(JOSEPH)["in_types"]) == 21,
+          (len(craft.upgrader_lists(JOSEPH)["in_types"]) == 31,
            sorted(craft.upgrader_lists(QUARTER_MASTER)["out_types"]) ==
            sorted(r["craft"]["mod"] for r in ROWS if QUARTER_MASTER in r["give"]),
            craft.upgrader_lists(93)), (True, True, {"in_types": [], "out_types": [], "costs": []}))
@@ -778,11 +778,11 @@ try:
           (103 in here, shop_kind, shop_info.get("type_list")),
           (True, "userInfo_Trader", items.stock_for(Q_STALL, QUARTER)))
     eid, kind, info = here[JOSEPH]
-    check("Жозеф: the Mauser remains first among 21 recipes alongside fifty G-set upgrades",
-          (kind, info.get("in_types", [])[:2], info.get("out_types", [])[:2],
-           info.get("costs", [])[:2], len(info.get("out_types", []))),
-          ("userInfo_Upgrader", [MAUSER_Q] * 2,
-           craft.upgrader_lists(JOSEPH)["out_types"][:2], [0] * 2, 71))
+    check("Жозеф: the Mauser remains first among 31 recipes alongside fifty G-set upgrades",
+          (kind, info.get("in_types", [])[:12], info.get("out_types", [])[:12],
+           info.get("costs", [])[:12], len(info.get("out_types", []))),
+          ("userInfo_Upgrader", [MAUSER_Q] * 12,
+           craft.upgrader_lists(JOSEPH)["out_types"][:12], [0] * 12, 81))
     gun = give(c, MAUSER_Q)[0]
     c.send("ss_create;s_type=5;target=%d;" % eid)
     check("  ..the window opens", acks(c.frames()), [0])
@@ -919,7 +919,7 @@ try:
           " [Q] recipes",
           (here.get(QUARTER_MASTER, (0, ""))[1], len(here.get(QUARTER_MASTER, (0, "", {}))[2]
                                                        .get("in_types", []))),
-          ("userInfo_Upgrader", 21))
+          ("userInfo_Upgrader", 31))
 
     # --- an upgrade keeps the wear --------------------------------------------------------------
     # At a hand-in: the take takes the oldest Беретта in the bag (Inventory.

@@ -191,7 +191,7 @@ class UpgradeCatalogue(unittest.TestCase):
     def test_all_live_festival_rewards_have_working_masters_and_prints(self):
         rewards = {quests.get(i).rew_obj[0] for i in range(224, 230)}
         self.assertEqual(rewards, {25666, 26087, 25556, 25145, 25851, 25335})
-        archive = {25666: {25667, 25668}, 26087: {26088, 26089, 26090},
+        archive = {25666: {25667, 25668, *range(43546, 43556)}, 26087: {26088, 26089, 26090},
                    25556: {25557, 25558, 25559, 25560}, 25145: {25146, 25147, 25148},
                    25851: {25852, 25853, 25854, 25855},
                    25335: {26173, 26174, 26175, 26176, 41005}}
@@ -330,7 +330,7 @@ class UpgradeOperations(unittest.TestCase):
         return qid
 
     def test_all_recipes_use_real_hand_in_and_preserve_wear(self):
-        self.assertEqual(len(RECIPES), 912)
+        self.assertEqual(len(RECIPES), 922)
         for recipe in RECIPES:
             with self.subTest(quest=recipe["type"]):
                 c = recipe["craft"]

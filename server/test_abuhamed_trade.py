@@ -425,12 +425,12 @@ check("the healers' fees: Роуз (728) and the oasis's Лекарь (1270) 500
       {t: npcs.healer_price(t, 10) for t in (728, 1270, 2112)}, {728: 500, 1270: 500, 2112: 600})
 # The upgraders of Абу-Хамед's places: Анвар Хасимбек's children (2006/2007) -- empty
 # windows, as Элизабет Стюарт's and Фрея Каплан's; Жозеф де Гобино (7548) in the oasis the
-# [Q] festival weapons' 21 recipes, as in every oasis.
+# [Q] festival weapons' 31 recipes, as in every oasis.
 check("the upgraders of Абу-Хамед's places: Анвар Хасимбек's children empty windows, Жозеф де"
-      " Гобино's in the oasis the [Q] festival weapons' 21 recipes, given by him",
+      " Гобино's in the oasis the [Q] festival weapons' 31 recipes, given by him",
       ({t: len(craft.upgrader_lists(t)["out_types"]) for t in (2006, 2007, 7548)},
        7548 in standing(OASIS), len(quests.given_by(7548))),
-      ({2006: 0, 2007: 0, 7548: 21}, True, 21))
+      ({2006: 0, 2007: 0, 7548: 31}, True, 31))
 
 # --- 3. the weapon craft --------------------------------------------------------------------
 print()

@@ -6653,6 +6653,59 @@
   },
   {
    "craft": {
+    "blueprint": 723,
+    "effect": "precision",
+    "family": "upgrade",
+    "gun": 25666,
+    "key": "upgrade:halfa:24656",
+    "level": 2,
+    "line": "Q",
+    "mod": 43546
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": 20,
+   "name": "Маузер C96[Q][2]: точность на 20%.",
+   "notfinish": "<hint><B>Задание №B00000013</B></Br></hint><Br>Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25666
+    },
+    {
+     "drop": 0.1,
+     "mobs": [
+      269,
+      270
+     ],
+     "num": 1,
+     "obj": 723,
+     "one_of": "craft_blueprint"
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    43546
+   ],
+   "service": true,
+   "start": "<hint><B>Задание №B00000013</B></Br></hint><Br>Хочешь улучшить свое оружие? Мне нужен соответствующий чертеж и, собственно, само оружие.<Br><b>Задача: </b> принести Маузер C96[Q][2] и Чертеж: Точность [2у]<Br><Br><b>Внимание!!! Каждый экземпляр оружия можно улучшить только один раз.</b>",
+   "take": [
+    5771,
+    7548
+   ],
+   "type": 10120,
+   "why": "RECOVERED: texts.xml [24656, 24657, 24658, 25011] (name, start, notfinish, finish), the gun 25666, its modification 43546, the blueprint 723 (2у). DESIGNED: the band 0-8 of halfa, the blueprint's drop off the camps' chiefs of its level."
+  },
+  {
+   "craft": {
     "blueprint": 717,
     "effect": "damage",
     "family": "upgrade",
@@ -6756,6 +6809,483 @@
    ],
    "type": 10122,
    "why": "RECOVERED: texts.xml [24662, 24663, 24664, 25011] (name, start, notfinish, finish), the gun 25666, its modification 25668, the blueprint 722 (2у). DESIGNED: the band 0-8 of halfa, the blueprint's drop off the camps' chiefs of its level."
+  },
+  {
+   "craft": {
+    "blueprint": 721,
+    "effect": "aimtime",
+    "family": "upgrade",
+    "gun": 25666,
+    "key": "upgrade:halfa:24665",
+    "level": 2,
+    "line": "Q",
+    "mod": 43547
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": 20,
+   "name": "Маузер C96[Q][2]: время прицеливания -15%.",
+   "notfinish": "<hint><B>Задание №B00000016</B></Br></hint><Br>Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25666
+    },
+    {
+     "drop": 0.1,
+     "mobs": [
+      269,
+      270
+     ],
+     "num": 1,
+     "obj": 721,
+     "one_of": "craft_blueprint"
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    43547
+   ],
+   "service": true,
+   "start": "<hint><B>Задание №B00000016</B></Br></hint><Br>Хочешь улучшить свое оружие? Мне нужен соответствующий чертеж и, собственно, само оружие.<Br><b>Задача: </b> принести Маузер C96[Q][2] и Чертеж: Время прицеливания [2у]<Br><Br><b>Внимание!!! Каждый экземпляр оружия можно улучшить только один раз.</b>",
+   "take": [
+    5771,
+    7548
+   ],
+   "type": 10123,
+   "why": "RECOVERED: texts.xml [24665, 24666, 24667, 25011] (name, start, notfinish, finish), the gun 25666, its modification 43547, the blueprint 721 (2у). DESIGNED: the band 0-8 of halfa, the blueprint's drop off the camps' chiefs of its level."
+  },
+  {
+   "craft": {
+    "blueprint": 719,
+    "effect": "reloadspeed",
+    "family": "upgrade",
+    "gun": 25666,
+    "key": "upgrade:halfa:24668",
+    "level": 2,
+    "line": "Q",
+    "mod": 43548
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": 20,
+   "name": "Маузер C96[Q][2]: ОД на перезарядку -20%.",
+   "notfinish": "<hint><B>Задание №B00000017</B></Br></hint><Br>Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25666
+    },
+    {
+     "drop": 0.1,
+     "mobs": [
+      269,
+      270
+     ],
+     "num": 1,
+     "obj": 719,
+     "one_of": "craft_blueprint"
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    43548
+   ],
+   "service": true,
+   "start": "<hint><B>Задание №B00000017</B></Br></hint><Br>Хочешь улучшить свое оружие? Мне нужен соответствующий чертеж и, собственно, само оружие.<Br><b>Задача: </b> принести Маузер C96[Q][2] и Чертеж: Перезарядка [2у]<Br><Br><b>Внимание!!! Каждый экземпляр оружия можно улучшить только один раз.</b>",
+   "take": [
+    5771,
+    7548
+   ],
+   "type": 10124,
+   "why": "RECOVERED: texts.xml [24668, 24669, 24670, 25011] (name, start, notfinish, finish), the gun 25666, its modification 43548, the blueprint 719 (2у). DESIGNED: the band 0-8 of halfa, the blueprint's drop off the camps' chiefs of its level."
+  },
+  {
+   "craft": {
+    "blueprint": 720,
+    "effect": "shotspeed",
+    "family": "upgrade",
+    "gun": 25666,
+    "key": "upgrade:halfa:24671",
+    "level": 2,
+    "line": "Q",
+    "mod": 43549
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": 20,
+   "name": "Маузер C96[Q][2]: ОД на выстрел -20%.",
+   "notfinish": "<hint><B>Задание №B00000018</B></Br></hint><Br>Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25666
+    },
+    {
+     "drop": 0.1,
+     "mobs": [
+      269,
+      270
+     ],
+     "num": 1,
+     "obj": 720,
+     "one_of": "craft_blueprint"
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    43549
+   ],
+   "service": true,
+   "start": "<hint><B>Задание №B00000018</B></Br></hint><Br>Хочешь улучшить свое оружие? Мне нужен соответствующий чертеж и, собственно, само оружие.<Br><b>Задача: </b> принести Маузер C96[Q][2] и Чертеж: Скорострельность [2у]<Br><Br><b>Внимание!!! Каждый экземпляр оружия можно улучшить только один раз.</b>",
+   "take": [
+    5771,
+    7548
+   ],
+   "type": 10125,
+   "why": "RECOVERED: texts.xml [24671, 24672, 24673, 25011] (name, start, notfinish, finish), the gun 25666, its modification 43549, the blueprint 720 (2у). DESIGNED: the band 0-8 of halfa, the blueprint's drop off the camps' chiefs of its level."
+  },
+  {
+   "craft": {
+    "blueprint": 718,
+    "effect": "clipsize",
+    "family": "upgrade",
+    "gun": 25666,
+    "key": "upgrade:halfa:24674",
+    "level": 2,
+    "line": "Q",
+    "mod": 43550
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": 20,
+   "name": "Маузер C96[Q][2]: увеличена обойма.",
+   "notfinish": "<hint><B>Задание №B00000019</B></Br></hint><Br>Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25666
+    },
+    {
+     "drop": 0.1,
+     "mobs": [
+      269,
+      270
+     ],
+     "num": 1,
+     "obj": 718,
+     "one_of": "craft_blueprint"
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    43550
+   ],
+   "service": true,
+   "start": "<hint><B>Задание №B00000019</B></Br></hint><Br>Хочешь улучшить свое оружие? Мне нужен соответствующий чертеж и, собственно, само оружие.<Br><b>Задача: </b> принести Маузер C96[Q][2] и Чертеж: Размер обоймы [2у]<Br><Br><b>Внимание!!! Каждый экземпляр оружия можно улучшить только один раз.</b>",
+   "take": [
+    5771,
+    7548
+   ],
+   "type": 10126,
+   "why": "RECOVERED: texts.xml [24674, 24675, 24676, 25011] (name, start, notfinish, finish), the gun 25666, its modification 43550, the blueprint 718 (2у). DESIGNED: the band 0-8 of halfa, the blueprint's drop off the camps' chiefs of its level."
+  },
+  {
+   "craft": {
+    "blueprint": 734,
+    "effect": "attrition_x2",
+    "family": "upgrade",
+    "gun": 25666,
+    "key": "upgrade:halfa:24677",
+    "level": 2,
+    "line": "Q",
+    "mod": 43551
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": 20,
+   "name": "Маузер C96[Q][2]: прочность увеличена в 2 раза.",
+   "notfinish": "<hint><B>Задание №B00000020</B></Br></hint><Br>Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25666
+    },
+    {
+     "drop": 0.1,
+     "mobs": [
+      269,
+      270
+     ],
+     "num": 1,
+     "obj": 734,
+     "one_of": "craft_blueprint"
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    43551
+   ],
+   "service": true,
+   "start": "<hint><B>Задание №B00000020</B></Br></hint><Br>Хочешь улучшить свое оружие? Мне нужен соответствующий чертеж и, собственно, само оружие.<Br><b>Задача: </b> принести Маузер C96[Q][2] и Чертеж: Прочность [2у]<Br><Br><b>Внимание!!! Каждый экземпляр оружия можно улучшить только один раз.</b>",
+   "take": [
+    5771,
+    7548
+   ],
+   "type": 10127,
+   "why": "RECOVERED: texts.xml [24677, 24678, 24679, 25011] (name, start, notfinish, finish), the gun 25666, its modification 43551, the blueprint 734 (2у). DESIGNED: the band 0-8 of halfa, the blueprint's drop off the camps' chiefs of its level."
+  },
+  {
+   "craft": {
+    "blueprint": 732,
+    "effect": "agility",
+    "family": "upgrade",
+    "gun": 25666,
+    "key": "upgrade:halfa:24680",
+    "level": 2,
+    "line": "Q",
+    "mod": 43552
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": 20,
+   "name": "Маузер C96[Q][2]: ловкость +2.",
+   "notfinish": "<hint><B>Задание №B00000021</B></Br></hint><Br>Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25666
+    },
+    {
+     "drop": 0.1,
+     "mobs": [
+      269,
+      270
+     ],
+     "num": 1,
+     "obj": 732,
+     "one_of": "craft_blueprint"
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    43552
+   ],
+   "service": true,
+   "start": "<hint><B>Задание №B00000021</B></Br></hint><Br>Хочешь улучшить свое оружие? Мне нужен соответствующий чертеж и, собственно, само оружие.<Br><b>Задача: </b> принести Маузер C96[Q][2] и Чертеж: Ловкость [2у]<Br><Br><b>Внимание!!! Каждый экземпляр оружия можно улучшить только один раз.</b>",
+   "take": [
+    5771,
+    7548
+   ],
+   "type": 10128,
+   "why": "RECOVERED: texts.xml [24680, 24681, 24682, 25011] (name, start, notfinish, finish), the gun 25666, its modification 43552, the blueprint 732 (2у). DESIGNED: the band 0-8 of halfa, the blueprint's drop off the camps' chiefs of its level."
+  },
+  {
+   "craft": {
+    "blueprint": 733,
+    "effect": "perception",
+    "family": "upgrade",
+    "gun": 25666,
+    "key": "upgrade:halfa:24683",
+    "level": 2,
+    "line": "Q",
+    "mod": 43553
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": 20,
+   "name": "Маузер C96[Q][2]: восприятие +2",
+   "notfinish": "<hint><B>Задание №B00000022</B></Br></hint><Br>Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25666
+    },
+    {
+     "drop": 0.1,
+     "mobs": [
+      269,
+      270
+     ],
+     "num": 1,
+     "obj": 733,
+     "one_of": "craft_blueprint"
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    43553
+   ],
+   "service": true,
+   "start": "<hint><B>Задание №B00000022</B></Br></hint><Br>Хочешь улучшить свое оружие? Мне нужен соответствующий чертеж и, собственно, само оружие.<Br><b>Задача: </b> принести Маузер C96[Q][2] и Чертеж: Восприятие [2у]<Br><Br><b>Внимание!!! Каждый экземпляр оружия можно улучшить только один раз.</b>",
+   "take": [
+    5771,
+    7548
+   ],
+   "type": 10129,
+   "why": "RECOVERED: texts.xml [24683, 24684, 24685, 25011] (name, start, notfinish, finish), the gun 25666, its modification 43553, the blueprint 733 (2у). DESIGNED: the band 0-8 of halfa, the blueprint's drop off the camps' chiefs of its level."
+  },
+  {
+   "craft": {
+    "blueprint": 45329,
+    "effect": "precision_shotrange",
+    "family": "upgrade",
+    "gun": 25666,
+    "key": "upgrade:halfa:24686",
+    "level": 2,
+    "line": "Q",
+    "mod": 43554
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": 20,
+   "name": "Маузер C96[Q][2]: точность на 20% и дальность на 2 единицы.",
+   "notfinish": "<hint><B>Задание №B00000023</B></Br></hint><Br>Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25666
+    },
+    {
+     "drop": 0.1,
+     "mobs": [
+      269,
+      270
+     ],
+     "num": 1,
+     "obj": 45329,
+     "one_of": "craft_blueprint"
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    43554
+   ],
+   "service": true,
+   "start": "<hint><B>Задание №B00000023</B></Br></hint><Br>Хочешь улучшить свое оружие? Мне нужен соответствующий чертеж и, собственно, само оружие.<Br><b>Задача: </b> принести Маузер C96[Q][2] и Чертеж: Точность и дистанция стрельбы [2у]<Br><Br><b>Внимание!!! Каждый экземпляр оружия можно улучшить только один раз.</b>",
+   "take": [
+    5771,
+    7548
+   ],
+   "type": 10130,
+   "why": "RECOVERED: texts.xml [24686, 24687, 24688, 25011] (name, start, notfinish, finish), the gun 25666, its modification 43554, the blueprint 45329 (2у). DESIGNED: the band 0-8 of halfa, the blueprint's drop off the camps' chiefs of its level."
+  },
+  {
+   "craft": {
+    "blueprint": 45330,
+    "effect": "damage_clipsize",
+    "family": "upgrade",
+    "gun": 25666,
+    "key": "upgrade:halfa:24689",
+    "level": 2,
+    "line": "Q",
+    "mod": 43555
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 0,
+   "max_level": 20,
+   "name": "Маузер C96[Q][2]: урон на 10% и увеличена обойма.",
+   "notfinish": "<hint><B>Задание №B00000024</B></Br></hint><Br>Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25666
+    },
+    {
+     "drop": 0.1,
+     "mobs": [
+      269,
+      270
+     ],
+     "num": 1,
+     "obj": 45330,
+     "one_of": "craft_blueprint"
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    43555
+   ],
+   "service": true,
+   "start": "<hint><B>Задание №B00000024</B></Br></hint><Br>Хочешь улучшить свое оружие? Мне нужен соответствующий чертеж и, собственно, само оружие.<Br><b>Задача: </b> принести Маузер C96[Q][2] и Чертеж: Урон и размер обоймы [2у]<Br><Br><b>Внимание!!! Каждый экземпляр оружия можно улучшить только один раз.</b>",
+   "take": [
+    5771,
+    7548
+   ],
+   "type": 10131,
+   "why": "RECOVERED: texts.xml [24689, 24690, 24691, 25011] (name, start, notfinish, finish), the gun 25666, its modification 43555, the blueprint 45330 (2у). DESIGNED: the band 0-8 of halfa, the blueprint's drop off the camps' chiefs of its level."
   },
   {
    "craft": {
@@ -50468,6 +50998,16 @@
   "5770": [
    722,
    717,
+   723,
+   721,
+   719,
+   720,
+   718,
+   734,
+   732,
+   733,
+   45329,
+   45330,
    867,
    882,
    1219,

@@ -392,13 +392,13 @@ check("the healers' fees: Грегори (138) and the oasis's Лекарь (126
       {t: npcs.healer_price(t, 10) for t in (138, 1268, 2109)}, {138: 500, 1268: 500, 2109: 600})
 # The upgraders of Донгола's places: Элизабет Стюарт's children (2004/2005), Альма
 # (1797, her amulet's «Посланник Смерти» cut), the special forces' changer (2242) --
-# empty windows, as Абри's; Жозеф де Гобино (7548) in the oasis the [Q] festival weapons' 21 recipes,
+# empty windows, as Абри's; Жозеф де Гобино (7548) in the oasis the [Q] festival weapons' 31 recipes,
 # as in every oasis.
 check("the upgraders of Донгола's places: empty windows, Жозеф де Гобино's in the oasis the [Q]"
-      " festival weapons' 21 recipes, given by him",
+      " festival weapons' 31 recipes, given by him",
       ({t: len(craft.upgrader_lists(t)["out_types"]) for t in (2004, 2005, 1797, 2242, 7548)},
        7548 in standing(OASIS), len(quests.given_by(7548))),
-      ({2004: 0, 2005: 0, 1797: 0, 2242: 0, 7548: 21}, True, 21))
+      ({2004: 0, 2005: 0, 1797: 0, 2242: 0, 7548: 31}, True, 31))
 
 # --- 3. the weapon craft --------------------------------------------------------------------
 print()

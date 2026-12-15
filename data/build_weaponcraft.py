@@ -346,8 +346,7 @@ CITIES = [
 # (server/test_shops.py holds his list): the valley's 2у/4у blueprints are
 # the owner's to add there.
 Q_STALL = 5770
-# Retain only the two Mauser services with matching Mod articles.
-# The other festival rewards use festival_additions below.
+# Keep all twelve released level-2 Mauser services. Other Q rewards use festival_additions.
 EXTRA_STALLS = {1152: dict(blueprints=(5192, 2279), knives=(2279,))}
 # The knife stalls whose list is the owner's file's (data/npcs.json 'stock',
 # --stock prints it), by the whetstones whose blueprints they sell:
@@ -580,7 +579,7 @@ def recipe_row(city, gun, line, effect, level, givers, ids, texts, numbered):
     mod = mod_type(gun, effect)
     bp = blueprint(effect, level, line, numbered)
     why = "%d %s" % (ids[0], texts[ids[0]])
-    if line == "Q" and (gun != 25666 or effect not in ("damage", "shotrange")):
+    if line == "Q" and gun != 25666:
         report["upgrade"].append("%s: no documented Q modification %s" % (why, effect))
         return None
     if not givers:
@@ -983,8 +982,6 @@ def build(texts, types=None):
             city, assembly, fams['salvage'], service=service, native=fams['assembly'])
         fams["assembly"] += assembly
         fams["decode"] += decode_rows(city, texts, ups)
-    fams['upgrade'] = [r for r in fams['upgrade'] if r['craft'].get('line') != 'Q'
-                       or r['craft']['gun'] != 25666 or r['craft']['effect'] in ('damage', 'shotrange')]
     public = level18_additions(fams['upgrade']) + festival_additions(fams['upgrade'])
     fams['upgrade'] += public
     fams['upgrade'] += weaponcraft_completion.residence_additions(fams['upgrade'])
@@ -1044,22 +1041,13 @@ def item_table(rows, parts):
             out[str(t)] = {"name": words,
                            "why": "RECOVERED: texts.xml %d-%d; the words line (quality and part) "
                                   "for the name, DESIGNED." % (i, i + 1)}
-
-    def label_print(bp, effect, level):
-        if bp and bp not in orig and not items.wiki().get(bp) and effect:
-            out[str(bp)] = {"name": "%s (%dу)$BP" % (EFFECT_TITLE[effect], level),
-                            "why": "DESIGNED: the recipe's own words for its blueprint, as the "
-                                   "original names the blueprints it does name."}
-
-    # A full rebuild must keep the labels of existing Mauser prints in bags.
-    # This adds no recipes, vendor stock or drops.
-    for effect in ('aimtime', 'reloadspeed', 'shotspeed', 'attrition_x2', 'agility',
-                   'perception', 'precision_shotrange', 'damage_clipsize'):
-        label_print(blueprint(effect, 2, 'Q', numbered=True), effect, 2)
     for r in rows:
         rec = r["craft"]
-        if rec.get("blueprint") and rec.get("effect"):
-            label_print(rec["blueprint"], rec["effect"], rec["level"])
+        bp = rec.get("blueprint")
+        if bp and bp not in orig and not items.wiki().get(bp) and rec.get("effect"):
+            out[str(bp)] = {"name": "%s (%dу)$BP" % (EFFECT_TITLE[rec["effect"]], rec["level"]),
+                            "why": "DESIGNED: the recipe's own words for its blueprint, as the "
+                                   "original names the blueprints it does name."}
         mod = rec.get("mod")
         if mod and mod not in orig and not items.wiki().get(mod):
             out[str(mod)] = {"name": names.text(items.STRING_ID_OFFSET + rec["gun"]),
@@ -1189,8 +1177,6 @@ def refresh_residence(doc):
             if row['craft'].get('mod') in (25146, 25147):
                 row['give'] = row['take'] = [345, 5771, 7548]
             fams[row['craft']['family']].append(row)
-    fams['upgrade'] = [r for r in fams['upgrade'] if r['craft'].get('line') != 'Q'
-                       or r['craft']['gun'] != 25666 or r['craft']['effect'] in ('damage', 'shotrange')]
     public = level18_additions(fams['upgrade']) + festival_additions(fams['upgrade'])
     fams['upgrade'] += public
     added = weaponcraft_completion.residence_additions(fams['upgrade'])
