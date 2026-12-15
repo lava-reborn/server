@@ -425,12 +425,12 @@ check("the healers' fees: Роуз (728) and the oasis's Лекарь (1270) 500
       {t: npcs.healer_price(t, 10) for t in (728, 1270, 2112)}, {728: 500, 1270: 500, 2112: 600})
 # The upgraders of Абу-Хамед's places: Анвар Хасимбек's children (2006/2007) -- empty
 # windows, as Элизабет Стюарт's and Фрея Каплан's; Жозеф де Гобино (7548) in the oasis the
-# [Q] Маузер's twelve, as in every oasis.
+# [Q] festival weapons' 73 recipes, as in every oasis.
 check("the upgraders of Абу-Хамед's places: Анвар Хасимбек's children empty windows, Жозеф де"
-      " Гобино's in the oasis the [Q] Маузер's twelve, given by him",
+      " Гобино's in the oasis the [Q] festival weapons' 73 recipes, given by him",
       ({t: len(craft.upgrader_lists(t)["out_types"]) for t in (2006, 2007, 7548)},
        7548 in standing(OASIS), len(quests.given_by(7548))),
-      ({2006: 0, 2007: 0, 7548: 12}, True, 12))
+      ({2006: 0, 2007: 0, 7548: 73}, True, 73))
 
 # --- 3. the weapon craft --------------------------------------------------------------------
 print()
@@ -474,8 +474,8 @@ check("  ..assault rifles, machine guns and rifles have recipes for both A and G
       (sorted({r["give"][0] for r in ups}),
        collections.Counter((craft.weapon_of(r["craft"]["gun"]), r["craft"]["line"])
                            for r in ups)),
-      ([748, 751, 752, 755, 758, 759], {("assault", "A"): 3, ("assault", "G"): 3, ("mg", "A"): 28, ("mg", "G"): 28,
-                                   ("rifle", "A"): 12, ("rifle", "G"): 12, ("mg", "P"): 24, ("rifle", "P"): 7, ("assault", "P"): 6}))
+      ([748, 751, 752, 755, 758, 759], {("assault", "A"): 3, ("assault", "G"): 3, ("mg", "A"): 45, ("mg", "G"): 45,
+                                   ("rifle", "A"): 20, ("rifle", "G"): 20, ("mg", "P"): 56, ("rifle", "P"): 23, ("assault", "P"): 6}))
 worse = []
 for r in ups + fam("knife"):
     a = items.params_of(r["craft"]["gun"])["max_break_abs"]

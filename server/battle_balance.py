@@ -504,7 +504,7 @@ def _single_spreads(effect):
         if not mod or mod[1] != effect or items.acquisition_blocked(source):
             continue
         params = items.params_of(source)
-        if params['weapon_type'] == items.MACHINEGUN:
+        if params['weapon_type'] == items.MACHINEGUN or mod[0] in items.FESTIVAL_WEAPONS:
             result[mod[0]] = tuple(size / reach if reach else 0
                                    for size, reach in zip(params['target_size'], params['max_range']))
     return result
@@ -612,7 +612,8 @@ def weapon(weapon, character, row, ammo):
                 mod_spread = params['target_size'][mode] / params['max_range'][mode]
                 if damage_spread is not None:
                     mod_spread = damage_spread
-                combined = kind == items.MACHINEGUN and modification[1] == 'precision_shotrange'
+                combined = (modification[1] == 'precision_shotrange'
+                            and (kind == items.MACHINEGUN or family in items.FESTIVAL_WEAPONS))
                 if combined:
                     precision = _single_spreads('precision').get(family)
                     if precision and precision[mode] > 0:

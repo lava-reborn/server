@@ -196,10 +196,33 @@ def _by_name():
 
 
 @lru_cache(maxsize=1)
+def _firearm_lines():
+    with open(os.path.join(DATA, "firearm_families.json"), encoding="utf-8") as fh:
+        return json.load(fh)["lines"]
+
+
+@lru_cache(maxsize=1)
+def festival_upgrades():
+    """Only live festival rewards 225–229. Mauser and the two native
+    Lewis articles already have their own services and reviewed stats."""
+    lines = _firearm_lines()
+    results = {}
+    for family in lines.values():
+        members = family["members"]
+        gun = members.get("A")
+        if gun not in (26087, 25556, 25851, 25335, 25145):
+            continue
+        for key, target in members.items():
+            line, _, effect = key.partition(":")
+            if line == "A" and effect in EFFECTS and target not in (25146, 25147):
+                results[target] = (gun, effect)
+    return results
+
+
+@lru_cache(maxsize=1)
 def level18_upgrades():
     """Additional public A/G results. Residence recipes use MODIFICATIONS."""
-    with open(os.path.join(DATA, "firearm_families.json"), encoding="utf-8") as fh:
-        lines = json.load(fh)["lines"]
+    lines = _firearm_lines()
     results = {}
     for family in ("machine_gun_1_lvl_18", "machine_gun_2_lvl_18", "rifle_1_lvl_18"):
         members = lines[family]["members"]

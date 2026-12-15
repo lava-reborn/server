@@ -112,7 +112,7 @@ def city_of(r):
 # band 9-16, its own masters, stalls, gunsmiths, decoder and whetstone) are
 # server/test_dongola_trade.py's, Абу-Хамед's (2026-10-14, its band 17-20)
 # server/test_abuhamed_trade.py's.
-LATER = ("dongola", "abu_hamed")
+LATER = ("dongola", "abu_hamed", "festival")
 
 
 def family(name):
@@ -354,11 +354,11 @@ try:
           {cls: [set(items.stock_for(s)) == set().union(*(by_class[c] for c, peers in STALLS.items() if s in peers)) for s in stalls]
            for cls, stalls in STALLS.items()},
           {cls: [True] * len(stalls) for cls, stalls in STALLS.items()})
-    check("  ..the quarter's trader the [Q] Маузер's twelve and Lewis's two native blueprints,"
+    check("  ..the quarter's trader all festival blueprints,"
           " Однопальцый (1152) the valley's and Вади-Хальфа's whetstones' blueprints; the"
           " valley's Одноглазый his knife line alone (test_shops)",
-          (set(items.stock_for(Q_STALL)) == {r["craft"]["blueprint"] for r in ups
-                                            if r["craft"]["line"] == "Q"} | {867, 882},
+          (set(items.stock_for(Q_STALL)) == {r["craft"]["blueprint"] for r in ROWS
+                                            if r["craft"].get("line") == "Q"},
            {r["craft"]["blueprint"] for r in family("knife")
             if r["give"][0] in (5192, WHETSTONE)} <= set(items.stock_for(1152)),
            [t for t in items.stock_for(5222) if items.root_of(t) != items.COLD_ARM]),
@@ -529,11 +529,11 @@ try:
            QUARTER_MASTER in stood(QUARTER),
            [(quests.get(t).give, quests.get(t).take) for t in (WAY_IN, WAY_OUT)]),
           (None, None, False, False, True, [([], [])] * 2))
-    check("the upgrader's window at the [Q] masters: the Маузер in, its twelve out; empty"
+    check("the upgrader's window at the [Q] masters: all six festival weapons; empty"
           " anywhere else",
-          (craft.upgrader_lists(JOSEPH)["in_types"] == [MAUSER_Q] * 12,
+          (len(craft.upgrader_lists(JOSEPH)["in_types"]) == 73,
            sorted(craft.upgrader_lists(QUARTER_MASTER)["out_types"]) ==
-           sorted(r["craft"]["mod"] for r in ups if r["give"] == Q_MASTERS),
+           sorted(r["craft"]["mod"] for r in ROWS if QUARTER_MASTER in r["give"]),
            craft.upgrader_lists(93)), (True, True, {"in_types": [], "out_types": [], "costs": []}))
 except Exception:
     import traceback
@@ -769,11 +769,11 @@ try:
     # --- the upgrader's window at Жозеф де Гобино -------------------------------------------
     here = goto(c, OASIS)
     eid, kind, info = here[JOSEPH]
-    check("Жозеф: the Mauser's twelve weapon recipes remain alongside fifty G-set upgrades",
+    check("Жозеф: the Mauser remains first among 73 recipes alongside fifty G-set upgrades",
           (kind, info.get("in_types", [])[:12], info.get("out_types", [])[:12],
            info.get("costs", [])[:12], len(info.get("out_types", []))),
           ("userInfo_Upgrader", [MAUSER_Q] * 12,
-           craft.upgrader_lists(JOSEPH)["out_types"], [0] * 12, 62))
+           craft.upgrader_lists(JOSEPH)["out_types"][:12], [0] * 12, 123))
     gun = give(c, MAUSER_Q)[0]
     c.send("ss_create;s_type=5;target=%d;" % eid)
     check("  ..the window opens", acks(c.frames()), [0])
@@ -911,7 +911,7 @@ try:
           " [Q] recipes",
           (here.get(QUARTER_MASTER, (0, ""))[1], len(here.get(QUARTER_MASTER, (0, "", {}))[2]
                                                        .get("in_types", []))),
-          ("userInfo_Upgrader", 12))
+          ("userInfo_Upgrader", 73))
 
     # --- an upgrade keeps the wear --------------------------------------------------------------
     # At a hand-in: the take takes the oldest Беретта in the bag (Inventory.

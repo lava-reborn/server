@@ -178,11 +178,9 @@ NEIGHBOURS = {
     239: "Оружейник<br>Дробовики", 242: "Оружейник<br>Пистолеты",
     243: "Оружейник<br>Пистолет-пулеметы", 1371: "Производство пуль",
     1375: "Производство пороха", 1379: "Производство гильз", 1011: "Складом владеют:",
-    # The craftsmen's quarter 447 the weapon craft's way 414 led into: its
-    # trader by the first [Q] master's row (medium, the manual file says why),
-    # and the exchanger the craft makes its [Q] upgrader by his own.
-    5770: "Мастер Гуго Борхардт<br>улучшение пистолетов [Q]<br>чертежи [0у], [2у] и [15у]",
-    5771: "Аббас ибн Заглюль<br>Обмен экзоодежды [6-8]",
+    # Festival blueprint vendor and weapon master in the craftsmen’s quarter.
+    5770: "Мастер Гуго Борхардт<br>Чертежи для оружия [Q]<br>Уровни 2, 6, 10, 14 и 16",
+    5771: "Аббас ибн Заглюль<br>Улучшение оружия [Q]",
 }
 # The creatures the quests send the player to kill or rob, by the name alone:
 # no level in front of it (orig_texts.person_name; the owner, 2026-10-12).

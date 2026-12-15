@@ -575,7 +575,8 @@ REWARD_ONLY_EQUIPMENT = frozenset((2185,)) | ZUBERI_EQUIPMENT | frozenset(person
 # Owner 2026-12-04: Joe's token rewards may change hands and be auctioned,
 # but no NPC buys them. Preserve catalogue and repair valuations.
 MAGHRIB_WEAPON_REWARDS = frozenset((26087, 25556, 25145, 25851, 25335))
-# Golden khopesh and the two released Lewis upgrades retain player trade
+FESTIVAL_WEAPONS = MAGHRIB_WEAPON_REWARDS | {25666}  # Joe also offers the Mauser.
+# Golden khopesh and the two original Lewis upgrades retain player trade
 # and their own repair valuation, without NPC cashout.
 NO_NPC_BUYBACK = MAGHRIB_WEAPON_REWARDS | frozenset((5269, 25146, 25147))
 
@@ -1386,7 +1387,7 @@ def static_info(type_id):
                       cost=0, g_cost=0, quest=1, exchang=0, premium=1)
         return command, params
     modification = residence_gear.MODIFICATIONS.get(type_id)
-    upgrade = craft.level18_upgrades().get(type_id)
+    upgrade = craft.level18_upgrades().get(type_id) or craft.festival_upgrades().get(type_id)
     if modification is not None or upgrade:
         # Apply effects once to the finished playable base, preserving its tier.
         base, effect = upgrade or (modification['base'], modification['effect'])

@@ -154,9 +154,10 @@ class MachinegunBalance(unittest.TestCase):
         for rec in craft.rows().values():
             if rec.get('family') != 'upgrade' or items.acquisition_blocked(rec['mod']):
                 continue
-            if items.params_of(rec['gun']).get('weapon_type') == items.MACHINEGUN:
+            if (items.params_of(rec['gun']).get('weapon_type') == items.MACHINEGUN
+                    or rec['gun'] in items.FESTIVAL_WEAPONS):
                 guns.setdefault(rec['gun'], {})[rec['effect']] = rec['mod']
-        self.assertTrue({25023, 25040, 25056} <= guns.keys())
+        self.assertTrue({25023, 25040, 25056} | items.FESTIVAL_WEAPONS <= guns.keys())
         for base, mods in guns.items():
             for effect, combined in (('precision', 'precision_shotrange'), ('damage', 'damage_clipsize')):
                 if effect not in mods or combined not in mods:
@@ -172,6 +173,11 @@ class MachinegunBalance(unittest.TestCase):
                             for field in ('dmin', 'dmax', 'sdmin', 'sdmax', 'num_shots',
                                           'hp_multiplier', 'sp_multiplier', 'player_hit_multiplier'):
                                 self.assertEqual(getattr(a, field), getattr(b, field))
+                            base_weapon = self.weapon(base, mode, items.params_of(ammo))
+                            self.assertEqual((a.dmin, a.dmax), (base_weapon.dmin, base_weapon.dmax))
+                            bonus = .1 if effect == 'damage' else 0
+                            self.assertAlmostEqual(a.hp_multiplier, base_weapon.hp_multiplier + bonus)
+                            self.assertAlmostEqual(a.sp_multiplier, base_weapon.sp_multiplier + bonus)
                             self.assertAlmostEqual(combat.weapon_hit_probability(a, 1),
                                                    combat.weapon_hit_probability(b, 1))
 

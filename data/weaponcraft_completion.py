@@ -109,6 +109,8 @@ MISSING_GUNS = frozenset({
 def owns_recipe(row):
     """Keep completion keys stable even if a repaired source row now resolves."""
     c = row["craft"]
+    if c.get("key", "").startswith("upgrade:festival:"):
+        return False
     return c["gun"] in MISSING_GUNS or (c["gun"] == 25006 and c["effect"] == "attrition_x2")
 
 

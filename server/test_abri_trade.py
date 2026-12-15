@@ -388,14 +388,14 @@ check("Алима: the town's sets, then her pouches, each with its (G) right af
       STALLS[(PORT, ALIMA)][-10:], [3577, 3599, 3581, 3603, 5613, 5614, 3578, 3600, 3579, 3601])
 # The upgraders of Абри's places: Фрея's Альфред and Алиса (2002/2003), the
 # legionnaire's changer (2241) -- empty windows; Жозеф де Гобино (7548) in the
-# oasis the [Q] Маузер's twelve, as in Вади-Хальфа's. The clothes' Рудольф
+# oasis the [Q] festival weapons' 73 recipes, as in Вади-Хальфа's. The clothes' Рудольф
 # (5105, «Обмен одежды на вырост [9-12]»), whose window was empty too with the
 # set upgrades off everywhere since 2026-10-09, went with the set upgrade 10-12
 # (held out of the quarter 188, server/test_abri_cut.py).
 import craft  # noqa: E402
-check("the upgraders of Абри's places: empty windows, Жозеф де Гобино's the [Q] Маузер's twelve",
+check("the upgraders of Абри's places: empty windows, Жозеф де Гобино's the [Q] festival weapons' 73 recipes",
       {t: len(craft.upgrader_lists(t)["out_types"]) for t in (2002, 2003, 2241, 7548)},
-      {2002: 0, 2003: 0, 2241: 0, 7548: 12})
+      {2002: 0, 2003: 0, 2241: 0, 7548: 73})
 
 # --- 3. the knife craft ---------------------------------------------------------------------
 print()
