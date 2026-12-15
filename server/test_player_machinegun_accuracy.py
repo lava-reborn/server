@@ -14,8 +14,8 @@ from test_original_weapon_balance import prepared_weapon
 from testkit import run_cases
 
 
-EXPECTED={7051:(.98,.93,.91),**dict.fromkeys((24989,24990,24991),(.99,.93,.91)),
-          **dict.fromkeys((25022,25023,25024),(1.,.96,.88)),7052:(1.,.95,.88)}
+EXPECTED={7051:(.95,.90,.82),**dict.fromkeys((24989,24990,24991),(.96,.90,.82)),
+          **dict.fromkeys((25022,25023,25024),(.92,.84,.73)),7052:(.92,.83,.73)}
 
 
 class Actor(NS):
@@ -31,8 +31,28 @@ class PlayerMachinegunAccuracy(unittest.TestCase):
                 self.assertEqual(gun.player_hit_multiplier,coefficients[mode])
                 self.assertEqual(gun._replace(num_shots=1).player_hit_multiplier,coefficients[mode])
                 c.checked_weapon(gun,gun)
-        for source,mode in ((25145,0),(25007,1),(25320,2),(26177,1)):
+        for source, mode in ((25145, 0), (25007, 1)):
+            self.assertEqual(prepared(source, mode, 4)[0].player_hit_multiplier, .98)
+        for source,mode in ((25320,2),(26177,1)):
             self.assertEqual(prepared(source,mode,4)[0].player_hit_multiplier,1.)
+
+    def test_no_active_mode_exceeds_pre_rebalance_accuracy(self):
+        # Reference from e9e6342, before the temporary RPD/PKM 16 boost.
+        limits = {7051: (.98, .93, .85), 7052: (1., .95, .90),
+                  **dict.fromkeys((24989, 24990, 24991), (.99, .93, .85)),
+                  **dict.fromkeys((25022, 25023, 25024), (1., .96, .90)),
+                  **dict.fromkeys((25039, 25040, 25041), (1., 1., .91)),
+                  **dict.fromkeys((25055, 25056, 25057), (1., .98, .92)),
+                  **dict.fromkeys((25006, 25007, 25008, 25145), (1., 1., 1.))}
+        for source, previous in limits.items():
+            for mode, count in enumerate(items.params_of(source)['fire_mods']):
+                if not count:
+                    continue
+                gun = prepared(source, mode, 3)[0]
+                for d in range(1, gun.max_range + 1):
+                    old = c.weapon_hit_probability(gun, d) * previous[mode]
+                    if old:
+                        self.assertLess(c.player_hit_probability(gun, d), old, (source, mode, d))
 
     def test_every_blueprint_inherits_family_coefficient_without_catalogue_mutation(self):
         families=set()
@@ -128,8 +148,8 @@ class PlayerMachinegunAccuracy(unittest.TestCase):
                     previous=probabilities
 
     def test_shorter_bren_and_m60_bursts_use_selected_mode_even_when_partial(self):
-        for base, double, expected in ((25040, 25052, (1., 1., .91)),
-                                       (25056, 25071, (1., .98, .92))):
+        for base, double, expected in ((25040, 25052, (.88, .85, .77)),
+                                       (25056, 25071, (.92, .89, .81))):
             for source in (base, double):
                 for mode, multiplier in enumerate(expected):
                     gun = prepared(source, mode, 3)[0]
@@ -225,7 +245,7 @@ class PlayerMachinegunAccuracy(unittest.TestCase):
 
     def test_short_bursts_fall_off_less_and_partial_magazines_keep_their_mode(self):
         for source in (25022, 25023, 25024, 25026, 25035, 7052):
-            for mode, drop in enumerate((.04, .12, .18)):
+            for mode, drop in enumerate((.04, .08, .10)):
                 w = prepared(source, mode, 3)[0]
                 self.assertEqual(w._replace(num_shots=1).player_hit_falloff, drop)
                 for d, loss in ((4, 0), ((4 + w.opt_hi) / 2, drop / 2), (w.opt_hi, drop)):

@@ -223,6 +223,12 @@ class MachinegunBalance(unittest.TestCase):
                          for h in range(low, w.dmax + 1))
             return damage / (w.dmax - low + 1) * w.num_shots * combat.player_hit_probability(w, distance)
 
+        # Limit the 16 -> 17 step even when only the 17 is in its
+        # critical band. Compare like-for-like, including damage prints.
+        for d in range(1, 10):
+            for high, low in ((25023, 24990), (25026, 24993), (7052, 7051)):
+                ratio = volley(high, d) / volley(low, d)
+                self.assertTrue(1 < ratio <= (1.13 if d <= 4 else 1.38), (high, low, d, ratio))
         for d in range(5, 10):
             self.assertGreater(volley(25026, d), volley(40179, d))
             self.assertGreater(volley(7052, d), volley(24990, d))
@@ -233,15 +239,25 @@ class MachinegunBalance(unittest.TestCase):
         for d in range(20, 26):
             self.assertGreater(volley(25052, d), volley(40179, d))
 
+    def test_level_up_increases_peak_sustained_damage_without_large_jumps(self):
+        self.ch.set_skill(p.SHOOTING, 18)
+        self.shooter.level = self.target.level = 18
+        self.target.armor = lambda: 638
+        for line in ((24990, 25023, 25056), (7051, 7052, 25040), (24993, 25026, 40179)):
+            peaks = [max(self.cycle_scores(source, d)[1] for d in range(1, 36))
+                     for source in line]
+            for low, high in zip(peaks, peaks[1:]):
+                self.assertTrue(1.02 < high / low < 1.10, (line, peaks))
+
     def test_player_magazine_peaks_and_ap_limited_roles(self):
         # Exhausted SP, full paid magazines and EK G. Include the same
         # per-mode hit multiplier as RoomCombat, separate from raw scores().
         self.ch.set_skill(p.SHOOTING, 18)
         self.shooter.level = self.target.level = 18
         for source, distance, peak, sustained in (
-                (25026, 5, 692.75, 82.56), (7052, 5, 675.44, 80.49),
-                (25056, 10, 748.58, 77.46), (25040, 12, 567.05, 83.47),
-                (25052, 12, 575.46, 84.67)):
+                (25026, 5, 575.44, 68.58), (7052, 5, 561.06, 66.86),
+                (25056, 10, 659.08, 68.20), (25040, 12, 479.81, 70.63),
+                (25052, 12, 486.93, 71.67)):
             with self.subTest(source=source):
                 scores = [self.cycle_scores(source, d) for d in range(1, 43)]
                 self.assertEqual(max(range(1,43), key=lambda d: scores[d-1][0]), distance)
