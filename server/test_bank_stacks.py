@@ -156,6 +156,22 @@ class BankStacks(unittest.TestCase):
         self.assertEqual(self.store.item(reserved['uniq']), reserved)
         self.assertEqual(sorted(r['count'] for r in self.inv.rows(slots=(inventory.BAG,))), [10, 20])
 
+    def test_withdrawal_reports_committed_bag_ids_for_merge_reuse_and_split(self):
+        existing = self.make(90)
+        source = self.make(150, inventory.BANK)
+        self.inv.bank_get(dict(obj=inventory.oid_of(source), bank_count=150,
+                               bank_expected=150, bank_request=1))
+        rows = self.store.items_of(self.cid)
+        self.assertEqual(sorted(r['count'] for r in rows), [40, 100, 100])
+        self.assertTrue(all(r['slot'] == inventory.BAG for r in rows))
+        delta, = [p for c, p in self.frames if c == 'ss_upd' and p['s_status'] == 7]
+        self.assertCountEqual(str(delta['bag_delta']).split(','),
+                              [inventory.oid_of(r) + ':' + str(r['count']) for r in rows])
+        self.assertEqual(str(delta['bank_delta']), inventory.oid_of(source) + ':0')
+        added = [str(p['obj']) for c, p in self.frames if c == 'ss_obj_status']
+        self.assertCountEqual(added, [inventory.oid_of(r) for r in rows
+                                      if r['uniq'] != existing['uniq']])
+
     def test_put_merges_and_get_splits_to_bag_limit_without_loss(self):
         a = self.make(100, inventory.BANK)
         b = self.make(50)

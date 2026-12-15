@@ -3411,6 +3411,7 @@ class Inventory:
         self._bank_last_request = token
         self.ack(RES_OK)
         bank = []
+        withdrawn = []
         for old, new in result.changes:
             if old and old['slot'] == BAG and (new is None or new['slot'] != BAG):
                 self.forget_reload(old['uniq'])
@@ -3418,6 +3419,8 @@ class Inventory:
             if new and new['slot'] == BAG:
                 if old is None or old['slot'] != BAG:
                     self.push_status(new, 1)
+                if not putting:
+                    withdrawn.append(oid_of(new) + ':' + str(new['count']))
                 # A new id requests DI through ItemFactory itself. Existing
                 # ids need an update because their count may have changed.
                 if old is not None:
@@ -3426,7 +3429,10 @@ class Inventory:
                 bank.append(oid_of(old) + ':0')
             if new and new['slot'] == BANK:
                 bank.append(oid_of(new) + ':' + str(new['count']))
-        self.send('ss_upd', s_status=7, obj=EMPTY, bank_delta=Str(','.join(bank)))
+        # Include the actual destinations (merged, reused or newly split).
+        # The open bag can render them before the initial item queue drains.
+        extra = {'bag_delta': Str(','.join(withdrawn))} if withdrawn else {}
+        self.send('ss_upd', s_status=7, obj=EMPTY, bank_delta=Str(','.join(bank)), **extra)
         # The delta carries heap sizes; a newly seen bank id requests its
         # other properties once through the normal ItemFactory queue.
         self.send("ss_upd", s_status=BANK_CUR, obj=BigUInt("%x" % result.bank_weight))

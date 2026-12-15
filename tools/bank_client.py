@@ -189,10 +189,53 @@ def __bkApply(success):
     if len(this.transferStack) > 0:
         this.requestTranfer(this.transferStack[0])
 
+def __bkReceived(bank, delta):
+    views = _global.__igViews
+    i = 0
+    while views and i < len(views):
+        bag = views[i]
+        owner = bag.__bkOwner
+        if owner and owner.bank == bank and owner.bag_mc == bag:
+            entries = String(delta).split(",")
+            j = 0
+            while j < len(entries):
+                parts = entries[j].split(":")
+                node = bag.__igItems["i" + parts[0]]
+                if node and len(parts) == 2:
+                    node.received = True
+                    item = node.item
+                    # A split creates a fresh heap. Its DI request can still
+                    # be behind the whole bank snapshot. Kits need charges.
+                    if (item.rootID == 3 or item.rootID == 4) and item.heapSize != Number(parts[1]):
+                        item.updateProperties({"size":Number(parts[1])})
+                j = j + 1
+            # Stable partition once per transfer, retaining native frame limits.
+            pending = bag.itemStack
+            later = []
+            j = 0
+            write = 0
+            while j < len(pending):
+                entry = pending[j]
+                node = bag.__igItems["i" + String(entry.item.id)]
+                if node and node.received:
+                    pending[write] = entry
+                    write = write + 1
+                else:
+                    later.push(entry)
+                j = j + 1
+            j = 0
+            while j < len(later):
+                pending[write + j] = later[j]
+                j = j + 1
+            return
+        i = i + 1
+
 def __bkDelta(obj):
     if obj.param.s_status != 7:
         this.__bkDeltaOrig(obj)
         return
+    if obj.param.bag_delta:
+        _global.__bkReceived(this, obj.param.bag_delta)
     entries = String(obj.param.bank_delta).split(",")
     bag = this.visavisBag
     # One transient index per multi-row delta. Never cache across a fresh
