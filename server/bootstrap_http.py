@@ -137,9 +137,12 @@ def own_icon(posix):
         catalogue = items.catalogue()
         paths = own_items.icons(catalogue, mine)
         rows = own_items.rows(catalogue, mine)
-        _OWN_ICONS = {own_items.icon_path(*rows[t]).lower():
-                      (paths[own_items.icon_path(*rows[t])], own_items.custom_icon(rec))
-                      for t, rec in mine.items()}
+        icons = {own_items.icon_path(*rows[t]).lower():
+                 (paths[own_items.icon_path(*rows[t])], own_items.custom_icon(rec))
+                 for t, rec in mine.items()}
+        icons.update({path.lower(): (source, None)
+                      for path, source in own_items.upgrade_icons(catalogue).items()})
+        _OWN_ICONS = icons
     return _OWN_ICONS.get(posix.lower())
 
 

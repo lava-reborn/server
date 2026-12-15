@@ -1400,6 +1400,7 @@ class Session:
         self._pos = cell
         self.walk = None
         self._completed_walk = None
+        self._walk_origins = ()
 
     def live_cell(self, t=None):
         """The last hex the figure has finished stepping onto: the client's
@@ -1437,8 +1438,12 @@ class Session:
         t = asyncio.get_running_loop().time()
         walking = self.walk
         cell = self.live_cell(t)
+        origins = self._walk_origins
         self.pos = cell
         if walking is not None:
+            # An action stops the current edge, but earlier, already crossed
+            # origins are still valid for clicks in flight from before a turn.
+            self._walk_origins = origins
             cells, began = walking
             index = min(len(cells) - 1, max(0, movement.elapsed_ms(t, began) // mobs.HEX_MS))
             self._completed_walk = (cells[:index + 1], began)
@@ -1474,7 +1479,8 @@ class Session:
         # Derive its index from time, rather than the first matching cell.
         index = min(len(walking) - 1, max(0, movement.elapsed_ms(now, old_began) // mobs.HEX_MS))
         passed = walking[:index + 1]
-        if not (cells[0] in passed or mobs.adjacent(cells[0], here, loc)):
+        if not (cells[0] in passed or cells[0] in getattr(self, '_walk_origins', ())
+                or mobs.adjacent(cells[0], here, loc)):
             return None
         if cells[-1] == here:
             return ([here], now)
@@ -1499,7 +1505,15 @@ class Session:
                     blocked.add(player.live_cell(now))
                     blocked.add(player.pos)
             blocked.discard(anchor)
-            tail = mobs.find_path(loc, anchor, lambda cell: cell == cells[-1], blocked)
+            # A queued click can predate both the action stop and another
+            # player's arrival. A blocked goal is complete from beside it.
+            goal = cells[-1]
+            if goal in blocked:
+                tail = mobs.find_path(loc, anchor,
+                    lambda c: progression.within_reach(c, goal, loc.width, loc.height),
+                    blocked, toward=goal) or [anchor]
+            else:
+                tail = mobs.find_path(loc, anchor, lambda cell: cell == goal, blocked)
             if tail is None:
                 return None
         return (prefix + tail[1:], began)
@@ -1683,7 +1697,8 @@ class Session:
                             GMAP.enter(old, resumed=True)
                         else:
                             old.send("lcall", id=old.loc.id, ws=int(old.room.ws),
-                                     ie=0, g_id=travel.geo_id(old.loc, old.gx, old.gy))
+                                     ie=0, g_id=travel.geo_id(old.loc, old.gx, old.gy),
+                                     **mail.location_fields(old))
                         return
                 self.active = c
                 self.char_id = c["id"]
@@ -1929,7 +1944,8 @@ class Session:
         events.take_back(self, reason=reason, source_loc=source_loc)
         self.send("lcall", id=self.loc.id,
                   ws=int(ROOMS.get(self.room_key()).ws),
-                  ie=0, g_id=travel.geo_id(self.loc, self.gx, self.gy))
+                  ie=0, g_id=travel.geo_id(self.loc, self.gx, self.gy),
+                  **mail.location_fields(self))
         if self.closed and self.linger is not None:
             self.linger.entered(reason=reason)
             if self.linger is not None:
@@ -5886,12 +5902,38 @@ class Session:
                 route = prefix + found[1:] if found else prefix
                 walk = (route, began) if len(route) > 1 else None
                 cells = route
+        # A delayed stop or a blocked adjacent goal can resolve to no step.
+        # Consume the Flash callback, but do not reset an action's timer or
+        # send actionCancel (which also clears the owner's progress bar).
+        if self.walk is None and (walk is None or len(walk[0]) == 1):
+            pending = any(getattr(self.combat, name, None) is not None
+                          for name in ('aim', 'strike', 'healing', 'reloading'))
+            # Switching the primary slot stops the walk without a timer.
+            # Assigning pos again would forget the crossed cells needed by
+            # the next queued click, even though we never left this hex.
+            if pending or self._completed_walk is not None:
+                self.send("cmdAck", res=0, walk_stopped=1)
+                if not pending and self.passage is None:
+                    self.arm_passage(1)
+                return
         # A genuinely new route replaces the pending walk-in as before.
         self.cancel_passage()
         self.send("cmdAck", res=0)
         if walk is not None:
             cells = walk[0]
+        # Replacing a walk drops its prefix. Flash can still have clicks
+        # in flight from those hexes. Remember only actually crossed origins,
+        # never a planned tail. A stop, collision or teleport clears them.
+        origins = ()
+        # A stopped action keeps only its traversed prefix. Carry that
+        # prefix through the first restart too: several clicks can be queued.
+        previous = self.walk or self._completed_walk
+        if walk is not None and previous is not None:
+            old_cells, old_began = previous
+            crossed = min(len(old_cells) - 1, movement.elapsed_ms(walk[1], old_began) // mobs.HEX_MS)
+            origins = (self._walk_origins + tuple(old_cells[max(0, crossed - 8):crossed]))[-8:]
         self.pos = cells[-1]
+        self._walk_origins = origins
         # The figure starts from cells[0] on the echo below and is not at
         # pos for another HEX_MS a step (live_cell).
         self.walk = walk

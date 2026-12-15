@@ -1,6 +1,10 @@
 {
  "_": "Build data/questgen_weaponcraft.json: the weapon craft of a city, row by row.",
  "items": {
+  "1214": {
+   "name": "Урон и размер обоймы (10у)$BP",
+   "why": "DESIGNED: the recipe's own words for its blueprint, as the original names the blueprints it does name."
+  },
   "1217": {
    "name": "Точность и дистанция стрельбы (14у)$BP",
    "why": "DESIGNED: the recipe's own words for its blueprint, as the original names the blueprints it does name."
@@ -28,6 +32,10 @@
   "1491": {
    "name": "Идеальная автоматная ствольная коробка",
    "why": "RECOVERED: texts.xml 8058-8059; the words line (quality and part) for the name, DESIGNED."
+  },
+  "2461": {
+   "name": "Урон и размер обоймы (6у)$BP",
+   "why": "DESIGNED: the recipe's own words for its blueprint, as the original names the blueprints it does name."
   },
   "2465": {
    "name": "Точность и дистанция стрельбы (15у)$BP",
@@ -32414,7 +32422,9 @@
    },
    "finish": "Готово, пользуйся.",
    "give": [
-    345
+    345,
+    5771,
+    7548
    ],
    "kind": "bring_l_obj",
    "level": 13,
@@ -32447,7 +32457,9 @@
    "service": true,
    "start": "Хочешь улучшить свое оружие? Мне нужен соответствующий чертеж и, собственно, само оружие.<Br><b>Задача:</b> принести Lewis и Чертеж: Скорострельность (16у)<Br><Br><b>Внимание!!! Каждый экземпляр оружия можно улучшить только один раз.</b>",
    "take": [
-    345
+    345,
+    5771,
+    7548
    ],
    "type": 10888,
    "why": "RECOVERED: archived original-game Wiki quests «Lewis: вес» and «Lewis: скорострельность», their native Mod II/X tables, and Подмастерье Али at the Dongola machine-gun masters. Owner 2026-12-04: restore only documented native Q modifications using existing level-16 blueprints and the current service, wear and ammunition rules. No weapon stats, prices, specializations or placeholder Mods changed."
@@ -32465,7 +32477,9 @@
    },
    "finish": "Готово, пользуйся.",
    "give": [
-    345
+    345,
+    5771,
+    7548
    ],
    "kind": "bring_l_obj",
    "level": 13,
@@ -32498,7 +32512,9 @@
    "service": true,
    "start": "Хочешь улучшить свое оружие? Мне нужен соответствующий чертеж и, собственно, само оружие.<Br><b>Задача:</b> принести Lewis и Чертеж: Вес (16у)<Br><Br><b>Внимание!!! Каждый экземпляр оружия можно улучшить только один раз.</b>",
    "take": [
-    345
+    345,
+    5771,
+    7548
    ],
    "type": 10889,
    "why": "RECOVERED: archived original-game Wiki quests «Lewis: вес» and «Lewis: скорострельность», their native Mod II/X tables, and Подмастерье Али at the Dongola machine-gun masters. Owner 2026-12-04: restore only documented native Q modifications using existing level-16 blueprints and the current service, wear and ammunition rules. No weapon stats, prices, specializations or placeholder Mods changed."
@@ -49737,6 +49753,1227 @@
    ],
    "type": 19302,
    "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1271,
+    "effect": "damage",
+    "family": "upgrade",
+    "gun": 25039,
+    "key": "upgrade:abu_hamed:mod_40150",
+    "level": 18,
+    "line": "A",
+    "mod": 40150
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    758
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "Bren L4: урон",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25039
+    },
+    {
+     "drop": 0.1,
+     "mobs": [
+      777,
+      778,
+      8620
+     ],
+     "num": 1,
+     "obj": 1271,
+     "one_of": "craft_blueprint"
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    40150
+   ],
+   "service": true,
+   "start": "Принеси Bren L4 и чертеж «урон» (18у). Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    758
+   ],
+   "type": 19303,
+   "why": "Level 18 upgrade of 25039 with blueprint 1271."
+  },
+  {
+   "craft": {
+    "blueprint": 1271,
+    "effect": "damage",
+    "family": "upgrade",
+    "gun": 25040,
+    "key": "upgrade:abu_hamed:mod_40152",
+    "level": 18,
+    "line": "G",
+    "mod": 40152
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    751
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "Bren L4 (G): урон",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25040
+    },
+    {
+     "drop": 0.1,
+     "mobs": [
+      777,
+      778,
+      8620
+     ],
+     "num": 1,
+     "obj": 1271,
+     "one_of": "craft_blueprint"
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    40152
+   ],
+   "service": true,
+   "start": "Принеси Bren L4 (G) и чертеж «урон» (18у). Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    751
+   ],
+   "type": 19304,
+   "why": "Level 18 upgrade of 25040 with blueprint 1271."
+  },
+  {
+   "craft": {
+    "blueprint": 1271,
+    "effect": "damage",
+    "family": "upgrade",
+    "gun": 25055,
+    "key": "upgrade:abu_hamed:mod_40177",
+    "level": 18,
+    "line": "A",
+    "mod": 40177
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    758
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "M60: урон",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25055
+    },
+    {
+     "drop": 0.1,
+     "mobs": [
+      777,
+      778,
+      8620
+     ],
+     "num": 1,
+     "obj": 1271,
+     "one_of": "craft_blueprint"
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    40177
+   ],
+   "service": true,
+   "start": "Принеси M60 и чертеж «урон» (18у). Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    758
+   ],
+   "type": 19321,
+   "why": "Level 18 upgrade of 25055 with blueprint 1271."
+  },
+  {
+   "craft": {
+    "blueprint": 1271,
+    "effect": "damage",
+    "family": "upgrade",
+    "gun": 25056,
+    "key": "upgrade:abu_hamed:mod_40179",
+    "level": 18,
+    "line": "G",
+    "mod": 40179
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    751
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "M60 (G): урон",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25056
+    },
+    {
+     "drop": 0.1,
+     "mobs": [
+      777,
+      778,
+      8620
+     ],
+     "num": 1,
+     "obj": 1271,
+     "one_of": "craft_blueprint"
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    40179
+   ],
+   "service": true,
+   "start": "Принеси M60 (G) и чертеж «урон» (18у). Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    751
+   ],
+   "type": 19322,
+   "why": "Level 18 upgrade of 25056 with blueprint 1271."
+  },
+  {
+   "craft": {
+    "blueprint": 1271,
+    "effect": "damage",
+    "family": "upgrade",
+    "gun": 25041,
+    "key": "upgrade:abu_hamed:mod_40150:residence-25041",
+    "level": 18,
+    "line": "P",
+    "mod": 40151
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    758
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "Bren L4 (P): Урон (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25041
+    },
+    {
+     "num": 1,
+     "obj": 1271
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    40151
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Bren L4 (P) и чертёж «Урон (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    758
+   ],
+   "type": 19353,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1271,
+    "effect": "damage",
+    "family": "upgrade",
+    "gun": 25041,
+    "key": "upgrade:abu_hamed:mod_40152:residence-25041",
+    "level": 18,
+    "line": "P",
+    "mod": 40151
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    751
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "Bren L4 (P): Урон (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25041
+    },
+    {
+     "num": 1,
+     "obj": 1271
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    40151
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести Bren L4 (P) и чертёж «Урон (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    751
+   ],
+   "type": 19354,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1271,
+    "effect": "damage",
+    "family": "upgrade",
+    "gun": 25057,
+    "key": "upgrade:abu_hamed:mod_40177:residence-25057",
+    "level": 18,
+    "line": "P",
+    "mod": 40178
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    758
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "M60 (P): Урон (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25057
+    },
+    {
+     "num": 1,
+     "obj": 1271
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    40178
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести M60 (P) и чертёж «Урон (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    758
+   ],
+   "type": 19370,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1271,
+    "effect": "damage",
+    "family": "upgrade",
+    "gun": 25057,
+    "key": "upgrade:abu_hamed:mod_40179:residence-25057",
+    "level": 18,
+    "line": "P",
+    "mod": 40178
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    751
+   ],
+   "kind": "bring_l_obj",
+   "level": 15,
+   "max_level": 20,
+   "name": "M60 (P): Урон (18у)",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25057
+    },
+    {
+     "num": 1,
+     "obj": 1271
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    40178
+   ],
+   "service": true,
+   "start": "Хочешь улучшить своё оружие? Мне нужен соответствующий чертёж и само оружие.<Br><Br><b>Задача:</b> принести M60 (P) и чертёж «Урон (18у)».<Br><Br>Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    751
+   ],
+   "type": 19371,
+   "why": "Owner 2026-12-08: P counterpart accepts this existing A/G blueprint; P stats, status, binding and wear remain intact. No new drop source."
+  },
+  {
+   "craft": {
+    "blueprint": 1219,
+    "effect": "precision_shotrange",
+    "family": "upgrade",
+    "gun": 25145,
+    "key": "upgrade:festival:25145-precision_shotrange",
+    "level": 16,
+    "line": "Q",
+    "mod": 25148
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    345,
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 13,
+   "max_level": 20,
+   "name": "Lewis (Q): точность и дистанция стрельбы",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25145
+    },
+    {
+     "num": 1,
+     "obj": 1219
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25148
+   ],
+   "service": true,
+   "start": "Принеси Lewis (Q) и чертёж «Точность и дистанция стрельбы» (16у). Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    345,
+    5771,
+    7548
+   ],
+   "type": 19401,
+   "why": "Festival reward 25145, numbered blueprint 1219, native result 25148."
+  },
+  {
+   "craft": {
+    "blueprint": 816,
+    "effect": "agility",
+    "family": "upgrade",
+    "gun": 25556,
+    "key": "upgrade:festival:25556-agility",
+    "level": 10,
+    "line": "Q",
+    "mod": 25557
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    347,
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 7,
+   "max_level": 20,
+   "name": "Суоми М31 (Q): ловкость",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25556
+    },
+    {
+     "num": 1,
+     "obj": 816
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25557
+   ],
+   "service": true,
+   "start": "Принеси Суоми М31 (Q) и чертёж «Ловкость» (10у). Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    347,
+    5771,
+    7548
+   ],
+   "type": 19403,
+   "why": "Festival reward 25556, numbered blueprint 816, native result 25557."
+  },
+  {
+   "craft": {
+    "blueprint": 806,
+    "effect": "shotrange",
+    "family": "upgrade",
+    "gun": 25556,
+    "key": "upgrade:festival:25556-shotrange",
+    "level": 10,
+    "line": "Q",
+    "mod": 25558
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    347,
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 7,
+   "max_level": 20,
+   "name": "Суоми М31 (Q): дистанция стрельбы",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25556
+    },
+    {
+     "num": 1,
+     "obj": 806
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25558
+   ],
+   "service": true,
+   "start": "Принеси Суоми М31 (Q) и чертёж «Дистанция стрельбы» (10у). Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    347,
+    5771,
+    7548
+   ],
+   "type": 19404,
+   "why": "Festival reward 25556, numbered blueprint 806, native result 25558."
+  },
+  {
+   "craft": {
+    "blueprint": 1214,
+    "effect": "damage_clipsize",
+    "family": "upgrade",
+    "gun": 25556,
+    "key": "upgrade:festival:25556-damage_clipsize",
+    "level": 10,
+    "line": "Q",
+    "mod": 25559
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    347,
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 7,
+   "max_level": 20,
+   "name": "Суоми М31 (Q): урон и размер обоймы",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25556
+    },
+    {
+     "num": 1,
+     "obj": 1214
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25559
+   ],
+   "service": true,
+   "start": "Принеси Суоми М31 (Q) и чертёж «Урон и размер обоймы» (10у). Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    347,
+    5771,
+    7548
+   ],
+   "type": 19405,
+   "why": "Festival reward 25556, numbered blueprint 1214, native result 25559."
+  },
+  {
+   "craft": {
+    "blueprint": 818,
+    "effect": "attrition_x2",
+    "family": "upgrade",
+    "gun": 25556,
+    "key": "upgrade:festival:25556-attrition_x2",
+    "level": 10,
+    "line": "Q",
+    "mod": 25560
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    347,
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 7,
+   "max_level": 20,
+   "name": "Суоми М31 (Q): прочность",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25556
+    },
+    {
+     "num": 1,
+     "obj": 818
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25560
+   ],
+   "service": true,
+   "start": "Принеси Суоми М31 (Q) и чертёж «Прочность» (10у). Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    347,
+    5771,
+    7548
+   ],
+   "type": 19406,
+   "why": "Festival reward 25556, numbered blueprint 818, native result 25560."
+  },
+  {
+   "craft": {
+    "blueprint": 817,
+    "effect": "perception",
+    "family": "upgrade",
+    "gun": 25851,
+    "key": "upgrade:festival:25851-perception",
+    "level": 10,
+    "line": "Q",
+    "mod": 25852
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    346,
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 7,
+   "max_level": 20,
+   "name": "СВТ-40 (Q): восприятие",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25851
+    },
+    {
+     "num": 1,
+     "obj": 817
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25852
+   ],
+   "service": true,
+   "start": "Принеси СВТ-40 (Q) и чертёж «Восприятие» (10у). Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    346,
+    5771,
+    7548
+   ],
+   "type": 19407,
+   "why": "Festival reward 25851, numbered blueprint 817, native result 25852."
+  },
+  {
+   "craft": {
+    "blueprint": 801,
+    "effect": "damage",
+    "family": "upgrade",
+    "gun": 25851,
+    "key": "upgrade:festival:25851-damage",
+    "level": 10,
+    "line": "Q",
+    "mod": 25853
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    346,
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 7,
+   "max_level": 20,
+   "name": "СВТ-40 (Q): урон",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25851
+    },
+    {
+     "num": 1,
+     "obj": 801
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25853
+   ],
+   "service": true,
+   "start": "Принеси СВТ-40 (Q) и чертёж «Урон» (10у). Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    346,
+    5771,
+    7548
+   ],
+   "type": 19408,
+   "why": "Festival reward 25851, numbered blueprint 801, native result 25853."
+  },
+  {
+   "craft": {
+    "blueprint": 1214,
+    "effect": "damage_clipsize",
+    "family": "upgrade",
+    "gun": 25851,
+    "key": "upgrade:festival:25851-damage_clipsize",
+    "level": 10,
+    "line": "Q",
+    "mod": 25854
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    346,
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 7,
+   "max_level": 20,
+   "name": "СВТ-40 (Q): урон и размер обоймы",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25851
+    },
+    {
+     "num": 1,
+     "obj": 1214
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25854
+   ],
+   "service": true,
+   "start": "Принеси СВТ-40 (Q) и чертёж «Урон и размер обоймы» (10у). Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    346,
+    5771,
+    7548
+   ],
+   "type": 19409,
+   "why": "Festival reward 25851, numbered blueprint 1214, native result 25854."
+  },
+  {
+   "craft": {
+    "blueprint": 818,
+    "effect": "attrition_x2",
+    "family": "upgrade",
+    "gun": 25851,
+    "key": "upgrade:festival:25851-attrition_x2",
+    "level": 10,
+    "line": "Q",
+    "mod": 25855
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    346,
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 7,
+   "max_level": 20,
+   "name": "СВТ-40 (Q): прочность",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25851
+    },
+    {
+     "num": 1,
+     "obj": 818
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    25855
+   ],
+   "service": true,
+   "start": "Принеси СВТ-40 (Q) и чертёж «Прочность» (10у). Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    346,
+    5771,
+    7548
+   ],
+   "type": 19410,
+   "why": "Festival reward 25851, numbered blueprint 818, native result 25855."
+  },
+  {
+   "craft": {
+    "blueprint": 775,
+    "effect": "perception",
+    "family": "upgrade",
+    "gun": 26087,
+    "key": "upgrade:festival:26087-perception",
+    "level": 6,
+    "line": "Q",
+    "mod": 26088
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    339,
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 3,
+   "max_level": 20,
+   "name": "Winchester 1200 (Q): восприятие",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 26087
+    },
+    {
+     "num": 1,
+     "obj": 775
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    26088
+   ],
+   "service": true,
+   "start": "Принеси Winchester 1200 (Q) и чертёж «Восприятие» (6у). Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    339,
+    5771,
+    7548
+   ],
+   "type": 19411,
+   "why": "Festival reward 26087, numbered blueprint 775, native result 26088."
+  },
+  {
+   "craft": {
+    "blueprint": 762,
+    "effect": "shotspeed",
+    "family": "upgrade",
+    "gun": 26087,
+    "key": "upgrade:festival:26087-shotspeed",
+    "level": 6,
+    "line": "Q",
+    "mod": 26089
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    339,
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 3,
+   "max_level": 20,
+   "name": "Winchester 1200 (Q): скорострельность",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 26087
+    },
+    {
+     "num": 1,
+     "obj": 762
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    26089
+   ],
+   "service": true,
+   "start": "Принеси Winchester 1200 (Q) и чертёж «Скорострельность» (6у). Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    339,
+    5771,
+    7548
+   ],
+   "type": 19412,
+   "why": "Festival reward 26087, numbered blueprint 762, native result 26089."
+  },
+  {
+   "craft": {
+    "blueprint": 2461,
+    "effect": "damage_clipsize",
+    "family": "upgrade",
+    "gun": 26087,
+    "key": "upgrade:festival:26087-damage_clipsize",
+    "level": 6,
+    "line": "Q",
+    "mod": 26090
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    339,
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 3,
+   "max_level": 20,
+   "name": "Winchester 1200 (Q): урон и размер обоймы",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 26087
+    },
+    {
+     "num": 1,
+     "obj": 2461
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    26090
+   ],
+   "service": true,
+   "start": "Принеси Winchester 1200 (Q) и чертёж «Урон и размер обоймы» (6у). Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    339,
+    5771,
+    7548
+   ],
+   "type": 19413,
+   "why": "Festival reward 26087, numbered blueprint 2461, native result 26090."
+  },
+  {
+   "craft": {
+    "blueprint": 843,
+    "effect": "damage",
+    "family": "upgrade",
+    "gun": 25335,
+    "key": "upgrade:festival:25335-damage",
+    "level": 14,
+    "line": "Q",
+    "mod": 26173
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    335,
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 11,
+   "max_level": 20,
+   "name": "Valmet M76F (Q): урон",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25335
+    },
+    {
+     "num": 1,
+     "obj": 843
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    26173
+   ],
+   "service": true,
+   "start": "Принеси Valmet M76F (Q) и чертёж «Урон» (14у). Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    335,
+    5771,
+    7548
+   ],
+   "type": 19415,
+   "why": "Festival reward 25335, numbered blueprint 843, native result 26173."
+  },
+  {
+   "craft": {
+    "blueprint": 844,
+    "effect": "clipsize",
+    "family": "upgrade",
+    "gun": 25335,
+    "key": "upgrade:festival:25335-clipsize",
+    "level": 14,
+    "line": "Q",
+    "mod": 26174
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    335,
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 11,
+   "max_level": 20,
+   "name": "Valmet M76F (Q): размер обоймы",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25335
+    },
+    {
+     "num": 1,
+     "obj": 844
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    26174
+   ],
+   "service": true,
+   "start": "Принеси Valmet M76F (Q) и чертёж «Размер обоймы» (14у). Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    335,
+    5771,
+    7548
+   ],
+   "type": 19416,
+   "why": "Festival reward 25335, numbered blueprint 844, native result 26174."
+  },
+  {
+   "craft": {
+    "blueprint": 1217,
+    "effect": "precision_shotrange",
+    "family": "upgrade",
+    "gun": 25335,
+    "key": "upgrade:festival:25335-precision_shotrange",
+    "level": 14,
+    "line": "Q",
+    "mod": 26175
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    335,
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 11,
+   "max_level": 20,
+   "name": "Valmet M76F (Q): точность и дистанция стрельбы",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25335
+    },
+    {
+     "num": 1,
+     "obj": 1217
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    26175
+   ],
+   "service": true,
+   "start": "Принеси Valmet M76F (Q) и чертёж «Точность и дистанция стрельбы» (14у). Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    335,
+    5771,
+    7548
+   ],
+   "type": 19417,
+   "why": "Festival reward 25335, numbered blueprint 1217, native result 26175."
+  },
+  {
+   "craft": {
+    "blueprint": 860,
+    "effect": "attrition_x2",
+    "family": "upgrade",
+    "gun": 25335,
+    "key": "upgrade:festival:25335-attrition_x2",
+    "level": 14,
+    "line": "Q",
+    "mod": 26176
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    335,
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 11,
+   "max_level": 20,
+   "name": "Valmet M76F (Q): прочность",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25335
+    },
+    {
+     "num": 1,
+     "obj": 860
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    26176
+   ],
+   "service": true,
+   "start": "Принеси Valmet M76F (Q) и чертёж «Прочность» (14у). Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    335,
+    5771,
+    7548
+   ],
+   "type": 19418,
+   "why": "Festival reward 25335, numbered blueprint 860, native result 26176."
+  },
+  {
+   "craft": {
+    "blueprint": 849,
+    "effect": "precision",
+    "family": "upgrade",
+    "gun": 25335,
+    "key": "upgrade:festival:25335-precision",
+    "level": 14,
+    "line": "Q",
+    "mod": 41005
+   },
+   "finish": "Готово, пользуйся.",
+   "give": [
+    335,
+    5771,
+    7548
+   ],
+   "kind": "bring_l_obj",
+   "level": 11,
+   "max_level": 20,
+   "name": "Valmet M76F (Q): точность",
+   "notfinish": "Само собой ничего не сделается.",
+   "num_rew_obj": [
+    1
+   ],
+   "objs": [
+    {
+     "num": 1,
+     "obj": 25335
+    },
+    {
+     "num": 1,
+     "obj": 849
+    }
+   ],
+   "repeatable": 1,
+   "rew_obj": [
+    41005
+   ],
+   "service": true,
+   "start": "Принеси Valmet M76F (Q) и чертёж «Точность» (14у). Каждый экземпляр оружия можно улучшить только один раз.",
+   "take": [
+    335,
+    5771,
+    7548
+   ],
+   "type": 19444,
+   "why": "Festival reward 25335, numbered blueprint 849, native result 41005."
   }
  ],
  "stock": {
@@ -49772,7 +51009,22 @@
    45329,
    45330,
    867,
-   882
+   882,
+   1219,
+   816,
+   806,
+   1214,
+   818,
+   817,
+   801,
+   775,
+   762,
+   2461,
+   843,
+   844,
+   1217,
+   860,
+   849
   ]
  },
  "types": {
@@ -50056,6 +51308,104 @@
   "upgrade:abu_hamed:completion-25320-precision_shotrange:residence-25321": 19269,
   "upgrade:abu_hamed:completion-25320-shotrange": 10878,
   "upgrade:abu_hamed:completion-25320-shotrange:residence-25321": 19270,
+  "upgrade:abu_hamed:mod_40150": 19303,
+  "upgrade:abu_hamed:mod_40150:residence-25041": 19353,
+  "upgrade:abu_hamed:mod_40152": 19304,
+  "upgrade:abu_hamed:mod_40152:residence-25041": 19354,
+  "upgrade:abu_hamed:mod_40153": 19305,
+  "upgrade:abu_hamed:mod_40153:residence-25041": 19355,
+  "upgrade:abu_hamed:mod_40155": 19306,
+  "upgrade:abu_hamed:mod_40155:residence-25041": 19356,
+  "upgrade:abu_hamed:mod_40156": 19307,
+  "upgrade:abu_hamed:mod_40156:residence-25041": 19357,
+  "upgrade:abu_hamed:mod_40158": 19308,
+  "upgrade:abu_hamed:mod_40158:residence-25041": 19358,
+  "upgrade:abu_hamed:mod_40159": 19309,
+  "upgrade:abu_hamed:mod_40159:residence-25041": 19359,
+  "upgrade:abu_hamed:mod_40161": 19310,
+  "upgrade:abu_hamed:mod_40161:residence-25041": 19360,
+  "upgrade:abu_hamed:mod_40162": 19311,
+  "upgrade:abu_hamed:mod_40162:residence-25041": 19361,
+  "upgrade:abu_hamed:mod_40164": 19312,
+  "upgrade:abu_hamed:mod_40164:residence-25041": 19362,
+  "upgrade:abu_hamed:mod_40165": 19313,
+  "upgrade:abu_hamed:mod_40165:residence-25041": 19363,
+  "upgrade:abu_hamed:mod_40167": 19314,
+  "upgrade:abu_hamed:mod_40167:residence-25041": 19364,
+  "upgrade:abu_hamed:mod_40168": 19315,
+  "upgrade:abu_hamed:mod_40168:residence-25041": 19365,
+  "upgrade:abu_hamed:mod_40170": 19316,
+  "upgrade:abu_hamed:mod_40170:residence-25041": 19366,
+  "upgrade:abu_hamed:mod_40171": 19317,
+  "upgrade:abu_hamed:mod_40171:residence-25041": 19367,
+  "upgrade:abu_hamed:mod_40173": 19318,
+  "upgrade:abu_hamed:mod_40174": 19319,
+  "upgrade:abu_hamed:mod_40174:residence-25057": 19368,
+  "upgrade:abu_hamed:mod_40176": 19320,
+  "upgrade:abu_hamed:mod_40176:residence-25057": 19369,
+  "upgrade:abu_hamed:mod_40177": 19321,
+  "upgrade:abu_hamed:mod_40177:residence-25057": 19370,
+  "upgrade:abu_hamed:mod_40179": 19322,
+  "upgrade:abu_hamed:mod_40179:residence-25057": 19371,
+  "upgrade:abu_hamed:mod_40180": 19323,
+  "upgrade:abu_hamed:mod_40180:residence-25057": 19372,
+  "upgrade:abu_hamed:mod_40182": 19324,
+  "upgrade:abu_hamed:mod_40182:residence-25057": 19373,
+  "upgrade:abu_hamed:mod_40183": 19325,
+  "upgrade:abu_hamed:mod_40183:residence-25057": 19374,
+  "upgrade:abu_hamed:mod_40185": 19326,
+  "upgrade:abu_hamed:mod_40185:residence-25057": 19375,
+  "upgrade:abu_hamed:mod_40186": 19327,
+  "upgrade:abu_hamed:mod_40186:residence-25057": 19376,
+  "upgrade:abu_hamed:mod_40188": 19328,
+  "upgrade:abu_hamed:mod_40188:residence-25057": 19377,
+  "upgrade:abu_hamed:mod_40189": 19329,
+  "upgrade:abu_hamed:mod_40189:residence-25057": 19378,
+  "upgrade:abu_hamed:mod_40191": 19330,
+  "upgrade:abu_hamed:mod_40191:residence-25057": 19379,
+  "upgrade:abu_hamed:mod_40192": 19331,
+  "upgrade:abu_hamed:mod_40192:residence-25057": 19380,
+  "upgrade:abu_hamed:mod_40194": 19332,
+  "upgrade:abu_hamed:mod_40194:residence-25057": 19381,
+  "upgrade:abu_hamed:mod_40195": 19333,
+  "upgrade:abu_hamed:mod_40195:residence-25057": 19382,
+  "upgrade:abu_hamed:mod_40197": 19334,
+  "upgrade:abu_hamed:mod_40197:residence-25057": 19383,
+  "upgrade:abu_hamed:mod_40198": 19335,
+  "upgrade:abu_hamed:mod_40198:residence-25057": 19384,
+  "upgrade:abu_hamed:mod_40200": 19336,
+  "upgrade:abu_hamed:mod_42004": 19337,
+  "upgrade:abu_hamed:mod_42004:residence-25821": 19385,
+  "upgrade:abu_hamed:mod_42006": 19338,
+  "upgrade:abu_hamed:mod_42006:residence-25821": 19386,
+  "upgrade:abu_hamed:mod_42007": 19339,
+  "upgrade:abu_hamed:mod_42007:residence-25821": 19387,
+  "upgrade:abu_hamed:mod_42009": 19340,
+  "upgrade:abu_hamed:mod_42009:residence-25821": 19388,
+  "upgrade:abu_hamed:mod_42010": 19341,
+  "upgrade:abu_hamed:mod_42010:residence-25821": 19389,
+  "upgrade:abu_hamed:mod_42012": 19342,
+  "upgrade:abu_hamed:mod_42012:residence-25821": 19390,
+  "upgrade:abu_hamed:mod_42013": 19343,
+  "upgrade:abu_hamed:mod_42013:residence-25821": 19391,
+  "upgrade:abu_hamed:mod_42015": 19344,
+  "upgrade:abu_hamed:mod_42015:residence-25821": 19392,
+  "upgrade:abu_hamed:mod_42016": 19345,
+  "upgrade:abu_hamed:mod_42016:residence-25821": 19393,
+  "upgrade:abu_hamed:mod_42018": 19346,
+  "upgrade:abu_hamed:mod_42018:residence-25821": 19394,
+  "upgrade:abu_hamed:mod_42019": 19347,
+  "upgrade:abu_hamed:mod_42019:residence-25821": 19395,
+  "upgrade:abu_hamed:mod_42021": 19348,
+  "upgrade:abu_hamed:mod_42021:residence-25821": 19396,
+  "upgrade:abu_hamed:mod_42022": 19349,
+  "upgrade:abu_hamed:mod_42022:residence-25821": 19397,
+  "upgrade:abu_hamed:mod_42024": 19350,
+  "upgrade:abu_hamed:mod_42024:residence-25821": 19398,
+  "upgrade:abu_hamed:mod_42025": 19351,
+  "upgrade:abu_hamed:mod_42025:residence-25821": 19399,
+  "upgrade:abu_hamed:mod_42027": 19352,
+  "upgrade:abu_hamed:mod_42027:residence-25821": 19400,
   "upgrade:dongola:50669": 10132,
   "upgrade:dongola:50669:residence-25152": 19004,
   "upgrade:dongola:50671": 10133,
@@ -50486,6 +51836,65 @@
   "upgrade:dongola:completion-25406-damage_clipsize:residence-25407": 19254,
   "upgrade:dongola:completion-25406-shotrange": 10863,
   "upgrade:dongola:completion-25406-shotrange:residence-25407": 19255,
+  "upgrade:festival:25145-agility": 19441,
+  "upgrade:festival:25145-aimtime": 19438,
+  "upgrade:festival:25145-attrition_x2": 19402,
+  "upgrade:festival:25145-clipsize": 19440,
+  "upgrade:festival:25145-damage": 19436,
+  "upgrade:festival:25145-damage_clipsize": 19443,
+  "upgrade:festival:25145-perception": 19442,
+  "upgrade:festival:25145-precision": 19435,
+  "upgrade:festival:25145-precision_shotrange": 19401,
+  "upgrade:festival:25145-reloadspeed": 19439,
+  "upgrade:festival:25145-shotrange": 19437,
+  "upgrade:festival:25335-agility": 19449,
+  "upgrade:festival:25335-aimtime": 19446,
+  "upgrade:festival:25335-attrition_x2": 19418,
+  "upgrade:festival:25335-clipsize": 19416,
+  "upgrade:festival:25335-damage": 19415,
+  "upgrade:festival:25335-damage_clipsize": 19451,
+  "upgrade:festival:25335-perception": 19450,
+  "upgrade:festival:25335-precision": 19444,
+  "upgrade:festival:25335-precision_shotrange": 19417,
+  "upgrade:festival:25335-reloadspeed": 19447,
+  "upgrade:festival:25335-shotrange": 19445,
+  "upgrade:festival:25335-shotspeed": 19448,
+  "upgrade:festival:25556-agility": 19403,
+  "upgrade:festival:25556-aimtime": 19429,
+  "upgrade:festival:25556-attrition_x2": 19406,
+  "upgrade:festival:25556-clipsize": 19432,
+  "upgrade:festival:25556-damage": 19428,
+  "upgrade:festival:25556-damage_clipsize": 19405,
+  "upgrade:festival:25556-perception": 19433,
+  "upgrade:festival:25556-precision": 19427,
+  "upgrade:festival:25556-precision_shotrange": 19434,
+  "upgrade:festival:25556-reloadspeed": 19430,
+  "upgrade:festival:25556-shotrange": 19404,
+  "upgrade:festival:25556-shotspeed": 19431,
+  "upgrade:festival:25851-agility": 19458,
+  "upgrade:festival:25851-aimtime": 19454,
+  "upgrade:festival:25851-attrition_x2": 19410,
+  "upgrade:festival:25851-clipsize": 19457,
+  "upgrade:festival:25851-damage": 19408,
+  "upgrade:festival:25851-damage_clipsize": 19409,
+  "upgrade:festival:25851-perception": 19407,
+  "upgrade:festival:25851-precision": 19452,
+  "upgrade:festival:25851-precision_shotrange": 19459,
+  "upgrade:festival:25851-reloadspeed": 19455,
+  "upgrade:festival:25851-shotrange": 19453,
+  "upgrade:festival:25851-shotspeed": 19456,
+  "upgrade:festival:26087-agility": 19425,
+  "upgrade:festival:26087-aimtime": 19422,
+  "upgrade:festival:26087-attrition_x2": 19414,
+  "upgrade:festival:26087-clipsize": 19424,
+  "upgrade:festival:26087-damage": 19420,
+  "upgrade:festival:26087-damage_clipsize": 19413,
+  "upgrade:festival:26087-perception": 19411,
+  "upgrade:festival:26087-precision": 19419,
+  "upgrade:festival:26087-precision_shotrange": 19426,
+  "upgrade:festival:26087-reloadspeed": 19423,
+  "upgrade:festival:26087-shotrange": 19421,
+  "upgrade:festival:26087-shotspeed": 19412,
   "upgrade:halfa:24656": 10120,
   "upgrade:halfa:24659": 10121,
   "upgrade:halfa:24662": 10122,

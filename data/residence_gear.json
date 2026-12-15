@@ -217,6 +217,8 @@
     }
   },
   "modifications": {
+    "40151": {"base": 25041, "effect": "damage", "gold": 40152},
+    "40178": {"base": 25057, "effect": "damage", "gold": 40179},
     "25044": {"base": 25041, "effect": "precision", "gold": 25043},
     "25050": {"base": 25041, "effect": "attrition_x2", "gold": 25049},
     "25053": {"base": 25041, "effect": "precision_shotrange", "gold": 25052},

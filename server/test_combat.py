@@ -512,8 +512,11 @@ with patch.object(battle_balance, 'reference_armour', return_value=148), \
     check("rifle AP rounds improve HP penetration without creating damage",
           _damage_frames(_rifle._replace(piercing=2)),
           ([(67, 43, 0)], (933, 957), (933, 957), 2))
-    check("a rifle crit ignores armour without double-counting its SP component",
+    check("a forced critical roll outside the optimal band stays a normal hit",
           _damage_frames(_rifle, stamina=20, crit=True),
+          ([(90, 20, 0)], (910, 0), (910, 0), 2))
+    check("a rifle crit ignores armour without double-counting its SP component",
+          _damage_frames(_rifle._replace(opt_lo=4, opt_hi=4), distance=4, stamina=20, crit=True),
           ([(100, 20, 1)], (900, 0), (900, 0), 2))
 _rc, _gr, _d = _scene(mark=(3, DOG), behind=(5, DOG))
 for _body in _d.values():

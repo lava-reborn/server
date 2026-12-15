@@ -1,5 +1,6 @@
 """Guaranteed shared Magrib patrols and the native UFO's reachable quarters."""
 import json
+from functools import lru_cache
 from pathlib import Path
 from types import SimpleNamespace as NS
 import unittest
@@ -141,7 +142,8 @@ class NativeUfoPatrols(unittest.TestCase):
     def setUpClass(cls):
         manifest=Path(world.__file__).resolve().parents[1]/'data'/'boundary_world.json'
         cls.doc=json.loads(manifest.read_text(encoding='utf-8'))
-        cls.patcher=patch.object(bw,'manifest',return_value=cls.doc)
+        # The route search reads this repeatedly. Do not retain a mock call per edge.
+        cls.patcher=patch.object(bw,'manifest',new=lambda: cls.doc)
         cls.patcher.start();cls.clear()
     @staticmethod
     def clear():
@@ -186,6 +188,43 @@ class NativeUfoPatrols(unittest.TestCase):
             if world.passable(*cell):
                 self.assertIsNotNone(e.patrol_at(*cell),key);marks+=1
         self.assertGreater(marks,3000)
+    def test_no_unguarded_walk_to_abu_hamed_from_halfa_or_dongola(self):
+        # Search backwards from Abu-Hamed. Crossing a face requires reciprocal
+        # exits. A diagonal must have both face paths, as in bw.clip_walk.
+        target = world.cell_of(126)
+        sources = {world.cell_of(41), world.cell_of(49)}
+        self.assertEqual(len(sources | {target}), 3)
+
+        @lru_cache(maxsize=None)
+        def open_cell(cell):
+            return world.passable(*cell)
+
+        @lru_cache(maxsize=None)
+        def guarded(cell):
+            return e.patrol_at(*cell) is not None
+
+        for cell in sources | {target}:
+            self.assertTrue(open_cell(cell) and not guarded(cell), cell)
+        reached = {target}
+        pending = [target]
+        while pending:
+            here = x, y = pending.pop()
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    dest = x + dx, y + dy
+                    if dest in reached or not open_cell(dest) or guarded(dest):
+                        continue
+                    if dx and dy:
+                        if not all(open_cell(mid) and bw.crossing(here, mid) and bw.crossing(mid, dest)
+                                   for mid in ((x + dx, y), (x, y + dy))):
+                            continue
+                    elif not bw.crossing(here, dest):
+                        continue
+                    self.assertNotIn(dest, sources, 'Unguarded route to Abu-Hamed')
+                    reached.add(dest)
+                    pending.append(dest)
+        self.assertGreater(len(reached), 1)
+
     def test_nearby_protected_scene_is_not_populated_by_radius_rule(self):
         with patch.object(world,'location_at',return_value=999):
             self.assertFalse(ufo.covers(6103,1848))

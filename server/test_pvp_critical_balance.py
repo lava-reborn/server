@@ -31,7 +31,7 @@ class PvPCriticalBalance(unittest.TestCase):
                     chance = balance.pvp_critical_chance(cp, ce, attack, defence)
                     self.assertGreaterEqual(chance, 3)
                     self.assertLessEqual(chance, 90)
-                    self.assertEqual(balance.pvp_critical_chance(cp, ce, attack, defence, False), chance / 2)
+                    self.assertEqual(balance.pvp_critical_chance(cp, ce, attack, defence, False), 0)
 
     def test_contest_calibration_and_defence_can_counter_large_attack_ratings(self):
         self.assertAlmostEqual(balance.pvp_critical_chance(40, 40), 25)
@@ -40,7 +40,7 @@ class PvPCriticalBalance(unittest.TestCase):
         self.assertLess(balance.pvp_critical_chance(100, 300),
                         balance.pvp_critical_chance(100, 0) / 2)
         self.assertEqual(balance.pvp_critical_chance(10000, 0), 90)
-        self.assertEqual(balance.pvp_critical_chance(10000, 0, optimal=False), 45)
+        self.assertEqual(balance.pvp_critical_chance(10000, 0, optimal=False), 0)
         self.assertEqual(balance.pvp_critical_chance(0, 10000), 3)
 
     def test_weak_attack_does_not_receive_a_free_25_percent_chance(self):
@@ -156,7 +156,7 @@ class PvPCriticalBalance(unittest.TestCase):
             ch.set_gear(sets.zero())
             after = balance.ranged_critical(shooter, target, weapon, True, ordinary=True)
             self.assertEqual(after, before)
-            self.assertEqual(balance.ranged_critical(shooter, target, weapon, False, ordinary=True), before / 2)
+            self.assertEqual(balance.ranged_critical(shooter, target, weapon, False, ordinary=True), 0)
             legacy = balance.ranged_critical(shooter, target, weapon, True)
             self.assertEqual(legacy, max(0, min(100, cp - target.crit_evade_ranged())))
 
@@ -177,6 +177,12 @@ class PvPCriticalBalance(unittest.TestCase):
             other = 'roll' if ordinary else 'roll_fractional'
             with patch.object(combat, method, return_value=True) as roll, \
                     patch.object(combat, other) as untouched:
+                if not optimal:
+                    self.assertEqual(chance, 0)
+                    self.assertFalse(balance.ranged_critical(shooter, target, weapon, optimal, ordinary=ordinary))
+                    roll.assert_not_called()
+                    untouched.assert_not_called()
+                    continue
                 self.assertTrue(balance.ranged_critical(shooter, target, weapon, optimal, ordinary=ordinary))
                 roll.assert_called_once_with(chance)
                 untouched.assert_not_called()

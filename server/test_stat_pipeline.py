@@ -538,10 +538,13 @@ class StatPipeline(unittest.IsolatedAsyncioTestCase):
                             self.assertEqual(target.crit_evade_ranged(), expected_anti)
                             for optimal in (False, True):
                                 with patch.object(combat, 'roll_fractional', return_value=True) as roll:
-                                    self.assertTrue(rc.ranged_critical(f, target, weapon, optimal))
+                                    self.assertEqual(rc.ranged_critical(f, target, weapon, optimal), optimal)
+                                if not optimal:
+                                    roll.assert_not_called()
+                                    continue
                                 expected = battle_balance.pvp_critical_chance(weapon.base_crit,
                                     expected_anti - 17, weapon.crit - weapon.base_crit, 17)
-                                roll.assert_called_once_with(expected if optimal else expected*.5)
+                                roll.assert_called_once_with(expected)
                             hp, sp = rc.bullet_damage(f, target, weapon, weapon.dmax,
                                                      weapon.sdmax, True, 100)
                             self.assertEqual((hp, sp), (weapon.dmax, min(100, weapon.dmax)))

@@ -42,7 +42,8 @@ class DistanceShots(unittest.TestCase):
             weapon=self.prepared(bonus=bonus)
             self.assertIsNotNone(weapon.accuracy_curve)
             for distance in (1,2,12,15,20):
-                probability=combat.weapon_hit_probability(weapon,distance)
+                probability=combat.player_hit_probability(weapon,distance)
+                self.assertLess(probability, combat.weapon_hit_probability(weapon,distance))
                 for q,expected in ((probability-.0001,True),(probability+.0001,False)):
                     rc,shooter,body=self.room(distance)
                     rc.bodies=lambda *_:{}
@@ -68,7 +69,7 @@ class DistanceShots(unittest.TestCase):
                      patch.object(combat.holdings,'defender_friendly',return_value=False):
                     counts.append(sum(body in rc.resolve(shooter,target,aim,weapon,1)[1]
                                       for _ in range(samples)))
-            expected=combat.weapon_hit_probability(weapon,distance)
+            expected=combat.player_hit_probability(weapon,distance)
             for count in counts:
                 self.assertAlmostEqual(count/samples,expected,delta=.011)
             self.assertLessEqual(max(counts)-min(counts),2)

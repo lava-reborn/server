@@ -575,7 +575,8 @@ REWARD_ONLY_EQUIPMENT = frozenset((2185,)) | ZUBERI_EQUIPMENT | frozenset(person
 # Owner 2026-12-04: Joe's token rewards may change hands and be auctioned,
 # but no NPC buys them. Preserve catalogue and repair valuations.
 MAGHRIB_WEAPON_REWARDS = frozenset((26087, 25556, 25145, 25851, 25335))
-# Golden khopesh and the two released Lewis upgrades retain player trade
+FESTIVAL_WEAPONS = MAGHRIB_WEAPON_REWARDS | {25666}  # Joe also offers the Mauser.
+# Golden khopesh and the two original Lewis upgrades retain player trade
 # and their own repair valuation, without NPC cashout.
 NO_NPC_BUYBACK = MAGHRIB_WEAPON_REWARDS | frozenset((5269, 25146, 25147))
 
@@ -655,7 +656,8 @@ def acquisition_blocked(type_id):
         # This acquisition gate never retires an already owned item.
         modified = craft.mod_of(type_id)
         source = modified[0] if modified else type_id
-        verified = source if type_id in residence_gear.MODIFICATIONS else type_id
+        verified = source if (type_id in residence_gear.MODIFICATIONS
+                              or type_id in craft.level18_upgrades()) else type_id
         return (source not in (25039, 25040, 25041, 25055, 25056, 25057,
                                25819, 25820, 25821, 6270, 6271, 6272, 6273, 6274, 7071)
                 or max((wiki().get(verified) or {}).get('need_skills') or [0]) != 18)
@@ -1385,18 +1387,34 @@ def static_info(type_id):
                       cost=0, g_cost=0, quest=1, exchang=0, premium=1)
         return command, params
     modification = residence_gear.MODIFICATIONS.get(type_id)
-    if modification is not None:
-        # Apply the existing effect to the finished P base, never to an old
-        # placeholder frame or to its stronger G sibling. Preserve P identity.
+    upgrade = craft.level18_upgrades().get(type_id) or craft.festival_upgrades().get(type_id)
+    if modification is not None or upgrade:
+        # Apply effects once to the finished playable base, preserving its tier.
+        base, effect = upgrade or (modification['base'], modification['effect'])
         from copy import deepcopy
         import repair_policy
-        command, params = static_info(modification['base'])
+        command, params = static_info(base)
         params = deepcopy(params)
-        craft._apply(params, modification['effect'])
+        craft._apply(params, effect)
+        # Archive Mod tables specify capacities and geometry, not an extra
+        # damage effect on accuracy upgrades. Inactive modes remain untouched.
+        if type_id in (26174, 25559):
+            params['clip_size'] = 100
+        if type_id in (25148, 26175):
+            for m, scatter in enumerate((2.2,) if type_id == 25148 else (2.7, 3.3, 14.9)):
+                reach = params['max_range'][m] = params['max_range'][m] + 1
+                params['target_size'][m] = round(scatter * reach / 100, 4)
+        # Restored variants return early, before the ordinary range overlay.
+        import battle_balance
+        for key in ('opt_range', 'end_opt_range'):
+            override = battle_balance.equipment_changes().get(type_id, {}).get(key)
+            if override is not None:
+                params[key] = list(override)
         params.update(type=type_id, name=STRING_ID_OFFSET + type_id)
         if type_id in _orig_described():
             params['desc'] = DESC_ID_OFFSET + type_id
-        params['repair_cost'] = repair_policy.residence_valuation(modification['gold'])
+        if modification:
+            params['repair_cost'] = repair_policy.residence_valuation(modification['gold'])
         return command, params
     if type_id in personal_loot.POUCHES:
         from copy import deepcopy

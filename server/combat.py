@@ -302,8 +302,8 @@ def pull(si, mode, ammo):
 # hit_cap bounds the ordinary player's accuracy through that same scatter;
 # the range's original rules and NPC attacks retain the default of 1.
 Weapon = namedtuple("Weapon", "num_shots dmin dmax opt_lo opt_hi max_range "
-                              "piercing cone crit skill spec through at_players sdmin sdmax hit_cap hp_multiplier sp_multiplier base_crit accuracy_curve accuracy_floor player_hit_multiplier",
-                    defaults=(False, True, 0, 0, 1.0, 1.0, 1.0, None, None, None, 1.0))
+                              "piercing cone crit skill spec through at_players sdmin sdmax hit_cap hp_multiplier sp_multiplier base_crit accuracy_curve accuracy_floor player_hit_multiplier player_hit_falloff mg_profile",
+                    defaults=(False, True, 0, 0, 1.0, 1.0, 1.0, None, None, None, 1.0, 0.0, None))
 
 
 def prepare_ammunition(weapon, ammo):
@@ -315,7 +315,7 @@ def prepare_ammunition(weapon, ammo):
     return prepared, dict(ammo, dam_mod=1, st_mod=1)
 
 
-def ammunition_damage(weapon, hp, sp, stamina_left, *, overflow_to_health=False):
+def ammunition_damage(weapon, hp, sp, stamina_left, *, overflow_to_health=False, pvp_ranged=False):
     """Apply bonuses once without discarding the armour's HP/SP split.
 
     Keep the raw split available to policies and legacy callers. Native
@@ -323,10 +323,16 @@ def ammunition_damage(weapon, hp, sp, stamina_left, *, overflow_to_health=False)
     damage, including ammunition bonuses, overflows into health.
     Critical stamina is handled by final_damage after the HP guard instead.
     """
+    total = hp + sp
     hp = math.floor(hp * weapon.hp_multiplier + 1e-9)
     sp = math.floor(sp * weapon.sp_multiplier + 1e-9)
     left = max(0, stamina_left)
     if overflow_to_health:
+        if pvp_ranged and sp >= left and weapon.sp_multiplier >= weapon.hp_multiplier:
+            # The common damage bonus can overflow. Extra stamina-only
+            # power (e.g. SHK) cannot turn better armour into more HP loss.
+            # Round the common pool once at exhaustion, keeping direct HP.
+            return max(hp, math.floor(total * weapon.hp_multiplier + 1e-9) - left), left
         return hp + max(0, sp - left), min(sp, left)
     return hp, min(left, sp)
 
@@ -384,6 +390,13 @@ def checked_weapon(original, prepared):
             or not 0 < prepared.player_hit_multiplier <= 1
             or prepared.player_hit_multiplier < 1 and prepared.accuracy_curve is None):
         raise ValueError('Invalid prepared player accuracy multiplier')
+    if prepared.mg_profile not in (None, 'bren', 'm60'):
+        raise ValueError('Invalid machinegun accuracy profile')
+    if (isinstance(prepared.player_hit_falloff, bool)
+            or not isinstance(prepared.player_hit_falloff, (int, float))
+            or not 0 <= prepared.player_hit_falloff < 1
+            or prepared.player_hit_falloff and prepared.accuracy_curve is None):
+        raise ValueError('Invalid prepared player accuracy falloff')
     if (isinstance(prepared.hit_cap, bool) or not isinstance(prepared.hit_cap, (int, float))
             or not math.isfinite(prepared.hit_cap) or not 0 < prepared.hit_cap <= 1):
         raise ValueError("Invalid prepared weapon field: hit_cap")
@@ -739,6 +752,31 @@ def weapon_hit_probability(weapon, dist):
         return min(weapon.hit_cap, weapon_accuracy.probability(
             weapon.accuracy_curve, dist, weapon.max_range, weapon.accuracy_floor))
     return hit_probability(weapon.cone, dist, weapon.hit_cap)
+
+
+def _smoothstep(distance, start, end):
+    x = min(1., max(0., (distance - start) / max(1., end - start)))
+    return x * x * (3. - 2. * x)
+
+
+def player_hit_probability(weapon, dist):
+    """Apply the burst penalties after blueprint floors, on the same ray."""
+    chance = weapon_hit_probability(weapon, dist) * weapon.player_hit_multiplier
+    if weapon.accuracy_curve is None or weapon.spec != SPEC_OF_WEAPON[items.MACHINEGUN]:
+        return chance
+    # Each family shares its distance adjustments across modes, including
+    # partial magazines. Critical bands still come from the selected mode.
+    if weapon.player_hit_falloff and dist > 4:
+        chance *= 1. - weapon.player_hit_falloff * _smoothstep(dist, 4., weapon.opt_hi)
+    if weapon.mg_profile in ('bren', 'm60'):
+        if weapon.mg_profile == 'bren':
+            chance *= .76 + .24 * _smoothstep(dist, 7., 12.)
+        else:
+            chance *= 1. - .12 * _smoothstep(dist, 19., 25.)
+        chance *= 1. - .32 * _smoothstep(dist, 16., 34.)
+    elif weapon.player_hit_multiplier < 1 and dist > 14:
+        chance *= 1. - .40 * _smoothstep(dist, 14., 34.)
+    return chance
 
 
 def bullet_offset(cone, dist, rng=None):
@@ -1123,6 +1161,7 @@ class Fighter:
         self.action_revision = 0
         self.hostile_action = False
         self.recovery_until = 0.0  # Committed attack; cannot be cancelled by a new command.
+        self.reaim_after_move = 0.0
         self.immobile_until = 0.0  # Camel spit restricts movement, never accepted actions.
         self.camel_spit_next_at = 0.0  # One shared spit interval for both camels.
         self.walk_ap = None     # (cells, start time, already charged steps)
@@ -1361,6 +1400,7 @@ class Fighter:
         self.cancel_timers()
         self.loot = None
         self.recovery_until = 0.0
+        self.reaim_after_move = 0.0
         self.last_hit = -1e9
         self.end_duels()
         rc = self.rc
@@ -1377,6 +1417,11 @@ class Fighter:
         the room is at war, which the client also subtracts by itself
         (APManager.gamerMove); c_ap after the next action corrects drift."""
         Fighter.settle_walk(self, stop=True)
+        # A cancelled aim must not repeatedly snap a moving PvP sprite back
+        # before the first step completes. Only gate attacks, never walking.
+        if (len(cells) > 1 and getattr(self, 'aim', None) is not None
+                and getattr(self.sess.loc, 'pvp', False)):
+            self.reaim_after_move = now() + mobs.HEX_MS / 1000.0
         Fighter.cancel_pending(self, notify=True, moving=True)
         walk = getattr(self.sess, "walk", None)
         if walk is not None:
@@ -1917,6 +1962,10 @@ class Fighter:
             self.ack(inventory.RES_NOT_READY)
             return
         if Fighter.refuse_recovery(self, attack=True):
+            return
+        until = getattr(self, 'reaim_after_move', 0.0)
+        if until and now() + movement.TIME_EPSILON < until:
+            sess.send("cmdAck", res=inventory.RES_NOT_READY, attack_retry=1)
             return
         if self.aim is not None or self.strike is not None:
             self.ack(inventory.RES_OK)
@@ -4127,9 +4176,11 @@ class RoomCombat:
                 cell_pair = shooter.cell, body.cell
                 if cell_pair not in body_probabilities:
                     d = mobs.hex_distance(cell_pair[0], cell_pair[1], width)
-                    hit_probability = weapon_hit_probability(weapon, d) if curved else 1
-                    if curved and shooter.is_player:
-                        hit_probability *= weapon.player_hit_multiplier
+                    if curved:
+                        probability = player_hit_probability if shooter.is_player else weapon_hit_probability
+                        hit_probability = probability(weapon, d)
+                    else:
+                        hit_probability = 1
                     body_probabilities[cell_pair] = d, hit_probability
                 d, hit_probability = body_probabilities[cell_pair]
                 if curved and quantile > hit_probability:
@@ -4158,13 +4209,15 @@ class RoomCombat:
                     dmg = max(1, dmg * BUSH_DAMAGE_NUMERATOR // BUSH_DAMAGE_DENOMINATOR) if dmg > 0 else 0
                     st_dmg = max(1, st_dmg * BUSH_DAMAGE_NUMERATOR // BUSH_DAMAGE_DENOMINATOR) if st_dmg > 0 else 0
                 h, s = self.bullet_damage(shooter, body, weapon, dmg, st_dmg, crit, rec[3])
-                h, s = ammunition_damage(weapon, h, s, rec[3], overflow_to_health=not crit)
+                pvp_ranged = shooter.is_player and body.is_player
+                h, s = ammunition_damage(weapon, h, s, rec[3], overflow_to_health=not crit,
+                                         pvp_ranged=pvp_ranged)
                 if body not in machinegun_limits:
                     machinegun_limits[body] = machinegun_burst_limit(shooter, body, weapon)
                 limit = machinegun_limits[body]
                 h, s = final_damage(h, s, critical=crit,
                                     hp_limit=None if limit is None else limit - rec[0],
-                                    pvp_ranged=shooter.is_player and body.is_player)
+                                    pvp_ranged=pvp_ranged)
                 rec[0] += h
                 rec[1] += s
                 rec[2] += 1

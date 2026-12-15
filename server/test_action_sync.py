@@ -75,6 +75,40 @@ class ActionSync(unittest.IsolatedAsyncioTestCase):
         f.moved = lambda cells: combat.Fighter.moved(f, cells)
         return f, s, room, events, row
 
+    async def test_pvp_move_cancels_aim_but_retries_cannot_snap_back_before_step(self):
+        for pvp in (True, False):
+            f, s, room, events, row = self.movement_session()
+            room.loc.pvp = pvp
+            attack = dict(type=16, obj='weapon', target='000000001')
+            with self.clock(100):
+                s.move_in_location(dict(path=[0, 1, 2]))
+            with self.clock(100.05):
+                combat.Fighter.use_fire(f, attack)
+                self.assertIsNotNone(f.aim)
+            with self.clock(100.10):
+                s.move_in_location(dict(path=[0, 1, 2]))
+                self.assertIsNone(f.aim)
+            events.clear()
+            if pvp:
+                for ms in (1, 49, 99, 150, 199):
+                    with self.clock(100.10 + ms / 1000):
+                        combat.Fighter.use_fire(f, attack)
+                        self.assertEqual(events.pop(), ('cmdAck', dict(
+                            res=inventory.RES_NOT_READY, attack_retry=1)))
+                        self.assertFalse(events)
+                        self.assertIsNotNone(s.walk)
+                        self.assertIsNone(f.aim)
+                        self.assertEqual((row['ammo_count'], f.ap), (10, 100))
+                        s.move_in_location(dict(path=[0, 1, 2]))
+                        self.assertEqual(events.pop(), ('cmdAck', dict(res=0)))
+            with self.clock(100.30 if pvp else 100.11):
+                s.live_cell()
+                combat.Fighter.use_fire(f, attack)
+                self.assertIsNotNone(f.aim)
+                self.assertEqual([cmd for cmd, _ in events].count('faAim'), 1)
+                self.assertEqual((s.pos, f.ap, row['ammo_count']),
+                                 (1, 99, 10) if pvp else (0, 100, 10))
+
     async def test_duplicate_route_only_acks_without_restarting_walk_or_passage(self):
         f, s, room, events, row = self.movement_session()
         with self.clock(100):
@@ -157,6 +191,29 @@ class ActionSync(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(s.walk[1], 100.2)
         self.assertTrue(any(cmd == 'userMove' for cmd, _ in events))
 
+    async def test_rapid_reclicks_from_previous_prefix_keep_running_and_pay_once(self):
+        for war in (False, True):
+            f, s, room, events, _ = self.movement_session()
+            room.loc.war = room.ws = war
+            with self.clock(100):
+                s.move_in_location(dict(path=list(range(11))))
+            events.clear()
+            # Flash queued several clicks while it was still drawing hex 0.
+            for now, goal in [(100.45, 9), (100.47, 8), (100.49, 8), (100.65, 7)]:
+                with self.clock(now):
+                    s.move_in_location(dict(path=list(range(goal + 1))))
+                    self.assertIsNotNone(s.walk, (now, events))
+                    self.assertEqual(s.walk[0][-1], goal)
+            self.assertEqual(sum(cmd == 'cmdAck' for cmd, _ in events), 4)
+            self.assertFalse(any(cmd in ('breakMv', 'actionCancel') for cmd, _ in events))
+            with self.clock(101.41):
+                self.assertEqual(s.live_cell(), 7)
+                self.assertIsNone(s.walk)
+                self.assertEqual(f.ap, 93 if war else 100)
+            s.pos = 10
+            with self.clock(101.45):
+                self.assertIsNone(s.walk_of([0, 1, 2]))
+
     async def test_delayed_reroute_echoes_only_unwalked_tail_and_keeps_step_phase(self):
         f, s, room, events, row = self.movement_session()
         with self.clock(100):
@@ -173,6 +230,53 @@ class ActionSync(unittest.IsolatedAsyncioTestCase):
         with self.clock(100.65):
             self.assertEqual(s.live_cell(), 3)
             self.assertEqual(f.ap, 97)
+
+    async def test_no_step_reclick_keeps_pending_pvp_action_and_deadline(self):
+        for kind in ('aim', 'strike', 'healing', 'reloading'):
+            with self.subTest(kind=kind):
+                f, s, room, events, _ = self.movement_session()
+                room.loc.pvp = True
+                s.inv.cancel_reloads = lambda: events.append(('reload_cancelled', {}))
+                with self.clock(100):
+                    s.move_in_location(dict(path=[0, 1, 2, 3, 4]))
+                with self.clock(100.45):
+                    revision = combat.Fighter.begin_action(f)
+                    self.assertEqual(s.pos, 2)
+                    done = []
+                    combat.Fighter.schedule_action(f, revision, kind, 2, done.append, kind)
+                    timer = getattr(f, kind)
+                    saved = timer._callback, timer._args
+                    room.npcs = {1: NS(cell=3, root=server.world.TRADER)}
+                    events.clear()
+                    # A stop, a delayed tail ending here and a blocked adjacent goal.
+                    for path in ([2], [0, 1, 2], [2, 3]):
+                        s.move_in_location(dict(path=path))
+                    self.assertIs(getattr(f, kind), timer)
+                    self.assertFalse(timer.cancelled())
+                    self.assertEqual(f.action_revision, revision)
+                    self.assertEqual(events, [('cmdAck', dict(res=0, walk_stopped=1))] * 3)
+                    self.assertEqual((s.pos, s.walk, f.ap), (2, None, 98))
+                    timer.cancel()
+                    for _ in range(2):
+                        saved[0](*saved[1])
+                    self.assertEqual(done, [kind])
+
+    async def test_first_real_step_after_noop_cancels_pending_action(self):
+        for kind in ('aim', 'strike', 'healing', 'reloading'):
+            with self.subTest(kind=kind):
+                f, s, room, events, _ = self.movement_session()
+                s.inv.cancel_reloads = lambda: None
+                revision = combat.Fighter.begin_action(f)
+                combat.Fighter.schedule_action(f, revision, kind, 2, self.fail, 'late completion')
+                timer = getattr(f, kind)
+                saved = timer._callback, timer._args
+                s.move_in_location(dict(path=[0]))
+                self.assertIs(getattr(f, kind), timer)
+                s.move_in_location(dict(path=[0, 1]))
+                self.assertTrue(timer.cancelled())
+                self.assertIsNone(getattr(f, kind))
+                saved[0](*saved[1])
+                self.assertEqual(s.walk[0], [0, 1])
 
     async def test_stop_on_passage_arms_exit_without_single_cell_walk_animation(self):
         f, s, room, events, row = self.movement_session()
@@ -391,6 +495,94 @@ class ActionSync(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(s.pos, 3)
         self.assertEqual(f.ap, 97)
         self.assertFalse(any(cmd == 'userMove' for cmd, _ in events))
+
+    async def test_delayed_occupied_goal_keeps_aim_and_next_queued_click(self):
+        f, s, room, events, row = self.movement_session()
+        room.loc.pvp = True
+        attack = dict(type=16, obj='weapon', target='000000001')
+        with self.clock(100):
+            s.move_in_location(dict(path=[0, 1, 2, 3, 4]))
+        with self.clock(100.45):
+            combat.Fighter.use_fire(f, attack)
+            self.assertEqual((s.pos, s.walk, f.ap), (2, None, 98))
+            aim = f.aim
+            self.assertIsNotNone(aim)
+            other = server.Session.__new__(server.Session)
+            other.pos = 21
+            room.players[other] = None
+            events.clear()
+            # Neither client click has received the stop at 2 yet.
+            s.move_in_location(dict(path=[0, 1, 21]))
+            self.assertEqual(events, [('cmdAck', dict(res=0, walk_stopped=1))])
+            self.assertIs(f.aim, aim)
+            self.assertFalse(aim.cancelled())
+            self.assertEqual(getattr(f, 'reaim_after_move', 0), 0)
+            s.move_in_location(dict(path=[0, 1, 2, 3]))
+            self.assertEqual(s.walk[0], [2, 3])
+            self.assertTrue(aim.cancelled())
+            self.assertNotIn('breakMv', [cmd for cmd, _ in events])
+        with self.clock(100.55):
+            combat.Fighter.use_fire(f, attack)
+            self.assertEqual(events[-1], ('cmdAck', dict(res=inventory.RES_NOT_READY, attack_retry=1)))
+            self.assertEqual((f.ap, row['ammo_count']), (98, 10))
+        with self.clock(100.65):
+            self.assertEqual((s.live_cell(), f.ap), (3, 97))
+
+    async def test_queued_clicks_after_weapon_switch_without_action_timer(self):
+        f, s, room, events, row = self.movement_session()
+        room.loc.pvp = True
+        inv = self.movable_inventory(f, s, row)
+        with self.clock(100):
+            s.move_in_location(dict(path=[0, 1, 2, 3, 4]))
+        with self.clock(100.45):
+            inv.ss_move(dict(obj='weapon', **{'from': inventory.PRIMARY, 'to': inventory.SECONDARY}))
+            self.assertEqual(row['slot'], inventory.SECONDARY)
+            self.assertEqual((s.pos, s.walk, f.ap), (2, None, 98))
+            other = server.Session.__new__(server.Session)
+            other.pos = 21
+            room.players[other] = None
+            events.clear()
+            for path in ([0, 1, 21], [0, 1, 2], [2]):
+                s.move_in_location(dict(path=path))
+            self.assertEqual(events, [('cmdAck', dict(res=0, walk_stopped=1))] * 3)
+            self.assertEqual(s._completed_walk[0], [0, 1, 2])
+            self.assertEqual(getattr(f, 'reaim_after_move', 0), 0)
+            s.move_in_location(dict(path=[0, 1, 2, 3]))
+            self.assertEqual(s.walk, ([2, 3], 100.45))
+            self.assertNotIn('breakMv', [cmd for cmd, _ in events])
+            self.assertEqual(f.ap, 98)
+        with self.clock(100.65):
+            self.assertEqual((s.live_cell(), f.ap, row['ammo_count']), (3, 97, 10))
+
+    async def test_delayed_click_after_turn_and_action_keeps_crossed_origins(self):
+        f, s, room, events, _ = self.movement_session()
+        room.loc.pvp = True
+        with self.clock(100):
+            self.start_walk(f, s, list(range(11)))
+        with self.clock(100.45):
+            s.move_in_location(dict(path=list(range(10))))
+        with self.clock(100.46):
+            combat.Fighter.begin_action(f)
+            self.assertEqual(s.pos, 2)
+        events.clear()
+        with self.clock(100.55):
+            s.move_in_location(dict(path=[0, 1, 21, 41]))
+            self.assertEqual(s.walk, ([2, 21, 41], 100.55))
+            self.assertEqual(f.ap, 98)
+            self.assertEqual([cmd for cmd, _ in events].count('cmdAck'), 1)
+            self.assertNotIn('breakMv', [cmd for cmd, _ in events])
+
+        for when, path in ((100.57, [0, 1, 21, 41, 61]), (100.59, [0, 1, 21, 41, 61, 81])):
+            events.clear()
+            with self.clock(when):
+                s.move_in_location(dict(path=path))
+                self.assertEqual(s.walk[0][-1], path[-1])
+                self.assertEqual(s.walk[1], 100.55)
+                self.assertEqual(f.ap, 98)
+                self.assertEqual([cmd for cmd, _ in events].count('cmdAck'), 1)
+                self.assertNotIn('breakMv', [cmd for cmd, _ in events])
+        s.pos = 10
+        self.assertFalse(s._walk_origins)
 
     async def test_delayed_click_after_action_replans_from_stop_without_teleport(self):
         f, s, room, events, row = self.movement_session()

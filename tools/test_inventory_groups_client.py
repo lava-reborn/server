@@ -32,7 +32,11 @@ class InventoryGroups(unittest.TestCase):
             ident = len(self.timers) + 1
             self.timers[ident] = (callback, args)
             return ident
-        env = dict(_global=self.global_, String=lambda value: str(value), Number=float, getTimer=lambda: 0,
+        def avm_string(value):
+            # Flash has one Number type. A bank delta and a later DI must
+            # give the same group key for one charge (Python 1.0 vs 1).
+            return str(int(value)) if isinstance(value, float) and value.is_integer() else str(value)
+        env = dict(_global=self.global_, String=avm_string, Number=float, getTimer=lambda: 0,
                    Key=dict(removeListener=lambda owner: None), Mouse=dict(removeListener=lambda owner: None),
                    setInterval=schedule, clearInterval=lambda ident: self.timers.pop(ident, None),
                    TextFormat=lambda: {}, lol={}, Math=dict(max=max, min=min, ceil=math.ceil, floor=math.floor))
@@ -193,6 +197,96 @@ class InventoryGroups(unittest.TestCase):
         self.assertEqual(len(bag['itemList']), 2)
         self.assertEqual(self.call('RegTrophyInterface', 'kill', panel), 'closed')
         self.assertIsNone(self.global_['__igViews'])
+
+    def bank_view(self):
+        from bank_client import patches as bank_patches
+        for name, args, body in bank_patches(w.Asm, w.UNDEF)['globals']:
+            self.global_[name] = Function(args, body.assemble(), self.env)
+        bank = dict(visavisBag=dict(getItem=lambda oid: None))
+        owner = dict(bank=bank, bag_mc=self.bag(), visavisBag_mc=self.bag())
+        mask = [True] * 11
+        for view in (owner['bag_mc'], owner['visavisBag_mc']):
+            def native(item, pos, bag=view, draw=view['__igDrawOrig']):
+                if not bag['firstAttaching']:
+                    mask[item['rootID']] = True
+                draw(item, pos)
+            view.update(__bkOwner=owner, firstAttaching=False, sortMask=mask,
+                        __igDrawOrig=native)
+        return owner
+
+    def receive(self, owner, delta):
+        self.helper('__bkDelta', owner['bank'], dict(param=dict(
+            s_status=7, bank_delta='old:0', bag_delta=delta)))
+
+    def test_bank_late_cards_on_both_sides_preserve_selected_categories(self):
+        owner = self.bank_view()
+        for bag in (owner['bag_mc'], owner['visavisBag_mc']):
+            item = self.item('late', inited=False)
+            self.add(bag, item)
+            self.drain(bag)
+            bag['sortMask'][2] = False
+            self.update(item, inited=True)
+            self.drain(bag)
+            self.assertFalse(bag['sortMask'][2])
+            self.assertEqual(bag['created'], 1)
+            bag['sortMask'][2] = True
+            self.assertTrue(owner['bag_mc']['sortMask'][2])
+
+    def test_bank_split_draws_next_frame_and_merges_without_duplicate_cards(self):
+        owner = self.bank_view()
+        bag = owner['bag_mc']
+        for i in range(120):
+            self.add(bag, self.item(i, root=1))
+        item = self.item('split', root=3, inited=False, size=None)
+        item['updateProperties'] = lambda p: self.update(item, inited=True, **p)
+        self.add(bag, item)
+        self.receive(owner, 'split:17')
+        self.call('BagInterface', '_addItem', bag)
+        self.assertEqual(bag['created'], 1)
+        card = bag['bagPan']['content']['itemsplit']
+        self.assertEqual(float(card['amount']), 17)
+        self.assertEqual([e['item']['id'] for e in bag['itemStack']], list(range(120)))
+        self.receive(owner, 'split:23')
+        self.receive(owner, 'split:23')
+        self.assertEqual(float(card['amount']), 23)
+        self.drain(bag)
+        self.assertEqual(bag['created'], 121)
+
+    def test_bank_split_medicine_draws_before_di_and_stays_one_card(self):
+        owner = self.bank_view()
+        bag = owner['bag_mc']
+        for i in range(120):
+            self.add(bag, self.item(i, root=1))
+        med = self.item('med', type_id=6059, inited=False, size=None,
+                        use_count=None, max_use_count=1)
+        med['updateProperties'] = lambda p: self.update(med, inited=True, **p)
+        self.add(bag, med)
+        self.receive(owner, 'med:3:1:75')
+        self.call('BagInterface', '_addItem', bag)
+        card = bag['bagPan']['content']['itemmed']
+        self.assertEqual((card['amount'], med['use_count'], med['weight']), ('3', 1, 75))
+        self.assertEqual(len(bag['itemStack']), 120)
+        self.update(med, size=3, use_count=1, weight=75)
+        self.drain(bag)
+        self.assertEqual(bag['created'], 121)
+        self.assertIs(bag['bagPan']['content']['itemmed'], card)
+        self.assertEqual(card['amount'], '3')
+
+    def test_bank_pending_kit_keeps_priority_after_properties_arrive(self):
+        owner = self.bank_view()
+        bag = owner['bag_mc']
+        kit = self.item('kit', inited=False)
+        self.add(bag, kit)
+        self.receive(owner, 'kit:1')
+        self.drain(bag)
+        self.assertEqual(bag['created'], 0)
+        self.add(bag, self.item('other', root=1))
+        self.update(kit, inited=True)
+        self.call('BagInterface', '_addItem', bag)
+        self.assertIs(bag['itemList'][0]['item'], kit)
+        self.call('BagInterface', 'removeItem', bag, kit)
+        self.drain(bag)
+        self.assertEqual(list(bag['bagPan']['content']), ['itemother'])
 
     def test_equal_kits_load_one_icon_and_show_count_separately_from_uses(self):
         bag = self.bag()

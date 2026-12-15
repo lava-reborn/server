@@ -325,7 +325,7 @@ def split(shooter, target, damage, piercing, critical, stamina_left, stamina_dam
 
 
 def critical_chance(shooter, target, chance, optimal=True, *, ordinary=False):
-    if shooter.is_player and not optimal and not ordinary:
+    if shooter.is_player and not optimal:
         return 0
     if (ordinary and shooter.is_player and not target.is_player
             and getattr(target.stats, 'role', None) in ('mob', 'animal', 'turret', 'boss')
@@ -354,7 +354,7 @@ def critical_chance(shooter, target, chance, optimal=True, *, ordinary=False):
 
 
 def critical(shooter, target, chance, optimal=True, *, ordinary=False):
-    if shooter.is_player and not optimal and not ordinary:
+    if shooter.is_player and not optimal:
         return False
     import combat
     return combat.roll(critical_chance(shooter, target, chance, optimal, ordinary=ordinary))
@@ -379,11 +379,13 @@ def pvp_critical_chance(cp, ce, temporary_cp=0, temporary_ce=0, optimal=True):
     share = 1 / (1 + tail) if advantage >= 0 else tail / (1 + tail)
     potential = -math.expm1(-attack / 20)
     chance = 3 + 87 * potential * share
-    return chance if optimal else chance / 2
+    return chance if optimal else 0
 
 
 def ranged_critical_chance(shooter, target, weapon, optimal, *, ordinary=False, defence=None):
     """Use the same probability for live shots and analytic balance reports."""
+    if shooter.is_player and not optimal:
+        return 0
     evade = _defence_value(target, 'crit_evade_ranged', defence)
     if ordinary and shooter.is_player and target.is_player and weapon.base_crit is not None:
         temporary_evade = progression.temporary_crit(target.character())[1]
@@ -393,7 +395,7 @@ def ranged_critical_chance(shooter, target, weapon, optimal, *, ordinary=False, 
 
 
 def ranged_critical(shooter, target, weapon, optimal, *, ordinary=False, defence=None):
-    if shooter.is_player and not optimal and not ordinary:
+    if shooter.is_player and not optimal:
         return False
     import combat
     chance = ranged_critical_chance(shooter, target, weapon, optimal, ordinary=ordinary, defence=defence)
@@ -475,7 +477,7 @@ def weapon_accuracy_falloffs():
 
 @lru_cache(maxsize=1)
 def player_machinegun_accuracy():
-    """Family -> relative short/middle/long player hit probabilities."""
+    """Family -> player hit probability multipliers for modes I, II and III."""
     raw = json.loads(PATH.with_name('combat_balance.json').read_text(encoding='utf-8'))
     rows = raw.get('player_machinegun_accuracy', {})
     if (raw.get('source_commit') != data()['source_commit']
@@ -489,15 +491,38 @@ def player_machinegun_accuracy():
     return MappingProxyType({int(key): tuple(values) for key, values in rows.items()})
 
 
+@lru_cache(maxsize=2)
+def _single_spreads(effect):
+    """Use the released single upgrade, including hand-tuned decimals."""
+    import craft
+    import items
+    result = {}
+    for source, (root, _) in items.catalogue().items():
+        if root != items.FIRE_ARM:
+            continue
+        mod = craft.mod_of(source)
+        if not mod or mod[1] != effect or items.acquisition_blocked(source):
+            continue
+        params = items.params_of(source)
+        if params['weapon_type'] == items.MACHINEGUN or mod[0] in items.FESTIVAL_WEAPONS:
+            result[mod[0]] = tuple(size / reach if reach else 0
+                                   for size, reach in zip(params['target_size'], params['max_range']))
+    return result
+
+
 def weapon(weapon, character, row, ammo):
     """Ordinary equipment already holds the reviewed base damage and ranges."""
     import inventory
     import items
     import combat
+    import craft
     weapon, ammo = combat.prepare_ammunition(weapon, ammo)
+    modification = craft.mod_of(row['type_id']) if row else None
+    base_params = items.params_of(modification[0]) if modification else None
     missing = max(0, inventory.item_level(row['type_id']) - character.level) if row else 0
     accuracy = 1 - ORDINARY_LEVEL_ACCURACY * min(inventory.GEAR_LEVEL_ALLOWANCE, missing)
     spread = 1
+    damage_spread = None
     base_crit = None
     hit_cap = PLAYER_HIT_CAP
     if row:
@@ -517,6 +542,24 @@ def weapon(weapon, character, row, ammo):
             spread = effective / combat.spread_factor(skill, spec)
         modes = params.get('fire_mods', ())
         mode = row.get('cur_mode', 0)
+        # Keep the upgraded bounds on the item card only. Start from the
+        # exact parent mode (reversing rounded values loses damage points).
+        # Add percentage points to the post-armour bonuses, once per hit.
+        if base_params and modification[1] in ('damage', 'damage_clipsize'):
+            if kind == items.MACHINEGUN and modification[1] == 'damage_clipsize':
+                # A larger magazine cannot change the damage-only spread.
+                single = _single_spreads('damage').get(modification[0])
+                if single:
+                    damage_spread = single[mode]
+                    spread *= damage_spread / (params['target_size'][mode] / params['max_range'][mode])
+            bonus = craft.EFFECTS[modification[1]]['damage'] - 1
+            weapon = weapon._replace(
+                dmin=base_params['h_damage_min'][mode],
+                dmax=base_params['h_damage_max'][mode],
+                sdmin=base_params.get('st_damage_min', (0, 0, 0))[mode],
+                sdmax=base_params.get('st_damage_max', (0, 0, 0))[mode],
+                hp_multiplier=weapon.hp_multiplier + bonus,
+                sp_multiplier=weapon.sp_multiplier + bonus)
         # A nearly empty burst is not a single-shot mode.
         if (weapon.num_shots == 1 and kind in (items.ASSAULT, items.RIFLE)
                 and 0 <= mode < len(modes) and modes[mode] == 1):
@@ -535,37 +578,62 @@ def weapon(weapon, character, row, ammo):
         hit_cap=hit_cap * accuracy, base_crit=base_crit)
     if row:
         import weapon_accuracy
-        import craft
-        modification = craft.mod_of(row['type_id'])
-        base_params = items.params_of(modification[0]) if modification else None
         family = modification[0] if modification else row['type_id']
         player_accuracy = player_machinegun_accuracy().get(family)
         if player_accuracy is not None and kind == items.MACHINEGUN:
-            # Use configured mode capacity, not a nearly empty magazine.
+            # Mode III is six shots on Bren, seven on M60, nine on M249.
+            # A partial magazine still has the selected mode's accuracy.
             if type(mode) is not int or not 0 <= mode < len(modes) or not modes[mode]:
                 raise ValueError('Invalid player machinegun mode')
-            shots = modes[mode]
-            prepared = prepared._replace(player_hit_multiplier=player_accuracy[
-                0 if shots <= 4 else 1 if shots <= 7 else 2])
+            prepared = prepared._replace(player_hit_multiplier=player_accuracy[mode])
         falloff = weapon_accuracy_falloffs().get(family)
+        # Shape only the far end of each mode. Apply the same profile to
+        # both the modified weapon and its unextended accuracy floor.
+        tail = 1.
+        if kind == items.MACHINEGUN:
+            if family in (25022, 25023, 25024, 7052):  # M249 / PKM 17
+                tail = (1., 1.65, 4.)[mode]
+                if player_accuracy is not None:
+                    prepared = prepared._replace(player_hit_falloff=(.04, .08, .10)[mode])
+            elif family in (25039, 25040, 25041):
+                prepared = prepared._replace(mg_profile='bren')
+            elif family in (25055, 25056, 25057):
+                prepared = prepared._replace(mg_profile='m60')
         curve = weapon_accuracy.build(prepared, character, params,
                                       inventory.item_level(row['type_id']), mode,
-                                      neutral_params=base_params, falloff=falloff)
+                                      neutral_params=base_params, falloff=falloff, tail_odds=tail)
         if curve is not None:
             prepared = prepared._replace(accuracy_curve=curve, hit_cap=.995 * accuracy)
             if base_params:
                 # Changing distant interpolation knots must not weaken a paid
                 # blueprint at a distance where its own base still reaches.
+                # Extending reach shifts the interpolation knots. A combined
+                # MG blueprint must retain at least the precision-only curve
+                # at the original reach, including catalogue rounding.
                 base_spread = base_params['target_size'][mode] / base_params['max_range'][mode]
                 mod_spread = params['target_size'][mode] / params['max_range'][mode]
+                if damage_spread is not None:
+                    mod_spread = damage_spread
+                combined = (modification[1] == 'precision_shotrange'
+                            and (kind == items.MACHINEGUN or family in items.FESTIVAL_WEAPONS))
+                if combined:
+                    precision = _single_spreads('precision').get(family)
+                    if precision and precision[mode] > 0:
+                        base_spread = min(base_spread, precision[mode])
                 base_weapon = prepared._replace(
                     cone=prepared.cone * base_spread / mod_spread,
                     opt_lo=base_params['opt_range'][mode],
                     opt_hi=base_params['end_opt_range'][mode],
                     max_range=math.floor(base_params['max_range'][mode] * reach + 1e-9))
                 base_curve = weapon_accuracy.build(base_weapon, character, base_params,
-                    inventory.item_level(modification[0]), mode, falloff=falloff)
+                    inventory.item_level(modification[0]), mode, falloff=falloff, tail_odds=tail)
                 if base_curve is not None:
+                    if combined:
+                        # At one hex only precision counts. Keep the extra
+                        # reach further out and preserve monotone knots.
+                        ceiling = base_curve[0][1]
+                        curve = tuple((x, min(y, ceiling)) for x, y in curve)
+                        prepared = prepared._replace(accuracy_curve=curve)
                     prepared = prepared._replace(accuracy_floor=(base_curve, base_weapon.max_range))
     return prepared
 

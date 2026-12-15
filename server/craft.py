@@ -195,11 +195,36 @@ def _by_name():
     return _BY_NAME
 
 
+# Only results named by festival reward quests in data/wiki/pages.json.
+# Mauser and Lewis II/X already use their own native articles.
+FESTIVAL_RESULTS = {
+    26087: (26088, 26089, 26090),                  # Winchester 1200
+    25556: (25557, 25558, 25559, 25560),           # Suomi
+    25851: (25852, 25853, 25854, 25855),           # SVT
+    25335: (26173, 26174, 41005, 26175, 26176),    # Valmet
+    25145: (25148,),                               # Lewis XIV
+}
+
+
+@lru_cache(maxsize=1)
+def festival_upgrades():
+    return {target: mod_of(target) for targets in FESTIVAL_RESULTS.values() for target in targets}
+
+
+@lru_cache(maxsize=1)
+def level18_upgrades():
+    # Only the missing single damage print. P uses residence_gear.
+    return {40150: (25039, 'damage'), 40152: (25040, 'damage'),
+            40177: (25055, 'damage'), 40179: (25056, 'damage')}
+
+
 def mod_of(type_id):
     """(base type, effect) of a modified firearm, or None: objects.xml's
     <base>_mod_<effect> and its _gold copy, whose base is <base>_gold. A
     P copies are admitted only through the restored residence catalogue."""
     global _MODS
+    if int(type_id) in level18_upgrades():
+        return level18_upgrades()[int(type_id)]
     import residence_gear
     source = residence_gear.PERSONAL_REWARDS.get(int(type_id))
     personal = residence_gear.MODIFICATIONS.get(source)

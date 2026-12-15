@@ -106,6 +106,9 @@ def __igJoin(bag, node, queued):
     group.units = group.units + node.units
     if not queued and group.head == node and node.key.substring(0, 1) != "w":
         bag.__igQueueOrig(node.item, node.pos)
+        if node.received and len(bag.itemStack) > 1:
+            # First draw waited for properties. Restore withdrawal priority.
+            bag.itemStack.unshift(bag.itemStack.pop())
     _global.__igPaint(bag, group)
 
 def __igDetach(bag, node):
@@ -166,7 +169,12 @@ def __igDraw(item, pos):
     # Native _addItem already shifted the entry. Keep it until the card
     # exists so the pump's finally can recover from a failed attachIcon.
     this.__igDrawing = node
+    # Native drawing enables the item's category after firstAttaching.
+    # Late properties and group promotions are still part of the same view.
+    if this.__bkOwner:
+        this.firstAttaching = True
     this.__igDrawOrig(item, pos)
+    node.received = False
     node.card = this.bagPan.content["item" + String(item.id)]
     if not node.card:
         return

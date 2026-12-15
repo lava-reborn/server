@@ -791,6 +791,13 @@ class ReleaseCatalogue(unittest.TestCase):
         self.assertEqual(sources, set(references))
         for source, reference in references.items():
             with self.subTest(source=source):
+                if source == 7068:
+                    # Unreleased SVD 18 keeps its frozen profile independently of PSG-1.
+                    self.assertTrue(items.acquisition_blocked(source))
+                    inactive = items.params_of(source)
+                    self.assertEqual(inactive['h_damage_min'], [89, 0, 120])
+                    self.assertEqual(inactive['h_damage_max'], [381, 0, 424])
+                    continue
                 current, gold = items.params_of(source), items.params_of(reference)
                 self.assertEqual(inventory.item_level(source), inventory.item_level(reference))
                 self.assertGreater(gold['g_cost'], 0)
@@ -819,7 +826,10 @@ class ReleaseCatalogue(unittest.TestCase):
                 current = items.params_of(source)
                 frozen = battle_balance.data()['equipment'][str(source)]
                 for field in frozen.keys() - damage:
-                    self.assertEqual(current[field], frozen[field], (source, field))
+                    if source == 7067 and field == 'fire_costs':
+                        self.assertEqual(current[field], [28, 0, 38])
+                    else:
+                        self.assertEqual(current[field], frozen[field], (source, field))
                 old = balance.before_release(source, copy.deepcopy(current))
                 original = items.wiki()[source]
                 for field in damage:
@@ -894,7 +904,7 @@ class ReleaseCatalogue(unittest.TestCase):
                     self.assertAlmostEqual(battle_balance.critical_chance(player, mob, raw,
                         ordinary=True), expected)
                     self.assertAlmostEqual(battle_balance.critical_chance(player, mob, raw,
-                        False, ordinary=True), expected / 2)
+                        False, ordinary=True), 0)
                 mob.stats.role, mob.stats.level = 'boss', 12 + gap
                 self.assertAlmostEqual(battle_balance.critical_chance(player, mob, 20,
                     ordinary=True), 20 * ratio)
@@ -1023,15 +1033,15 @@ class ReleaseCatalogue(unittest.TestCase):
         self.assertEqual(vars(boss), before)
         self.assertTrue(battle_balance.equip_mob(boss, 1))
 
-    def test_outside_optimal_critical_chance_is_half_for_ordinary_fire(self):
+    def test_outside_optimal_critical_chance_is_zero_for_player_fire(self):
         import battle_balance
         shooter = NS(is_player=True)
         target = NS(is_player=True)
         with patch.object(combat, 'roll', return_value=True) as roll:
             self.assertTrue(battle_balance.critical(shooter, target, 40, ordinary=True))
             roll.assert_called_with(40)
-            self.assertTrue(battle_balance.critical(shooter, target, 40, optimal=False, ordinary=True))
-            roll.assert_called_with(20)
+            self.assertFalse(battle_balance.critical(shooter, target, 40, optimal=False, ordinary=True))
+            roll.assert_called_once_with(40)
             self.assertFalse(battle_balance.critical(shooter, target, 40, optimal=False))
 
     def test_five_level_loot_cutoff_has_no_last_hit_or_scanner_bypass(self):

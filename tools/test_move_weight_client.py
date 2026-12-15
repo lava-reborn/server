@@ -156,6 +156,66 @@ class MoveWeightClient(unittest.TestCase):
         execute(w.fn_walk_request().assemble(), dict(this=scene, cell=dict(num=9), spliceNum=None))
         self.assertEqual(events, ['native refusal', ('new request', 9)])
 
+    def test_late_stop_does_not_unlock_new_request_for_same_destination(self):
+        walker = dict(finishPos=8, numPos=2)
+        scene = dict(gamer=dict(walker=walker), moveCmdAck=object(), __walkAckOrig=lambda obj: None)
+        later = dict(handler=scene, handlerFunc=scene['moveCmdAck'], data=8)
+        queue = Arr([dict(handler={}, handlerFunc=object()), later])
+        stack = dict(callList=dict(cmdAck=dict(commandList=queue)))
+        env = dict(this=scene, lol=dict(server=dict(XMLCCallStack=stack)),
+                   obj=dict(data=8, param=dict(res=0, walk_stopped=1)))
+        execute(w.fn_walk_ack().assemble(), env)
+        self.assertEqual(walker['finishPos'], 8)
+        self.assertEqual(len(queue), 2)
+        queue.pop()
+        execute(w.fn_walk_ack().assemble(), env)
+        self.assertEqual(walker['finishPos'], 2)
+
+    def test_bunker_hides_cached_mail_and_refreshes_once_on_both_exits(self):
+        for location in (True, False):
+            box = dict(inboxArray=Arr([1]), firstGetInbox=False)
+            alert, cache, calls = dict(content={}), {}, []
+            scene = dict(__mailLocationOrig=calls.append, __mailMapOrig=calls.append,
+                         __mailOpenOrig=calls.append, __mailIndicatorOrig=lambda: calls.append('fetch'))
+            core = dict(mail=dict(MailInspector=dict(sInstance=box)),
+                        SceneShifter=dict(openNewWindow=lambda kind: alert))
+            env = dict(this=scene, lol=dict(core=core), _global=cache,
+                       obj=dict(param=dict(mail_locked=1)), type='mail')
+            execute(w.fn_mail_scene(True).assemble(), env)
+            execute(w.fn_mail_panel().assemble(), env)
+            execute(w.fn_mail_indicator().assemble(), env)
+            self.assertIn('бункере', alert['content']['label'])
+            self.assertNotIn('label', alert)
+            self.assertEqual(len(calls), 1)
+            execute(w.fn_mail_panel().assemble(), dict(env, type='equip'))
+            self.assertEqual(calls[-1], 'equip')
+            env['obj'] = dict(param={})
+            execute(w.fn_mail_scene(location).assemble(), env)
+            self.assertEqual(box['inboxArray'], [])
+            self.assertTrue(box['firstGetInbox'])
+            execute(w.fn_mail_indicator().assemble(), env)
+            self.assertEqual(calls[-1], 'fetch')
+            box.update(inboxArray=Arr([1, 2]), firstGetInbox=False)
+            execute(w.fn_mail_scene(location).assemble(), env)
+            self.assertEqual(box['inboxArray'], [1, 2])
+            self.assertFalse(box['firstGetInbox'])
+            execute(w.fn_mail_panel().assemble(), env)
+            self.assertEqual(calls[-1], 'mail')
+
+    def test_blocked_goal_retries_without_releasing_a_newer_destination(self):
+        calls = []
+        walker = dict(finishPos=8, numPos=2)
+        scene = dict(gamer=dict(walker=walker), __walkAckOrig=calls.append,
+                     __walkRequestOrig=lambda cell, splice: calls.append(cell['num']))
+        ack = w.fn_walk_ack().assemble()
+        for goal, flag, expected in [(7, 1, 8), (8, 0, 8), (8, 1, 2)]:
+            obj = dict(data=goal, param=dict(res=0, walk_stopped=flag))
+            execute(ack, dict(this=scene, obj=obj))
+            self.assertEqual(walker['finishPos'], expected)
+        execute(w.fn_walk_request().assemble(), dict(this=scene, cell=dict(num=8), spliceNum=None))
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(calls[-1], 8)
+
     def test_repeated_destination_skips_path_search_and_send_but_stop_allows_retry(self):
         calls = []
         walker = dict(finishPos=8, numPos=2)
