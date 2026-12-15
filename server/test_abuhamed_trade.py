@@ -852,6 +852,19 @@ async def main():
           (list(GIFTS), [0], ([0], [4329], 500, 0)))
     close_stall(sess)
 
+    # Exercise the actual trade index, committed wallet and bag for each print.
+    run(sess, "userMsg;entry=@/money 500000 50000@;group=0;")
+    festival_oasis = 62
+    for place, merchant, prints in ((festival_oasis, 5770, items.stock_for(5770, 447)),
+                                    (QUARTER, 751, [1271])):
+        stall, opened = open_stall(sess, place, merchant)
+        check("blueprint trader %d opens" % merchant, opened, [0])
+        for print_id in prints:
+            price = items.params_of(print_id)["g_cost"]
+            check("blueprint %d: one copy for its displayed gold price" % print_id,
+                  buy(sess, stall, print_id, GOLD), ([0], [print_id], 0, price))
+        close_stall(sess)
+
 
 asyncio.run(main())
 

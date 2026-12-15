@@ -49,7 +49,7 @@ class DistanceDirections(unittest.TestCase):
                         weapon = self.prepared(spec=spec)
                         rc, shooter, body, delta = self.room(dx, dy, steps, reverse)
                         distance = mobs.hex_distance(shooter.cell, body.cell, rc.room.loc.width)
-                        chance = combat.weapon_hit_probability(weapon, distance)
+                        chance = combat.player_hit_probability(weapon, distance)
                         for quantile, expected in ((chance-.0001, True), (chance+.0001, False)):
                             for sign in (-1, 1):
                                 with self.subTest(dx=dx,dy=dy,steps=steps,reverse=reverse,
@@ -66,7 +66,7 @@ class DistanceDirections(unittest.TestCase):
     def test_zero_distance_target_and_ground_are_finite_and_do_not_hit_other_cells(self):
         weapon = self.prepared()
         rc, shooter, body, delta = self.room(1,0,0)
-        chance = combat.weapon_hit_probability(weapon, 0)
+        chance = combat.player_hit_probability(weapon, 0)
         for sample, expected in ((0,True), ((chance-.0001)/2,True), ((chance+.0001)/2,False)):
             self.assertEqual(self.check_sample(rc,shooter,body,weapon,sample,body.cell,True),expected)
             self.assertFalse(self.check_sample(rc,shooter,body,weapon,sample,shooter.cell,False))
