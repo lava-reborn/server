@@ -14,8 +14,8 @@ from test_original_weapon_balance import prepared_weapon
 from testkit import run_cases
 
 
-EXPECTED={7051:(.98,.93,.85),**dict.fromkeys((24989,24990,24991),(.99,.93,.85)),
-          **dict.fromkeys((25022,25023,25024),(1.,.96,.90)),7052:(1.,.95,.90)}
+EXPECTED={7051:(.98,.93,.91),**dict.fromkeys((24989,24990,24991),(.99,.93,.91)),
+          **dict.fromkeys((25022,25023,25024),(1.,.96,.88)),7052:(1.,.95,.88)}
 
 
 class Actor(NS):
@@ -61,13 +61,14 @@ class PlayerMachinegunAccuracy(unittest.TestCase):
                     adjusted=prepared_weapon(source,mode,ch,ammo)
                     with patch.object(bb,'player_machinegun_accuracy',return_value={}):
                         original=prepared_weapon(source,mode,ch,ammo)
-                    self.assertEqual(adjusted._replace(player_hit_multiplier=1.),original)
+                    self.assertEqual(adjusted._replace(player_hit_multiplier=1.,player_hit_falloff=0.),original)
 
     def resolve(self,source=24990,shooter_player=True,target_player=True,free=False,collateral=False):
         gun,*_=prepared(source,2,4)
         gun=gun._replace(through=collateral)
         old=c.weapon_hit_probability(gun,15)
-        quantile=old*(1+gun.player_hit_multiplier)/2
+        upper = old * gun.player_hit_multiplier if gun.player_hit_falloff else old
+        quantile = (upper + c.player_hit_probability(gun, 15)) / 2
         vital=lambda:dict(hcur=500,hmax=1000,scur=10000,smax=10000)
         shooter=Actor(is_player=shooter_player,cell=0,eid=1,level=17,stats=NS(weapon_type_id=source))
         target=Actor(is_player=target_player,cell=15,eid=2,level=17,vitals=vital,sp_now=lambda:10000)
@@ -121,7 +122,7 @@ class PlayerMachinegunAccuracy(unittest.TestCase):
                 previous=[0.]*5
                 for spec in range(7):
                     gun,*_=prepared(source,mode,spec)
-                    probabilities=[c.weapon_hit_probability(gun,d)*gun.player_hit_multiplier
+                    probabilities=[c.player_hit_probability(gun,d)
                                    for d in (5,10,15,20,25)]
                     self.assertTrue(all(a<=b+1e-10 for a,b in zip(previous,probabilities)))
                     previous=probabilities
@@ -179,8 +180,110 @@ class PlayerMachinegunAccuracy(unittest.TestCase):
                             wa.probability(original,gun.max_range,gun.max_range))
             self.assertEqual(c.weapon_hit_probability(gun,gun.max_range+1),0)
 
+    def test_burst_falloff_applies_once_to_players_on_actual_body_distance(self):
+        for free in (False, True):
+            for player in (False, True):
+                gun, target, _, struck, crits = self.resolve(25026, target_player=player, free=free)
+                self.assertGreater(gun.player_hit_falloff, 0)
+                self.assertNotIn(target, struck)
+                self.assertFalse(crits)
+
+    def test_live_critical_range_includes_both_edges_after_upgrades(self):
+        room = c.RoomCombat.__new__(c.RoomCombat)
+        room.room = NS(loc=NS(id=0, width=128, height=8, obstacles=set()))
+        room.bodies = lambda *_: {}
+        shooter = Actor(is_player=True, cell=0, eid=1, level=18)
+        target = Actor(is_player=True, eid=2, level=18, armor=lambda: 638,
+                       crit_evade_ranged=lambda: 40, sp_now=lambda: 500,
+                       vitals=lambda: dict(hcur=1000, hmax=1000, scur=500, smax=500))
+        # Force a centre hit and a winning roll, leaving real crit and HP rules in place.
+        with patch.object(c, 'bullet_offset', return_value=0), patch.object(c.RNG, 'random', return_value=0), \
+             patch.object(c.holdings, 'defender_friendly', return_value=False), \
+             patch.object(c.boss_switch, 'damage_denied', return_value=False):
+            for source in (*EXPECTED, 25007, 25145, 25026, 25035, 40179, 25071, 40152, 25052):
+                raw = items.params_of(source)
+                ammo = items.params_of(next(k for k in raw['comp_array']
+                                            if items.catalogue()[k][1].endswith('_EK_G')))
+                for mode, shots in enumerate(raw['fire_mods']):
+                    if not shots:
+                        continue
+                    ch = prepared(source, mode, 3)[1]
+                    shooter.character = target.character = lambda ch=ch: ch
+                    gun = prepared_weapon(source, mode, ch, ammo)
+                    lo, hi = raw['opt_range'][mode], raw['end_opt_range'][mode]
+                    for d in (lo - 1, lo, hi, hi + 1):
+                        if not 1 <= d <= gun.max_range:
+                            continue
+                        with self.subTest(source=source, mode=mode, distance=d):
+                            target.cell = d
+                            pairs, struck = room.resolve(shooter, target, d, gun, 1)
+                            self.assertEqual([crit for _, hits in pairs for _, _, _, crit in hits],
+                                             [lo <= d <= hi])
+                            if lo <= d <= hi:
+                                self.assertGreater(struck[target][0], 0)
+                                self.assertEqual(struck[target][1], 0)
+
+    def test_short_bursts_fall_off_less_and_partial_magazines_keep_their_mode(self):
+        for source in (25022, 25023, 25024, 25026, 25035, 7052):
+            for mode, drop in enumerate((.04, .12, .18)):
+                w = prepared(source, mode, 3)[0]
+                self.assertEqual(w._replace(num_shots=1).player_hit_falloff, drop)
+                for d, loss in ((4, 0), ((4 + w.opt_hi) / 2, drop / 2), (w.opt_hi, drop)):
+                    expected = c.weapon_hit_probability(w, d) * w.player_hit_multiplier * (1 - loss)
+                    if d > 14:
+                        x = (d - 14) / 20
+                        expected *= 1 - .4 * (3*x*x - 2*x*x*x)
+                    self.assertAlmostEqual(c.player_hit_probability(w, d), expected)
+                hits = [c.player_hit_probability(w, d) for d in range(1, w.max_range + 1)]
+                self.assertEqual(hits, sorted(hits, reverse=True))
+                # The single shot reaches farther into the shared long-range
+                # penalty. Bound each mode separately, especially full bursts.
+                max_step = (.061, .045, .033)[mode]
+                self.assertLess(max(a - b for a, b in zip(hits, hits[1:w.opt_hi])), max_step)
+                self.assertEqual(c.player_hit_probability(w, w.max_range + 1), 0)
+
+    def test_long_range_reduction_is_shared_by_all_mg_modes_only(self):
+        for source in (24990, 7051, 25007, 25145, 25023, 7052, 25056, 25040, 25052,
+                       25288, 25320, 25804, 25820):
+            raw = items.params_of(source)
+            for mode, shots in enumerate(raw['fire_mods']):
+                if not shots:
+                    continue
+                gun = prepared(source, mode, 3)[0]._replace(player_hit_falloff=0.)
+                for d, loss in ((14, 0), (19, .0625), (24, .20), (29, .3375), (34, .40)):
+                    chance = c.weapon_hit_probability(gun, d) * gun.player_hit_multiplier
+                    if raw['weapon_type'] == items.MACHINEGUN:
+                        chance *= 1 - loss
+                    self.assertAlmostEqual(c.player_hit_probability(gun, d), chance)
+                legacy = gun._replace(accuracy_curve=None, accuracy_floor=None, player_hit_multiplier=1.)
+                self.assertEqual(c.player_hit_probability(legacy, 24), c.weapon_hit_probability(legacy, 24))
+
+    def test_progression_never_reverses_for_playable_mg_ammo_or_distance(self):
+        from test_original_weapon_balance import prepared_weapon
+        for source in (24990, 24993, 7051, 25007, 25145, 25148, 25023, 25026,
+                       25035, 7052, 25056, 40179, 25071, 25040, 40152, 25052):
+            params = items.params_of(source)
+            for mode, count in enumerate(params['fire_mods']):
+                if not count:
+                    continue
+                for ammo_id in params['comp_array']:
+                    previous = None
+                    for spec in range(7):
+                        _, ch, _, _ = prepared(source, mode, spec)
+                        gun = prepared_weapon(source, mode, ch, items.params_of(ammo_id))
+                        hits = [c.player_hit_probability(gun, d) for d in range(1, gun.max_range + 1)]
+                        key = source, mode, ammo_id, spec
+                        self.assertTrue(all(a >= b - 1e-10 for a,b in zip(hits, hits[1:])), key)
+                        if previous is not None:
+                            self.assertTrue(all(a <= b + 1e-10 for a,b in zip(previous, hits)), key)
+                            self.assertGreaterEqual(gun.crit, last_crit, key)
+                        previous, last_crit = hits, gun.crit
+
     def test_invalid_prepared_coefficient_is_refused(self):
         gun,*_=prepared(24990,2,4)
+        for value in (-1, 1, True, math.nan, math.inf):
+            with self.assertRaises(ValueError):
+                c.checked_weapon(gun, gun._replace(player_hit_falloff=value))
         for value in (0,-1,1.01,True,math.nan,math.inf):
             with self.assertRaises(ValueError):
                 c.checked_weapon(gun,gun._replace(player_hit_multiplier=value))

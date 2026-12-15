@@ -593,6 +593,8 @@ def weapon(weapon, character, row, ammo):
         if kind == items.MACHINEGUN:
             if family in (25022, 25023, 25024, 7052):  # M249 / PKM 17
                 tail = (1., 1.65, 4.)[mode]
+                if player_accuracy is not None:
+                    prepared = prepared._replace(player_hit_falloff=(.04, .12, .18)[mode])
             elif family in (25055, 25056, 25057):     # M60
                 tail = (1., 3.5, 2.25)[mode]
             elif family in (25039, 25040, 25041):     # Bren

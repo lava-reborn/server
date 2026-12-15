@@ -302,8 +302,8 @@ def pull(si, mode, ammo):
 # hit_cap bounds the ordinary player's accuracy through that same scatter;
 # the range's original rules and NPC attacks retain the default of 1.
 Weapon = namedtuple("Weapon", "num_shots dmin dmax opt_lo opt_hi max_range "
-                              "piercing cone crit skill spec through at_players sdmin sdmax hit_cap hp_multiplier sp_multiplier base_crit accuracy_curve accuracy_floor player_hit_multiplier",
-                    defaults=(False, True, 0, 0, 1.0, 1.0, 1.0, None, None, None, 1.0))
+                              "piercing cone crit skill spec through at_players sdmin sdmax hit_cap hp_multiplier sp_multiplier base_crit accuracy_curve accuracy_floor player_hit_multiplier player_hit_falloff",
+                    defaults=(False, True, 0, 0, 1.0, 1.0, 1.0, None, None, None, 1.0, 0.0))
 
 
 def prepare_ammunition(weapon, ammo):
@@ -390,6 +390,11 @@ def checked_weapon(original, prepared):
             or not 0 < prepared.player_hit_multiplier <= 1
             or prepared.player_hit_multiplier < 1 and prepared.accuracy_curve is None):
         raise ValueError('Invalid prepared player accuracy multiplier')
+    if (isinstance(prepared.player_hit_falloff, bool)
+            or not isinstance(prepared.player_hit_falloff, (int, float))
+            or not 0 <= prepared.player_hit_falloff < 1
+            or prepared.player_hit_falloff and prepared.accuracy_curve is None):
+        raise ValueError('Invalid prepared player accuracy falloff')
     if (isinstance(prepared.hit_cap, bool) or not isinstance(prepared.hit_cap, (int, float))
             or not math.isfinite(prepared.hit_cap) or not 0 < prepared.hit_cap <= 1):
         raise ValueError("Invalid prepared weapon field: hit_cap")
@@ -745,6 +750,26 @@ def weapon_hit_probability(weapon, dist):
         return min(weapon.hit_cap, weapon_accuracy.probability(
             weapon.accuracy_curve, dist, weapon.max_range, weapon.accuracy_floor))
     return hit_probability(weapon.cone, dist, weapon.hit_cap)
+
+
+def _smoothstep(distance, start, end):
+    x = min(1., max(0., (distance - start) / max(1., end - start)))
+    return x * x * (3. - 2. * x)
+
+
+def player_hit_probability(weapon, dist):
+    """Apply the burst penalties after blueprint floors, on the same ray."""
+    chance = weapon_hit_probability(weapon, dist) * weapon.player_hit_multiplier
+    if weapon.accuracy_curve is None or weapon.spec != SPEC_OF_WEAPON[items.MACHINEGUN]:
+        return chance
+    # Mode-specific transition, then the common long-range penalty across
+    # all MG modes. The latter uses absolute hexes, so switching to mode I
+    # cannot bypass it. Both are continuous even at the optimal boundary.
+    if weapon.player_hit_falloff and dist > 4:
+        chance *= 1. - weapon.player_hit_falloff * _smoothstep(dist, 4., weapon.opt_hi)
+    if dist > 14:
+        chance *= 1. - .40 * _smoothstep(dist, 14., 34.)
+    return chance
 
 
 def bullet_offset(cone, dist, rng=None):
@@ -4134,9 +4159,11 @@ class RoomCombat:
                 cell_pair = shooter.cell, body.cell
                 if cell_pair not in body_probabilities:
                     d = mobs.hex_distance(cell_pair[0], cell_pair[1], width)
-                    hit_probability = weapon_hit_probability(weapon, d) if curved else 1
-                    if curved and shooter.is_player:
-                        hit_probability *= weapon.player_hit_multiplier
+                    if curved:
+                        probability = player_hit_probability if shooter.is_player else weapon_hit_probability
+                        hit_probability = probability(weapon, d)
+                    else:
+                        hit_probability = 1
                     body_probabilities[cell_pair] = d, hit_probability
                 d, hit_probability = body_probabilities[cell_pair]
                 if curved and quantile > hit_probability:
