@@ -1123,6 +1123,7 @@ class Fighter:
         self.action_revision = 0
         self.hostile_action = False
         self.recovery_until = 0.0  # Committed attack; cannot be cancelled by a new command.
+        self.reaim_after_move = 0.0
         self.immobile_until = 0.0  # Camel spit restricts movement, never accepted actions.
         self.camel_spit_next_at = 0.0  # One shared spit interval for both camels.
         self.walk_ap = None     # (cells, start time, already charged steps)
@@ -1361,6 +1362,7 @@ class Fighter:
         self.cancel_timers()
         self.loot = None
         self.recovery_until = 0.0
+        self.reaim_after_move = 0.0
         self.last_hit = -1e9
         self.end_duels()
         rc = self.rc
@@ -1377,6 +1379,11 @@ class Fighter:
         the room is at war, which the client also subtracts by itself
         (APManager.gamerMove); c_ap after the next action corrects drift."""
         Fighter.settle_walk(self, stop=True)
+        # A cancelled aim must not repeatedly snap a moving PvP sprite back
+        # before the first step completes. Only gate attacks, never walking.
+        if (len(cells) > 1 and getattr(self, 'aim', None) is not None
+                and getattr(self.sess.loc, 'pvp', False)):
+            self.reaim_after_move = now() + mobs.HEX_MS / 1000.0
         Fighter.cancel_pending(self, notify=True, moving=True)
         walk = getattr(self.sess, "walk", None)
         if walk is not None:
@@ -1917,6 +1924,10 @@ class Fighter:
             self.ack(inventory.RES_NOT_READY)
             return
         if Fighter.refuse_recovery(self, attack=True):
+            return
+        until = getattr(self, 'reaim_after_move', 0.0)
+        if until and now() + movement.TIME_EPSILON < until:
+            sess.send("cmdAck", res=inventory.RES_NOT_READY, attack_retry=1)
             return
         if self.aim is not None or self.strike is not None:
             self.ack(inventory.RES_OK)

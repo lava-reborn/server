@@ -75,6 +75,40 @@ class ActionSync(unittest.IsolatedAsyncioTestCase):
         f.moved = lambda cells: combat.Fighter.moved(f, cells)
         return f, s, room, events, row
 
+    async def test_pvp_move_cancels_aim_but_retries_cannot_snap_back_before_step(self):
+        for pvp in (True, False):
+            f, s, room, events, row = self.movement_session()
+            room.loc.pvp = pvp
+            attack = dict(type=16, obj='weapon', target='000000001')
+            with self.clock(100):
+                s.move_in_location(dict(path=[0, 1, 2]))
+            with self.clock(100.05):
+                combat.Fighter.use_fire(f, attack)
+                self.assertIsNotNone(f.aim)
+            with self.clock(100.10):
+                s.move_in_location(dict(path=[0, 1, 2]))
+                self.assertIsNone(f.aim)
+            events.clear()
+            if pvp:
+                for ms in (1, 49, 99, 150, 199):
+                    with self.clock(100.10 + ms / 1000):
+                        combat.Fighter.use_fire(f, attack)
+                        self.assertEqual(events.pop(), ('cmdAck', dict(
+                            res=inventory.RES_NOT_READY, attack_retry=1)))
+                        self.assertFalse(events)
+                        self.assertIsNotNone(s.walk)
+                        self.assertIsNone(f.aim)
+                        self.assertEqual((row['ammo_count'], f.ap), (10, 100))
+                        s.move_in_location(dict(path=[0, 1, 2]))
+                        self.assertEqual(events.pop(), ('cmdAck', dict(res=0)))
+            with self.clock(100.30 if pvp else 100.11):
+                s.live_cell()
+                combat.Fighter.use_fire(f, attack)
+                self.assertIsNotNone(f.aim)
+                self.assertEqual([cmd for cmd, _ in events].count('faAim'), 1)
+                self.assertEqual((s.pos, f.ap, row['ammo_count']),
+                                 (1, 99, 10) if pvp else (0, 100, 10))
+
     async def test_duplicate_route_only_acks_without_restarting_walk_or_passage(self):
         f, s, room, events, row = self.movement_session()
         with self.clock(100):
