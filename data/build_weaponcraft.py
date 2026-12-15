@@ -346,9 +346,8 @@ CITIES = [
 # (server/test_shops.py holds his list): the valley's 2у/4у blueprints are
 # the owner's to add there.
 Q_STALL = 5770
-# The Mauser keeps its already released twelve numbered services.
+# Retain only the two Mauser services with matching Mod articles.
 # The other festival rewards use festival_additions below.
-Q_TEMPLATE_GUNS = frozenset((25666,))
 EXTRA_STALLS = {1152: dict(blueprints=(5192, 2279), knives=(2279,))}
 # The knife stalls whose list is the owner's file's (data/npcs.json 'stock',
 # --stock prints it), by the whetstones whose blueprints they sell:
@@ -581,7 +580,7 @@ def recipe_row(city, gun, line, effect, level, givers, ids, texts, numbered):
     mod = mod_type(gun, effect)
     bp = blueprint(effect, level, line, numbered)
     why = "%d %s" % (ids[0], texts[ids[0]])
-    if line == "Q" and gun not in Q_TEMPLATE_GUNS and mod not in WIKI:
+    if line == "Q" and (gun != 25666 or effect not in ("damage", "shotrange")):
         report["upgrade"].append("%s: no documented Q modification %s" % (why, effect))
         return None
     if not givers:
@@ -984,6 +983,8 @@ def build(texts, types=None):
             city, assembly, fams['salvage'], service=service, native=fams['assembly'])
         fams["assembly"] += assembly
         fams["decode"] += decode_rows(city, texts, ups)
+    fams['upgrade'] = [r for r in fams['upgrade'] if r['craft'].get('line') != 'Q'
+                       or r['craft']['gun'] != 25666 or r['craft']['effect'] in ('damage', 'shotrange')]
     public = level18_additions(fams['upgrade']) + festival_additions(fams['upgrade'])
     fams['upgrade'] += public
     fams['upgrade'] += weaponcraft_completion.residence_additions(fams['upgrade'])
@@ -1125,6 +1126,7 @@ def festival_additions(existing):
             raise ValueError((gun, target, bp))
         title = names.text(items.STRING_ID_OFFSET + gun).split('$')[0]
         label = EFFECT_TITLE[effect]
+        givers = [{26087: 339, 25556: 347, 25851: 346, 25335: 335, 25145: 345}[gun], *masters]
         added.append(dict(
             craft=dict(family='upgrade', key=f'upgrade:festival:{gun}-{effect}',
                        gun=gun, mod=target, line='Q', level=level, effect=effect, blueprint=bp),
@@ -1132,7 +1134,7 @@ def festival_additions(existing):
             start=f'Принеси {title} и чертёж «{label}» ({level}у). '
                   'Каждый экземпляр оружия можно улучшить только один раз.',
             notfinish='Само собой ничего не сделается.', finish='Готово, пользуйся.',
-            give=masters, take=masters, level=max(0, level - 3), max_level=20,
+            give=givers, take=givers, level=max(0, level - 3), max_level=20,
             repeatable=1, service=True, objs=[dict(obj=gun, num=1), dict(obj=bp, num=1)],
             rew_obj=[target], num_rew_obj=[1],
             why=f'Festival reward {gun}, numbered blueprint {bp}, native result {target}.'))
@@ -1179,6 +1181,8 @@ def refresh_residence(doc):
             if row['craft'].get('mod') in (25146, 25147):
                 row['give'] = row['take'] = [345, 5771, 7548]
             fams[row['craft']['family']].append(row)
+    fams['upgrade'] = [r for r in fams['upgrade'] if r['craft'].get('line') != 'Q'
+                       or r['craft']['gun'] != 25666 or r['craft']['effect'] in ('damage', 'shotrange')]
     public = level18_additions(fams['upgrade']) + festival_additions(fams['upgrade'])
     fams['upgrade'] += public
     added = weaponcraft_completion.residence_additions(fams['upgrade'])

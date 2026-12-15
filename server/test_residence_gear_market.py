@@ -349,7 +349,7 @@ class PWeaponCraft(unittest.TestCase):
 
     def test_p_recipes_use_afro_pairs_and_keep_single_blueprints_without_new_drop_slots(self):
         import craft, quests
-        self.assertEqual(len(self.recipes()), 431)
+        self.assertEqual(len(self.recipes()), 387)
         afro = gear.market_afro_counterparts()
         all_rows = craft.rows()
         by_key = {r['craft']['key']: r for r in quests.table_rows()
@@ -650,7 +650,7 @@ class PWeaponCraft(unittest.TestCase):
         variants = {25040, 25056, 25820, 7071} | {
             t for t in items.catalogue() if (craft.mod_of(t) or (None,))[0] in (25040, 25056, 25820)
             and not items.acquisition_blocked(t)}
-        self.assertEqual(len(variants), 41)
+        self.assertEqual(len(variants), 18)
         for t in sorted(variants):
             for cash, success in ((27479, False), (27480, True)):
                 with self.subTest(type_id=t, cash=cash):

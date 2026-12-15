@@ -239,7 +239,7 @@ for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
 
     def test_added_level18_recipes_match_playable_bases_and_have_live_blueprints(self):
         import quests
-        targets = set(range(40150, 40201)) | set(range(42004, 42028))
+        targets = {40150, 40151, 40152, 40177, 40178, 40179}
         rows = [(qid, rec) for qid, rec in craft.rows().items() if rec.get('mod') in targets]
         self.assertEqual({rec['mod'] for _, rec in rows}, targets)
         stock = set(items.stock_for(751, 127)) | set(items.stock_for(752, 127))
@@ -260,7 +260,7 @@ for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
     def test_p18_upgrade_coverage_has_one_exact_blueprint_per_effect(self):
         for p in (25041, 25057, 25821):
             recipes = [r for r in craft.rows().values() if r.get('gun') == p]
-            self.assertEqual(len({r['effect'] for r in recipes}), 13 if p == 25057 else 12)
+            self.assertEqual(len({r['effect'] for r in recipes}), 4 if p == 25821 else 5)
             for effect in {r['effect'] for r in recipes}:
                 self.assertEqual(len({r['blueprint'] for r in recipes if r['effect'] == effect}), 1)
             for r in recipes:
@@ -297,8 +297,7 @@ for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
                     25066, 25067, 25068, 25069, 25070, 25071, 25072,
                     25819, 25820, 25821, 25822, 25823, 25824, 25825, 25826,
                     25827, 25828, 25829, 25830, 25831, 25832, 25833}
-        released.update(range(40150, 40201))
-        released.update(range(42004, 42028))
+        released.update({40150, 40151, 40152, 40177, 40178, 40179})
         checked = 0
         for t, (root, name) in items.catalogue().items():
             if root not in (items.FIRE_ARM, items.COLD_ARM) or '_lvl_18' not in name:
@@ -326,7 +325,7 @@ for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
             variants = {base} | {t for t in items.catalogue()
                                 if (craft.mod_of(t) or (None,))[0] == base
                                 and not items.acquisition_blocked(t)}
-            self.assertEqual(len(variants), 14 if base == 25056 else 13)
+            self.assertEqual(len(variants), 5 if base == 25820 else 6)
             for t in variants:
                 with self.subTest(type_id=t):
                     p = items.params_of(t)
@@ -342,7 +341,7 @@ for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
                     self.assertEqual(inventory.repair_prices(p, top//2, top, .15)[0], 13740)
                     self.assertEqual(inventory.repair_prices(p, top//4, top//2, .3)[0], 27480)
                     checked.add(t)
-        self.assertEqual(len(checked), 40)
+        self.assertEqual(len(checked), 17)
 
     def test_canonical_residence_refresh_is_idempotent_and_preserves_a_g_recipes(self):
         import sys

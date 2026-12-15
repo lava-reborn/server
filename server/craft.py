@@ -195,43 +195,27 @@ def _by_name():
     return _BY_NAME
 
 
-@lru_cache(maxsize=1)
-def _firearm_lines():
-    with open(os.path.join(DATA, "firearm_families.json"), encoding="utf-8") as fh:
-        return json.load(fh)["lines"]
+# Only results named by festival reward quests in data/wiki/pages.json.
+# Mauser and Lewis II/X already use their own native articles.
+FESTIVAL_RESULTS = {
+    26087: (26088, 26089, 26090),                  # Winchester 1200
+    25556: (25557, 25558, 25559, 25560),           # Suomi
+    25851: (25852, 25853, 25854, 25855),           # SVT
+    25335: (26173, 26174, 41005, 26175, 26176),    # Valmet
+    25145: (25148,),                               # Lewis XIV
+}
 
 
 @lru_cache(maxsize=1)
 def festival_upgrades():
-    """Only live festival rewards 225–229. Mauser and the two native
-    Lewis articles already have their own services and reviewed stats."""
-    lines = _firearm_lines()
-    results = {}
-    for family in lines.values():
-        members = family["members"]
-        gun = members.get("A")
-        if gun not in (26087, 25556, 25851, 25335, 25145):
-            continue
-        for key, target in members.items():
-            line, _, effect = key.partition(":")
-            if line == "A" and effect in EFFECTS and target not in (25146, 25147):
-                results[target] = (gun, effect)
-    return results
+    return {target: mod_of(target) for targets in FESTIVAL_RESULTS.values() for target in targets}
 
 
 @lru_cache(maxsize=1)
 def level18_upgrades():
-    """Additional public A/G results. Residence recipes use MODIFICATIONS."""
-    lines = _firearm_lines()
-    results = {}
-    for family in ("machine_gun_1_lvl_18", "machine_gun_2_lvl_18", "rifle_1_lvl_18"):
-        members = lines[family]["members"]
-        for key, target in members.items():
-            line, _, effect = key.partition(":")
-            if line in ("A", "G") and effect in EFFECTS and (
-                    40150 <= target <= 40200 or 42004 <= target <= 42027):
-                results[target] = (members[line], effect)
-    return results
+    # Only the missing single damage print. P uses residence_gear.
+    return {40150: (25039, 'damage'), 40152: (25040, 'damage'),
+            40177: (25055, 'damage'), 40179: (25056, 'damage')}
 
 
 def mod_of(type_id):

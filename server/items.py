@@ -1396,7 +1396,15 @@ def static_info(type_id):
         command, params = static_info(base)
         params = deepcopy(params)
         craft._apply(params, effect)
-        # Restored P variants return early, before the ordinary range overlay.
+        # Archive Mod tables specify capacities and geometry, not an extra
+        # damage effect on accuracy upgrades. Inactive modes remain untouched.
+        if type_id in (26174, 25559):
+            params['clip_size'] = 100
+        if type_id in (25148, 26175):
+            for m, scatter in enumerate((2.2,) if type_id == 25148 else (2.7, 3.3, 14.9)):
+                reach = params['max_range'][m] = params['max_range'][m] + 1
+                params['target_size'][m] = round(scatter * reach / 100, 4)
+        # Restored variants return early, before the ordinary range overlay.
         import battle_balance
         for key in ('opt_range', 'end_opt_range'):
             override = battle_balance.equipment_changes().get(type_id, {}).get(key)

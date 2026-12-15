@@ -315,7 +315,7 @@ def prepare_ammunition(weapon, ammo):
     return prepared, dict(ammo, dam_mod=1, st_mod=1)
 
 
-def ammunition_damage(weapon, hp, sp, stamina_left, *, overflow_to_health=False):
+def ammunition_damage(weapon, hp, sp, stamina_left, *, overflow_to_health=False, pvp_ranged=False):
     """Apply bonuses once without discarding the armour's HP/SP split.
 
     Keep the raw split available to policies and legacy callers. Native
@@ -323,10 +323,16 @@ def ammunition_damage(weapon, hp, sp, stamina_left, *, overflow_to_health=False)
     damage, including ammunition bonuses, overflows into health.
     Critical stamina is handled by final_damage after the HP guard instead.
     """
+    total = hp + sp
     hp = math.floor(hp * weapon.hp_multiplier + 1e-9)
     sp = math.floor(sp * weapon.sp_multiplier + 1e-9)
     left = max(0, stamina_left)
     if overflow_to_health:
+        if pvp_ranged and sp >= left and weapon.sp_multiplier >= weapon.hp_multiplier:
+            # The common damage bonus can overflow. Extra stamina-only
+            # power (e.g. SHK) cannot turn better armour into more HP loss.
+            # Round the common pool once at exhaustion, keeping direct HP.
+            return max(hp, math.floor(total * weapon.hp_multiplier + 1e-9) - left), left
         return hp + max(0, sp - left), min(sp, left)
     return hp, min(left, sp)
 
@@ -4159,13 +4165,15 @@ class RoomCombat:
                     dmg = max(1, dmg * BUSH_DAMAGE_NUMERATOR // BUSH_DAMAGE_DENOMINATOR) if dmg > 0 else 0
                     st_dmg = max(1, st_dmg * BUSH_DAMAGE_NUMERATOR // BUSH_DAMAGE_DENOMINATOR) if st_dmg > 0 else 0
                 h, s = self.bullet_damage(shooter, body, weapon, dmg, st_dmg, crit, rec[3])
-                h, s = ammunition_damage(weapon, h, s, rec[3], overflow_to_health=not crit)
+                pvp_ranged = shooter.is_player and body.is_player
+                h, s = ammunition_damage(weapon, h, s, rec[3], overflow_to_health=not crit,
+                                         pvp_ranged=pvp_ranged)
                 if body not in machinegun_limits:
                     machinegun_limits[body] = machinegun_burst_limit(shooter, body, weapon)
                 limit = machinegun_limits[body]
                 h, s = final_damage(h, s, critical=crit,
                                     hp_limit=None if limit is None else limit - rec[0],
-                                    pvp_ranged=shooter.is_player and body.is_player)
+                                    pvp_ranged=pvp_ranged)
                 rec[0] += h
                 rec[1] += s
                 rec[2] += 1

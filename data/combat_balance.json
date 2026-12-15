@@ -10266,6 +10266,10 @@
     }
   },
   "previous_equipment": {
+    "40150": {"end_opt_range": [27, 25, 12]},
+    "40152": {"opt_range": [21, 15, 22]},
+    "40177": {"h_damage_max": [121, 116, 127], "h_damage_min": [33, 28, 28]},
+    "40179": {"h_damage_max": [145, 139, 152], "h_damage_min": [40, 33, 33]},
     "25039": {"opt_range": [21, 15, 12], "end_opt_range": [27, 25, 12]},
     "25040": {"opt_range": [21, 15, 22], "end_opt_range": [27, 25, 22]},
     "25041": {"opt_range": [21, 15, 17], "end_opt_range": [27, 25, 17]},

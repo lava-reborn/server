@@ -108,9 +108,8 @@ def item_catalogue():
                            root in (items.HEAL, items.AMMO) and
                            (t in items.wiki() or t in items.heal_manual()))}
     eligible = (eligible | premium_sources) - excluded
-    # The six speedshot aliases have no private-range copy IDs. Their
-    # public crafting recipes must not change the frozen range registry.
-    eligible = eligible.difference((40162, 40163, 40164, 40186, 40187, 40188))
+    # Public festival services have no registered private-range copies.
+    eligible = eligible.difference(craft.festival_upgrades())
     mod_labels = {}
     for rec in craft.rows().values():
         if rec.get('family') == 'upgrade' and rec.get('line') in ('A', 'G'):

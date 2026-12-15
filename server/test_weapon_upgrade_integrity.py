@@ -191,14 +191,19 @@ class UpgradeCatalogue(unittest.TestCase):
     def test_all_live_festival_rewards_have_working_masters_and_prints(self):
         rewards = {quests.get(i).rew_obj[0] for i in range(224, 230)}
         self.assertEqual(rewards, {25666, 26087, 25556, 25145, 25851, 25335})
+        archive = {25666: {25667, 25668}, 26087: {26088, 26089, 26090},
+                   25556: {25557, 25558, 25559, 25560}, 25145: {25146, 25147, 25148},
+                   25851: {25852, 25853, 25854, 25855},
+                   25335: {26173, 26174, 26175, 26176, 41005}}
         shop = set(items.stock_for(5770, 447))
         for master in (5771, 7548):
             rows = craft.recipes_of(master)
             self.assertEqual({gun for _, gun, _, _ in rows}, rewards)
+            self.assertEqual({bp for _, _, _, bp in rows}, shop)
             for gun in rewards:
                 available = [(mod, bp) for _, g, mod, bp in rows if g == gun]
                 effects = {craft.mod_of(mod)[1] for mod, _ in available}
-                self.assertEqual(effects, set(craft.EFFECTS) - (set() if gun == 25145 else {'weight'}))
+                self.assertEqual({mod for mod, _ in available}, archive[gun])
                 self.assertEqual(len(effects), len(available))
                 for mod, bp in available:
                     self.assertIn(bp, shop)
@@ -208,6 +213,12 @@ class UpgradeCatalogue(unittest.TestCase):
                         base = items.params_of(gun)
                         expected = copy.deepcopy(base)
                         craft._apply(expected, craft.mod_of(mod)[1])
+                        if mod in (26174, 25559):
+                            expected['clip_size'] = 100
+                        if mod == 25148:
+                            expected['max_range'][0], expected['target_size'][0] = 35, .77
+                        elif mod == 26175:
+                            expected.update(max_range=[30, 27, 15], target_size=[.81, .891, 2.235])
                         actual = items.params_of(mod)
                         for field in ('h_damage_min', 'h_damage_max', 'fire_costs', 'fire_times',
                                       'target_size', 'max_range', 'end_opt_range', 'clip_size',
@@ -319,7 +330,7 @@ class UpgradeOperations(unittest.TestCase):
         return qid
 
     def test_all_recipes_use_real_hand_in_and_preserve_wear(self):
-        self.assertEqual(len(RECIPES), 1054)
+        self.assertEqual(len(RECIPES), 912)
         for recipe in RECIPES:
             with self.subTest(quest=recipe["type"]):
                 c = recipe["craft"]
@@ -366,7 +377,7 @@ class UpgradeOperations(unittest.TestCase):
 
     def test_lewis_upgrades_preserve_wear_and_return_loaded_rounds_once(self):
         rows = [r for r in RECIPES if r['craft']['gun'] == 25145]
-        self.assertEqual(len(rows), 13)
+        self.assertEqual(len(rows), 3)
         ammo = items.params_of(25145)['comp_array'][0]
         for recipe in rows:
             for count in (0, 7):

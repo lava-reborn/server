@@ -69,7 +69,8 @@ class MachinegunBalance(unittest.TestCase):
                         h, spent = balance.split(self.shooter, self.target,
                             max(1, math.floor(hp * scale)) if hp > 0 else 0,
                             weapon.piercing, critical, stamina, math.floor(sp * scale), ordinary=True)
-                        total += combat.ammunition_damage(weapon, h, spent, stamina)[0]
+                        total += combat.ammunition_damage(weapon, h, spent, stamina,
+                            overflow_to_health=not critical, pvp_ranged=True)[0]
                 return total / ((weapon.dmax - low + 1) * (weapon.sdmax - slow + 1))
 
             per_round = hit * ((1 - crit) * mean(False) + crit * mean(True))
@@ -113,7 +114,8 @@ class MachinegunBalance(unittest.TestCase):
                         h, spent = balance.split(self.shooter, self.target,
                             max(1, math.floor(hp * scale)) if hp > 0 else 0, weapon.piercing,
                             critical, stamina, math.floor(sp * scale), ordinary=True)
-                        total += combat.ammunition_damage(weapon, h, spent, stamina)[0]
+                        total += combat.ammunition_damage(weapon, h, spent, stamina,
+                            overflow_to_health=not critical, pvp_ranged=True)[0]
                 return total / ((weapon.dmax - low + 1) * (weapon.sdmax - slow + 1))
             damage = hit * ((1 - crit) * mean(False) + crit * mean(True)) * shots
             aim = si['fire_times'][mode] / 1000
@@ -148,6 +150,28 @@ class MachinegunBalance(unittest.TestCase):
                 self.assertGreater(self.scores(aug, distance=30)[0], self.scores(rpd, distance=30)[0])
                 self.assertGreater(self.scores(aug, distance=30)[1], self.scores(rpd, distance=30)[1])
                 self.assertEqual(self.scores(bizon, distance=30)[0], 0)
+
+    def test_more_armour_never_increases_pvp_health_damage(self):
+        self.ch.set_skill(p.SHOOTING, 18)
+        self.shooter.level = self.target.level = 18
+        for ammo in items.params_of(25023)['comp_array']:
+            for source in (25023, 25026):
+                w = self.weapon(source, 2, items.params_of(ammo))
+                for rifle in (False, True):
+                    for left in (0, 1, 30, 60, 100, 200):
+                        previous = None
+                        for armour in range(0, 901):
+                            self.target.armor = lambda: armour
+                            h, s = balance.split(self.shooter, self.target, 80, w.piercing,
+                                                 False, left, rifle=rifle, ordinary=True)
+                            hp, sp = combat.ammunition_damage(w, h, s, left,
+                                overflow_to_health=True, pvp_ranged=True)
+                            self.assertLessEqual(sp, left)
+                            if previous is not None:
+                                self.assertLessEqual(hp, previous, (ammo, source, rifle, left, armour))
+                            if not left:
+                                self.assertEqual(hp, math.floor(80 * w.hp_multiplier + 1e-9))
+                            previous = hp
 
     def test_playable_double_upgrades_have_no_point_blank_bonus(self):
         guns = {}
