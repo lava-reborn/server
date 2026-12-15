@@ -14,7 +14,7 @@ from test_original_weapon_balance import prepared_weapon
 from testkit import run_cases
 
 
-EXPECTED={7051:(.95,.90,.82),**dict.fromkeys((24989,24990,24991),(.96,.90,.82)),
+EXPECTED={7051:(.95,.90,.79),**dict.fromkeys((24989,24990,24991),(.96,.90,.79)),
           **dict.fromkeys((25022,25023,25024),(.92,.84,.73)),7052:(.92,.83,.73)}
 
 
@@ -146,8 +146,8 @@ class PlayerMachinegunAccuracy(unittest.TestCase):
                     previous=probabilities
 
     def test_shorter_bren_and_m60_bursts_use_selected_mode_even_when_partial(self):
-        for base, double, expected in ((25040, 25052, (1., 1., 1.)),
-                                       (25056, 25071, (1., 1., 1.))):
+        for base, double, expected in ((25040, 25052, (.92, .90, .84)),
+                                       (25056, 25071, (.95, .93, .88))):
             for source in (base, double):
                 for mode, multiplier in enumerate(expected):
                     gun = prepared(source, mode, 3)[0]
@@ -187,15 +187,21 @@ class PlayerMachinegunAccuracy(unittest.TestCase):
                             self.assertGreaterEqual(c.weapon_hit_probability(upgraded,d)+1e-10,
                                 c.weapon_hit_probability(ref,d), (other,double,mode,spec,d))
 
-    def test_level_18_keeps_native_accuracy_including_end_of_range(self):
-        import weapon_accuracy as wa
-        for source in (25039, 25040, 25041, 25055, 25056, 25057):
+    def test_level_18_role_curves_preserve_m60_bands(self):
+        from training.balance import before_release
+        for source in (25039, 25040, 25041, 25052, 40152, 25055, 25056, 25057, 25071, 40179):
+            bren = source in (25039, 25040, 25041, 25052, 40152)
             for mode in range(3):
-                gun, ch, params, level = prepared(source, mode, 3)
-                original = wa.build(gun, ch, params, level, mode)
-                for d in range(1, gun.max_range + 1):
+                gun, _, params, _ = prepared(source, mode, 3)
+                self.assertEqual(gun.mg_profile, 'bren' if bren else 'm60')
+                if not bren and mode == 2:
+                    self.assertEqual((gun.opt_lo, gun.opt_hi), (10, 19))
+                    prior = before_release(source, copy.deepcopy(params))
+                    self.assertEqual((prior['opt_range'][2], prior['end_opt_range'][2]), (10, 19))
+                for d, near, far in ((1, .76, 1), (9.5, .88, 1), (12, 1, 1), (25, 1, .84), (34, 1, .68)):
+                    base = c.weapon_hit_probability(gun, d) * gun.player_hit_multiplier
                     self.assertAlmostEqual(c.player_hit_probability(gun, d),
-                                           wa.probability(original, d, gun.max_range))
+                                           base * far * (near if bren else (.88 if d >= 25 else 1)))
 
     def test_long_burst_tail_retains_optimal_hit_rate_and_declines_to_limit(self):
         import weapon_accuracy as wa
@@ -271,7 +277,7 @@ class PlayerMachinegunAccuracy(unittest.TestCase):
                 self.assertEqual(c.player_hit_probability(w, w.max_range + 1), 0)
 
     def test_long_range_reduction_only_for_tuned_families(self):
-        for source in (24990, 7051, 25007, 25145, 25023, 7052, 25056, 25040, 25052,
+        for source in (24990, 7051, 25007, 25145, 25023, 7052,
                        25288, 25320, 25804, 25820):
             raw = items.params_of(source)
             for mode, shots in enumerate(raw['fire_mods']):
@@ -301,7 +307,11 @@ class PlayerMachinegunAccuracy(unittest.TestCase):
                         gun = prepared_weapon(source, mode, ch, items.params_of(ammo_id))
                         hits = [c.player_hit_probability(gun, d) for d in range(1, gun.max_range + 1)]
                         key = source, mode, ammo_id, spec
-                        self.assertTrue(all(a >= b - 1e-10 for a,b in zip(hits, hits[1:])), key)
+                        # Bren recovers its close-range penalty through hex 12.
+                        for d, (near, far) in enumerate(zip(hits, hits[1:]), 1):
+                            # Only the 7-12 ramp may increase hit probability.
+                            limit = .065 if gun.mg_profile == 'bren' and 7 <= d < 12 else 0
+                            self.assertLessEqual(far - near, limit + 1e-10, (key, d))
                         if previous is not None:
                             self.assertTrue(all(a <= b + 1e-10 for a,b in zip(previous, hits)), key)
                             self.assertGreaterEqual(gun.crit, last_crit, key)

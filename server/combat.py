@@ -302,8 +302,8 @@ def pull(si, mode, ammo):
 # hit_cap bounds the ordinary player's accuracy through that same scatter;
 # the range's original rules and NPC attacks retain the default of 1.
 Weapon = namedtuple("Weapon", "num_shots dmin dmax opt_lo opt_hi max_range "
-                              "piercing cone crit skill spec through at_players sdmin sdmax hit_cap hp_multiplier sp_multiplier base_crit accuracy_curve accuracy_floor player_hit_multiplier player_hit_falloff",
-                    defaults=(False, True, 0, 0, 1.0, 1.0, 1.0, None, None, None, 1.0, 0.0))
+                              "piercing cone crit skill spec through at_players sdmin sdmax hit_cap hp_multiplier sp_multiplier base_crit accuracy_curve accuracy_floor player_hit_multiplier player_hit_falloff mg_profile",
+                    defaults=(False, True, 0, 0, 1.0, 1.0, 1.0, None, None, None, 1.0, 0.0, None))
 
 
 def prepare_ammunition(weapon, ammo):
@@ -390,6 +390,8 @@ def checked_weapon(original, prepared):
             or not 0 < prepared.player_hit_multiplier <= 1
             or prepared.player_hit_multiplier < 1 and prepared.accuracy_curve is None):
         raise ValueError('Invalid prepared player accuracy multiplier')
+    if prepared.mg_profile not in (None, 'bren', 'm60'):
+        raise ValueError('Invalid machinegun accuracy profile')
     if (isinstance(prepared.player_hit_falloff, bool)
             or not isinstance(prepared.player_hit_falloff, (int, float))
             or not 0 <= prepared.player_hit_falloff < 1
@@ -762,14 +764,17 @@ def player_hit_probability(weapon, dist):
     chance = weapon_hit_probability(weapon, dist) * weapon.player_hit_multiplier
     if weapon.accuracy_curve is None or weapon.spec != SPEC_OF_WEAPON[items.MACHINEGUN]:
         return chance
-    # Mode-specific transition, then the common long-range penalty across
-    # all MG modes. The latter uses absolute hexes, so switching to mode I
-    # cannot bypass it. Both are continuous even at the optimal boundary.
+    # Each family shares its distance adjustments across modes, including
+    # partial magazines. Critical bands still come from the selected mode.
     if weapon.player_hit_falloff and dist > 4:
         chance *= 1. - weapon.player_hit_falloff * _smoothstep(dist, 4., weapon.opt_hi)
-    # Only tuned modes get the extra distance penalty. M60 and Bren
-    # retain the native curve at every distance.
-    if weapon.player_hit_multiplier < 1 and dist > 14:
+    if weapon.mg_profile in ('bren', 'm60'):
+        if weapon.mg_profile == 'bren':
+            chance *= .76 + .24 * _smoothstep(dist, 7., 12.)
+        else:
+            chance *= 1. - .12 * _smoothstep(dist, 19., 25.)
+        chance *= 1. - .32 * _smoothstep(dist, 16., 34.)
+    elif weapon.player_hit_multiplier < 1 and dist > 14:
         chance *= 1. - .40 * _smoothstep(dist, 14., 34.)
     return chance
 

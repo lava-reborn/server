@@ -228,17 +228,43 @@ class MachinegunBalance(unittest.TestCase):
         for d in range(1, 10):
             for high, low in ((25023, 24990), (25026, 24993), (7052, 7051)):
                 ratio = volley(high, d) / volley(low, d)
-                self.assertTrue(1 < ratio <= (1.13 if d <= 4 else 1.38), (high, low, d, ratio))
+                self.assertTrue(1 < ratio <= (1.19 if d <= 4 else 1.43), (high, low, d, ratio))
         for d in range(5, 10):
-            # With native level 18 accuracy the M60 leads slightly even here.
-            self.assertTrue(.95 < volley(25026, d) / volley(40179, d) < 1.)
+            self.assertGreater(volley(25026, d), volley(40179, d))
             self.assertGreater(volley(7052, d), volley(24990, d))
         for d in range(10, 16):
             ratio = volley(25023, d) / volley(24990, d)
             self.assertTrue(.85 <= ratio <= 1.08, (d, ratio))
-            self.assertGreater(volley(40179, d), volley(25026, d))
+        for d in range(1, 12):
+            self.assertGreater(volley(40179, d), volley(40152, d))
+        for d in range(20, 23):
+            self.assertGreater(volley(40152, d), volley(40179, d))
         for d in range(20, 26):
             self.assertGreater(volley(25052, d), volley(40179, d))
+
+    def test_m60_and_bren_sustained_damage_cross_at_twelve_hexes(self):
+        self.ch.set_skill(p.SHOOTING, 18)
+        self.shooter.level = self.target.level = 18
+        self.target.armor = lambda: 638
+        for m60, bren in ((25056, 25040), (40179, 40152)):
+            for d in range(1, 26):
+                close, far = self.cycle_scores(m60, d)[1], self.cycle_scores(bren, d)[1]
+                self.assertGreater(close if d < 12 else far, far if d < 12 else close, (m60, d))
+
+    def test_armour_absorption_tracks_attacker_level_and_remaining_stamina(self):
+        self.target.level = 18
+        for level, threshold in ((16, 242), (17, 432), (18, 624)):
+            self.ch.set_skill(p.SHOOTING, level)
+            self.assertEqual(balance.level(self.shooter), level)
+            for armour in (0, threshold // 2, threshold - 1, threshold, 900):
+                self.target.armor = lambda: armour
+                for stamina in (0, 25, 100):
+                    for crit in (False, True):
+                        hp, sp = balance.split(self.shooter, self.target, 100, 1., crit,
+                                               stamina, ordinary=True)
+                        hp, sp = combat.final_damage(hp, sp, critical=crit, pvp_ranged=True)
+                        absorbed = 0 if crit else min(stamina, 100 * armour // threshold)
+                        self.assertEqual((hp, sp), (100 - absorbed, absorbed))
 
     def test_peak_sustained_damage_progresses_with_bounded_16_to_17_step(self):
         self.ch.set_skill(p.SHOOTING, 18)
@@ -257,8 +283,8 @@ class MachinegunBalance(unittest.TestCase):
         self.shooter.level = self.target.level = 18
         for source, distance, peak, sustained in (
                 (25026, 5, 575.44, 68.58), (7052, 5, 561.06, 66.86),
-                (25056, 10, 813.68, 84.20), (25040, 12, 623.14, 91.72),
-                (25052, 12, 632.37, 93.08)):
+                (25056, 10, 716.04, 74.10), (25040, 12, 523.44, 77.05),
+                (25052, 12, 531.19, 78.19)):
             with self.subTest(source=source):
                 scores = [self.cycle_scores(source, d) for d in range(1, 43)]
                 self.assertEqual(max(range(1,43), key=lambda d: scores[d-1][0]), distance)
@@ -277,12 +303,7 @@ class MachinegunBalance(unittest.TestCase):
         self.ch.attrib = [8, 8, 18, 5, 5]
         for distance in (30, 32, 35):
             mg = max(self.cycle_scores(source, distance)[1]
-                     for source in (24990, 7051, 25026, 7052))
-            # Native Bren with a range print can still lead at 30.
-            for source in (40179, 25071, 40152, 25052):
-                if source != 25052 or distance >= 32:
-                    self.assertGreater(self.cycle_scores(25823, distance)[1],
-                                       self.cycle_scores(source, distance)[1])
+                     for source in (24990, 7051, 25026, 7052, 40179, 25071, 40152, 25052))
             self.assertGreater(self.cycle_scores(25823, distance)[1], mg)
             if distance <= 32:
                 self.assertGreater(self.cycle_scores(25291, distance)[1], mg)

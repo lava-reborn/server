@@ -595,6 +595,10 @@ def weapon(weapon, character, row, ammo):
                 tail = (1., 1.65, 4.)[mode]
                 if player_accuracy is not None:
                     prepared = prepared._replace(player_hit_falloff=(.04, .08, .10)[mode])
+            elif family in (25039, 25040, 25041):
+                prepared = prepared._replace(mg_profile='bren')
+            elif family in (25055, 25056, 25057):
+                prepared = prepared._replace(mg_profile='m60')
         curve = weapon_accuracy.build(prepared, character, params,
                                       inventory.item_level(row['type_id']), mode,
                                       neutral_params=base_params, falloff=falloff, tail_odds=tail)
