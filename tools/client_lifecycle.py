@@ -220,26 +220,26 @@ def __lcSort():
         return _global.__lcNativeSort.apply(this, [])
     # A sorted dense scene usually has only one remaining depth root.
     # One native scan is cheaper than constructing a spatial index for it.
-    pending = 0
+    size = len(rows)
+    # Every narrow root already has minD == 1, so one counter suffices.
     narrow = 0
     common = True
     sharedLeft = None
     sharedRight = None
     i = 0
-    while i < len(rows) and (pending < 4 or narrow < 4 or common):
+    while i < size and (narrow < 4 or common):
         obj = rows[i]
-        if pending < 4 and obj.minD == 1:
-            pending = pending + 1
-        if not obj.left or not obj.right:
-            common = False
-        elif common:
-            if sharedLeft == None or obj.left.x > sharedLeft:
-                sharedLeft = obj.left.x
-            if sharedRight == None or obj.right.x < sharedRight:
-                sharedRight = obj.right.x
-            if sharedLeft > sharedRight:
+        if common:
+            if not obj.left or not obj.right:
                 common = False
-        if obj.minD == 1 and obj.left and obj.right:
+            else:
+                if sharedLeft == None or obj.left.x > sharedLeft:
+                    sharedLeft = obj.left.x
+                if sharedRight == None or obj.right.x < sharedRight:
+                    sharedRight = obj.right.x
+                if sharedLeft > sharedRight:
+                    common = False
+        if obj.minD == 1 and narrow < 4 and obj.left and obj.right:
             span = obj.right.x - obj.left.x
             if span <= 4 or (span < 8 and Math.floor(obj.right.x / 4) <= Math.floor(obj.left.x / 4) + 1):
                 narrow = narrow + 1
@@ -248,11 +248,11 @@ def __lcSort():
     # Stop checking as soon as both useful conditions are established.
     # Wider queries fall back to the full list in __lcFind. Without several
     # narrow roots an index would cost allocations but discard no work.
-    if pending < 4 or narrow < 4 or common:
+    if narrow < 4 or common:
         return _global.__lcNativeSort.apply(this, [])
     bins = {}
     i = 0
-    while i < len(rows):
+    while i < size:
         obj = rows[i]
         i = i + 1
         if not obj.left or not obj.right:

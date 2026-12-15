@@ -545,6 +545,22 @@ class Lifecycle(unittest.TestCase):
             self.assertIs(owner['objectList'], rows)
             self.assertNotIn('__lcBins', owner)
 
+    def test_four_narrow_roots_still_need_a_disjoint_extent(self):
+        import math
+        self.functions['__lcSort'].closure['Math'] = math
+        rows = Arr(dict(minD=2, left=dict(x=0), right=dict(x=1)) for _ in range(96))
+        for row in rows[:4]:
+            row['minD'] = 1
+        calls = []
+        owner = dict(objectList=rows)
+        owner['__lcSortOrig'] = lambda: calls.append(bool(owner.get('__lcBins')))
+        self.call('__lcSort', owner)
+        rows[-1] = dict(minD=2, left=dict(x=8), right=dict(x=9))
+        self.call('__lcSort', owner)
+        rows[3]['minD'] = 2
+        self.call('__lcSort', owner)
+        self.assertEqual(calls, [False, True, False])
+
     def test_fully_overlapping_extents_keep_native_sort_without_a_useless_index(self):
         calls = []
         rows = Arr(dict(minD=1, left=dict(x=i), right=dict(x=200+i)) for i in range(100))
