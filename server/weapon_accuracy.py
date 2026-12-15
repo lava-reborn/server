@@ -259,7 +259,7 @@ def _falloff(curve, reach, profile):
     return _knots(pairs, reach)
 
 
-def build(weapon, character, params, type_level, mode, neutral_params=None, *, falloff=None):
+def build(weapon, character, params, type_level, mode, neutral_params=None, *, falloff=None, tail_odds=1.):
     """Build immutable knots from the already prepared ordinary firearm.
 
     Specialisation selects the approved 0..VI profile. Additional effective
@@ -305,5 +305,7 @@ def build(weapon, character, params, type_level, mode, neutral_params=None, *, f
         pairs.append((mid, middle))
     if 2 < hi < reach:
         pairs.append((hi, end))
-    pairs.append((reach, far if hi < reach else end))
+    if not _finite(tail_odds) or tail_odds < 1:
+        raise ValueError('Invalid terminal odds penalty')
+    pairs.append((reach, _adjust(far, tail_odds) if hi < reach else end))
     return _falloff(_knots(pairs, reach), reach, falloff)

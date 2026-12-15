@@ -1393,6 +1393,12 @@ def static_info(type_id):
         command, params = static_info(modification['base'])
         params = deepcopy(params)
         craft._apply(params, modification['effect'])
+        # Restored P variants return early, before the ordinary range overlay.
+        import battle_balance
+        for key in ('opt_range', 'end_opt_range'):
+            override = battle_balance.equipment_changes().get(type_id, {}).get(key)
+            if override is not None:
+                params[key] = list(override)
         params.update(type=type_id, name=STRING_ID_OFFSET + type_id)
         if type_id in _orig_described():
             params['desc'] = DESC_ID_OFFSET + type_id

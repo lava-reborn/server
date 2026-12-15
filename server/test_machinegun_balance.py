@@ -53,7 +53,7 @@ class MachinegunBalance(unittest.TestCase):
             if not shots:
                 continue
             weapon = self.weapon(type_id, mode, ammo)
-            hit = combat.weapon_hit_probability(weapon, distance) if distance <= weapon.max_range else 0
+            hit = combat.weapon_hit_probability(weapon, distance) * weapon.player_hit_multiplier
             optimal = weapon.opt_lo <= distance <= weapon.opt_hi
             crit = balance.ranged_critical_chance(
                 self.shooter, self.target, weapon, optimal, ordinary=True) / 100
@@ -148,6 +148,24 @@ class MachinegunBalance(unittest.TestCase):
                 self.assertGreater(self.scores(aug, distance=30)[0], self.scores(rpd, distance=30)[0])
                 self.assertGreater(self.scores(aug, distance=30)[1], self.scores(rpd, distance=30)[1])
                 self.assertEqual(self.scores(bizon, distance=30)[0], 0)
+
+    def test_player_magazine_peaks_and_ap_limited_roles(self):
+        # Exhausted SP, full paid magazines and EK G. Include the same
+        # per-mode hit multiplier as RoomCombat, separate from raw scores().
+        self.ch.set_skill(p.SHOOTING, 18)
+        self.shooter.level = self.target.level = 18
+        for source, distance, peak, sustained in (
+                (25026, 5, 710.65, 84.69), (7052, 5, 692.89, 82.57),
+                (25056, 10, 748.58, 77.46), (25040, 12, 567.05, 83.47),
+                (25052, 12, 575.20, 84.67)):
+            with self.subTest(source=source):
+                scores = [self.cycle_scores(source, d) for d in range(1, 43)]
+                self.assertEqual(max(range(1,43), key=lambda d: scores[d-1][0]), distance)
+                self.assertAlmostEqual(scores[distance-1][0], peak, delta=.1)
+                self.assertAlmostEqual(scores[distance-1][1], sustained, delta=.1)
+        self.assertGreater(self.cycle_scores(25026,5)[0], self.cycle_scores(25056,5)[0])
+        self.assertGreater(self.cycle_scores(25056,15)[0], self.cycle_scores(25026,15)[0])
+        self.assertGreater(self.cycle_scores(25052,30)[0], self.cycle_scores(25056,30)[0])
 
     def test_pkm16_keeps_a_bounded_contraband_advantage_over_gold_rpd(self):
         # At 1 m their shot/AP profile is equal. The actual contraband

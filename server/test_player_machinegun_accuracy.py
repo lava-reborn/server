@@ -125,6 +125,59 @@ class PlayerMachinegunAccuracy(unittest.TestCase):
                     self.assertTrue(all(a<=b+1e-10 for a,b in zip(previous,probabilities)))
                     previous=probabilities
 
+    def test_shorter_bren_and_m60_bursts_use_selected_mode_even_when_partial(self):
+        for base, double, expected in ((25040, 25052, (1., 1., .91)),
+                                       (25056, 25071, (1., .98, .92))):
+            for source in (base, double):
+                for mode, multiplier in enumerate(expected):
+                    gun = prepared(source, mode, 3)[0]
+                    self.assertEqual(gun.player_hit_multiplier, multiplier)
+                    self.assertEqual(gun._replace(num_shots=1).player_hit_multiplier, multiplier)
+
+    def test_bren_active_bands_preserve_the_private_profile(self):
+        from training.balance import before_release
+        for variants in ((25039,25042,25048,25051,26149), (25040,25043,25049,25052,26150),
+                         (25041,25044,25050,25053,26151)):
+            for source in variants:
+                raw = items.params_of(source)
+                bonus = raw['max_range'][2] - 30
+                self.assertEqual(raw['opt_range'], [21,15,12])
+                self.assertEqual(raw['end_opt_range'], [27+bonus,25,22+bonus])
+        old = before_release(25040, items.params_of(25040))
+        self.assertEqual((old['opt_range'][2],old['end_opt_range'][2]), (22,22))
+
+    def test_double_blueprint_keeps_each_available_single_and_extends_reach(self):
+        for base, single, reach, double in (
+                (24990,24996,39990,25002), (25007,25010,40017,25019),
+                (25023,40088,40091,25035), (25040,25043,None,25052),
+                (25056,None,25059,25071), (25145,40076,40078,25148)):
+            for mode, shots in enumerate(items.params_of(base)['fire_mods']):
+                if not shots:
+                    continue
+                for spec in (0,3,6):
+                    upgraded = prepared(double, mode, spec)[0]
+                    plain = prepared(base, mode, spec)[0]
+                    self.assertGreater(upgraded.max_range, plain.max_range)
+                    for other in (base,single,reach):
+                        if other is None:
+                            continue
+                        ref = prepared(other, mode, spec)[0]
+                        for step in range(1,2*ref.max_range+1):
+                            d = step/2
+                            self.assertGreaterEqual(c.weapon_hit_probability(upgraded,d)+1e-10,
+                                c.weapon_hit_probability(ref,d), (other,double,mode,spec,d))
+
+    def test_long_burst_tail_retains_optimal_hit_rate_and_declines_to_limit(self):
+        import weapon_accuracy as wa
+        for source in (25022,25023,7052,25040,25056):
+            gun,ch,params,level = prepared(source,2,3)
+            original = wa.build(gun,ch,params,level,2)
+            self.assertAlmostEqual(c.weapon_hit_probability(gun,gun.opt_hi),
+                                   wa.probability(original,gun.opt_hi,gun.max_range))
+            self.assertLess(c.weapon_hit_probability(gun,gun.max_range),
+                            wa.probability(original,gun.max_range,gun.max_range))
+            self.assertEqual(c.weapon_hit_probability(gun,gun.max_range+1),0)
+
     def test_invalid_prepared_coefficient_is_refused(self):
         gun,*_=prepared(24990,2,4)
         for value in (0,-1,1.01,True,math.nan,math.inf):

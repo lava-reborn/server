@@ -477,7 +477,7 @@ def weapon_accuracy_falloffs():
 
 @lru_cache(maxsize=1)
 def player_machinegun_accuracy():
-    """Family -> relative short/middle/long player hit probabilities."""
+    """Family -> player hit probability multipliers for modes I, II and III."""
     raw = json.loads(PATH.with_name('combat_balance.json').read_text(encoding='utf-8'))
     rows = raw.get('player_machinegun_accuracy', {})
     if (raw.get('source_commit') != data()['source_commit']
@@ -489,6 +489,25 @@ def player_machinegun_accuracy():
                    for key, values in rows.items())):
         raise ValueError('Invalid player machinegun accuracy')
     return MappingProxyType({int(key): tuple(values) for key, values in rows.items()})
+
+
+@lru_cache(maxsize=1)
+def _precision_spreads():
+    """Use released precision-only values, including hand-tuned decimals."""
+    import craft
+    import items
+    result = {}
+    for source, (root, _) in items.catalogue().items():
+        if root != items.FIRE_ARM:
+            continue
+        mod = craft.mod_of(source)
+        if not mod or mod[1] != 'precision' or items.acquisition_blocked(source):
+            continue
+        params = items.params_of(source)
+        if params['weapon_type'] == items.MACHINEGUN:
+            result[mod[0]] = tuple(size / reach if reach else 0
+                                   for size, reach in zip(params['target_size'], params['max_range']))
+    return result
 
 
 def weapon(weapon, character, row, ammo):
@@ -555,30 +574,46 @@ def weapon(weapon, character, row, ammo):
         family = modification[0] if modification else row['type_id']
         player_accuracy = player_machinegun_accuracy().get(family)
         if player_accuracy is not None and kind == items.MACHINEGUN:
-            # Use configured mode capacity, not a nearly empty magazine.
+            # Mode III is six shots on Bren, seven on M60, nine on M249.
+            # A partial magazine still has the selected mode's accuracy.
             if type(mode) is not int or not 0 <= mode < len(modes) or not modes[mode]:
                 raise ValueError('Invalid player machinegun mode')
-            shots = modes[mode]
-            prepared = prepared._replace(player_hit_multiplier=player_accuracy[
-                0 if shots <= 4 else 1 if shots <= 7 else 2])
+            prepared = prepared._replace(player_hit_multiplier=player_accuracy[mode])
         falloff = weapon_accuracy_falloffs().get(family)
+        # Shape only the far end of each mode. Apply the same profile to
+        # both the modified weapon and its unextended accuracy floor.
+        tail = 1.
+        if kind == items.MACHINEGUN:
+            if family in (25022, 25023, 25024, 7052):  # M249 / PKM 17
+                tail = (1., 1.65, 4.)[mode]
+            elif family in (25055, 25056, 25057):     # M60
+                tail = (1., 3.5, 2.25)[mode]
+            elif family in (25039, 25040, 25041):     # Bren
+                tail = (1., 1., 1.75)[mode]
         curve = weapon_accuracy.build(prepared, character, params,
                                       inventory.item_level(row['type_id']), mode,
-                                      neutral_params=base_params, falloff=falloff)
+                                      neutral_params=base_params, falloff=falloff, tail_odds=tail)
         if curve is not None:
             prepared = prepared._replace(accuracy_curve=curve, hit_cap=.995 * accuracy)
             if base_params:
                 # Changing distant interpolation knots must not weaken a paid
                 # blueprint at a distance where its own base still reaches.
+                # Extending reach shifts the interpolation knots. A combined
+                # MG blueprint must retain at least the precision-only curve
+                # at the original reach, including catalogue rounding.
                 base_spread = base_params['target_size'][mode] / base_params['max_range'][mode]
                 mod_spread = params['target_size'][mode] / params['max_range'][mode]
+                if kind == items.MACHINEGUN and modification[1] == 'precision_shotrange':
+                    precision = _precision_spreads().get(family)
+                    if precision and precision[mode] > 0:
+                        base_spread = min(base_spread, precision[mode])
                 base_weapon = prepared._replace(
                     cone=prepared.cone * base_spread / mod_spread,
                     opt_lo=base_params['opt_range'][mode],
                     opt_hi=base_params['end_opt_range'][mode],
                     max_range=math.floor(base_params['max_range'][mode] * reach + 1e-9))
                 base_curve = weapon_accuracy.build(base_weapon, character, base_params,
-                    inventory.item_level(modification[0]), mode, falloff=falloff)
+                    inventory.item_level(modification[0]), mode, falloff=falloff, tail_odds=tail)
                 if base_curve is not None:
                     prepared = prepared._replace(accuracy_floor=(base_curve, base_weapon.max_range))
     return prepared
