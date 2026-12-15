@@ -157,6 +157,29 @@ class ActionSync(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(s.walk[1], 100.2)
         self.assertTrue(any(cmd == 'userMove' for cmd, _ in events))
 
+    async def test_rapid_reclicks_from_previous_prefix_keep_running_and_pay_once(self):
+        for war in (False, True):
+            f, s, room, events, _ = self.movement_session()
+            room.loc.war = room.ws = war
+            with self.clock(100):
+                s.move_in_location(dict(path=list(range(11))))
+            events.clear()
+            # Flash queued several clicks while it was still drawing hex 0.
+            for now, goal in [(100.45, 9), (100.47, 8), (100.49, 8), (100.65, 7)]:
+                with self.clock(now):
+                    s.move_in_location(dict(path=list(range(goal + 1))))
+                    self.assertIsNotNone(s.walk, (now, events))
+                    self.assertEqual(s.walk[0][-1], goal)
+            self.assertEqual(sum(cmd == 'cmdAck' for cmd, _ in events), 4)
+            self.assertFalse(any(cmd in ('breakMv', 'actionCancel') for cmd, _ in events))
+            with self.clock(101.41):
+                self.assertEqual(s.live_cell(), 7)
+                self.assertIsNone(s.walk)
+                self.assertEqual(f.ap, 93 if war else 100)
+            s.pos = 10
+            with self.clock(101.45):
+                self.assertIsNone(s.walk_of([0, 1, 2]))
+
     async def test_delayed_reroute_echoes_only_unwalked_tail_and_keeps_step_phase(self):
         f, s, room, events, row = self.movement_session()
         with self.clock(100):

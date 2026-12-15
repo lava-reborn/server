@@ -1320,6 +1320,7 @@ class Session:
         self._pos = cell
         self.walk = None
         self._completed_walk = None
+        self._walk_origins = ()
 
     def live_cell(self, t=None):
         """The last hex the figure has finished stepping onto: the client's
@@ -1394,7 +1395,8 @@ class Session:
         # Derive its index from time, rather than the first matching cell.
         index = min(len(walking) - 1, max(0, movement.elapsed_ms(now, old_began) // mobs.HEX_MS))
         passed = walking[:index + 1]
-        if not (cells[0] in passed or mobs.adjacent(cells[0], here, loc)):
+        if not (cells[0] in passed or cells[0] in getattr(self, '_walk_origins', ())
+                or mobs.adjacent(cells[0], here, loc)):
             return None
         if cells[-1] == here:
             return ([here], now)
@@ -5777,7 +5779,16 @@ class Session:
         self.send("cmdAck", res=0)
         if walk is not None:
             cells = walk[0]
+        # Replacing a walk drops its prefix. Flash can still have clicks
+        # in flight from those hexes. Remember only actually crossed origins,
+        # never a planned tail. A stop, collision or teleport clears them.
+        origins = ()
+        if walk is not None and self.walk is not None:
+            old_cells, old_began = self.walk
+            crossed = min(len(old_cells) - 1, movement.elapsed_ms(walk[1], old_began) // mobs.HEX_MS)
+            origins = (self._walk_origins + tuple(old_cells[max(0, crossed - 8):crossed]))[-8:]
         self.pos = cells[-1]
+        self._walk_origins = origins
         # The figure starts from cells[0] on the echo below and is not at
         # pos for another HEX_MS a step (live_cell).
         self.walk = walk
