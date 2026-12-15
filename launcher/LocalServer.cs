@@ -46,10 +46,11 @@ class LocalServer
 
     public int Port { get; private set; }
 
-    // Raised on the first request for a location, which is the client leaving
-    // the loading screen and building the world. The window waits for it.
-    public event Action WorldLoading;
-    int worldSignalled;
+    // Reveal the world on its first served location, or the native creator
+    // once its login bootstrap and avatar list have both been delivered.
+    public event Action ScreenLoading;
+    int screenSignalled, credentialDelivered, avatarsDelivered;
+    readonly bool creatingCharacter;
 
     // Raised when the client says why it is closing instead of going back to
     // the original's login frame (tools/widescreen.py, patch 10): kicked by
@@ -62,7 +63,7 @@ class LocalServer
     // the game than any number of seconds guessed in advance.
     public volatile int LastRequest;
 
-    public LocalServer(Sync sync, byte[] wrapperSwf, string host, int port)
+    public LocalServer(Sync sync, byte[] wrapperSwf, string host, int port, bool creatingCharacter = false)
     {
         this.sync = sync;
         release = sync.Current;
@@ -70,6 +71,7 @@ class LocalServer
         wrapper = wrapperSwf;
         gameHost = host;
         gamePort = port;
+        this.creatingCharacter = creatingCharacter;
     }
 
     public void Start()
@@ -241,6 +243,11 @@ class LocalServer
             string body = gameHost + ":" + gamePort + (string.IsNullOrEmpty(h) ? "" : " " + h);
             Send(outp, 200, "application/x-www-form-urlencoded",
                  Encoding.UTF8.GetBytes("data=" + body), keep);
+            if (!string.IsNullOrEmpty(h))
+            {
+                Interlocked.Exchange(ref credentialDelivered, 1);
+                SignalScreen(false);
+            }
             return;
         }
 
@@ -297,13 +304,6 @@ class LocalServer
             return;
         }
 
-        if (rel.StartsWith("locations/", StringComparison.OrdinalIgnoreCase) &&
-            Interlocked.Exchange(ref worldSignalled, 1) == 0)
-        {
-            Action f = WorldLoading;
-            if (f != null) try { f(); } catch { }
-        }
-
         byte[] served = sync.Serve(e);
         if (served == null)
         {
@@ -311,6 +311,23 @@ class LocalServer
             return;
         }
         Send(outp, 200, Mime(rel), served, keep);
+        if (rel.Equals("avatars/list.xml", StringComparison.OrdinalIgnoreCase))
+        {
+            Interlocked.Exchange(ref avatarsDelivered, 1);
+            SignalScreen(false);
+        }
+        else if (rel.StartsWith("locations/", StringComparison.OrdinalIgnoreCase))
+            SignalScreen(true);
+    }
+
+    void SignalScreen(bool world)
+    {
+        if (!world && !(creatingCharacter &&
+            Interlocked.CompareExchange(ref credentialDelivered, 0, 0) != 0 &&
+            Interlocked.CompareExchange(ref avatarsDelivered, 0, 0) != 0)) return;
+        if (Interlocked.Exchange(ref screenSignalled, 1) != 0) return;
+        Action f = ScreenLoading;
+        if (f != null) try { f(); } catch { }
     }
 
     string Csettings()

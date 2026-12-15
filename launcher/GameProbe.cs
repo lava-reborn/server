@@ -158,6 +158,14 @@ static class GameProbe
         return token;
     }
 
+    internal static string LaunchCredential(string host, int port, string hash, Pers selected, bool create)
+    {
+        string selection = LaunchHash(hash, selected, create);
+        // A roster without CIDs belongs to the legacy protocol, which has
+        // neither selected-character login nor one-use launch tickets.
+        return selected != null && selected.Id == 0 ? selection : Ticket(host, port, selection);
+    }
+
     static Verdict Request(string host, int port, string hash, bool launch, out Pers[] chars, out string token)
     {
         token = null;

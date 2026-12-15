@@ -65,6 +65,41 @@ static class TestRoster
     {
         return "persInfo;cid=" + cid + ";num=" + slot + ";name=@Hero" + cid + "@;level=17;loc=@Abu%26Hamed@;";
     }
+    static void CheckLaunch(Pers selected, bool create, string suffix)
+    {
+        TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        string login = null;
+        Exception failure = null;
+        string token = "T" + new string('b', 32);
+        Thread worker = new Thread(delegate()
+        {
+            try
+            {
+                using (TcpClient client = listener.AcceptTcpClient())
+                using (NetworkStream stream = client.GetStream())
+                {
+                    stream.ReadTimeout = 5000;
+                    Read(stream);
+                    byte[] hello = Encoding.UTF8.GetBytes("hello;minor=2;major=0;\0");
+                    stream.Write(hello, 0, hello.Length);
+                    login = Read(stream);
+                    byte[] ack = Encoding.UTF8.GetBytes("cmdAck;res=0;token=@" + token + "@;\0");
+                    stream.Write(ack, 0, ack.Length);
+                }
+            }
+            catch (Exception e) { failure = e; }
+        });
+        worker.IsBackground = true;
+        worker.Start();
+        string credential = GameProbe.LaunchCredential("127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port,
+                                                      new string('a', 32), selected, create);
+        Check(worker.Join(6000), "launch probe completed");
+        listener.Stop();
+        if (failure != null) throw failure;
+        Check(login == "login;hash=@" + new string('a', 32) + suffix + "@;launch=1;" && credential == token,
+              "modern launch receives a ticket for " + suffix);
+    }
     static object Field(AuthPanel panel, string name)
     {
         return typeof(AuthPanel).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance).GetValue(panel);
@@ -80,6 +115,11 @@ static class TestRoster
         try
         {
             Theme.Init();
+            Check(GameProbe.LaunchCredential("127.0.0.1", 0, "legacy-hash", new Pers(), false) == "legacy-hash",
+                  "legacy play bypasses ticket server entirely");
+            CheckLaunch(new Pers { Id = 42 }, false, ".42");
+            CheckLaunch(new Pers { Id = 42 }, true, ".create");
+            CheckLaunch(null, false, ".create");
             string ack = "cmdAck;res=0;";
             Pers[] one = Probe(new string[] { ack, Character(1, 99), "accountInfo;nPers=1;" });
             Check(one.Length == 1 && one[0].Id == 1 && one[0].Slot == 99 && one[0].Place == "Abu&Hamed", "CID and real slot are decoded");

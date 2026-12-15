@@ -497,7 +497,16 @@ FEE_PAID = "fee_paid"
 # Game sessions run on one event loop. Tickets never leave this process
 # except for the opaque random value sent to the requesting launcher.
 _LAUNCH_TICKETS = {}
+_LAUNCH_ACCOUNT_TICKETS = {}
 _LAUNCH_TTL = 60
+_LAUNCH_LIMIT = 4096
+
+
+def take_launch_ticket(token):
+    ticket = _LAUNCH_TICKETS.pop(token, None)
+    if ticket and _LAUNCH_ACCOUNT_TICKETS.get(ticket[2]) == token:
+        del _LAUNCH_ACCOUNT_TICKETS[ticket[2]]
+    return ticket
 
 
 def launch_ticket(account, selection, address):
@@ -506,11 +515,17 @@ def launch_ticket(account, selection, address):
         oldest = next(iter(_LAUNCH_TICKETS))
         if _LAUNCH_TICKETS[oldest][0] > now:
             break
-        del _LAUNCH_TICKETS[oldest]
-    if len(_LAUNCH_TICKETS) >= 4096:
+        take_launch_ticket(oldest)
+    # One pending launch per account, across all addresses and characters.
+    # Refreshing a launcher cannot monopolise the global ticket capacity.
+    previous = _LAUNCH_ACCOUNT_TICKETS.get(account['id'])
+    if previous is not None:
+        take_launch_ticket(previous)
+    if len(_LAUNCH_TICKETS) >= _LAUNCH_LIMIT:
         return None
     token = 'T' + secrets.token_hex(16)
     _LAUNCH_TICKETS[token] = (now + _LAUNCH_TTL, address, account['id'], account['hash'], selection)
+    _LAUNCH_ACCOUNT_TICKETS[account['id']] = token
     return token
 
 
@@ -794,7 +809,7 @@ class Session:
             return
         selection = None
         if self.hash.startswith("T"):
-            ticket = _LAUNCH_TICKETS.pop(self.hash, None)
+            ticket = take_launch_ticket(self.hash)
             if (issue or not ticket or ticket[0] <= time.monotonic()
                     or ticket[1] != self.effective_ip):
                 self.send("cmdAck", res=1)

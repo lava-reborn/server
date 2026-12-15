@@ -181,14 +181,29 @@ class LauncherRoster(unittest.IsolatedAsyncioTestCase):
 
     async def test_creation_ticket_expires_and_cannot_select(self):
         self.account(1)
-        token = self.ticket('create')
         with patch.object(server, '_LAUNCH_TTL', -1):
             expired = self.ticket('create')
         self.assertFalse(self.login(raw=expired).logged_in)
+        token = self.ticket('create')
         seat = self.login(raw=token)
         self.assertEqual(self.frames(seat, 'accountInfo')[-1]['can_create'], 1)
         seat.handle('selPers', {'num': 0})
         self.assertIsNone(seat.char_id)
+
+    async def test_new_launch_replaces_previous_account_ticket_across_addresses(self):
+        aid, ids = self.account(2)
+        old = self.ticket(ids[0])
+        row = dict(self.store.account_by_id(aid))
+        other = server.launch_ticket(row, str(ids[1]), '192.0.2.10')
+        self.assertNotIn(old, server._LAUNCH_TICKETS)
+        self.assertFalse(self.login(raw=old).logged_in)
+        seat = server.Session(Writer(), ('192.0.2.10', 10001))
+        self.addCleanup(lambda: seat.close(force=True))
+        seat.handle('hello', {'minor': 2, 'major': 0})
+        seat.handle('login', {'hash': other})
+        self.assertTrue(seat.logged_in)
+        self.assertEqual(self.frames(seat, 'persInfo')[0]['cid'], ids[1])
+        self.assertNotIn(aid, server._LAUNCH_ACCOUNT_TICKETS)
 
     async def test_ban_between_steps_blocks_creation_and_selection(self):
         aid, ids = self.account(1)
@@ -293,5 +308,58 @@ class LauncherRoster(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({cid: [dict(r) for r in self.store.load_stats(cid)] for cid in ids}, stats)
 
 
+class LaunchTicketPool(unittest.TestCase):
+    def setUp(self):
+        for field in ('_LAUNCH_TICKETS', '_LAUNCH_ACCOUNT_TICKETS'):
+            patcher = patch.object(server, field, {})
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        clock = patch.object(server.time, 'monotonic', return_value=100)
+        self.clock = clock.start()
+        self.addCleanup(clock.stop)
+
+    @staticmethod
+    def account(aid):
+        return dict(id=aid, hash='a' * 32)
+
+    def test_one_account_cannot_exhaust_capacity_even_from_many_addresses(self):
+        first = None
+        for i in range(5000):
+            token = server.launch_ticket(self.account(1), str(i + 1), 'address-%d' % i)
+            self.assertIsNotNone(token)
+            if first is None:
+                first = token
+        self.assertNotIn(first, server._LAUNCH_TICKETS)
+        self.assertEqual(len(server._LAUNCH_TICKETS), 1)
+        self.assertEqual(server._LAUNCH_ACCOUNT_TICKETS, {1: token})
+        self.assertIsNotNone(server.launch_ticket(self.account(2), 'create', 'address-0'))
+        self.assertEqual(len(server._LAUNCH_TICKETS), 2)
+
+    def test_accounts_behind_same_address_keep_independent_tickets(self):
+        a = server.launch_ticket(self.account(1), '1', 'shared')
+        b = server.launch_ticket(self.account(2), 'create', 'shared')
+        self.assertEqual(set(server._LAUNCH_TICKETS), {a, b})
+        self.assertEqual(server.take_launch_ticket(a)[2:], (1, 'a' * 32, '1'))
+        self.assertEqual(server._LAUNCH_ACCOUNT_TICKETS, {2: b})
+        self.assertIsNone(server.take_launch_ticket(a))
+
+    def test_expired_entries_release_both_indexes_and_full_pool_can_refresh(self):
+        with patch.object(server, '_LAUNCH_LIMIT', 2):
+            a = server.launch_ticket(self.account(1), '1', 'a')
+            self.clock.return_value = 110
+            b = server.launch_ticket(self.account(2), 'create', 'b')
+            self.assertIsNone(server.launch_ticket(self.account(3), 'create', 'c'))
+            refreshed = server.launch_ticket(self.account(1), '2', 'a-new')
+            self.assertIsNotNone(refreshed)
+            self.assertNotIn(a, server._LAUNCH_TICKETS)
+            self.clock.return_value = 170
+            c = server.launch_ticket(self.account(3), 'create', 'c')
+        self.assertIsNotNone(c)
+        self.assertEqual(set(server._LAUNCH_TICKETS), {c})
+        self.assertEqual(server._LAUNCH_ACCOUNT_TICKETS, {3: c})
+        self.assertIsNone(server.take_launch_ticket(b))
+        self.assertIsNone(server.take_launch_ticket(refreshed))
+
+
 if __name__ == '__main__':
-    run_cases(LauncherRoster)
+    run_cases(LauncherRoster, LaunchTicketPool)
