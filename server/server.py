@@ -5774,6 +5774,14 @@ class Session:
                 route = prefix + found[1:] if found else prefix
                 walk = (route, began) if len(route) > 1 else None
                 cells = route
+        # A delayed stop or a blocked adjacent goal can resolve to no step.
+        # Consume the Flash callback, but do not reset an action's timer or
+        # send actionCancel (which also clears the owner's progress bar).
+        if (self.walk is None and (walk is None or len(walk[0]) == 1)
+                and any(getattr(self.combat, name, None) is not None
+                        for name in ('aim', 'strike', 'healing', 'reloading'))):
+            self.send("cmdAck", res=0)
+            return
         # A genuinely new route replaces the pending walk-in as before.
         self.cancel_passage()
         self.send("cmdAck", res=0)

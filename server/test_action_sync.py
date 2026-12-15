@@ -197,6 +197,53 @@ class ActionSync(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(s.live_cell(), 3)
             self.assertEqual(f.ap, 97)
 
+    async def test_no_step_reclick_keeps_pending_pvp_action_and_deadline(self):
+        for kind in ('aim', 'strike', 'healing', 'reloading'):
+            with self.subTest(kind=kind):
+                f, s, room, events, _ = self.movement_session()
+                room.loc.pvp = True
+                s.inv.cancel_reloads = lambda: events.append(('reload_cancelled', {}))
+                with self.clock(100):
+                    s.move_in_location(dict(path=[0, 1, 2, 3, 4]))
+                with self.clock(100.45):
+                    revision = combat.Fighter.begin_action(f)
+                    self.assertEqual(s.pos, 2)
+                    done = []
+                    combat.Fighter.schedule_action(f, revision, kind, 2, done.append, kind)
+                    timer = getattr(f, kind)
+                    saved = timer._callback, timer._args
+                    room.npcs = {1: NS(cell=3, root=server.world.TRADER)}
+                    events.clear()
+                    # A stop, a delayed tail ending here and a blocked adjacent goal.
+                    for path in ([2], [0, 1, 2], [2, 3]):
+                        s.move_in_location(dict(path=path))
+                    self.assertIs(getattr(f, kind), timer)
+                    self.assertFalse(timer.cancelled())
+                    self.assertEqual(f.action_revision, revision)
+                    self.assertEqual(events, [('cmdAck', dict(res=0))] * 3)
+                    self.assertEqual((s.pos, s.walk, f.ap), (2, None, 98))
+                    timer.cancel()
+                    for _ in range(2):
+                        saved[0](*saved[1])
+                    self.assertEqual(done, [kind])
+
+    async def test_first_real_step_after_noop_cancels_pending_action(self):
+        for kind in ('aim', 'strike', 'healing', 'reloading'):
+            with self.subTest(kind=kind):
+                f, s, room, events, _ = self.movement_session()
+                s.inv.cancel_reloads = lambda: None
+                revision = combat.Fighter.begin_action(f)
+                combat.Fighter.schedule_action(f, revision, kind, 2, self.fail, 'late completion')
+                timer = getattr(f, kind)
+                saved = timer._callback, timer._args
+                s.move_in_location(dict(path=[0]))
+                self.assertIs(getattr(f, kind), timer)
+                s.move_in_location(dict(path=[0, 1]))
+                self.assertTrue(timer.cancelled())
+                self.assertIsNone(getattr(f, kind))
+                saved[0](*saved[1])
+                self.assertEqual(s.walk[0], [0, 1])
+
     async def test_stop_on_passage_arms_exit_without_single_cell_walk_animation(self):
         f, s, room, events, row = self.movement_session()
         armed = []

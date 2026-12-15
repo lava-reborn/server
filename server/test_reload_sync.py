@@ -111,6 +111,27 @@ class ReloadSync(unittest.IsolatedAsyncioTestCase):
         gun, ammo = self.store.item(self.gun['uniq']), self.store.item(self.ammo['uniq'])
         return gun['ammo_count'], ammo['count'] if ammo else 0, self.f.ap
 
+    async def test_stationary_reclicks_during_reload_keep_one_payment(self):
+        self.s.room = self.f.rc.room
+        self.s.room.loc = self.s.loc
+        self.s.room.players = {self.s: None}
+        self.s.room.npcs = {}
+        self.s.passage = None
+        self.s.barter = NS(moved=lambda: None)
+        self.s.arm_passage = lambda length: None
+        self.f.moved = lambda cells: combat.Fighter.moved(self.f, cells)
+        saved = self.start()
+        self.frames.clear()
+        for _ in range(100):
+            self.s.move_in_location(dict(path=[0]))
+        self.assertEqual(self.frames, [('cmdAck', dict(res=0))] * 100)
+        self.assertEqual(self.resources(), (0, 50, 100))
+        self.invoke(saved)
+        self.invoke(saved)
+        params = items.params_of(self.gun['type_id'])
+        clip = params['clip_size']
+        self.assertEqual(self.resources(), (clip, 50 - clip, 100 - params['reload_cost']))
+
     async def test_completion_consumes_ammo_and_ap_once_after_the_deadline(self):
         saved = self.start()
         self.assertEqual(self.resources(), (0, 50, 100))
