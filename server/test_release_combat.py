@@ -894,7 +894,7 @@ class ReleaseCatalogue(unittest.TestCase):
                     self.assertAlmostEqual(battle_balance.critical_chance(player, mob, raw,
                         ordinary=True), expected)
                     self.assertAlmostEqual(battle_balance.critical_chance(player, mob, raw,
-                        False, ordinary=True), expected / 2)
+                        False, ordinary=True), 0)
                 mob.stats.role, mob.stats.level = 'boss', 12 + gap
                 self.assertAlmostEqual(battle_balance.critical_chance(player, mob, 20,
                     ordinary=True), 20 * ratio)
@@ -1023,15 +1023,15 @@ class ReleaseCatalogue(unittest.TestCase):
         self.assertEqual(vars(boss), before)
         self.assertTrue(battle_balance.equip_mob(boss, 1))
 
-    def test_outside_optimal_critical_chance_is_half_for_ordinary_fire(self):
+    def test_outside_optimal_critical_chance_is_zero_for_player_fire(self):
         import battle_balance
         shooter = NS(is_player=True)
         target = NS(is_player=True)
         with patch.object(combat, 'roll', return_value=True) as roll:
             self.assertTrue(battle_balance.critical(shooter, target, 40, ordinary=True))
             roll.assert_called_with(40)
-            self.assertTrue(battle_balance.critical(shooter, target, 40, optimal=False, ordinary=True))
-            roll.assert_called_with(20)
+            self.assertFalse(battle_balance.critical(shooter, target, 40, optimal=False, ordinary=True))
+            roll.assert_called_once_with(40)
             self.assertFalse(battle_balance.critical(shooter, target, 40, optimal=False))
 
     def test_five_level_loot_cutoff_has_no_last_hit_or_scanner_bypass(self):

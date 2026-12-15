@@ -325,7 +325,7 @@ def split(shooter, target, damage, piercing, critical, stamina_left, stamina_dam
 
 
 def critical_chance(shooter, target, chance, optimal=True, *, ordinary=False):
-    if shooter.is_player and not optimal and not ordinary:
+    if shooter.is_player and not optimal:
         return 0
     if (ordinary and shooter.is_player and not target.is_player
             and getattr(target.stats, 'role', None) in ('mob', 'animal', 'turret', 'boss')
@@ -354,7 +354,7 @@ def critical_chance(shooter, target, chance, optimal=True, *, ordinary=False):
 
 
 def critical(shooter, target, chance, optimal=True, *, ordinary=False):
-    if shooter.is_player and not optimal and not ordinary:
+    if shooter.is_player and not optimal:
         return False
     import combat
     return combat.roll(critical_chance(shooter, target, chance, optimal, ordinary=ordinary))
@@ -379,11 +379,13 @@ def pvp_critical_chance(cp, ce, temporary_cp=0, temporary_ce=0, optimal=True):
     share = 1 / (1 + tail) if advantage >= 0 else tail / (1 + tail)
     potential = -math.expm1(-attack / 20)
     chance = 3 + 87 * potential * share
-    return chance if optimal else chance / 2
+    return chance if optimal else 0
 
 
 def ranged_critical_chance(shooter, target, weapon, optimal, *, ordinary=False, defence=None):
     """Use the same probability for live shots and analytic balance reports."""
+    if shooter.is_player and not optimal:
+        return 0
     evade = _defence_value(target, 'crit_evade_ranged', defence)
     if ordinary and shooter.is_player and target.is_player and weapon.base_crit is not None:
         temporary_evade = progression.temporary_crit(target.character())[1]
@@ -393,7 +395,7 @@ def ranged_critical_chance(shooter, target, weapon, optimal, *, ordinary=False, 
 
 
 def ranged_critical(shooter, target, weapon, optimal, *, ordinary=False, defence=None):
-    if shooter.is_player and not optimal and not ordinary:
+    if shooter.is_player and not optimal:
         return False
     import combat
     chance = ranged_critical_chance(shooter, target, weapon, optimal, ordinary=ordinary, defence=defence)
@@ -494,7 +496,10 @@ def weapon(weapon, character, row, ammo):
     import inventory
     import items
     import combat
+    import craft
     weapon, ammo = combat.prepare_ammunition(weapon, ammo)
+    modification = craft.mod_of(row['type_id']) if row else None
+    base_params = items.params_of(modification[0]) if modification else None
     missing = max(0, inventory.item_level(row['type_id']) - character.level) if row else 0
     accuracy = 1 - ORDINARY_LEVEL_ACCURACY * min(inventory.GEAR_LEVEL_ALLOWANCE, missing)
     spread = 1
@@ -517,6 +522,18 @@ def weapon(weapon, character, row, ammo):
             spread = effective / combat.spread_factor(skill, spec)
         modes = params.get('fire_mods', ())
         mode = row.get('cur_mode', 0)
+        # Keep the upgraded bounds on the item card only. Start from the
+        # exact parent mode (reversing rounded values loses damage points).
+        # Add percentage points to the post-armour bonuses, once per hit.
+        if base_params and modification[1] in ('damage', 'damage_clipsize'):
+            bonus = craft.EFFECTS[modification[1]]['damage'] - 1
+            weapon = weapon._replace(
+                dmin=base_params['h_damage_min'][mode],
+                dmax=base_params['h_damage_max'][mode],
+                sdmin=base_params.get('st_damage_min', (0, 0, 0))[mode],
+                sdmax=base_params.get('st_damage_max', (0, 0, 0))[mode],
+                hp_multiplier=weapon.hp_multiplier + bonus,
+                sp_multiplier=weapon.sp_multiplier + bonus)
         # A nearly empty burst is not a single-shot mode.
         if (weapon.num_shots == 1 and kind in (items.ASSAULT, items.RIFLE)
                 and 0 <= mode < len(modes) and modes[mode] == 1):
@@ -535,9 +552,6 @@ def weapon(weapon, character, row, ammo):
         hit_cap=hit_cap * accuracy, base_crit=base_crit)
     if row:
         import weapon_accuracy
-        import craft
-        modification = craft.mod_of(row['type_id'])
-        base_params = items.params_of(modification[0]) if modification else None
         family = modification[0] if modification else row['type_id']
         player_accuracy = player_machinegun_accuracy().get(family)
         if player_accuracy is not None and kind == items.MACHINEGUN:

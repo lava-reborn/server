@@ -426,6 +426,10 @@ class OriginalWeaponBalance(unittest.TestCase):
     def test_intellect_and_real_ammunition_apply_exactly_once_per_projectile(self):
         for source in (25656, 25938, 25201, 25784, 24989, 25421, 25803, 25815, 25816):
             params = items.params_of(source)
+            base, effect = craft.mod_of(source) or (source, None)
+            bonus = .1 if effect in ('damage', 'damage_clipsize') else 0
+            if bonus:
+                params = items.params_of(base)
             for intellect in (5, 6, 12, 20):
                 ch = character(intellect=intellect)
                 power = 1 + .03 * (intellect - 5)
@@ -443,8 +447,8 @@ class OriginalWeaponBalance(unittest.TestCase):
                             self.assertEqual(result.dmax, max(1, round(params['h_damage_max'][mode] * power * damage)))
                             self.assertEqual(result.sdmin, round(params['st_damage_min'][mode] * power * stamina))
                             self.assertEqual(result.sdmax, round(params['st_damage_max'][mode] * power * stamina))
-                            self.assertEqual(result.hp_multiplier, ammo.get('dam_mod', 1) if gold else 1)
-                            self.assertEqual(result.sp_multiplier, ammo.get('st_mod', 1) if gold else 1)
+                            self.assertAlmostEqual(result.hp_multiplier, bonus + (ammo.get('dam_mod', 1) if gold else 1))
+                            self.assertAlmostEqual(result.sp_multiplier, bonus + (ammo.get('st_mod', 1) if gold else 1))
                             self.assertEqual(result.crit, native_weapon(source, mode, ch, {}).crit)
                             self.assertEqual(combat.ammunition_damage(result, 17, 13, 1000),
                                              (int(17 * result.hp_multiplier + 1e-9),
@@ -487,6 +491,7 @@ class OriginalWeaponBalance(unittest.TestCase):
                                                   distance=distance, choose_max=choose_max):
                                     factor = weapon_accuracy.damage_scale(weapon.opt_hi, weapon.max_range, distance)
                                     expected = max(1, math.floor(expected * factor)) if weapon.accuracy_curve is not None else expected
+                                    expected = math.floor(expected * weapon.hp_multiplier + 1e-9)
                                     self.assertEqual(struck[target][:3], [expected * count, 0, count])
                                     self.assertEqual(len(pairs), count)
                                     self.assertEqual([fate[1] for _, fates in pairs for fate in fates],
@@ -541,7 +546,8 @@ class OriginalWeaponBalance(unittest.TestCase):
         # A regular round, blueprint and INT=20: no armour/SP routing can
         # turn this one projectile into the reported 2367 health damage.
         weapon = prepared_weapon(25815, 0, ch, items.params_of(6107))
-        self.assertEqual((weapon.dmin, weapon.dmax, weapon.num_shots), (152, 407, 1))
+        self.assertEqual((weapon.dmin, weapon.dmax, weapon.num_shots), (138, 370, 1))
+        self.assertEqual(combat.ammunition_damage(weapon, 370, 0, 0), (407, 0))
 
     def test_optimal_distance_changes_critical_chance_not_the_base_damage_budget(self):
         ch = character()
@@ -552,7 +558,7 @@ class OriginalWeaponBalance(unittest.TestCase):
         optimal = battle_balance.ranged_critical_chance(shooter, target, original, True, ordinary=True)
         distant = battle_balance.ranged_critical_chance(shooter, target, original, False, ordinary=True)
         self.assertGreater(optimal, 0)
-        self.assertAlmostEqual(distant, optimal / 2)
+        self.assertEqual(distant, 0)
         self.assertEqual((original.dmin, original.dmax), (14, 34))
         self.assertEqual(items.params_of(25421), before)
 
