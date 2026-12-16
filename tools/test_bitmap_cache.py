@@ -63,6 +63,33 @@ class BitmapCache(unittest.TestCase):
         self.assertIsNot(self.get(large),self.get(large))
         self.assertEqual(self.env['_global']['__bcBytes'],40000)
 
+    def test_preloaded_static_scenery_cannot_evict_animation_frames_when_full(self):
+        for size, frames in ((64, 256), (512, 16)):
+            with self.subTest(size=size):
+                self.setUp()
+                actor = self.source(size, size)
+                cached = [self.get(actor, i) for i in range(1, frames + 1)]
+                before = self.env['_global']['__bcBytes']
+                prop = self.source(96, 96)
+                prop['sourceURL'] = '/res/locations/libs/sprite/stall.png.swf'
+                prop['cont_mc']['_totalframes'] = 1
+                shown = self.get(prop)
+                self.assertEqual(shown['width'], 96)
+                self.assertEqual(self.env['_global']['__bcBytes'], before)
+                for i, image in enumerate(cached, 1):
+                    self.assertIs(self.get(actor, i), image)
+                self.assertEqual(actor['draws'], frames)
+                # The LRU still admits animated sources, even in this directory.
+                prop['cont_mc']['_totalframes'] = 2
+                self.assertIs(self.get(prop, 2), self.get(prop, 2))
+
+    def test_static_scenery_still_reuses_pixels_with_spare_cache_capacity(self):
+        prop = self.source()
+        prop['sourceURL'] = '/res/locations/libs/sprite/market.png.swf'
+        prop['cont_mc']['_totalframes'] = 1
+        self.assertIs(self.get(prop), self.get(prop))
+        self.assertEqual(prop['draws'], 1)
+
     def test_source_kill_removes_only_its_cache_entries(self):
         first,second=self.source(),self.source()
         self.get(first); self.get(second)

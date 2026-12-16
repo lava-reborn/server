@@ -2,6 +2,69 @@
 from avm_codegen import Compiler
 
 SOURCE = '''
+def __bkSetHeap(item, count):
+    if item and (item.rootID == 2 or item.rootID == 3 or item.rootID == 4) and item.heapSize != count:
+        item.updateProperties({"size":count})
+
+def __bkLateDelta(obj):
+    # The window may close before the transfer delta. ItemFactory reuses
+    # cached stacks by OID without requesting their sizes again on reopen.
+    if obj.param.s_status != 7 or not obj.param.bank_delta:
+        return
+    this.removeEventListener("ss_upd", this, _global.__bkLateDelta)
+    entries = String(obj.param.bank_delta).split(",")
+    i = 0
+    while i < len(entries):
+        parts = entries[i].split(":")
+        if len(parts) == 2 and Number(parts[1]) > 0:
+            _global.__bkSetHeap(lol.core.objects.ItemFactory.getItem(parts[0]), Number(parts[1]))
+        i = i + 1
+
+def __bkCreateSession():
+    # Never carry a watch across a fresh snapshot after a disconnect.
+    this.XMC.removeEventListener("ss_upd", this.XMC, _global.__bkLateDelta)
+    # ss_propose borrows the NPC's bag, which outlives this window. A
+    # withdrawal may commit after close, so its removal delta never reached
+    # that bag. Begin each accepted session with a private empty container
+    # before the interface attaches. The snapshot can be empty, too.
+    this.visavisBag = new(lol.core.player.Bag, "visavisBag")
+    return this.__bkCreateSessionOrig()
+
+def __bkClosedAck(obj):
+    # Only a successful transfer is followed by a bank delta.
+    if obj.param.res == 0:
+        this.addEventListener("ss_upd", this, _global.__bkLateDelta)
+
+def __bkDiscardReply(obj):
+    return
+
+def __bkRetireReply(owner, channel, callback):
+    # Native kill removes an outstanding request. Both the bank and NPC
+    # shop still get its reply, which would then reach the next window.
+    # Keep exactly that FIFO position, without retaining its owner or data.
+    queue = lol.server.XMLCCallStack.callList[channel].commandList
+    i = 0
+    while queue and i < len(queue):
+        entry = queue[i]
+        if entry.handler == owner and entry.handlerFunc == callback:
+            if channel == "cmdAck" and owner.__bkPending:
+                queue[i] = {"handler":owner.XMC, "handlerFunc":_global.__bkClosedAck}
+            else:
+                queue[i] = {"handler":{}, "handlerFunc":_global.__bkDiscardReply}
+        i = i + 1
+
+def __bkSessionKill():
+    # Barter has a different close protocol: the server can suppress the
+    # corresponding replies. It must keep its native skipCall behavior.
+    _global.__bkRetireReply(this, "ss_ack", this.ss_ack)
+    _global.__bkRetireReply(this, "cmdAck", this.transferAck)
+    if this.__bkAwaitingDelta:
+        # Keep only the connection, never the old panel, bag or NPC.
+        this.XMC.addEventListener("ss_upd", this.XMC, _global.__bkLateDelta)
+    if this.onClose:
+        this.XMC.removeEventListener("onClose", this, this.onClose)
+    return this.__bkSessionKillOrig()
+
 def __bkPersReady(obj):
     obj.target.removeEventListener("itemUpdate", this)
     this.__bkPersReadyOrig(obj)
@@ -184,6 +247,7 @@ def __bkApply(success):
     this.transferStack.shift()
     event = lol.gpui.DDEvents.TRANSFER_ERROR
     if success:
+        this.__bkAwaitingDelta = True
         event = lol.gpui.DDEvents.TRANSFER_SUCCESS
     this.dispatchEvent({"type":event})
     if len(this.transferStack) > 0:
@@ -236,6 +300,7 @@ def __bkDelta(obj):
     if obj.param.s_status != 7:
         this.__bkDeltaOrig(obj)
         return
+    this.__bkAwaitingDelta = False
     if obj.param.bag_delta:
         _global.__bkReceived(this, obj.param.bag_delta)
     entries = String(obj.param.bank_delta).split(",")
@@ -277,8 +342,7 @@ def __bkDelta(obj):
                             added.push(item)
                         else:
                             this.addItem(bag, item)
-                if item and (item.rootID == 2 or item.rootID == 3 or item.rootID == 4) and item.heapSize != Number(parts[1]):
-                    item.updateProperties({"size":Number(parts[1])})
+                _global.__bkSetHeap(item, Number(parts[1]))
         i = i + 1
     if not bulk:
         return
@@ -373,6 +437,9 @@ def patches(Asm, undef):
         (('gpui', 'BankInterface'), 'exchangeDropAck', '__bkExchangeAckOrig', '__bkExchangeAck'),
         (('gpui', 'BankInterface'), 'exchangeCancel', '__bkCancelOrig', '__bkCancel'),
         (('gpui', 'BankInterface'), 'sendTransferToServer', '__bkSendTransferOrig', '__bkSendTransfer'),
+        (('core', 'player', 'Bank'), 'createSession', '__bkCreateSessionOrig', '__bkCreateSession'),
+        (('core', 'player', 'Bank'), 'kill', '__bkSessionKillOrig', '__bkSessionKill'),
+        (('core', 'player', 'Trade'), 'kill', '__bkSessionKillOrig', '__bkSessionKill'),
         (('core', 'player', 'Bank'), 'transferItem', '__bkTransferOrig', '__bkTransfer'),
         (('core', 'player', 'Bank'), 'requestTranfer', '__bkRequestOrig', '__bkRequest'),
         (('core', 'player', 'Bank'), 'checkUse', '__bkCheckUseOrig', '__bkNoMerge'),

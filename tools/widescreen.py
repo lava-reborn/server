@@ -2414,21 +2414,33 @@ def fn_upgrade_description():
 
 
 def fn_quest_send_call():
-    """Do not lose a read request when a scene filter temporarily rejects it."""
-    a = Asm()
-    a.push("cls").var("lol").member("core", "quests", "QuestInspector").op("definelocal")
-    a.var("cls").member("callCount").var("cls").member("packageLength").op("less2").op("not").iftrue("out")
-    a.push("queue").var("cls").member("callStack").op("definelocal")
-    a.var("queue").member("length").op("not").iftrue("out")
-    # Reserve the slot during Send's synchronous onSend dispatch as well.
-    a.var("cls").push("callCount").var("cls").member("callCount").push(1).op("add2").op("setmember")
-    a.var("queue").push(0).op("getmember").push(1).var("this").member("XMC").push("Send").op("callmethod").iftrue("sent")
-    a.var("cls").push("callCount").var("cls").member("callCount").push(1).op("subtract").op("setmember")
-    a.push(True).iftrue("out")
-    a.label("sent")
-    a.push(0).var("queue").push("shift").op("callmethod").op("pop")
-    a.label("out")
-    return a
+    """Group only consecutive availability reads. Actions keep their own FIFO."""
+    from avm_codegen import Compiler
+    # Native updateCall decrements callCount and calls sendCall at <= 1.
+    # Wait for the whole group to drain. Send dispatches listeners before
+    # returning, so reserve each slot first and roll back a filtered read.
+    source = """
+def sendCall():
+    cls = lol.core.quests.QuestInspector
+    if cls.callCount != 0 or cls.packageLength < 1:
+        return
+    queue = cls.callStack
+    limit = 1
+    if len(queue) >= 4 and queue[0].name == "q_status":
+        limit = 4
+    while len(queue) > 0 and cls.callCount < limit:
+        message = queue[0]
+        if cls.callCount > 0 and message.name != "q_status":
+            break
+        cls.callCount = cls.callCount + 1
+        if not this.XMC.Send(message):
+            cls.callCount = cls.callCount - 1
+            break
+        if message.name == "q_di":
+            this.__lcWaitingID = message.propList.q_id
+        queue.shift()
+"""
+    return Compiler(Asm, UNDEF).functions(source)[0][2]
 
 
 def fn_quest_refresh_npcs():

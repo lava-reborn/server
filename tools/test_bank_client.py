@@ -195,6 +195,59 @@ class BankClient(unittest.TestCase):
         self.call('__bkSelectAll', pan, dict(code=69))
         self.assertEqual(self.calls, ['unsubscribe', 'clip', 'native'])
 
+    def test_reopen_starts_empty_even_if_npc_still_has_the_withdrawn_item(self):
+        old = dict(rows=['old'])
+        own = dict(rows=['mine'])
+        self.env['lol']['core']['player'] = dict(Bag=lambda name: dict(id=name, rows=[]))
+        conn = dict(removeEventListener=lambda *args: self.calls.append(args))
+        bank = dict(XMC=conn, bag=own, visavisBag=old,
+                    __bkCreateSessionOrig=lambda: bank['visavisBag'])
+        fresh = self.call('__bkCreateSession', bank)
+        self.assertEqual(fresh, dict(id='visavisBag', rows=[]))
+        self.assertIs(bank['bag'], own)
+        self.assertEqual(old['rows'], ['old'])
+        self.assertEqual(self.calls, [('ss_upd', conn, self.functions['__bkLateDelta'])])
+
+    def test_close_catches_late_transfer_before_or_after_ack_without_retaining_bank(self):
+        queue = Arr()
+        calls = dict(cmdAck=dict(commandList=queue))
+        self.env['lol']['server'] = dict(XMLCCallStack=dict(callList=calls))
+        conn = dict(addEventListener=lambda *args: self.calls.append(args))
+        for pending, accepted in [(False, False), (True, False), (False, True)]:
+            self.calls.clear()
+            bank = dict(XMC=conn, __bkPending=pending, __bkAwaitingDelta=accepted,
+                        __bkSessionKillOrig=lambda: self.calls.append('kill'))
+            if pending:
+                bank['transferAck'] = 'transfer'
+                queue.append(dict(handler=bank, handlerFunc='transfer', data='old'))
+            self.call('__bkSessionKill', bank)
+            watch = [('ss_upd', conn, self.functions['__bkLateDelta'])]
+            self.assertEqual(self.calls, (watch if accepted else []) + ['kill'])
+            if pending:
+                entry = queue.pop()
+                self.assertIs(entry['handler'], conn)
+                self.assertNotIn('data', entry)
+                for res in (3, 0):
+                    self.calls.clear()
+                    entry['handlerFunc'].invoke(conn, [dict(param=dict(res=res))])
+                    self.assertEqual(self.calls, watch if res == 0 else [])
+
+    def test_closed_bank_applies_only_positive_cached_stack_sizes(self):
+        def update(fields):
+            item['heapSize'] = fields['size']
+            self.calls.append(fields['size'])
+        item = dict(rootID=4, heapSize=7, updateProperties=update)
+        cache = dict(stack=item, removed=item, gear=dict(rootID=1))
+        self.env['lol']['core']['objects'] = dict(ItemFactory=dict(getItem=cache.get))
+        conn = dict(removeEventListener=lambda *args: self.calls.append(args[0]))
+        self.call('__bkLateDelta', conn, dict(param=dict(s_status=4, obj='abc')))
+        self.assertEqual(self.calls, [])
+        for count in (5, 6):
+            delta = f'removed:0,stack:{count},missing:2,gear:1,stack:{count}'
+            self.call('__bkLateDelta', conn, dict(param=dict(s_status=7, bank_delta=delta)))
+            self.assertEqual(item['heapSize'], count)
+        self.assertEqual(self.calls, ['ss_upd', 5, 'ss_upd', 6])
+
     def test_transfer_ack_never_predicts_item_or_stack_mutation(self):
         panel=dict(__bkPending=True,transferStack=Arr([dict(item='old')]),
                    dispatchEvent=lambda e: self.calls.append(e['type']))
