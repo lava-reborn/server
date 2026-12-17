@@ -2690,6 +2690,9 @@ class Fighter:
                 self.store, self.sess.char_id, now(), cooldown)
         patient.hp = v["hcur"] + max(0, healed)
         patient.sp = v["scur"] + max(0, rested)
+        arena = getattr(getattr(self.sess, 'room', None), 'ny_fight', None)
+        if arena and self is not target:
+            arena.record(self, max(0, healed) + max(0, rested), now())
         if ap_cost:
             self.ap -= ap_cost
         room = self.sess.room
@@ -2727,6 +2730,8 @@ class Fighter:
         somebody else's earlier contribution. A character's stable ID keeps
         a reconnect from retaining its old Fighter/Session until the kill.
         """
+        if getattr(getattr(self.sess, 'room', None), 'ny_fight', None):
+            return
         if eden_harvest.is_palm(self.sess.loc, target):
             return
         st = getattr(target, "stats", None)
@@ -2834,14 +2839,14 @@ class Fighter:
         if held and any(held.values()):
             self.sess.push_stats(**held)
 
-    def count_kill(self, mob_type):
+    def count_kill(self, mob_type, *, mandarin=False):
         """A mob died by this player's hand: kill quests advance and the
         journal is told (KillMobQuest.update reads kill_num)."""
         if not self.sess.char_id:
             return
         # Commit all matching counters together; publish only committed progress.
         with storage.atomic(self.store.db):
-            frames = quests.kill_progress(self.store, self.sess.char_id, mob_type)
+            frames = quests.kill_progress(self.store, self.sess.char_id, mob_type, mandarin=mandarin)
             self.character().save(self.store)
         for cmd, params in frames:
             self.sess.send(cmd, **params)
@@ -2912,7 +2917,8 @@ class Fighter:
             room.broadcast(("lch", dict(dead=self.eid)))
             # PvE deaths retain their ordinary losses. A player cannot farm
             # possessions from a victim four or more levels below them.
-            if killer is None or not killer.is_player or killer.level - self.level < 4:
+            if not getattr(room, 'ny_fight', None) and (
+                    killer is None or not killer.is_player or killer.level - self.level < 4):
                 self.drop_on_death(killer)
         # Nothing here to shoot at any more. think() would notice on its
         # next tick (present() is false for a corpse), but until then the
@@ -3591,8 +3597,11 @@ class RoomCombat:
         else:
             self.ap_last = t
         self._defender_cache = {}
+        arena = getattr(self.room, 'ny_fight', None)
         try:
-            for mob in list(self.mobs.values()):
+            if arena:
+                arena.step(self, t)
+            for mob in (() if arena else list(self.mobs.values())):
                 if mob.target is not None and holdings.defender_friendly(self, mob, mob.target):
                     if mob.aim is not None:
                         mob.aim.cancel()
@@ -3611,7 +3620,7 @@ class RoomCombat:
                 f.regen()
                 f.regen_at = t + REGEN_PERIOD
         for mob in self.mobs.values():
-            if not bosses.uses_camp_recovery(self.room.loc.id, mob.type_id):
+            if not arena and not bosses.uses_camp_recovery(self.room.loc.id, mob.type_id):
                 self.regen_mob(mob, t)
 
     def regen_mob(self, mob, t):
@@ -3666,6 +3675,8 @@ class RoomCombat:
         exit window of a zone cell opens by the exit timer alone.
         """
         import camel_spit
+        if getattr(self.room, 'ny_fight', None) and self.mobs:
+            return True
         for mob in self.mobs.values():
             if not mob.alive:
                 continue
@@ -3753,6 +3764,10 @@ class RoomCombat:
                 attacker.engage_player(target, t)
                 self.mark_foe(target, attacker)
         elif target.alive and attacker.is_player:
+            # Seasonal targets are chosen from effective damage and healing.
+            # Ordinary retaliation would reset the wind-up on every hit.
+            if getattr(self.room, 'ny_fight', None):
+                return
             manager = getattr(self.room, 'caravans', None)
             if manager is not None and manager.is_actor(target):
                 # A guard or its camel calls only its own persisted group.
@@ -3926,6 +3941,10 @@ class RoomCombat:
             dmg = RNG.randint(st.dmg_min, st.dmg_max)
             h, s = self.melee_damage(mob, target, dmg, crit, target.sp_now())
             h, s = final_damage(h, s, critical=crit)
+            arena = getattr(self.room, 'ny_fight', None)
+            if arena and h + s > arena.ceiling // 4:
+                s = min(s, arena.ceiling // 4)
+                h = arena.ceiling // 4 - s
             self.room.broadcast(("caHit", dict(id=mob.eid, target=target.eid,
                                                dmg=h, sdmg=s, crit=int(crit))))
             self.hit_landed(mob, target)
@@ -4233,6 +4252,9 @@ class RoomCombat:
         if tracked and boss_switch.damage_denied(attacker, self.room, target):
             return False
         before = (target.hp, target.sp_now()) if tracked else None
+        arena = getattr(self.room, 'ny_fight', None)
+        if arena and target is arena.mob and attacker.is_player:
+            arena.record(attacker, min(target.hp, max(0, hp_damage)) + min(target.sp, max(0, sp_damage)), now())
         killed = target.apply_damage(hp_damage, sp_damage)
         if before is not None:
             dealt = max(0, before[0] - target.hp) + max(0, before[1] - target.sp_now())
@@ -4278,6 +4300,10 @@ class RoomCombat:
             return
         mob = victim
         if not mob.alive:
+            return
+        arena = getattr(self.room, 'ny_fight', None)
+        if arena and mob is arena.mob:
+            arena.victory(self)
             return
         # Player attacks pass their level before any XP from this attack,
         # including collateral hits. The corpse materializes its loot later.
@@ -4328,7 +4354,13 @@ class RoomCombat:
             except Exception:
                 log.exception("Mining accounting failed for mob %s", mob.eid)
             try:
-                killer.count_kill(mob.type_id)
+                import new_year
+                if (new_year.enabled('quests') and mob.stats.role == 'mob'
+                        and mob.level >= mob.blueprint_killer_level - 2
+                        and not getattr(killer.sess, 'training_effects', None)):
+                    killer.count_kill(mob.type_id, mandarin=True)
+                else:
+                    killer.count_kill(mob.type_id)
             except Exception:
                 # Do not retry counters blindly: their commit may have
                 # succeeded even if its acknowledgement was lost.
@@ -4996,6 +5028,8 @@ class RoomCombat:
         Each boss keeps its own hours (bosses.slot_of): a warehouse's
         «Хозяин склада» comes once a day, the rest at the bosses' hours.
         """
+        if getattr(self.room, 'ny_fight', None):
+            return
         holdings.reset_base(self)
         holdings.evict_capture_visitors(self)
         holdings.reset_warehouse(self)

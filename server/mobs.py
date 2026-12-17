@@ -893,12 +893,18 @@ def loot_for(st, rng, wanted=(), *, loc_id=None, ambush_camp=None,
     # Trash quantity x2 and ammo x3; valuables and equipment gain
     # probability only, with the scanner contribution capped at x2.
     # Quests, objects, events and harvest stay separate.
+    # Seasonal bag changes ordinary quantities only. Strip its contribution
+    # before the probability cap, including for blueprints and gold.
+    bag = scanner_multiplier == 4 and st.role != 'object'
+    if bag:
+        multiplier /= 4
+        scanner_multiplier = 1
     scanner = min(3, max(1, scanner_multiplier)) if st.role != 'object' else 1
     multiplier = min(camp_loot.MAX_MULTIPLIER, multiplier) if st.role != 'object' else 1
     ordinary = carried(st, rng, multiplier / scanner) + roll_table(st.type_id, rng, multiplier,
                          gold_multiplier=gold_multiplier, scanner_multiplier=scanner,
                          guarantee_ingots=st.role == 'boss')
-    ordinary = [(t, math.floor(n * items.scanner_quantity_multiplier(t, scanner)))
+    ordinary = [(t, math.floor(n * items.scanner_quantity_multiplier(t, 4 if bag else scanner)))
                 for t, n in ordinary]
     packs = sum(n for t, n in ordinary if t == FALLBACK_LOOT)
     if packs:

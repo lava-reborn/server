@@ -81,6 +81,7 @@ import gold_trade
 import holdings
 import mortimer
 import items
+import new_year
 import prison_armbands
 import item_templates
 import pace
@@ -1147,9 +1148,9 @@ class Inventory:
     def send(self, cmd, **params):
         self.sess.send(cmd, **params)
 
-    def ack(self, res):
+    def ack(self, res, *, ny_reason=None):
         self.acks += 1
-        self.send("cmdAck", res=res)
+        self.send("cmdAck", res=res, **({"ny_reason": Str(ny_reason)} if ny_reason else {}))
 
     def rows(self, char_id=None, *, slots=None, exclude_slot=None):
         """Fresh owned rows; hot equipment reads leave bag/bank rows in SQL."""
@@ -1253,7 +1254,7 @@ class Inventory:
             raise ValueError(items.WEAPON_UNAVAILABLE)
         if items.ammunition_use_error(type_id):
             raise ValueError(items.AMMUNITION_UNAVAILABLE)
-        if items.acquisition_blocked(type_id):
+        if type_id not in new_year.DOSES and items.acquisition_blocked(type_id):
             raise ValueError("Equipment above level %d is not released" % items.PLAYER_GEAR_MAX_LEVEL)
 
     def create(self, type_id, count=1, slot=BAG, char_id=None):
@@ -2466,6 +2467,12 @@ class Inventory:
         if site is not None and entry[1] in site.traders:
             self.sess.send_npc_info(target)
         self.ack(RES_OK)
+        if entry[1] in (1013, 5215) and new_year.enabled('sales'):
+            self.ny_quota()
+
+    def ny_quota(self):
+        import ny27_store
+        self.sess.answer(ny27_store.quota(self.store.db, self.char_id))
 
     def current_trade_rates(self):
         """Re-read local rights; an old window must never charge a higher rate."""
@@ -2827,6 +2834,15 @@ class Inventory:
                     ch.afro, ch.gold = afro, gold
                     self.ack(RES_NO_MONEY)
                     return
+                if type_id in new_year.DOSES:
+                    import ny27_store
+                    if self.trade.trader_type not in (1013, 5215) or code != UPD_BUY_GOLD:
+                        self.ack(RES_REFUSED)
+                        return
+                    refusal = ny27_store.reserve_sale(self.store.db, self.char_id, type_id, n)
+                    if refusal:
+                        self.ack(RES_REFUSED, ny_reason=refusal)
+                        return
                 if code == UPD_BUY_GOLD:
                     gold -= price
                 else:
@@ -2851,6 +2867,8 @@ class Inventory:
             self.push_status(row, 1)
             self.push_di(row)
         self.push_money()
+        if type_id in new_year.DOSES:
+            self.ny_quota()
 
     def sell(self, p):
         """ss_upd;s_status=2;obj=x<oid>;param=<n> -> cmdAck, then the bag,

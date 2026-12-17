@@ -155,6 +155,33 @@ CREATE TABLE IF NOT EXISTS char_quests_done (
 CREATE INDEX IF NOT EXISTS quests_by_char_type ON char_quests (char_id, type);
 CREATE INDEX IF NOT EXISTS quests_done_by_char_type_time
     ON char_quests_done (char_id, type, done_at, id);
+CREATE TABLE IF NOT EXISTS ny27_gifts (
+    char_id INTEGER NOT NULL,
+    day INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    PRIMARY KEY (char_id, day)
+);
+CREATE TABLE IF NOT EXISTS ny27_looks (
+    char_id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL,
+    style TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ny27_sales (
+    account_id INTEGER NOT NULL,
+    day INTEGER NOT NULL,
+    stat TEXT NOT NULL,
+    type_id INTEGER NOT NULL,
+    char_id INTEGER NOT NULL,
+    PRIMARY KEY (account_id, day, stat)
+);
+CREATE TABLE IF NOT EXISTS ny27_rewards (
+    account_id INTEGER NOT NULL,
+    reward TEXT NOT NULL,
+    char_id INTEGER NOT NULL,
+    rank INTEGER NOT NULL,
+    delivered INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (account_id, reward)
+);
 CREATE TABLE IF NOT EXISTS account_daily_quest_claims (
     account_id INTEGER NOT NULL,
     type       INTEGER NOT NULL,

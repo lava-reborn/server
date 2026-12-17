@@ -43,6 +43,7 @@ import item_templates
 import npcs
 import orig_texts
 import own_items
+import new_year
 import personal_loot
 import production
 import prototype
@@ -357,7 +358,11 @@ def stock_for(trader_type, loc_id=None):
     # Include editor changes and gold copies in the key, in display order.
     # Callers get their own list. Prices and eligibility stay per player.
     own = tuple(with_gold_pouches(_own_list(trader_type)))
-    return list(_stock_ids(trader_type, loc_id, own))
+    stock = list(_stock_ids(trader_type, loc_id, own))
+    if trader_type in (1013, 5215) and loc_id is not None and new_year.enabled('sales'):
+        # Append only. Existing indices must not shift at midnight.
+        stock.extend(i for i, d in sorted(new_year.DOSES.items()) if d.gold and d.base in stock)
+    return stock
 
 
 @lru_cache(maxsize=256)
@@ -584,7 +589,7 @@ NO_NPC_BUYBACK = MAGHRIB_WEAPON_REWARDS | frozenset((5269, 25146, 25147))
 def npc_buyback_forbidden(type_id):
     """Keep a reward's NPC-sale restriction on every native modification."""
     type_id = int(type_id)
-    if type_id in NO_NPC_BUYBACK:
+    if type_id in new_year.DOSES or type_id in NO_NPC_BUYBACK:
         return True
     modified = craft.mod_of(type_id)
     return bool(modified and modified[0] in NO_NPC_BUYBACK)
@@ -632,6 +637,8 @@ def acquisition_blocked(type_id):
     Ordinary medicine, blueprints and other non-equipment are unaffected.
     Keep this separate from out_of_game: it must not trigger confiscation.
     """
+    if type_id in new_year.DOSES:
+        return True  # dedicated seasonal issuance only, never ordinary loot or trade
     if weapon_use_error(type_id) or ammunition_use_error(type_id) or item_templates.contains(type_id):
         return True
     if root_of(type_id) == AMMO:
@@ -718,7 +725,7 @@ def no_combat(type_id):
     look at the war state (PersEquip.useHealItem), 1035-1380 health for
     0 AP among them."""
     entry = catalogue().get(item_templates.source_type(type_id))
-    return bool(entry and entry[0] == HEAL and entry[1].startswith("Med_Pacific_"))
+    return type_id in new_year.DOSES or bool(entry and entry[0] == HEAL and entry[1].startswith("Med_Pacific_"))
 
 
 # TODO(buff-effects): remove this temporary gate only after timed effects
@@ -1155,7 +1162,7 @@ def scanner_quantity_multiplier(type_id, scanner):
     """A +200% scanner doubles trash and triples ammunition, once."""
     if not scanner_quantity_item(type_id):
         return 1
-    return scanner if root_of(type_id) == AMMO else 1 + (scanner - 1) / 2
+    return scanner if scanner == 4 or root_of(type_id) == AMMO else 1 + (scanner - 1) / 2
 
 
 def gold_round(p):
@@ -1369,6 +1376,20 @@ def static_info(type_id):
     takes the numbers of data/sets.json last: the owner's file for the whole
     ladder of a set, which a wiki table of the old system has no say in.
     """
+    dose = new_year.DOSES.get(type_id)
+    if dose:
+        cmd, base = static_info(dose.base)
+        import effects
+        fields = dict(base, type=type_id, name=STRING_ID_OFFSET + type_id,
+                      desc=DESC_ID_OFFSET + type_id, cost=0, g_cost=dose.gold,
+                      exchang=0, quest=1, use_count=1, max_count=1,
+                      bonus_act_time=dose.minutes * 60, effects=[effects.FIRST + type_id])
+        if dose.stat in ('str', 'dex', 'int'):
+            fields[dose.stat + '_bonus'] = dose.value
+            fields['bonus_attribs'] = [dose.value]
+        elif dose.stat in ('hp', 'sp', 'od'):
+            fields['bonus_' + ('st' if dose.stat == 'sp' else dose.stat)] = dose.value
+        return cmd, fields
     if item_templates.contains(type_id):
         info = item_templates.static_info(type_id)
         if root_of(type_id) == HEAL:
@@ -1958,6 +1979,7 @@ def wiki_names():
     for t, rec in {**heal_manual(), **loot_manual()}.items():
         if t in catalogue() and rec.get("name_ru"):
             out.setdefault(t, clean_text(rec["name_ru"]))
+    out.update({i: d.title for i, d in new_year.DOSES.items()})
     return out
 
 
@@ -1984,6 +2006,7 @@ def wiki_descs():
         text = clean_text(rec.get("desc_ru", ""))
         if text and t in catalogue():
             out.setdefault(t, text)
+    out.update({i: d.description() for i, d in new_year.DOSES.items()})
     return out
 
 

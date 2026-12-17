@@ -136,6 +136,9 @@ ALL.update(QUEST_STRINGS)
 ALL.update(TRANSPORT_STRINGS)
 ALL.update(SET_STRINGS)
 ALL.update(effects.strings())
+import ny27_quests
+ALL.update(ny27_quests.NAMES)
+ALL.update({8200101: 'Злобный Санта', 8200102: 'Страж бункера', 8200103: 'Дед Мороз'})
 import residence_gear
 for _personal, _public in residence_gear.PERSONAL_REWARDS.items():
     ALL[items.STRING_ID_OFFSET + _personal] = ALL[items.STRING_ID_OFFSET + _public]

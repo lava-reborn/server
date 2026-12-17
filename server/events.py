@@ -483,6 +483,13 @@ def _entries(room):
             if (w is None and not daily_lab) or t not in mt or not names.known(t):
                 continue
             got.append(_Entry(w, cell, t, world.entity_root(t, mt[t][0]), _new_id()))
+        import ny27_quests
+        for x, y, t in ny27_quests.SPAWNS.get(room.loc.id, ()):
+            if (t in mt and names.known(t) and x < room.loc.width and y < room.loc.height
+                    and y * room.loc.width + x not in room.loc.obstacles):
+                window = ny27_quests.ExchangeWindow if t == ny27_quests.SNOWMAN else ny27_quests.Window
+                got.append(_Entry(window, y * room.loc.width + x,
+                                  t, world.COMMONER, _new_id()))
         _ROOMS[room] = got
     return got
 
@@ -598,6 +605,16 @@ def _keep_mob(rc, e, due):
         mob.leaving = True
 
 
+def _show_npc(room, eid, npc):
+    import ny27_quests
+    import rooms
+    for sess in list(room.players):
+        if not ny27_quests.visible(sess, npc.type_id):
+            continue
+        if rooms.send_to(sess, "lch", dict(newUser=eid, pos=npc.cell, rtype=npc.root)):
+            rooms.send_npc_info_to(sess, eid)
+
+
 def _keep_npc(room, e, due):
     import rooms                        # late: see the imports
     here = e.eid in room.npcs
@@ -605,9 +622,7 @@ def _keep_npc(room, e, due):
     if due is not None and not here:
         e.eid = _new_id()
         room.npcs[e.eid] = rooms.NPC(e.cell, e.type_id, e.root)
-        for sess in list(room.players):
-            if rooms.send_to(sess, "lch", dict(newUser=e.eid, pos=e.cell, rtype=e.root)):
-                rooms.send_npc_info_to(sess, e.eid)
+        _show_npc(room, e.eid, room.npcs[e.eid])
         log.info("  ..    %d (type %d) comes to %s for window %s", e.eid, e.type_id,
                  room.loc.title, window_name)
     elif due is None and here:
@@ -641,7 +656,6 @@ def _remark(room, t):
     (touch): a warehouse's box when its holders change.
     """
     import quests                       # the lab's daily offer uses the same refresh
-    import rooms
     marked = table().marked()
     if not marked and room.loc.id != quests.LABORANT_LOC:
         return
@@ -664,9 +678,7 @@ def _remark(room, t):
             if e.eid == eid:
                 e.eid = new
         room.broadcast(("lch", dict(lostUser=eid)))
-        for sess in list(room.players):
-            if rooms.send_to(sess, "lch", dict(newUser=new, pos=npc.cell, rtype=npc.root)):
-                rooms.send_npc_info_to(sess, new)
+        _show_npc(room, new, npc)
         log.info("  ..    %d (type %d) in %s shown again as %d: its rows' window moved",
                  eid, npc.type_id, room.loc.title, new)
 
