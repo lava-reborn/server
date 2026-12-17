@@ -332,6 +332,19 @@ class GoldCommerce(unittest.TestCase):
         self.assertEqual([(i['type_id'], i['count']) for i in returned], [(6156, 100)])
         self.assertEqual(self.store.money(self.cid), (0, 100))
 
+    def test_ammo_commission_rounds_up_only_after_pricing_the_lot(self):
+        house = auction.Auction(self.s, self.store, NS(by_pid=lambda pid: None))
+        house.at_auctioneer = lambda p: True
+        self.store.set_money(self.cid, 100, 0)
+        for kind, count, hours, expected in ((6096, 100, 72, 7), (6104, 20, 24, 3),
+                                             (6096, 101, 72, 8)):
+            row = self.give(kind, count)
+            before = self.store.money(self.cid)[0]
+            params = dict(obj=inventory.oid_of(row), time=hours, a_bid=500)
+            self.assertEqual(house._create(params)[0], 0)
+            self.assertEqual(before - self.store.money(self.cid)[0], expected)
+        self.assertEqual(auction.afro_fee(100, 1, 72), 8)
+
     def test_commission_uses_repair_reference_and_a_blueprint_twin(self):
         for t, base, fees in ((26075, 138125, (6907, 9669, 12432)),
                               (25804, 134800, (6740, 9436, 12132)),

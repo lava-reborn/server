@@ -313,6 +313,27 @@ class InventoryGroups(unittest.TestCase):
             bag['sortMask'][2] = True
             self.assertTrue(owner['bag_mc']['sortMask'][2])
 
+    def test_bank_late_selected_card_follows_pending_withdrawals_before_background(self):
+        owner = self.bank_view()
+        bag = owner['bag_mc']
+        self.env['lol']['core'] = dict(objects=dict(ItemFactory=dict(callStack=Arr())))
+        late = self.item('late', type_id=6067, inited=False)
+        for i in range(120):
+            self.add(bag, self.item(i, type_id=11289, root=1))
+        self.add(bag, late)
+        owner['sortMask'] = Arr(i == 2 for i in range(8))
+        self.helper('__bkFocus', None, owner)
+        self.call('BagInterface', '_addItem', bag)
+        background = [entry['item']['id'] for entry in bag['itemStack']]
+        self.add(bag, self.item('first', type_id=6059))
+        self.add(bag, self.item('second', type_id=6043))
+        self.receive(owner, 'first:1,second:1')
+        self.update(late, inited=True)
+        self.assertEqual([entry['item']['id'] for entry in bag['itemStack']],
+                         ['first', 'second', 'late'] + background)
+        self.drain(bag)
+        self.assertEqual(bag['created'], 123)
+
     def test_bank_split_draws_next_frame_and_merges_without_duplicate_cards(self):
         owner = self.bank_view()
         bag = owner['bag_mc']

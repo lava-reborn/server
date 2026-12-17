@@ -119,9 +119,16 @@ def __igJoin(bag, node, queued):
         owner = bag.__bkOwner
         if len(bag.itemStack) > 1 and (node.received or (owner.__bkFiltered and owner.sortMask[node.category])):
             # Requeue a late selected card without jumping ahead of a withdrawal.
-            first = bag.__igItems["i" + String(bag.itemStack[0].item.id)]
-            if node.received or not first.received:
-                bag.itemStack.unshift(bag.itemStack.pop())
+            pending = bag.itemStack
+            entry = pending.pop()
+            index = 0
+            if not node.received:
+                while index < len(pending):
+                    front = bag.__igItems["i" + String(pending[index].item.id)]
+                    if not front.received:
+                        break
+                    index = index + 1
+            pending.splice(index, 0, entry)
     _global.__igPaint(bag, group)
 
 def __igDetach(bag, node):

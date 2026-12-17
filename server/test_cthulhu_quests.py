@@ -212,6 +212,16 @@ class CthulhuQuests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(self.s.counts_daily(quest))
         self.assertEqual(server.DAILY_MAX, 10)
 
+    async def test_gustav_hints_match_all_four_recipes_and_any_eligible_caravan(self):
+        for chapter, quest_id in cthulhu.CHAPTER_QUESTS.items():
+            quest = quests.get(quest_id)
+            hint = quest.strings()[quest.si_frame()[1]['start_desc']]
+            self.assertEqual(tuple(t for t, _ in quest.wants()), cthulhu.CHAPTER_PAGES[chapter])
+            indices = [cthulhu.PAGES.index(t) + 1 for t, _ in quest.wants()]
+            self.assertIn(f'части {indices[0]}–{indices[-1]}', hint)
+            self.assertIn('охранника любого каравана', hint)
+            self.assertIn('обычная добыча', hint)
+
     async def test_exact_drop_boundary_one_random_page_and_no_quest_scanner_input(self):
         class Dice:
             def __init__(self, value, index=0):

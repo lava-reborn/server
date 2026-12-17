@@ -95,7 +95,7 @@ class GoldCommerceClient(unittest.TestCase):
     def test_auction_quotes_ammo_by_round_for_a_and_g_boxes(self):
         import auction
         import gold_trade
-        for kind, pack in ((6096, 20), (6156, 20000)):
+        for kind, pack in ((6096, 20), (6104, 60), (6156, 20000)):
             fields = gold_trade.client_fields(kind)
             unit = inventory.as_sent(fields['g_auction_base'])
             self.assertEqual(unit, pack / 20)
@@ -107,10 +107,11 @@ class GoldCommerceClient(unittest.TestCase):
                           buyoutA_txt=dict(text='185000'), time24_btn=72, time48_btn=168,
                           info_txt=dict(setTextFormat=lambda fmt: None), tf={},
                           __gcCommissionOrig=lambda: self.fail('unexpected pack price'))
-                for hours in (24, 72, 168):
+                for hours, percent in ((24, 5), (72, 7), (168, 9)):
                     ui['curTime_btn'] = hours
                     self.methods['checkComission'].invoke(ui, [])
-                    fee = auction.afro_fee(unit, size, hours)
+                    fee = math.ceil(pack * size * percent / (20 * 100))
+                    self.assertEqual(auction.afro_fee(unit, size, hours, ammo=True), fee)
                     self.assertEqual(ui['info_txt']['htmlText'], f'\rКомиссия: {fee} А')
 
     def test_discounted_a_g_consumable_cards_show_exact_purchase_total(self):

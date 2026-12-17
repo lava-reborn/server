@@ -28,19 +28,21 @@ class FixedPages(unittest.TestCase):
         for source, first, chance in ((259,420,.05),(271,422,.05),(301,424,.05),
                 (315,426,.05),(348,428,.05),(362,430,.05),(395,432,.025),(399,434,.025)):
             loc = patrol_for(source)
-            self.assertEqual(pages.loot(source, FixedRandom(2*chance-1e-8), loc_id=loc), [(420,1)])
-            self.assertEqual(pages.loot(source, FixedRandom(2*chance), loc_id=loc), [])
+            rate = .10 if first < 432 else .08
+            self.assertEqual(pages.loot(source, FixedRandom(rate-1e-8), loc_id=loc), [(420,1)])
+            self.assertEqual(pages.loot(source, FixedRandom(rate), loc_id=loc), [])
             self.assertEqual(pages.loot(source, FixedRandom(0), {first}), [(first,1)])
+            self.assertEqual(pages.loot(source, FixedRandom(chance), {first}), [])
             self.assertEqual(pages.loot(source, FixedRandom(0), set()), [])
 
     def test_all_patrol_levels_can_give_any_page_but_never_a_book_page(self):
         for loc, rows in world.placements().items():
             for kind in {r['type'] for r in rows if r.get('patrol')}:
                 self.assertNotIn(kind, cthulhu.SOURCE_MAPPING)
-                if kind not in pages.SOURCES:
-                    self.assertEqual(pages.loot(kind, FixedRandom(.05), loc_id=loc), [])
+                rate = .10 if pages.SOURCES.get(kind, ((), 0))[1] == .05 else .08
+                self.assertEqual(pages.loot(kind, FixedRandom(rate), loc_id=loc), [])
                 for i, page in enumerate(range(420, 436)):
-                    dice = FixedRandom(.04999)
+                    dice = FixedRandom(rate - 1e-8)
                     dice.choice = lambda choices: choices[i]
                     self.assertEqual(pages.loot(kind, dice, loc_id=loc), [(page, 1)])
 
@@ -66,7 +68,7 @@ class FixedPages(unittest.TestCase):
             draw.assert_not_called()
         self.assertFalse(set(t for t,n in mobs.loot_for(st,FixedRandom(0),killer_level=st.level+5)) & pages.PAGES)
 
-    def test_quest_metadata_matches_only_live_passive_sources_and_reviewed_hints(self):
+    def test_quest_recovery_sources_and_live_patrol_hints(self):
         import importlib.util
         root=Path(__file__).resolve().parents[1]
         spec=importlib.util.spec_from_file_location('natty_archive_builder',root/'data/build_orig_misc.py')
@@ -82,6 +84,11 @@ class FixedPages(unittest.TestCase):
             self.assertEqual(world.location_at(*cell),quest.loc)
             room=rooms.Room(world.location(quest.loc),rooms.IdAllocator(),world.mob_types())
             first=min(t for t,n in quest.wants())
+            hint = quest.strings()[quest.si_frame()[1]['start_desc']]
+            indices = sorted(pages.ALL_PAGES.index(t) + 1 for t, _ in quest.wants())
+            self.assertIn(f'страницы {indices[0]}–{indices[-1]}', hint)
+            self.assertIn('патрульных вокруг лагерей', hint)
+            self.assertIn('любая из 16 страниц', hint)
             primary={source for source,(pair,chance)in pages.SOURCES.items()if first in pair}
             self.assertTrue(primary & {npc.type_id for npc in room.npcs.values()})
             for item,num,carriers in quest.objs:

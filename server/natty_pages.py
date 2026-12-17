@@ -1,11 +1,12 @@
 """Camp patrols can drop any of the sixteen magazine pages.
 
-Historical bands retain their total expected yield and the targeted
-recovery of missing quest pages on grey kills.
+The original pairs still govern recovery of missing quest pages on grey
+kills. Normal patrols use one roll, with a floor for lower-yield sources.
 """
 ALL_PAGES = tuple(range(420, 436))
 PAGES = frozenset(ALL_PAGES)
 FINAL = 232
+BASE_CHANCE = .08
 BANDS = (
     ((420, 421), (259, 260, 261, 262, 263, 266, 267), .05),
     ((422, 423), (271, 272, 273, 274, 276, 277, 278, 280), .05),
@@ -29,5 +30,5 @@ def loot(mob_type, rng, wanted=None, *, loc_id=None):
     if loc_id is None or not any(row.get('patrol') and row['type'] == mob_type
                                  for row in world.placed_in(loc_id)):
         return []
-    rate = len(pages) * chance if pages else .05
+    rate = max(BASE_CHANCE, len(pages) * chance)
     return [(rng.choice(ALL_PAGES), 1)] if rng.random() < rate else []

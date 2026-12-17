@@ -326,12 +326,16 @@ def __gcCommission():
     n = item.getProp("size")
     if not n:
         n = 1
-    rate = 5 / 100
+    percent = 5
     if this.curTime_btn == this.time24_btn:
-        rate = 7 / 100
+        percent = 7
     if this.curTime_btn == this.time48_btn:
-        rate = 9 / 100
-    fee = Math.ceil(item.getProp("g_auction_base") * rate * n)
+        percent = 9
+    base = item.getProp("g_auction_base")
+    if item.rootID == 3:
+        fee = Math.ceil(base * n * percent / 100)
+    else:
+        fee = Math.ceil(base * (percent / 100) * n)
     this.info_txt.htmlText = "\\rКомиссия: " + String(fee) + " А"
     this.info_txt.setTextFormat(this.tf)
 
