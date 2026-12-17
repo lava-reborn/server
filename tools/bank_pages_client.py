@@ -1,4 +1,4 @@
-"""Local paging of the storage pane. Only grouped heads on the page need clips."""
+"""Paged or continuous storage view over the same filtered group heads."""
 SOURCE = """
 def __bpParse(arr):
     # The native Bag.chekExist scans every preceding OID on each insert.
@@ -30,12 +30,20 @@ def __bpRead():
         this.onEnterFrame = None
         return
     if not len(queue) and not factory.callCount and not len(bag.itemStack):
+        if bag.__bp.indexing:
+            bag.__bp.indexing = False
+            if bag.__bp.showAll:
+                _global.__bpQueueAll(bag)
+                if len(bag.itemStack):
+                    return
         this.reading = False
         owner.bagInfo()
         this.onEnterFrame = None
         return
     if not this.reading:
         this.reading = True
+        if len(queue) or factory.callCount:
+            bag.__bp.indexing = True
         owner.bagInfo()
     if _global.__bpBusy(owner) or lol.core.Master.getInstance().currentState != lol.core.Master.LOCAL_STATE:
         return
@@ -75,26 +83,38 @@ def __bpOver():
 def __bpOut():
     this.mark._alpha = 74
 
+def __bpChevron(mark, x):
+    mark.moveTo(x - 2, 0 - 4)
+    mark.lineTo(x + 2, 0)
+    mark.lineTo(x - 2, 4)
+
 def __bpButton(bar, name, x, y, action):
     btn = bar.createEmptyMovieClip(name, bar.getNextHighestDepth())
     btn._x = x
     btn._y = y
     btn.action = action
+    width = 24
+    if action == "all":
+        width = 38
     # Match the dark inset edge and top highlight of the native footer.
     matrix = new(flash.geom.Matrix)
-    matrix.createGradientBox(24, 18, Math.PI / 2)
+    matrix.createGradientBox(width, 18, Math.PI / 2)
     btn.lineStyle(1, 0x0B0B09)
     btn.beginGradientFill("linear", [0x514F48, 0x34332F, 0x1B1A18], [100, 100, 100], [0, 115, 255], matrix)
     btn.moveTo(0, 0)
-    btn.lineTo(24, 0)
-    btn.lineTo(24, 18)
+    btn.lineTo(width, 0)
+    btn.lineTo(width, 18)
     btn.lineTo(0, 18)
     btn.lineTo(0, 0)
     btn.endFill()
     btn.lineStyle(1, 0x79756B)
     btn.moveTo(1, 17)
     btn.lineTo(1, 1)
-    btn.lineTo(23, 1)
+    btn.lineTo(width - 1, 1)
+    btn.onRelease = _global.__bpClick
+    if action == "all":
+        _global.__bpText(btn, "label", 0, 0, width, "Все", "center")
+        return
     mark = btn.createEmptyMovieClip("mark", btn.getNextHighestDepth())
     mark._x = 12
     mark._y = 9
@@ -108,26 +128,20 @@ def __bpButton(bar, name, x, y, action):
     else:
         if action == "prev" or action == "first":
             mark._xscale = 0 - 100
-        mark.moveTo(0 - 2, 0 - 4)
-        mark.lineTo(2, 0)
-        mark.lineTo(0 - 2, 4)
         if action == "first" or action == "last":
-            mark._x = 11
-            if action == "first":
-                mark._x = 13
-            mark.moveTo(5, 0 - 4)
-            mark.lineTo(5, 4)
+            _global.__bpChevron(mark, 0 - 3)
+            _global.__bpChevron(mark, 3)
+        else:
+            _global.__bpChevron(mark, 0)
     btn.onRollOver = _global.__bpOver
     btn.onRollOut = _global.__bpOut
     btn.onReleaseOutside = _global.__bpOut
-    btn.onRelease = _global.__bpClick
 
 def __bpInit(owner):
     bar = owner.createEmptyMovieClip("__bkBar", owner.getNextHighestDepth())
-    # Use the empty 204 px below storage, opposite the expansion prompt.
-    # Align navigation with the native expansion button, below the weight.
-    bar._x = owner.visavisBag_mc._x
-    bar._y = owner.increaseBank_btn._y - 24
+    # Keep both rows clear of the lower-right rivet and below the weight.
+    bar._x = owner.visavisBag_mc._x - 6
+    bar._y = owner.increaseBank_btn._y - 26
     reader = bar.createEmptyMovieClip("reader", bar.getNextHighestDepth())
     reader.onEnterFrame = _global.__bpRead
     _global.__bpText(bar, "caption", 0, 0, 41, "Поиск", "left")
@@ -142,12 +156,13 @@ def __bpInit(owner):
     field.borderColor = 0x656159
     field.onChanged = _global.__bpChanged
     _global.__bpButton(bar, "clearBtn", 179, 0, "clear")
-    _global.__bpButton(bar, "firstBtn", 1, 25, "first")
-    _global.__bpButton(bar, "prevBtn", 29, 25, "prev")
-    _global.__bpText(bar, "counter", 56, 25, 92, "0 / 0", "center")
-    _global.__bpButton(bar, "nextBtn", 151, 25, "next")
-    _global.__bpButton(bar, "lastBtn", 179, 25, "last")
-    owner.visavisBag_mc.__bp = {"rows":[], "hits":[], "page":0, "size":24, "query":"", "mask":owner.sortMask.join(",")}
+    _global.__bpButton(bar, "firstBtn", 1, 23, "first")
+    _global.__bpButton(bar, "prevBtn", 29, 23, "prev")
+    _global.__bpText(bar, "counter", 54, 23, 54, "0/0", "center")
+    _global.__bpButton(bar, "allBtn", 109, 23, "all")
+    _global.__bpButton(bar, "nextBtn", 151, 23, "next")
+    _global.__bpButton(bar, "lastBtn", 179, 23, "last")
+    owner.visavisBag_mc.__bp = {"rows":[], "hits":[], "page":0, "size":24, "showAll":False, "query":"", "mask":owner.sortMask.join(",")}
 
 def __bpMaskBag(obj):
     this.__bpMaskBagOrig(obj)
@@ -177,6 +192,17 @@ def __bpClick():
         return
     bag = owner.visavisBag_mc
     state = bag.__bp
+    if this.action == "all":
+        state.showAll = not state.showAll
+        if state.showAll and state.page == 0:
+            # Keep the first visible cards and their icons in place.
+            _global.__bpQueueAll(bag)
+            owner.bagInfo()
+        else:
+            _global.__bpShow(bag)
+        return
+    if state.showAll:
+        return
     page = state.page
     if this.action == "first":
         page = 0
@@ -243,6 +269,9 @@ def __bpAccept(bag, node):
     start = state.page * state.size
     if not node.__bpHit:
         return False
+    if state.showAll:
+        # Keep lookup fast even if All was clicked before the snapshot finished.
+        return not state.indexing or node.__bpHit <= state.size
     return node.__bpHit > start and node.__bpHit <= start + state.size
 
 def __bpDetach(bag, node):
@@ -268,11 +297,16 @@ def __bpRefresh():
     this.onEnterFrame = None
     bag = owner.visavisBag_mc
     state = bag.__bp
+    # A removal already detached its card and queued any replacement.
+    # In the continuous view no page needs to be refilled after it.
+    mask = bag.sortMask.join(",")
+    query = this.query.text.toLowerCase()
+    repaint = not state.showAll or state.indexing or this.resetPage or state.mask != mask or state.query != query
     if this.resetPage:
         state.page = 0
         this.resetPage = False
-    state.mask = bag.sortMask.join(",")
-    state.query = this.query.text.toLowerCase()
+    state.mask = mask
+    state.query = query
     state.hits = []
     rows = state.rows
     state.rows = []
@@ -289,7 +323,28 @@ def __bpRefresh():
         i = i + 1
     if state.page * state.size >= len(state.hits):
         state.page = Math.max(0, Math.ceil(len(state.hits) / state.size) - 1)
-    _global.__bpShow(bag)
+    if repaint:
+        _global.__bpShow(bag)
+    else:
+        owner.bagInfo()
+
+def __bpQueueAll(bag):
+    # Append only missing cards in display order. Never move or cancel a
+    # native model read. The reader resumes this once the index is complete.
+    state = bag.__bp
+    end = len(state.hits)
+    if state.indexing:
+        end = Math.min(end, state.size)
+    i = 0
+    while i < end:
+        node = state.hits[i]
+        if node.__bpRow and not node.card and not node.__bpQueued:
+            node.snapshot = True
+            node.__bpQueued = True
+            bag.__igQueueOrig(node.item)
+        i = i + 1
+    if len(bag.itemStack):
+        bag.__bkOwner.__bkBar.reader.onEnterFrame = _global.__bpRead
 
 def __bpShow(bag):
     state = bag.__bp
@@ -307,6 +362,10 @@ def __bpShow(bag):
     bag.__igClearOrig()
     bag.bagPan.vBar.__position = 0
     bag.bagPan.setPosition(0, 0)
+    if state.showAll:
+        _global.__bpQueueAll(bag)
+        bag.__bkOwner.bagInfo()
+        return
     start = state.page * state.size
     i = Math.min(len(state.hits), start + state.size)
     while i > start:
@@ -334,9 +393,16 @@ def __bpInfo():
         pages = Math.ceil(count / state.size)
         page = Math.min(pages, state.page + 1)
         bar = this.__bkBar
-        label = String(page) + " / " + String(pages)
+        label = String(page) + "/" + String(pages)
+        if state.showAll:
+            label = String(count)
+            bar.allBtn.label.text = "По " + String(state.size)
+            page = 0
+            pages = 0
+        else:
+            bar.allBtn.label.text = "Все"
         if bar.reader.reading:
-            label = label + " ..."
+            label = label + "..."
         bar.counter.text = label
         _global.__bpEnable(bar.firstBtn, page > 1)
         _global.__bpEnable(bar.prevBtn, page > 1)

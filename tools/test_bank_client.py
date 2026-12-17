@@ -29,8 +29,8 @@ class BankClient(unittest.TestCase):
         return self.functions[name].invoke(obj,args)
 
     def test_bank_controls_fit_the_free_footer_under_storage(self):
-        # Native BankInterface coordinates. Weight ends at y=385, the close
-        # button starts at y=440. Expansion occupies the left-hand column.
+        # Native BankInterface coordinates. Weight ends at y=385. Keep the
+        # controls inside the footer, clear of the frame and corner rivet.
         bar = dict(createEmptyMovieClip=lambda *args: {}, getNextHighestDepth=lambda: 1)
         owner = dict(createEmptyMovieClip=lambda *args: bar, getNextHighestDepth=lambda: 1,
                      sortMask=Arr([1]*8+[0, 0]), visavisBag_mc=dict(_x=260),
@@ -39,8 +39,8 @@ class BankClient(unittest.TestCase):
 
         def place(name, x, y, width, height):
             left, top = x + bar['_x'], y + bar['_y']
-            self.assertTrue(260 <= left < left + width <= 464, name)
-            self.assertTrue(385 <= top < top + height <= 440, name)
+            self.assertTrue(254 <= left < left + width <= 458, name)
+            self.assertTrue(385 <= top < top + height <= 428, name)
             for key, (x0, y0, x1, y1) in regions.items():
                 self.assertTrue(left >= x1 or left + width <= x0 or top >= y1 or top + height <= y0,
                                 (key, name))
@@ -48,10 +48,10 @@ class BankClient(unittest.TestCase):
             return {}
 
         self.env['_global']['__bpText'] = lambda clip, name, x, y, w, *a: place(name, x, y, w, 19)
-        self.env['_global']['__bpButton'] = lambda clip, name, x, y, action: place(name, x, y, 24, 18)
+        self.env['_global']['__bpButton'] = lambda clip, name, x, y, action: place(name, x, y, 38 if action == 'all' else 24, 18)
         self.call('__bpInit', None, owner)
         self.assertEqual(set(regions), {'caption', 'query', 'clearBtn', 'firstBtn', 'prevBtn',
-                                        'counter', 'nextBtn', 'lastBtn'})
+                                        'counter', 'allBtn', 'nextBtn', 'lastBtn'})
 
     def test_bank_navigation_edges_are_visibly_disabled(self):
         state, bag, bar = self.page_fixture()
@@ -116,7 +116,7 @@ class BankClient(unittest.TestCase):
     def page_fixture(self):
         self.env['Math'].update(ceil=math.ceil, min=min, max=max)
         state = dict(rows=Arr(), hits=Arr(), size=24, page=0, query='')
-        bar = dict(query=dict(text=''))
+        bar = dict(query=dict(text=''), allBtn=dict(label={}), reader={})
         owner = dict(__bkBar=bar, doLater=lambda *a: None, bagInfo=lambda: None,
                      ddOperation_arr=Arr(), bank=dict(transferStack=Arr()))
         bar['_parent'] = owner
@@ -152,6 +152,92 @@ class BankClient(unittest.TestCase):
         bar['query']['text'] = 'ничего'
         self.call('__bpRefresh', bar)
         self.assertEqual((len(state['hits']), state['page']), (0, 0))
+
+    def test_continuous_bank_view_restores_page_and_blocks_navigation(self):
+        state, bag, bar = self.page_fixture()
+        owner = bag['__bkOwner']
+        owner.update(__bpInfoOrig=lambda: None, visavisBagInfo_txt={})
+        bar.update(firstBtn={}, prevBtn={}, nextBtn={}, lastBtn={}, reader={}, counter={})
+        nodes = []
+        for i in range(55):
+            node = dict(item=dict(id=i, rootID=2, getProp={'name': 'Фляга'}.get), snapshot=True)
+            nodes.append(node)
+            self.call('__bpAccept', None, bag, node)
+        state['page'] = 1
+        def click(action):
+            self.call('__bpClick', dict(_parent=bar, action=action))
+
+        owner['bank']['__bkPending'] = True
+        click('all')
+        self.assertFalse(state.get('showAll'))
+        owner['bank']['__bkPending'] = False
+        click('all')
+        self.call('__bpInfo', owner)
+        self.assertEqual([x['id'] for x in bag['itemStack']], list(range(55)))
+        self.assertEqual(bar['allBtn']['label']['text'], 'По 24')
+        self.assertEqual(bar['counter']['text'], '55')
+        for action in ('first', 'prev', 'next', 'last'):
+            self.assertFalse(bar[action+'Btn']['enabled'])
+            click(action)
+        self.assertEqual(state['page'], 1)
+        self.assertTrue(self.call('__bpAccept', None, bag,
+                                  dict(item=dict(id=55, rootID=2, getProp={}.get), snapshot=True)))
+        bag['itemStack'].clear()
+        for node in nodes:
+            node['__bpQueued'] = False
+        click('all')
+        self.call('__bpInfo', owner)
+        self.assertEqual(bar['allBtn']['label']['text'], 'Все')
+        self.assertEqual(bar['counter']['text'], '2/3')
+        self.assertEqual([x['id'] for x in bag['itemStack']], list(range(24, 48)))
+
+    def test_continuous_search_removal_and_late_item_keep_correct_results(self):
+        state, bag, bar = self.page_fixture()
+        state['showAll'] = True
+        bar['query']['text'] = 'фЛя'
+        self.call('__bpChanged', bar['query'] | dict(_parent=bar))
+        self.call('__bpRefresh', bar)
+        for i in range(60):
+            node = dict(item=dict(id=i, rootID=2, getProp={'name': 'Фляга' if i % 2 else 'Вода'}.get),
+                        snapshot=True)
+            self.assertEqual(self.call('__bpAccept', None, bag, node), bool(i % 2))
+        self.assertEqual(len(state['hits']), 30)
+        self.call('__bpDetach', None, bag, node)
+        self.call('__bpRefresh', bar)
+        self.assertEqual(len(state['hits']), 29)
+        self.assertEqual(bag['itemStack'], [])
+        bag['sortMask'][2] = 0
+        self.call('__bpRefresh', bar)
+        self.assertFalse(state['hits'])
+        self.assertTrue(state['showAll'])
+
+    def test_all_during_initial_reads_indexes_first_then_appends_missing_cards_once(self):
+        state, bag, bar = self.page_fixture()
+        reader = bar['reader']
+        reader['_parent'] = bar
+        factory = dict(callCount=1, callStack=Arr())
+        self.env['lol']['core'].update(objects=dict(ItemFactory=factory),
+                                       Master=dict(getInstance=lambda: dict(currentState=1), LOCAL_STATE=1))
+        self.call('__bpRead', reader)
+        self.call('__bpClick', dict(_parent=bar, action='all'))
+        for i in range(60):
+            node = dict(item=dict(id=i, rootID=2, getProp={}.get), snapshot=True)
+            visible = self.call('__bpAccept', None, bag, node)
+            self.assertEqual(visible, i < 24)
+            if visible:
+                node['card'] = dict(id=i)
+        self.assertEqual(len(state['hits']), 60)
+        self.assertFalse(bag['itemStack'])
+        factory['callCount'] = 0
+        self.call('__bpRead', reader)
+        self.assertFalse(state['indexing'])
+        self.call('__bpQueueAll', None, bag)
+        self.assertEqual([it['id'] for it in bag['itemStack']], list(range(24, 60)))
+        self.assertTrue(reader['reading'])
+        bag['itemStack'].clear()
+        self.call('__bpRead', reader)
+        self.assertFalse(reader['reading'])
+        self.assertIsNone(reader['onEnterFrame'])
 
     def test_active_transfer_defers_refresh_and_preserves_group_position(self):
         state, bag, bar = self.page_fixture()
