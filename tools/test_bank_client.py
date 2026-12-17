@@ -28,6 +28,46 @@ class BankClient(unittest.TestCase):
     def call(self,name,obj,*args):
         return self.functions[name].invoke(obj,args)
 
+    def test_bank_controls_fit_the_free_footer_under_storage(self):
+        # Native BankInterface coordinates. Weight ends at y=385, the close
+        # button starts at y=440. Expansion occupies the left-hand column.
+        bar = dict(createEmptyMovieClip=lambda *args: {}, getNextHighestDepth=lambda: 1)
+        owner = dict(createEmptyMovieClip=lambda *args: bar, getNextHighestDepth=lambda: 1,
+                     sortMask=Arr([1]*8+[0, 0]), visavisBag_mc=dict(_x=260),
+                     increaseBank_btn=dict(_y=411))
+        regions = {}
+
+        def place(name, x, y, width, height):
+            left, top = x + bar['_x'], y + bar['_y']
+            self.assertTrue(260 <= left < left + width <= 464, name)
+            self.assertTrue(385 <= top < top + height <= 440, name)
+            for key, (x0, y0, x1, y1) in regions.items():
+                self.assertTrue(left >= x1 or left + width <= x0 or top >= y1 or top + height <= y0,
+                                (key, name))
+            regions[name] = left, top, left + width, top + height
+            return {}
+
+        self.env['_global']['__bpText'] = lambda clip, name, x, y, w, *a: place(name, x, y, w, 19)
+        self.env['_global']['__bpButton'] = lambda clip, name, x, y, action: place(name, x, y, 24, 18)
+        self.call('__bpInit', None, owner)
+        self.assertEqual(set(regions), {'caption', 'query', 'clearBtn', 'firstBtn', 'prevBtn',
+                                        'counter', 'nextBtn', 'lastBtn'})
+
+    def test_bank_navigation_edges_are_visibly_disabled(self):
+        state, bag, bar = self.page_fixture()
+        owner = bag['__bkOwner']
+        owner.update(__bpInfoOrig=lambda: None, visavisBagInfo_txt={})
+        bar.update(firstBtn={}, prevBtn={}, nextBtn={}, lastBtn={}, reader={}, counter={})
+        for count, page, before, after in ((0, 0, False, False), (24, 0, False, False),
+                                            (49, 0, False, True), (49, 1, True, True),
+                                            (49, 2, True, False)):
+            state.update(page=page, hits=Arr([None] * count))
+            self.call('__bpInfo', owner)
+            for key, enabled in (('firstBtn', before), ('prevBtn', before),
+                                 ('nextBtn', after), ('lastBtn', after)):
+                self.assertEqual(bar[key]['enabled'], enabled)
+                self.assertEqual(bar[key]['_alpha'] == 100, enabled)
+
     def test_snapshot_keeps_earlier_delta_and_adds_each_oid_once(self):
         rows = Arr([dict(id='old')])
         bank = dict(visavisBag=dict(getItems=lambda: rows),

@@ -56,60 +56,97 @@ def __bpRead():
             return
         factory.sendCall()
 
-def __bpText(clip, name, x, width, text, align):
-    clip.createTextField(name, clip.getNextHighestDepth(), x, 0, width, 19)
+def __bpText(clip, name, x, y, width, text, align):
+    clip.createTextField(name, clip.getNextHighestDepth(), x, y, width, 19)
     field = clip[name]
     field.selectable = False
     fmt = new(TextFormat)
     fmt.font = "Tahoma"
     fmt.size = 11
     fmt.align = align
-    fmt.color = 15130586
+    fmt.color = 0xC2BDB0
     field.setNewTextFormat(fmt)
     field.text = text
     return field
 
-def __bpButton(bar, name, x, title, action):
+def __bpOver():
+    this.mark._alpha = 100
+
+def __bpOut():
+    this.mark._alpha = 74
+
+def __bpButton(bar, name, x, y, action):
     btn = bar.createEmptyMovieClip(name, bar.getNextHighestDepth())
     btn._x = x
+    btn._y = y
     btn.action = action
-    btn.lineStyle(1, 7367520)
-    btn.beginFill(3354930)
+    # Match the dark inset edge and top highlight of the native footer.
+    matrix = new(flash.geom.Matrix)
+    matrix.createGradientBox(24, 18, Math.PI / 2)
+    btn.lineStyle(1, 0x0B0B09)
+    btn.beginGradientFill("linear", [0x514F48, 0x34332F, 0x1B1A18], [100, 100, 100], [0, 115, 255], matrix)
     btn.moveTo(0, 0)
     btn.lineTo(24, 0)
     btn.lineTo(24, 18)
     btn.lineTo(0, 18)
     btn.lineTo(0, 0)
     btn.endFill()
-    _global.__bpText(btn, "label", 0, 24, title, "center")
+    btn.lineStyle(1, 0x79756B)
+    btn.moveTo(1, 17)
+    btn.lineTo(1, 1)
+    btn.lineTo(23, 1)
+    mark = btn.createEmptyMovieClip("mark", btn.getNextHighestDepth())
+    mark._x = 12
+    mark._y = 9
+    mark._alpha = 74
+    mark.lineStyle(3 / 2, 0xE0DACC)
+    if action == "clear":
+        mark.moveTo(0 - 3, 0 - 3)
+        mark.lineTo(3, 3)
+        mark.moveTo(0 - 3, 3)
+        mark.lineTo(3, 0 - 3)
+    else:
+        if action == "prev" or action == "first":
+            mark._xscale = 0 - 100
+        mark.moveTo(0 - 2, 0 - 4)
+        mark.lineTo(2, 0)
+        mark.lineTo(0 - 2, 4)
+        if action == "first" or action == "last":
+            mark._x = 11
+            if action == "first":
+                mark._x = 13
+            mark.moveTo(5, 0 - 4)
+            mark.lineTo(5, 4)
+    btn.onRollOver = _global.__bpOver
+    btn.onRollOut = _global.__bpOut
+    btn.onReleaseOutside = _global.__bpOut
     btn.onRelease = _global.__bpClick
 
 def __bpInit(owner):
     bar = owner.createEmptyMovieClip("__bkBar", owner.getNextHighestDepth())
-    bar._y = 8
+    # Use the empty 204 px below storage, opposite the expansion prompt.
+    # Align navigation with the native expansion button, below the weight.
+    bar._x = owner.visavisBag_mc._x
+    bar._y = owner.increaseBank_btn._y - 24
     reader = bar.createEmptyMovieClip("reader", bar.getNextHighestDepth())
     reader.onEnterFrame = _global.__bpRead
-    caption = _global.__bpText(bar, "caption", 34, 45, "Поиск", "center")
-    caption.background = True
-    caption.backgroundColor = 2829094
-    field = _global.__bpText(bar, "query", 79, 130, "", "left")
+    _global.__bpText(bar, "caption", 0, 0, 41, "Поиск", "left")
+    field = _global.__bpText(bar, "query", 42, 0, 132, "", "left")
     field.type = "input"
     field.selectable = True
     field.maxChars = 48
     field.multiline = False
     field.background = True
-    field.backgroundColor = 1973788
+    field.backgroundColor = 0x201F1D
     field.border = True
-    field.borderColor = 7367520
+    field.borderColor = 0x656159
     field.onChanged = _global.__bpChanged
-    _global.__bpButton(bar, "clearBtn", 213, "x", "clear")
-    _global.__bpButton(bar, "firstBtn", 260, "<<", "first")
-    _global.__bpButton(bar, "prevBtn", 288, "<", "prev")
-    counter = _global.__bpText(bar, "counter", 315, 94, "0 / 0", "center")
-    counter.background = True
-    counter.backgroundColor = 2829094
-    _global.__bpButton(bar, "nextBtn", 412, ">", "next")
-    _global.__bpButton(bar, "lastBtn", 440, ">>", "last")
+    _global.__bpButton(bar, "clearBtn", 179, 0, "clear")
+    _global.__bpButton(bar, "firstBtn", 1, 25, "first")
+    _global.__bpButton(bar, "prevBtn", 29, 25, "prev")
+    _global.__bpText(bar, "counter", 56, 25, 92, "0 / 0", "center")
+    _global.__bpButton(bar, "nextBtn", 151, 25, "next")
+    _global.__bpButton(bar, "lastBtn", 179, 25, "last")
     owner.visavisBag_mc.__bp = {"rows":[], "hits":[], "page":0, "size":24, "query":"", "mask":owner.sortMask.join(",")}
 
 def __bpMaskBag(obj):
@@ -283,6 +320,12 @@ def __bpShow(bag):
             bag.itemStack.unshift(entry)
     bag.__bkOwner.bagInfo()
 
+def __bpEnable(btn, enabled):
+    btn.enabled = enabled
+    btn._alpha = 100
+    if not enabled:
+        btn._alpha = 48
+
 def __bpInfo():
     this.__bpInfoOrig()
     state = this.visavisBag_mc.__bp
@@ -295,10 +338,10 @@ def __bpInfo():
         if bar.reader.reading:
             label = label + " ..."
         bar.counter.text = label
-        bar.firstBtn.enabled = page > 1
-        bar.prevBtn.enabled = page > 1
-        bar.nextBtn.enabled = page < pages
-        bar.lastBtn.enabled = page < pages
+        _global.__bpEnable(bar.firstBtn, page > 1)
+        _global.__bpEnable(bar.prevBtn, page > 1)
+        _global.__bpEnable(bar.nextBtn, page < pages)
+        _global.__bpEnable(bar.lastBtn, page < pages)
         this.visavisBagInfo_txt.text = String(count)
 
 def __bpView(obj):
