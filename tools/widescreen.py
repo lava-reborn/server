@@ -1126,17 +1126,23 @@ def refresh_weight_panels(a):
     a.push(0).var('_global').push('__igScheduleWeight').op('callmethod').op('pop')
 
 
+def fn_item_complete():
+    """An unsolicited update can leave the last SI or DI reply with no debt."""
+    a = Asm()
+    # Keep native dispatch, even if a bank withdrawal arrived while the
+    # queue was busy. A negative count would enlarge every subsequent window.
+    a.push(0).var("this").push("__itemCompleteOrig").op("callmethod").op("pop")
+    a.var("this").member("callCount").push(0).op("less2").op("not").iftrue("done")
+    a.var("this").push("callCount", 0).op("setmember")
+    a.label("done")
+    return a
+
+
 def fn_weight_item_info(dynamic=False):
     """Size/static weight arrive after addItem; no new requests or listeners."""
     a = Asm()
     if dynamic:
         a.var("obj").push(1).var("this").push("__weightDynamicOrig").op("callmethod").op("pop")
-        # A pushed stack change (e.g. bank withdrawal) has no outstanding
-        # request. Native updateCall still decrements the shared counter.
-        # Negative debt would enlarge the next window and keep the bank busy.
-        a.var("lol").member("core", "objects", "ItemFactory", "callCount").push(0).op("less2").op("not").iftrue("count_ok")
-        a.var("lol").member("core", "objects", "ItemFactory").push("callCount", 0).op("setmember")
-        a.label("count_ok")
         a.var('obj').member('param', 'size').push(UNDEF).op('equals2').op('not').iftrue('weight_changed')
         a.var('obj').member('param', 'use_count').push(UNDEF).op('equals2').iftrue('out')
         a.label('weight_changed')
@@ -3208,6 +3214,13 @@ def injected(training=None):
         a.var(pvar).push(keep).var(pvar).push(method).op("getmember").op("setmember")
         a.var(pvar).push(method).function(params, body).op("setmember")
         a.label(skip)
+    # Both static and dynamic replies use this one static completion hook.
+    a.push("__wideFactory").var("lol").member("core", "objects", "ItemFactory").op("definelocal")
+    a.var("__wideFactory").member("updateCall").op("not").iftrue("factory_done")
+    a.var("__wideFactory").member("__itemCompleteOrig").iftrue("factory_done")
+    a.var("__wideFactory").push("__itemCompleteOrig").var("__wideFactory").member("updateCall").op("setmember")
+    a.var("__wideFactory").push("updateCall").function((), fn_item_complete()).op("setmember")
+    a.label("factory_done")
     # SourceLibrary.create is static, unlike the prototype methods above.
     a.push("__wideLibrary").var("lol").member("display", "SourceLibrary").op("definelocal")
     a.var("__wideLibrary").push(UNDEF).op("equals2").iftrue("library_done")

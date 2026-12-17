@@ -38,18 +38,20 @@ class BankClient(unittest.TestCase):
         self.assertEqual(self.calls, ['a', 'c'])
         self.assertEqual([r['id'] for r in rows], ['old', 'a', 'c'])
 
-    def test_dynamic_push_after_withdrawal_cannot_leave_negative_read_debt(self):
+    def test_push_during_load_keeps_dispatch_and_never_leaves_negative_debt(self):
         factory = dict(callCount=2)
-        self.env['lol']['core']['objects'] = dict(ItemFactory=factory)
-        self.env['_global']['__igScheduleWeight'] = lambda: self.calls.append('weight')
-        def native(obj):
-            self.calls.append(obj['param']['size'])
+
+        def native():
+            self.calls.append(factory['callCount'])
             factory['callCount'] -= 1
-        fn = Function(('obj',), w.fn_weight_item_info(dynamic=True).assemble(), self.env)
-        for size, remaining in ((3, 1), (2, 0), (1, 0), (4, 0)):
-            fn.invoke(dict(__weightDynamicOrig=native), [dict(param=dict(size=size))])
+
+        factory['__itemCompleteOrig'] = native
+        fn = Function((), w.fn_item_complete().assemble(), self.env)
+        # Withdrawal, real reply and final static/dynamic reply in either order.
+        for remaining in (1, 0, 0, 0):
+            fn.invoke(factory, [])
             self.assertEqual(factory['callCount'], remaining)
-        self.assertEqual(self.calls, [3, 'weight', 2, 'weight', 1, 'weight', 4, 'weight'])
+        self.assertEqual(self.calls, [2, 1, 0, 0])
 
     def test_prefetch_stops_at_foreign_reads_and_during_transfers(self):
         queue = Arr([dict(name='ss_get_di', propList=dict(obj='xabc')) for _ in range(30)])
