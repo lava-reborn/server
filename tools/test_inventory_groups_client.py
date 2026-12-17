@@ -443,6 +443,29 @@ class InventoryGroups(unittest.TestCase):
         single = bag['itemList'][0]['item_mc']
         self.assertFalse(single.get('__igCountLabel', {}).get('_visible', False))
 
+    def test_compact_bank_quantity_and_uses_stay_inside_card_after_late_update(self):
+        for slot in ('visavisBag_mc', 'bag_mc'):
+            bag = self.bank_view()[slot]
+            bag['typeOfList'] = 'list'
+            kit = self.item(1, use_count=4, max_use_count=10, size=1)
+            self.add(bag, kit)
+            self.drain(bag)
+            card = bag['itemList'][0]['item_mc']
+            card['amount_mc']['_y'] = 6
+            for n in (5, 12, 1, 2, 1):
+                self.update(kit, size=n)
+                self.drain(bag)
+                label = card['__igCountLabel']
+                self.assertEqual(label['_visible'], n > 1)
+                if n > 1:
+                    self.assertEqual(label['value'], str(n))
+                    self.assertGreaterEqual(label['_y'], 0)
+                    self.assertLessEqual(label['_y'] + 7, card['amount_mc']['_y'])
+                    self.assertLessEqual(card['amount_mc']['_y'] + 7, 18)
+                else:
+                    self.assertEqual(card['amount_mc']['_y'], 6)
+                self.assertEqual(kit['use_count'], 4)
+
     def test_late_native_card_update_keeps_quantity_above_artwork(self):
         bag = self.bag()
         for i in range(2):

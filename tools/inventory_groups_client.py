@@ -89,13 +89,24 @@ def __igPaint(bag, group):
         # Reuse the game's bitmap digits, one row above the native uses/ammo
         # counter. Artwork and late item updates must not cover the quantity.
         label._x = card.amount_mc._x
-        label._y = card.amount_mc._y - 12
+        if bag.__bkOwner and bag.typeOfList == "list" and card.amount_mc._y < 12:
+            # Compact bank cards put uses at y=6. Keep both 7px glyphs
+            # inside the 35px row instead of changing its height on load.
+            if card.__igUsesY == None:
+                card.__igUsesY = card.amount_mc._y
+            label._y = 2
+            card.amount_mc._y = 10
+        else:
+            label._y = card.amount_mc._y - 12
         label.swapDepths(card.getNextHighestDepth())
         if label.value != String(count):
             label.showValue(String(count))
         label._visible = True
     elif card.__igCountLabel:
         card.__igCountLabel._visible = False
+        if card.__igUsesY != None:
+            card.amount_mc._y = card.__igUsesY
+            card.__igUsesY = None
 
 def __igJoin(bag, node, queued):
     group = bag.__igGroups[node.key]
