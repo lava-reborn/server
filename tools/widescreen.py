@@ -1131,6 +1131,12 @@ def fn_weight_item_info(dynamic=False):
     a = Asm()
     if dynamic:
         a.var("obj").push(1).var("this").push("__weightDynamicOrig").op("callmethod").op("pop")
+        # A pushed stack change (e.g. bank withdrawal) has no outstanding
+        # request. Native updateCall still decrements the shared counter.
+        # Negative debt would enlarge the next window and keep the bank busy.
+        a.var("lol").member("core", "objects", "ItemFactory", "callCount").push(0).op("less2").op("not").iftrue("count_ok")
+        a.var("lol").member("core", "objects", "ItemFactory").push("callCount", 0).op("setmember")
+        a.label("count_ok")
         a.var('obj').member('param', 'size').push(UNDEF).op('equals2').op('not').iftrue('weight_changed')
         a.var('obj').member('param', 'use_count').push(UNDEF).op('equals2').iftrue('out')
         a.label('weight_changed')

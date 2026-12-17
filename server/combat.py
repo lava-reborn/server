@@ -3538,9 +3538,7 @@ class RoomCombat:
                 if mob.target is None:
                     self.aggro(mob, fighter)
         if manager is not None and not fighter.dead:
-            candidates = [m for m in self.mobs.values()
-                          if manager.is_guard(m) and m.alive and m.stats.can_attack]
-            for mob in self.nearest_guards(fighter, candidates, 2):
+            for mob in manager.entry_guards(self, fighter):
                 if mob.target is None:
                     self.aggro(mob, fighter)
 

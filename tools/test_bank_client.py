@@ -1,4 +1,5 @@
 """Execute bank AVM1 helpers; no real player, database or load simulation."""
+import math
 import sys
 from pathlib import Path
 import unittest
@@ -26,6 +27,105 @@ class BankClient(unittest.TestCase):
 
     def call(self,name,obj,*args):
         return self.functions[name].invoke(obj,args)
+
+    def test_snapshot_keeps_earlier_delta_and_adds_each_oid_once(self):
+        rows = Arr([dict(id='old')])
+        bank = dict(visavisBag=dict(getItems=lambda: rows),
+                    createItem=lambda oid: dict(id=oid) if oid else None,
+                    dispatchEvent=lambda e: self.calls.append(e['item']['id']))
+        for _ in range(2):
+            self.call('__bpParse', bank, Arr(['old', 'a', 'a', '', 'c']))
+        self.assertEqual(self.calls, ['a', 'c'])
+        self.assertEqual([r['id'] for r in rows], ['old', 'a', 'c'])
+
+    def test_dynamic_push_after_withdrawal_cannot_leave_negative_read_debt(self):
+        factory = dict(callCount=2)
+        self.env['lol']['core']['objects'] = dict(ItemFactory=factory)
+        self.env['_global']['__igScheduleWeight'] = lambda: self.calls.append('weight')
+        def native(obj):
+            self.calls.append(obj['param']['size'])
+            factory['callCount'] -= 1
+        fn = Function(('obj',), w.fn_weight_item_info(dynamic=True).assemble(), self.env)
+        for size, remaining in ((3, 1), (2, 0), (1, 0), (4, 0)):
+            fn.invoke(dict(__weightDynamicOrig=native), [dict(param=dict(size=size))])
+            self.assertEqual(factory['callCount'], remaining)
+        self.assertEqual(self.calls, [3, 'weight', 2, 'weight', 1, 'weight', 4, 'weight'])
+
+    def test_prefetch_stops_at_foreign_reads_and_during_transfers(self):
+        queue = Arr([dict(name='ss_get_di', propList=dict(obj='xabc')) for _ in range(30)])
+        factory = dict(callCount=5, callStack=queue, sendCall=queue.shift)
+        self.env['lol']['core'].update(objects=dict(ItemFactory=factory),
+                                       Master=dict(getInstance=lambda: dict(currentState=1), LOCAL_STATE=1))
+        bank = dict(transferStack=Arr(), __bkPending=True)
+        bag = dict(__bp=dict(page=0), __igItems=dict(iabc=dict(id='abc')), __igTypes=dict(category42=0))
+        owner = dict(visavisBag_mc=bag, bank=bank, ddOperation_arr=Arr(), bagInfo=lambda: None)
+        reader = dict(_parent=dict(_parent=owner))
+        self.call('__bpRead', reader)
+        self.assertEqual(len(queue), 30)
+        bank['__bkPending'] = False
+        self.call('__bpRead', reader)
+        self.assertEqual(len(queue), 11)
+        queue.insert(0, dict(name='ss_get_di', propList=dict(obj='xother')))
+        queue.insert(0, dict(name='ss_get_si', propList=dict(type=42)))
+        self.call('__bpRead', reader)
+        self.assertEqual((len(queue), queue[0]['propList']['obj']), (12, 'xother'))
+        self.assertEqual(factory['callCount'], 5)  # Only native sendCall owns this counter.
+
+    def page_fixture(self):
+        self.env['Math'].update(ceil=math.ceil, min=min, max=max)
+        state = dict(rows=Arr(), hits=Arr(), size=24, page=0, query='')
+        bar = dict(query=dict(text=''))
+        owner = dict(__bkBar=bar, doLater=lambda *a: None, bagInfo=lambda: None,
+                     ddOperation_arr=Arr(), bank=dict(transferStack=Arr()))
+        bar['_parent'] = owner
+        stack = Arr()
+        bag = dict(__bp=state, __bkOwner=owner, itemList=Arr(), itemStack=stack,
+                   sortMask=Arr([1]*8+[0, 0]), bagPan=dict(vBar={}, setPosition=lambda *a: None),
+                   pressOut=lambda: None, clearSelectList=lambda: None, __igClearOrig=lambda: None,
+                   __igQueueOrig=lambda item: stack.push(item))
+        owner['visavisBag_mc'] = bag
+        return state, bag, bar
+
+    def test_paged_search_includes_late_matches_and_honours_categories(self):
+        state, bag, bar = self.page_fixture()
+        nodes = []
+        for i in range(49):
+            props = dict(name='Фляга' if i in (0, 26, 48) else 'Вода', quest=i == 26)
+            node = dict(item=dict(id=i, rootID=2, getProp=props.get), snapshot=True)
+            nodes.append(node)
+            self.assertEqual(self.call('__bpAccept', None, bag, node), i < 24)
+        self.assertEqual(len(state['hits']), 49)
+        self.call('__bpClick', dict(_parent=bar, action='last'))
+        self.assertEqual([item['id'] for item in bag['itemStack']], [48])
+        self.call('__bpDetach', None, bag, nodes[-1])
+        self.call('__bpRefresh', bar)
+        self.assertEqual((len(state['hits']), state['page']), (48, 1))
+        bag['sortMask'][7] = 0
+        bar['query']['text'] = 'фЛя'
+        self.call('__bpChanged', bar['query'] | dict(_parent=bar))
+        self.call('__bpRefresh', bar)
+        self.assertEqual((state['page'], len(state['hits'])), (0, 1))
+        self.assertTrue(self.call('__bpAccept', None, bag, nodes[-1]))
+        self.assertEqual([n['item']['id'] for n in state['hits']], [0, 48])
+        bar['query']['text'] = 'ничего'
+        self.call('__bpRefresh', bar)
+        self.assertEqual((len(state['hits']), state['page']), (0, 0))
+
+    def test_active_transfer_defers_refresh_and_preserves_group_position(self):
+        state, bag, bar = self.page_fixture()
+        second = dict(item=dict(id=2, rootID=3))
+        first = dict(item=dict(id=1, rootID=3, getProp=dict(name='Патроны').get),
+                     snapshot=True, next=second)
+        self.call('__bpAccept', None, bag, first)
+        self.call('__bpDetach', None, bag, first)
+        bag['__bkOwner']['bank']['__bkAwaitingDelta'] = True
+        self.call('__bpRefresh', bar)
+        self.assertEqual(bag['itemStack'], [])
+        self.assertTrue(bar['onEnterFrame'])
+        bag['__bkOwner']['bank']['__bkAwaitingDelta'] = False
+        self.call('__bpRefresh', bar)
+        self.assertIs(state['hits'][0], second)
+        self.assertEqual([row['id'] for row in bag['itemStack']], [2])
 
     def test_bank_popup_uses_visible_total_for_drag_and_double_click(self):
         for slot in ('bag', 'visavisBag'):

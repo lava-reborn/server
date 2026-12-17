@@ -132,6 +132,8 @@ def __igJoin(bag, node, queued):
     _global.__igPaint(bag, group)
 
 def __igDetach(bag, node):
+    if node.__bpRow:
+        _global.__bpDetach(bag, node)
     group = node.group
     leader = group.head == node
     if node.prev:
@@ -181,6 +183,10 @@ def __igAdd(item, pos, n):
         this.__igFirst.allPrev = node
     this.__igFirst = node
     this.__igItems[ident] = node
+    if this.__bp and not item.inited:
+        node.key = "w" + String(item.id)
+        _global.__igJoin(this, node, True)
+        return
     this.__igQueueOrig(item, pos, n)
 
 def __igDraw(item, pos):
@@ -199,6 +205,10 @@ def __igDraw(item, pos):
         return
     if node.group.head != node:
         return
+    if this.__bp:
+        node.__bpQueued = False
+        if not _global.__bpAccept(this, node):
+            return
     # Native _addItem already shifted the entry. Keep it until the card
     # exists so the pump's finally can recover from a failed attachIcon.
     this.__igDrawing = node
@@ -248,7 +258,13 @@ def __igPump():
     this.__igPaintQueue = []
     while i < 64:
         this.__igCreated = False
-        this.__igPumpOrig()
+        if this.__bp and i > 0 and len(queue) > 1:
+            # Avoid a native progress event per hidden row while indexing.
+            # Always let the native pump run the last entry and its cleanup.
+            entry = queue.shift()
+            this.__addItem(entry.item, entry.pos)
+        else:
+            this.__igPumpOrig()
         i = i + 1
         if this.__igCreated:
             made = made + 1
@@ -384,6 +400,7 @@ def __igReset(bag):
         node = node.allNext
     bag.__igDrawing = None
     bag.__igLayoutPending = False
+    bag.__bp = None
     bag.__igFirst = None
     bag.__igItems = None
     bag.__igGroups = None

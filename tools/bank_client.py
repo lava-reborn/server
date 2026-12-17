@@ -1,5 +1,6 @@
 """Bank quantities, modal select-all and authoritative compact stack updates."""
 from avm_codegen import Compiler
+from bank_pages_client import SOURCE as PAGES
 
 SOURCE = '''
 def __bkSetHeap(item, count):
@@ -93,6 +94,7 @@ def __bkAck(obj):
         owner = views[i].__bkOwner
         if owner and owner.bank == this:
             _global.__bkFocus(owner)
+            owner.__bkBar.reader.onEnterFrame = _global.__bpRead
             return
         i = i + 1
 
@@ -143,7 +145,7 @@ def __bkFocus(owner):
     if not len(queue):
         return
     # Only unsent property reads belonging to this snapshot may switch
-    # places. Preserve every unrelated queue slot and the five in flight.
+    # places. Preserve every unrelated queue slot and all reads in flight.
     slots = []
     later = []
     i = 0
@@ -180,12 +182,16 @@ def __bkFocus(owner):
 
 def __bkMask(obj):
     this.__bkMaskOrig(obj)
+    if this.visavisBag_mc.__bp:
+        this.__bkBar.resetPage = True
+        this.__bkBar.onEnterFrame = _global.__bpRefresh
     _global.__bkFocus(this)
 
 def __bkInit():
     this.bag_mc.__bkOwner = this
     this.visavisBag_mc.__bkOwner = this
     this.__bkInitOrig()
+    _global.__bpInit(this)
     _global.__bkFocus(this)
 
 def __bkShift(obj):
@@ -530,13 +536,17 @@ def __bkQuantityKill():
 
 
 def patches(Asm, undef):
-    functions = Compiler(Asm, undef).functions(SOURCE)
+    functions = Compiler(Asm, undef).functions(SOURCE + PAGES)
     bodies = {name: (params, body) for name, params, body in functions}
     wraps = []
     for path, method, keep, helper in (
         (('core', 'player', 'PersEquip'), 'itemUpdate', '__bkPersReadyOrig', '__bkPersReady'),
         (('core', 'player', 'PersEquip'), 'ss_obj_status', '__bkPersStatusOrig', '__bkPersStatus'),
         (('core', 'player', 'Bank'), 'ss_ack', '__bkAckOrig', '__bkAck'),
+        (('core', 'player', 'Bank'), 'parseSession', '__bpParseOrig', '__bpParse'),
+        (('gpui', 'BankInterface'), 'changeMaskBag', '__bpMaskBagOrig', '__bpMaskBag'),
+        (('gpui', 'BankInterface'), 'bagInfo', '__bpInfoOrig', '__bpInfo'),
+        (('gpui', 'BankInterface'), 'changeView', '__bpViewOrig', '__bpView'),
         (('gpui', 'BankInterface'), 'changeMask', '__bkMaskOrig', '__bkMask'),
         (('gpui', 'BankInterface'), 'init', '__bkInitOrig', '__bkInit'),
         (('gpui', 'BagInterface'), 'shiftSelect', '__bkShiftOrig', '__bkShift'),
