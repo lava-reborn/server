@@ -47,7 +47,7 @@ def configured(loc_id):
         return None
     site = holdings.site_at(loc_id)
     if site is not None:
-        return Policy(site.loc, site.title, site.max_level,
+        return Policy(site.loc, site.title, site.entry_max_level,
                       frozenset((site.boss,)), site.kind)
     return camps().get(loc_id)
 

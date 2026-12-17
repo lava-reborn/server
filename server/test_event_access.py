@@ -29,13 +29,12 @@ class EventAccess(unittest.TestCase):
 
     def test_native_config_and_upper_limits(self):
         event_access.check()
-        for loc, limit in ((34, 4), (80, 5), (81, 7), (84, 9), (85, 10),
-                           (88, 13), (90, 13), (91, 16), (98, 16), (132, 20), (168, 20)):
+        for loc, limit in ((34, 4), (80, 5), (81, 7), (84, 9), (85, 10)):
             self.assertEqual(event_access.configured(loc).max_level, limit)
         self.assertIsNone(event_access.configured(52))  # peaceful Maghrib training
 
     def test_camp_boundary_has_no_lower_entry_limit(self):
-        for loc, cap in ((80, 5), (81, 7), (88, 13), (98, 16), (132, 20), (168, 20)):
+        for loc, cap in ((80, 5), (81, 7), (84, 9), (85, 10)):
             for level in (0, cap - 1, cap, cap + 1, 20):
                 blocked = event_access.denied(self.store, loc, level, now=at(20, 1))
                 self.assertEqual(blocked is not None, level > cap)
@@ -59,15 +58,26 @@ class EventAccess(unittest.TestCase):
         self.assertEqual(holdings.site_at(128).min_level, 17)
         self.assertIsNone(event_access.denied(self.store, 128, 0, now=at(20, 5)))
         self.assertEqual(holdings.site_at(128).max_level, 20)
-        self.assertIsNotNone(event_access.denied(self.store, 128, 21, now=at(20, 5)))
+        self.assertIsNone(event_access.denied(self.store, 128, 21, now=at(20, 5)))
 
-    def test_event_configs_have_explicit_finite_caps(self):
-        for policy in event_access.camps().values():
-            self.assertIs(type(policy.max_level), int)
-            self.assertLessEqual(policy.max_level, 20)
-        for site in holdings.sites().values():
-            self.assertIs(type(site.max_level), int)
-            self.assertLessEqual(site.max_level, 20)
+    def test_open_event_rooms_keep_battle_protection_without_level_eviction(self):
+        for loc in (88, 89, 90, 92, 91, 93, 98, 99, 132, 133, 168, 263, 274,
+                    112, 113, 114, 128, 118, 609, 1442, 1443):
+            with self.subTest(loc=loc), patch.object(bosses, 'clock', return_value=at(20, 5)):
+                policy = event_access.active(self.store, loc)
+                self.assertIsNotNone(policy)
+                self.assertIsNone(policy.max_level)
+                self.assertIsNone(event_access.denied(self.store, loc, 20))
+                visitor = NS(char_id=1, skill_level=lambda: 20, leave_restricted_event=Mock())
+                room = NS(loc=world.location(loc), players=[visitor])
+                event_access.evict(NS(room=room, store=self.store))
+                visitor.leave_restricted_event.assert_not_called()
+
+    def test_entry_changes_do_not_change_capture_limits(self):
+        for loc in (109, 110, 111, 1444, 1445):
+            self.assertEqual(event_access.configured(loc).max_level, 12)
+        for loc, cap in ((112, 16), (113, 16), (114, 16), (128, 20), (118, 20), (1442, 20)):
+            self.assertEqual(holdings.site_at(loc).max_level, cap)
 
     def test_loot_deadline_survives_room_recreation_and_does_not_spread_to_other_rooms(self):
         self.store.protect_event_rewards(80, at(21, 15))
@@ -129,7 +139,7 @@ class EventAccess(unittest.TestCase):
                     self.assertFalse(event_access.interception_blocked(self.store, 1, 2, NS(rooms={})))
             with patch.object(bosses, 'clock', return_value=at(20, 5)):
                 self.assertTrue(event_access.interception_blocked(self.store, 1, 2, NS(rooms={})))
-                self.assertIsNotNone(event_access.denied(self.store, 128, 21))
+                self.assertIsNone(event_access.denied(self.store, 128, 21))
         for loc in (111, 113):
             with patch.object(world, 'location_at', return_value=loc), \
                  patch.object(bosses, 'clock', return_value=at(19, 5)):

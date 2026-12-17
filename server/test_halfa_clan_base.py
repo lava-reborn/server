@@ -186,14 +186,13 @@ class HalfaClanBase(unittest.TestCase):
         self.clock = SLOT + 7 * 86400 - 300
         self.assertIsNone(holdings.paid_base_for(self.store, 1445, self.cid, self.clock))
 
-    def test_capture_window_edges_are_moscow_time_with_finite_base_caps(self):
+    def test_capture_window_edges_are_moscow_time_with_halfa_entry_cap(self):
         for seconds, expected in ((-1, None), (0, 12), (3599, 12), (3600, None), (86400, None)):
             self.clock = SLOT + seconds
             for loc_id in (1444, 1445):
                 self.assertEqual(holdings.capture_entry_limit(self.store, loc_id), expected)
             for loc_id in (118, 609, 1442, 1443):
-                self.assertEqual(holdings.capture_entry_limit(self.store, loc_id),
-                                 20 if expected is not None else None)
+                self.assertIsNone(holdings.capture_entry_limit(self.store, loc_id))
 
     def test_durable_death_survives_room_restart_but_next_week_closes_again(self):
         _, rc = self.scene()

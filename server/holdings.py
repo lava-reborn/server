@@ -126,7 +126,7 @@ class Site(object):
                  "kind", "rooms", "traders", "rent_quest", "rent", "battle", "payment",
                  "gold_quest", "health_scale", "guards", "guard_health_scale",
                  "damage_scale", "guard_damage_scale", "troops", "troop_health_scale",
-                 "troop_damage_scale", "max_level", "level_offset",
+                 "troop_damage_scale", "max_level", "entry_max_level", "level_offset",
                  "health_multiplier", "damage_multiplier")
 
     def __init__(self, key, rec):
@@ -138,6 +138,8 @@ class Site(object):
         self.quest = int(rec.get("quest", 0))
         self.min_level = int(rec["min_level"])
         self.max_level = int(rec["max_level"]) if rec.get("max_level") is not None else None
+        # Capture credit still uses max_level even where visitors may enter freely.
+        self.entry_max_level = self.max_level if rec.get("limit_entry", True) else None
         self.level_offset = int(rec.get("level_offset", 0))
         self.health_multiplier = float(rec.get("health_multiplier", 1))
         self.damage_multiplier = float(rec.get("damage_multiplier", 1))
@@ -394,9 +396,9 @@ def capture_entry_limit(store, loc_id, now=None):
     ownership/payment row, actor id, despawn or process-local flag opens it.
     """
     s = base_for(loc_id)
-    if s is None or s.max_level is None:
+    if s is None or s.entry_max_level is None:
         return None
-    return s.max_level if capture_active(store, s, now) else None
+    return s.entry_max_level if capture_active(store, s, now) else None
 
 
 def capture_active(store, s, now=None):
