@@ -22,6 +22,7 @@ import craft
 import events
 import effects
 import items
+import new_year
 import residence_gear
 import names
 import production
@@ -298,6 +299,20 @@ def deliberate(t):
     (production.item_numbers), a price of the server's (GOLD_PRICE_ONLY,
     ARTICLE_GOLD_PRICE, OWN_ARTICLE_PRICE, GOLD_INGOTS), a trophy's exchange, and the quest flag
     of a thing a quest lends or a place keeps (quests.lent, events.kept)."""
+    if t in new_year.DOSES:
+        dose = new_year.DOSES[t]
+        cmd, native = items.static_info(dose.base)
+        expected = dict(native, type=t, name=items.STRING_ID_OFFSET + t,
+                        desc=items.DESC_ID_OFFSET + t, cost=0, g_cost=dose.gold,
+                        exchang=0, quest=1, use_count=1, max_count=1,
+                        bonus_act_time=60 * dose.minutes, effects=[effects.FIRST + t])
+        field = {'hp': 'bonus_hp', 'sp': 'bonus_st', 'od': 'bonus_od',
+                 'str': 'str_bonus', 'dex': 'dex_bonus', 'int': 'int_bonus'}.get(dose.stat)
+        if field:
+            expected[field] = dose.value
+        if dose.stat in ('str', 'dex', 'int'):
+            expected['bonus_attribs'] = [dose.value]
+        return cmd, expected
     modified = expected_modification(t)
     if modified is not None:
         return modified

@@ -167,3 +167,8 @@ class RuntimeTests(base.ShopFixture):
                 self.assertEqual(arena.gifts(self.store, self.cid, 0), 1)
             self.assertEqual(set(ledger.pending(self.store, self.cid)), {'group'})
         asyncio.run(exercise())
+
+
+if __name__ == '__main__':
+    from testkit import run_cases
+    run_cases(RuntimeTests)

@@ -58,3 +58,8 @@ class Rewards(base.ShopFixture):
             rewards.award(self.store, self.cid, 9, 'santas', 1)
             raise RuntimeError()
         self.assertFalse(self.owned())
+
+
+if __name__ == '__main__':
+    from testkit import run_cases
+    run_cases(Rewards)

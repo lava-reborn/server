@@ -2420,11 +2420,11 @@
  "walk_in": {},
  "quest": {
   "185": [
-   {"quest": 19520, "cells": [[50,90]], "target_loc_id": 1448, "why": "От Деда Мороза в оазис."}
+   {"quest": 19520, "cells": [[50,90]], "target_loc_id": 1448, "why": "DESIGNED: От Деда Мороза в оазис."}
   ],
   "1448": [
-   {"quest": 19521, "cells": [[28,90]], "target_loc_id": 41, "why": "Обратно на причал."},
-   {"quest": 19522, "cells": [[28,90]], "target_loc_id": 185, "why": "Обратно на рынок Нубии."}
+   {"quest": 19521, "cells": [[28,90]], "target_loc_id": 41, "why": "DESIGNED: Обратно на причал."},
+   {"quest": 19522, "cells": [[28,90]], "target_loc_id": 185, "why": "DESIGNED: Обратно на рынок Нубии."}
   ],
   "70": [
    {
@@ -2591,7 +2591,7 @@
    }
   ],
   "41": [
-   {"quest": 19520, "cells": [[46,60]], "target_loc_id": 1448, "why": "От Деда Мороза в оазис."},
+   {"quest": 19520, "cells": [[46,60]], "target_loc_id": 1448, "why": "DESIGNED: От Деда Мороза в оазис."},
    {
     "quest": 44,
     "cells": [

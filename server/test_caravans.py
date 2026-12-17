@@ -206,7 +206,8 @@ class Caravans(unittest.IsolatedAsyncioTestCase):
         qid = self.store.take_quest(1, 1234567, {'kill_num': [0]}, False)
         before = dict(self.store.quest(qid))
         frames = []
-        def progress(store, cid, kind):
+        def progress(store, cid, kind, *, mandarin=False):
+            self.assertFalse(mandarin)
             store.update_quest(qid, {'kill_num': [1]}, True)
             return [('q_di_kill_mobs', dict(q_id=qid, kill_num=[1], complete=1))]
         def fail_save(store):

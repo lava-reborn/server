@@ -289,3 +289,8 @@ class Journey(base.ShopFixture):
         self.assertFalse(self.inv.rows())
         self.inv.use_delete(dict(obj=oid))
         self.assertEqual(self.frames[-1][1]['res'], inventory.RES_NOT_FOUND)
+
+
+if __name__ == '__main__':
+    from testkit import run_cases
+    run_cases(Journey)

@@ -57,3 +57,8 @@ class PatrolTest(unittest.TestCase):
         self.assertEqual(f.action(15, 55), ('attack', .25))
         self.assertEqual(f.action(16, 34)[0], 'warn')
         self.assertEqual(f.action(17, 0)[0], 'yield')
+
+
+if __name__ == '__main__':
+    from testkit import run_cases
+    run_cases(PatrolTest)

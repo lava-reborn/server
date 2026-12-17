@@ -350,10 +350,16 @@ class ClientActions(unittest.TestCase):
         handler = lambda obj: None
         scene = NS(currentLocation=NS(addEventListener=lambda *a: calls.append(('add', a)), removeEventListener=lambda *a: calls.append(('remove', a))))
         scene.orig = lambda: calls.append(('original', ()))
-        env = dict(this=scene, _global=NS(__sceneCancelAim=handler))
+        visual = lambda obj: None
+        env = dict(this=scene, _global=NS(**{'__sceneCancelAim': handler, '__nyVisual': visual}))
         execute(w.fn_scene_action_listener('orig').assemble(), env)
         execute(w.fn_scene_action_listener('orig', remove=True).assemble(), env)
-        self.assertEqual([c[0] for c in calls], ['original', 'add', 'remove', 'original'])
-        self.assertEqual(calls[1][1], calls[2][1])
+        self.assertEqual([c[0] for c in calls],
+                         ['original', 'add', 'add', 'remove', 'remove', 'original'])
+        expected = [('nyVisual', scene, visual), ('cancelAim', scene, handler)]
+        self.assertEqual([args for _, args in calls[1:3]], expected)
+        self.assertEqual([args for _, args in calls[3:5]], expected)
+
+
 if __name__ == '__main__':
     run_cases(ClientActions)

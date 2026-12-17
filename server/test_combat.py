@@ -56,6 +56,7 @@ import battle_balance
 import combat
 import inventory
 import items
+import new_year
 import mobs
 import progression
 import quests
@@ -687,7 +688,9 @@ def _at_war(ws):
 
 pacific = sorted(t for t, (r, n) in items.catalogue().items()
                  if r == items.HEAL and items.no_combat(t))
-check("peace-only medicines: the 24 of the Med_Pacific_ series and nothing else",
+check("every seasonal dose is peace-only", set(pacific) & set(new_year.DOSES), set(range(60100, 60121)))
+pacific = [t for t in pacific if t not in new_year.DOSES]
+check("ordinary peace-only medicines: the 24 of the Med_Pacific_ series and nothing else",
       (len(pacific), all(items.catalogue()[t][1].startswith("Med_Pacific_") for t in pacific),
        items.no_combat(7100), items.no_combat(6055)), (24, True, False, False))
 

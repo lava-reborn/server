@@ -302,3 +302,8 @@ class Story(ShopFixture):
             for e in entries:
                 events._keep_npc(room, e, None)
             self.assertEqual(room.npcs, before)
+
+
+if __name__ == '__main__':
+    from testkit import run_cases
+    run_cases(Calendar, Doses, Loot, Shop, Story)

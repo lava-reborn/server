@@ -160,7 +160,12 @@ try:
     check('all=1 is not empty', len(everything) > 100000, True)
     sys.path.insert(0, HERE)
     import world, items, quests, transport, names, npcs
+    import ny27_arena
     ids = set(world.mob_types())
+    arena_ids = set(ny27_arena.NAMES.values())
+    check('three distinct seasonal enemy names outside the creature catalogue',
+          (len(arena_ids), ids & arena_ids), (3, set()))
+    ids |= arena_ids
     ids |= {items.STRING_ID_OFFSET + t for t in items.catalogue()}
     # item descriptions, the id ss_si_* puts in desc: the wiki's, and the
     # original table's, which also describes types the wiki never did
@@ -276,7 +281,7 @@ try:
                                           + ["classes/ColdArm/eden_banana_cleaver/ico.swf"]
                                           + [own_items.icon_path(*own_items.rows(own_items.table(here))[t])
                                              for t in list(range(60011, 60028)) + list(range(60040, 60048))
-                                             + list(range(60050, 60062))],
+                                             + list(range(60050, 60062)) + list(range(60100, 60121))],
                                           True))
     else:
         print("  --  no quest pieces' icons in %s; the check of ours is skipped" % world.RES)
