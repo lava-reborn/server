@@ -2090,68 +2090,73 @@ def fn_sublocation_global():
 
 
 def fn_quick_med_pick():
-    """Prefer ordinary medicine in peace; only battle medicine in room war.
-
-    Compare numeric restoration for the requested resource explicitly:
-    PersEquip.addHealItem sorts stamina entries lexically. Keep existing
-    medicine/bag priorities. Manual inventory use is untouched.
-    """
-    a = Asm()
-    a.push("master").push(0).var("_global").member("lol", "core", "Master")
-    a.push("getInstance").op("callmethod").op("definelocal")
-    a.push("location").var("master").member("currentLocation").op("definelocal")
-    a.push("gamer").var("master").member("gamer").op("definelocal")
-    a.push("medicine").var("gamer").member("attributes", "skillArray").push(2).op("getmember").member("level").op("definelocal")
-    a.push("war").var("location").member("warStatus").op("definelocal")
-    a.push("best", None).op("definelocal")
-    a.push("bestRank", -1).op("definelocal")
-    a.push("bestAmount", 0).op("definelocal")
-    a.push("i").var("entries").member("length").push(1).op("subtract").op("definelocal")
-    a.label("loop")
-    a.var("i").push(0).op("less2").iftrue("out")
-    a.push("entry").var("entries").var("i").op("getmember").op("definelocal")
-    a.push("item").var("entry").member("item").op("definelocal")
-    a.push("amount").var("resource").push(1).var("item").push("getProp").op("callmethod").push(1).op("multiply").op("definelocal")
-    a.push(0).var("amount").op("less2").op("not").iftrue("next")
-    for field in ("bonus_act_time", "str_bonus", "dex_bonus", "sta_bonus", "per_bonus", "int_bonus"):
-        a.push(field, 1).var("item").push("getProp").op("callmethod").iftrue("next")
-    a.push("_effects", 1).var("item").push("getProp").op("callmethod").member("length").iftrue("next")
-    a.push("use_count", 1).var("item").push("getProp").op("callmethod").op("not").iftrue("next")
-    a.push("cost").push("heal_cost", 1).var("item").push("getProp").op("callmethod").op("definelocal")
-    a.push("rank", 0).op("definelocal")
-    a.var("war").op("not").iftrue("peace")
-    a.var("cost").op("not").iftrue("next")
-    a.var("gamer").member("apManager", "maxAP").var("cost").op("less2").iftrue("next")
-    a.push(True).iftrue("compare")
-    a.label("peace")
-    a.var("cost").iftrue("bag")
-    a.push("rank", 2).op("definelocal")
-    a.label("bag")
-    a.var("item").push(1).var("equip").member("bag").push("chekExist").op("callmethod").op("not").iftrue("compare")
-    a.push("rank").var("rank").push(1).op("add2").op("definelocal")
-    a.label("compare")
-    # Residence is P-only. All medicines can require a skill level.
-    a.push("premium", 1).var("item").push("getProp").op("callmethod").op("not").iftrue("skill")
-    a.var("gamer").member("premium").op("not").iftrue("next")
-    a.label("skill")
-    a.push("required", "need_skills", 1).var("item").push("getProp").op("callmethod")
-    a.push(2).op("getmember").op("definelocal")
-    a.var("required").op("not").iftrue("eligible")
-    a.var("medicine").var("required").op("less2").iftrue("next")
-    a.label("eligible")
-    a.var("bestRank").var("rank").op("less2").iftrue("select")
-    a.var("rank").var("bestRank").op("less2").iftrue("next")
-    a.var("bestAmount").var("amount").op("less2").op("not").iftrue("next")
-    a.label("select")
-    a.push("best").var("entry").op("definelocal")
-    a.push("bestRank").var("rank").op("definelocal")
-    a.push("bestAmount").var("amount").op("definelocal")
-    a.label("next")
-    a.push("i").var("i").push(1).op("subtract").op("definelocal")
-    a.push(True).iftrue("loop")
-    a.label("out")
-    a.var("best").op("return")
-    return a
+    """Resolve the requested vital once per key press, using live ownership."""
+    from avm_codegen import Compiler
+    source = """
+def pick(equip, resource):
+    master = _global.lol.core.Master.getInstance()
+    gamer = master.gamer
+    war = master.currentLocation.warStatus
+    skill = gamer.attributes.skillArray[2].level
+    other = "max_st_rest"
+    if resource == other:
+        other = "max_h_rest"
+    # Both UI lists may lag a loot transfer. This is a fresh array, not
+    # Bag.itemList. Never append held items to the actual backpack.
+    root = _global.lol.core.objects.Item.HEAL_ITEM
+    candidates = equip.bag.getItemsByRoot(root)
+    carried = len(candidates)
+    if equip.primary.item.rootID == root:
+        candidates.push(equip.primary.item)
+    if equip.secondary.item.rootID == root:
+        candidates.push(equip.secondary.item)
+    best = None
+    bestRank = 0
+    bestAmount = 0
+    i = len(candidates)
+    while i > 0:
+        i = i - 1
+        item = candidates[i]
+        if not item.inited or not item.getProp("use_count"):
+            continue
+        amount = Number(item.getProp(resource) or 0)
+        if not amount or amount <= 0:
+            continue
+        if (item.getProp("bonus_act_time") or item.getProp("str_bonus") or item.getProp("dex_bonus")
+                or item.getProp("sta_bonus") or item.getProp("per_bonus") or item.getProp("int_bonus")
+                or len(item.getProp("_effects"))):
+            continue
+        required = item.getProp("need_skills")[2]
+        premium = item.getProp("premium")
+        if (premium and not gamer.premium) or (required and skill < required):
+            continue
+        gold = item.getProp("g_cost") and not premium
+        # The secondary +10 on food/drinks is incidental. Combined G/P
+        # medicines deliberately restore both vitals in unequal amounts.
+        if not gold and not premium and amount < Number(item.getProp(other) or 0):
+            continue
+        cost = item.getProp("heal_cost")
+        rank = 0
+        if war:
+            if not cost or gamer.apManager.maxAP < cost:
+                continue
+        else:
+            if cost and gold:
+                continue
+            if not cost:
+                rank = 4
+            if i < carried:
+                rank = rank + 1
+        if not gold:
+            rank = rank + 2
+        if not best or rank > bestRank or (rank == bestRank and amount > bestAmount):
+            best = item
+            bestRank = rank
+            bestAmount = amount
+    if best:
+        return {"item":best}
+"""
+    return Compiler(Asm, UNDEF).functions(source)[0][2]
 
 
 def fn_quick_med_use(array, original):
@@ -2159,7 +2164,7 @@ def fn_quick_med_use(array, original):
     a = Asm()
     a.push("saved").var("this").member(array).op("definelocal")
     resource = "max_h_rest" if array == "healArr" else "max_st_rest"
-    a.push("picked").push(resource).var("saved").var("this").push(3, "__quickMedPick").op("callfunc").op("definelocal")
+    a.push("picked").push(resource).var("this").push(2, "__quickMedPick").op("callfunc").op("definelocal")
     a.var("picked").op("not").iftrue("out")
     a.var("this").push(array).var("picked").push(1).op("initarray").op("setmember")
     a.push(0).var("this").push(original).op("callmethod").op("pop")
@@ -2782,7 +2787,7 @@ def injected(training=None):
             ("__actionCancel", fn_action_cancel, ("obj",)),
             ("__actionStart", fn_action_start, ("obj",)),
             ("__sceneCancelAim", fn_scene_cancel_aim, ("obj",)),
-            ("__quickMedPick", fn_quick_med_pick, ("equip", "entries", "resource")),
+            ("__quickMedPick", fn_quick_med_pick, ("equip", "resource")),
             ("__applyGameVolume", fn_apply_game_volume, ()),
             ("__wideDraw", fn_draw, ("bd", "host", "a", "d", "tx", "ty",
                                      "cx", "cy", "cw", "ch")),
