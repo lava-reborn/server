@@ -181,6 +181,10 @@ class Caravans(unittest.IsolatedAsyncioTestCase):
                    and m.type_id not in caravans.placement.BASHI_TYPES)
         awards = self.death_payee(sess, room, mob)
         self.fixed_loot(rc)
+        # A contributor levelled up after the hit. Freeze the live level at
+        # death, even if the quest lookup fails and their level changes.
+        sess.combat.level = mob.stats.level + 4
+        mob.loot_level = mob.stats.level
         clock, reads = ClockLoop(), []
         def wants(victim, killer):
             reads.append((victim, killer))
@@ -194,7 +198,12 @@ class Caravans(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(awards, [])
             self.assertTrue(hasattr(mob, '_loot_quest_killer'))
             self.assertTrue(mob._loot_factors_ready)
+            self.assertEqual(mob.loot_level, mob.stats.level + 4)
+            self.assertEqual(mob.loot_multiplier, .25)
+            sess.combat.level = mob.stats.level
             clock.fire(mob._corpse_timer)
+            self.assertEqual(mob.loot_level, mob.stats.level + 4)
+            self.assertEqual(mob.loot_multiplier, .25)
             self.assertFalse(hasattr(mob, '_loot_quest_killer'))
             self.assertEqual(mob.quest_wants, frozenset((4881,)))
             self.assertEqual(len(reads), 2)

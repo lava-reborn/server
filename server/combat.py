@@ -4381,8 +4381,8 @@ class RoomCombat:
                      "nobody" if killer is None else killer.eid)
             self.calm()
 
-    def loot_multiplier(self, mob, killer, *, include_scanner=True):
-        """Random drops: scanner and the gap to the strongest contributor.
+    def _loot_contributor_level(self, mob, killer):
+        """Strongest level at a hit or among current contributors.
 
         The damage ledger includes departed fighters. A low-level last hit
         cannot turn a senior player's kill into a difficult-mob bonus.
@@ -4399,9 +4399,16 @@ class RoomCombat:
         if killer is not None and killer.is_player and killer not in fighters:
             fighters.append(killer)
         if mob.stats.role == 'object' or not (recorded or fighters):
+            return None
+        return max([getattr(mob, 'loot_level', 0)] + [f.level for f in fighters])
+
+    def loot_multiplier(self, mob, killer, *, include_scanner=True, contributor_level=None):
+        """Compute a drop factor without modifying the hit-time level."""
+        level = contributor_level
+        if level is None:
+            level = RoomCombat._loot_contributor_level(self, mob, killer)
+        if level is None:
             return 1
-        level = max([getattr(mob, 'loot_level', 0)] + [f.level for f in fighters])
-        mob.loot_level = level
         gap = mob.stats.level - level
         if mob.stats.role == 'boss' and not include_scanner:
             # Boss ingots are guaranteed by their table, never by a bonus.
@@ -4504,10 +4511,16 @@ class RoomCombat:
         if hasattr(mob, '_loot_quest_killer'):
             killer = mob._loot_quest_killer
             if not mob._loot_factors_ready:
-                mob.loot_multiplier = RoomCombat.loot_multiplier(self, mob, killer)
-                mob.gold_loot_multiplier = RoomCombat.loot_multiplier(self, mob, killer, include_scanner=False)
+                # Freeze one level for both factors, cargo and corpse retries.
+                level = RoomCombat._loot_contributor_level(self, mob, killer)
+                mob.loot_multiplier = RoomCombat.loot_multiplier(
+                    self, mob, killer, contributor_level=level)
+                mob.gold_loot_multiplier = RoomCombat.loot_multiplier(
+                    self, mob, killer, include_scanner=False, contributor_level=level)
                 mob.scanner_multiplier = (effects.multiplier(killer.sess, 'mob_drop')
                                           if killer is not None and killer.is_player else 1)
+                if level is not None:
+                    mob.loot_level = level
                 mob._loot_factors_ready = True
             # A failed wish-list read is retried before creating any loot;
             # never replace a failed query with an empty quest reward list.
