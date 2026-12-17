@@ -1906,10 +1906,17 @@ class Inventory:
                 o_list += [EMPTY] * len(HAND_SLOTS)
             if mask & MASK_SESSION:
                 o_list.append(EMPTY)
+        extra = {}
         if look:
-            self.send("ss_ack", o_list=o_list, set_res=look)
-        else:
-            self.send("ss_ack", o_list=o_list)
+            extra['set_res'] = look
+        if mask & MASK_SESSION and self.bank is not None and char_id == self.char_id:
+            # The OID encodes the root, but quest items use a separate filter.
+            # Send only type IDs, reusing this snapshot without another read.
+            types = {r['type_id'] for r in rows if r['slot'] in (BANK, BAG)}
+            quests = sorted(t for t in types if (items.params_of(t) or {}).get('quest'))
+            if quests:
+                extra['bank_quests'] = Str(','.join(map(str, quests)))
+        self.send("ss_ack", o_list=o_list, **extra)
         if target and rows is not None and mask & MASK_WEAR:
             # A figure may linger from the frames last shown, or from the
             # wear list of the ss_ack before this one: an inspect window

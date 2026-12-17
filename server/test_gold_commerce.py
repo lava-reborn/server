@@ -308,6 +308,30 @@ class GoldCommerce(unittest.TestCase):
         for t in (6634, 6637):
             self.assertEqual(gold_trade.sale_unit(t, items.params_of(t)), 74666)
 
+    def test_ammo_commission_uses_single_round_value_and_returns_the_listed_stack(self):
+        house = auction.Auction(self.s, self.store, NS(by_pid=lambda pid: None))
+        house.at_auctioneer = lambda p: True
+        row = self.give(6156, 100)
+        oid = inventory.oid_of(row)
+        params = dict(obj=oid, time=168, a_bid=185000, a_buyout=185000)
+        self.store.set_money(self.cid, 8999, 100)
+        self.assertEqual(house._create(params)[0], auction.RES_LOW)
+        self.assertEqual(self.store.money(self.cid), (8999, 100))
+        self.assertEqual(self.store.item(row['uniq'])['count'], 100)
+        self.assertFalse(self.store.auction_active(0))
+        self.store.set_money(self.cid, 9000, 100)
+        self.assertEqual(house._create(params)[0], 0)
+        self.assertEqual(self.store.money(self.cid), (0, 100))
+        self.assertEqual(self.store.auction_active(0)[0]['fee'], 9000)
+        self.assertNotEqual(house._create(params)[0], 0)
+        self.assertEqual(house._op(dict(obj=oid, type=auction.TAKEOFF))[0], 0)
+        self.assertFalse(self.store.auction_active(0))
+        letters = self.store.mail_inbox(self.cid)
+        self.assertEqual(len(letters), 1)
+        returned = json.loads(letters[0]['items_json'])
+        self.assertEqual([(i['type_id'], i['count']) for i in returned], [(6156, 100)])
+        self.assertEqual(self.store.money(self.cid), (0, 100))
+
     def test_commission_uses_repair_reference_and_a_blueprint_twin(self):
         for t, base, fees in ((26075, 138125, (6907, 9669, 12432)),
                               (25804, 134800, (6740, 9436, 12132)),

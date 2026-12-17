@@ -76,10 +76,117 @@ def __bkPersStatus(obj):
             item.removeEventListener("itemUpdate", this)
     this.__bkPersStatusOrig(obj)
 
+def __bkAck(obj):
+    selfQuests = {}
+    if obj.param.bank_quests:
+        ids = String(obj.param.bank_quests).split(",")
+        i = 0
+        while i < len(ids):
+            selfQuests["t" + ids[i]] = True
+            i = i + 1
+    this.__bkQuests = selfQuests
+    this.__bkAckOrig(obj)
+    # The window may already be open when its first snapshot arrives.
+    views = _global.__igViews
+    i = 0
+    while views and i < len(views):
+        owner = views[i].__bkOwner
+        if owner and owner.bank == this:
+            _global.__bkFocus(owner)
+            return
+        i = i + 1
+
+def __bkFocusBag(bag, mask):
+    # In-place stable partition. Keep withdrawals ahead of snapshot rows.
+    pending = bag.itemStack
+    selected = []
+    rest = []
+    i = 0
+    write = 0
+    while i < len(pending):
+        entry = pending[i]
+        node = bag.__igItems["i" + String(entry.item.id)]
+        if node.received:
+            pending[write] = entry
+            write = write + 1
+        elif mask[node.category]:
+            selected.push(entry)
+        else:
+            rest.push(entry)
+        i = i + 1
+    i = 0
+    while i < len(selected):
+        pending[write] = selected[i]
+        write = write + 1
+        i = i + 1
+    i = 0
+    while i < len(rest):
+        pending[write] = rest[i]
+        write = write + 1
+        i = i + 1
+
+def __bkFocus(owner):
+    mask = owner.sortMask
+    queue = lol.core.objects.ItemFactory.callStack
+    if not mask:
+        return
+    i = 0
+    while i < 8 and mask[i]:
+        i = i + 1
+    owner.__bkFiltered = i < 8
+    if not owner.__bkFiltered:
+        return
+    bag = owner.bag_mc
+    bank = owner.visavisBag_mc
+    _global.__bkFocusBag(bag, mask)
+    _global.__bkFocusBag(bank, mask)
+    if not len(queue):
+        return
+    # Only unsent property reads belonging to this snapshot may switch
+    # places. Preserve every unrelated queue slot and the five in flight.
+    slots = []
+    later = []
+    i = 0
+    write = 0
+    while i < len(queue):
+        request = queue[i]
+        category = None
+        if request.name == "ss_get_di":
+            # BigUINT adds an x prefix to the native hexadecimal OID.
+            key = "i" + String(request.propList.obj).substring(1)
+            node = bank.__igItems[key] or bag.__igItems[key]
+            if node:
+                category = node.category
+        elif request.name == "ss_get_si":
+            key = "category" + String(request.propList.type)
+            category = bank.__igTypes[key]
+            if category == None:
+                category = bag.__igTypes[key]
+        if category != None:
+            slots.push(i)
+            if mask[category]:
+                queue[slots[write]] = request
+                write = write + 1
+            else:
+                later.push(request)
+        i = i + 1
+    if write == 0:
+        return
+    i = 0
+    while i < len(later):
+        queue[slots[write]] = later[i]
+        write = write + 1
+        i = i + 1
+
+def __bkMask(obj):
+    this.__bkMaskOrig(obj)
+    _global.__bkFocus(this)
+
 def __bkInit():
-    this.__bkInitOrig()
     this.bag_mc.__bkOwner = this
     this.visavisBag_mc.__bkOwner = this
+    this.__bkInitOrig()
+    _global.__bkFocus(this)
 
 def __bkShift(obj):
     if this.__bkOwner:
@@ -429,6 +536,8 @@ def patches(Asm, undef):
     for path, method, keep, helper in (
         (('core', 'player', 'PersEquip'), 'itemUpdate', '__bkPersReadyOrig', '__bkPersReady'),
         (('core', 'player', 'PersEquip'), 'ss_obj_status', '__bkPersStatusOrig', '__bkPersStatus'),
+        (('core', 'player', 'Bank'), 'ss_ack', '__bkAckOrig', '__bkAck'),
+        (('gpui', 'BankInterface'), 'changeMask', '__bkMaskOrig', '__bkMask'),
         (('gpui', 'BankInterface'), 'init', '__bkInitOrig', '__bkInit'),
         (('gpui', 'BagInterface'), 'shiftSelect', '__bkShiftOrig', '__bkShift'),
         (('gpui', 'BankInterface'), 'onMouseUp', '__bkMouseUpOrig', '__bkMouseUp'),

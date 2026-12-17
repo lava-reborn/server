@@ -20,8 +20,7 @@ decided:
   * the money reaches the seller and the outbid bidder at once, not an
     hour later as on the original;
   * the commission on a stack is exactly what the window prints: the
-    item's wire cost (for rounds the price of a pack) times the rate times
-    every piece in the stack;
+    per-unit auction valuation times the rate times the listed quantity;
   * gold lots are accepted, although the shipped client cannot make one
     (checkCreateLot enables its button only for an afro starting bid);
   * at most MAX_LOTS lots per seller at once;
@@ -178,10 +177,8 @@ def afro_fee(cost, size, hours):
     """The commission exactly as checkComission prints it:
     Math.ceil(Number(cost) * rate * size), evaluated in the same order, so
     100 afro for three days is 8 and not 7 (100 * 0.07 is 7.000000000000001
-    in a double, on both sides). For rounds cost is the price of a pack of
-    twenty and size counts single rounds, so 200 rounds of 9 mm at 20 afro a
-    pack cost 200/280/360 to list; the owner chose to charge what the window
-    shows rather than something the player was never told."""
+    in a double, on both sides). gold_trade.auction_base already converted
+    box prices to single rounds. Round up once for the whole lot."""
     return int(math.ceil(float(cost) * AFRO_FEE[hours] * size))
 
 

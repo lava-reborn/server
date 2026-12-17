@@ -315,7 +315,11 @@ def __gcCommission():
     item = this.lotSlot.item
     if not item:
         return this.__gcCommissionOrig()
-    if not item.getProp("g_sale_unit") and (item.getProp("cost") or not item.getProp("g_auction_base")):
+    # Ordinary ammo also needs the server's per-round valuation. Native
+    # checkComission multiplies the full box price by the number of rounds.
+    if not item.getProp("g_auction_base"):
+        return this.__gcCommissionOrig()
+    if item.rootID != 3 and not item.getProp("g_sale_unit") and item.getProp("cost"):
         return this.__gcCommissionOrig()
     if not (this.rateA_txt.text or this.buyoutA_txt.text):
         return this.__gcCommissionOrig()

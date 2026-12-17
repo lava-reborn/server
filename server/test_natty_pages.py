@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import combat
+import cthulhu
 import inventory
 import mobs
 import natty_pages as pages
@@ -17,23 +18,46 @@ from test_scanner_loot import FixedRandom
 from testkit import run_cases
 
 
+def patrol_for(kind):
+    return next(loc for loc, rows in world.placements().items()
+                if any(r.get('patrol') and r['type'] == kind for r in rows))
+
+
 class FixedPages(unittest.TestCase):
-    def test_exact_independent_passive_boundaries_and_new_sources(self):
+    def test_uniform_passive_boundaries_and_grey_recovery(self):
         for source, first, chance in ((259,420,.05),(271,422,.05),(301,424,.05),
                 (315,426,.05),(348,428,.05),(362,430,.05),(395,432,.025),(399,434,.025)):
-            self.assertEqual(pages.loot(source, FixedRandom(chance-1e-8)), [(first,1),(first+1,1)])
-            self.assertEqual(pages.loot(source, FixedRandom(chance)), [])
+            loc = patrol_for(source)
+            self.assertEqual(pages.loot(source, FixedRandom(2*chance-1e-8), loc_id=loc), [(420,1)])
+            self.assertEqual(pages.loot(source, FixedRandom(2*chance), loc_id=loc), [])
             self.assertEqual(pages.loot(source, FixedRandom(0), {first}), [(first,1)])
             self.assertEqual(pages.loot(source, FixedRandom(0), set()), [])
-        self.assertEqual(pages.loot(279, FixedRandom(0)), [])
+
+    def test_all_patrol_levels_can_give_any_page_but_never_a_book_page(self):
+        for loc, rows in world.placements().items():
+            for kind in {r['type'] for r in rows if r.get('patrol')}:
+                self.assertNotIn(kind, cthulhu.SOURCE_MAPPING)
+                if kind not in pages.SOURCES:
+                    self.assertEqual(pages.loot(kind, FixedRandom(.05), loc_id=loc), [])
+                for i, page in enumerate(range(420, 436)):
+                    dice = FixedRandom(.04999)
+                    dice.choice = lambda choices: choices[i]
+                    self.assertEqual(pages.loot(kind, dice, loc_id=loc), [(page, 1)])
+
+    def test_only_the_matching_patrol_can_roll_the_magazine(self):
+        loc = patrol_for(259)
+        for kind, place in ((259, 80), (259, 37), (1730, loc), (1945, loc), (1949, loc)):
+            with self.subTest(kind=kind, place=place):
+                self.assertEqual(pages.loot(kind, FixedRandom(0), loc_id=place), [])
 
     def test_one_fixed_path_no_generic_quest_roll_scanner_or_ordinary_cap(self):
         source=259;st=mobs.stats(source)
         for scanner in (1,3):
             with patch.object(pages,'loot',wraps=pages.loot) as draw:
                 found=mobs.loot_for(st,FixedRandom(0),wanted={420,421},killer_level=st.level,
+                                    loc_id=patrol_for(source),
                                     multiplier=scanner,scanner_multiplier=scanner)
-            self.assertEqual([(t,n)for t,n in found if t in pages.PAGES],[(420,1),(421,1)])
+            self.assertEqual([(t,n)for t,n in found if t in pages.PAGES],[(420,1)])
             self.assertEqual(draw.call_count,1)
         self.assertFalse(set(t for t,n in mobs.quest_roll(source,{420,421},FixedRandom(0))) & pages.PAGES)
         self.assertTrue(all(not(set(t for t,p,v in mobs.loot_table(src)) & pages.PAGES) for src in pages.SOURCES))
@@ -97,7 +121,7 @@ class RecoveryPages(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(quests.wanted_things(self.store,self.cid,self.s.inv.bag_pieces()) & pages.PAGES)
         self.assertEqual(self.corpse(259),[])
         # Finishing the first journal never shuts ordinary passive trading drops.
-        self.assertEqual(pages.loot(259,FixedRandom(0)),[(420,1),(421,1)])
+        self.assertEqual(pages.loot(259,FixedRandom(0),loc_id=patrol_for(259)),[(420,1)])
 
     async def test_native_wishes_read_escrow_only_for_relevant_grey_pages(self):
         self.start_chapter()
@@ -121,7 +145,23 @@ class RecoveryPages(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(quests.wanted_things(self.store,self.cid,{}) & pages.PAGES)
         self.assertEqual([r['type_id']for r in self.corpse(259)],[420,421])
 
-    async def test_passive_ground_failure_rollback_and_retry_create_one_pair(self):
+    async def test_corpse_pages_do_not_cross_sources_or_restore_grey_loot(self):
+        for kind, loc, expected in ((259, patrol_for(259), [420]), (1730, patrol_for(1730), [420]),
+                                    (259, 37, []), (1945, 100, [4719]), (1944, 100, []),
+                                    (1949, 100, [])):
+            self.case.loc.id = loc
+            for gap in (4, 5):
+                mob = mobs.Mob(999, kind, self.s.pos)
+                mob.quest_wants = frozenset()
+                mob.loot_level = mob.stats.level + gap
+                with patch.object(combat, 'RNG', FixedRandom(0)):
+                    drops = self.rc.drop_loot(mob)
+                found = [(r['type_id'], r['count']) for r in drops
+                         if r['type_id'] in pages.PAGES or r['type_id'] in cthulhu.PAGES]
+                self.assertEqual(found, [(t, 1) for t in expected] if gap == 4 else [], (kind, gap))
+
+    async def test_passive_ground_failure_rollback_and_retry_create_one_page(self):
+        self.case.loc.id = patrol_for(259)
         mob=mobs.Mob(999,259,self.s.pos)
         mob.quest_wants=frozenset();mob.loot_multiplier=1;mob.scanner_multiplier=3
         def count():
@@ -132,7 +172,7 @@ class RecoveryPages(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(RuntimeError):self.rc.materialize_loot(mob)
             self.assertEqual(count(),before);self.assertFalse(getattr(mob,'_loot_materialized',False))
             self.rc.materialize_loot(mob);self.rc.materialize_loot(mob)
-        self.assertEqual(count(),before+2)
+        self.assertEqual(count(),before+1)
 
 
 if __name__=='__main__':

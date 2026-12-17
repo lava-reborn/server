@@ -116,9 +116,12 @@ def __igJoin(bag, node, queued):
     group.units = group.units + node.units
     if not queued and group.head == node and node.key.substring(0, 1) != "w":
         bag.__igQueueOrig(node.item, node.pos)
-        if node.received and len(bag.itemStack) > 1:
-            # First draw waited for properties. Restore withdrawal priority.
-            bag.itemStack.unshift(bag.itemStack.pop())
+        owner = bag.__bkOwner
+        if len(bag.itemStack) > 1 and (node.received or (owner.__bkFiltered and owner.sortMask[node.category])):
+            # Requeue a late selected card without jumping ahead of a withdrawal.
+            first = bag.__igItems["i" + String(bag.itemStack[0].item.id)]
+            if node.received or not first.received:
+                bag.itemStack.unshift(bag.itemStack.pop())
     _global.__igPaint(bag, group)
 
 def __igDetach(bag, node):
@@ -158,6 +161,13 @@ def __igAdd(item, pos, n):
     if this.__igItems[ident]:
         return
     node = {"item":item, "pos":pos, "allNext":this.__igFirst}
+    if this.__bkOwner:
+        # Index a type once in the existing view. No new model references.
+        key = "category" + String(item.typeID)
+        node.category = item.rootID
+        if item.quest or this.__bkOwner.bank.__bkQuests["t" + String(item.typeID)]:
+            node.category = 7
+        this.__igTypes[key] = node.category
     if this.__igSnapshot or (this.__bkOwner and not item.inited):
         node.snapshot = True
     if this.__igFirst:

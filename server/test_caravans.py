@@ -728,6 +728,24 @@ class Caravans(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(room.caravan_state['slots'][chief['slot']]['dead'])
         self.assertIsNotNone(room.caravan_astroblema)
 
+    async def test_stale_camel_death_allows_only_one_grey_pack(self):
+        _, room, rc = self.start()
+        camel = next(m for m in rc.mobs.values() if m.type_id == 1949)
+        other = caravans.Caravans(rooms.Rooms(world.mob_types()), self.store,
+                                  marks=MARKS, clock=lambda: self.now)
+        stale_rc = combat.room_combat(other.start(Session(other), CELL), self.store)
+        stale = next(m for m in stale_rc.mobs.values() if m.type_id == camel.type_id)
+        camel.loot_level = camel.stats.level + 6
+        camel.hp -= 1
+        self.assertTrue(self.manager.save_room(rc))
+        stale.loot_level = stale.stats.level
+        stale.quest_wants = frozenset()
+        with patch.object(combat, 'RNG', random.Random(1)):
+            self.kill(stale_rc, stale)
+            self.kill(stale_rc, stale)
+        self.assertEqual(stale.loot_level, camel.loot_level)
+        self.assertEqual([(r['type_id'], r['count']) for r in self.store.items_of(0)], [(4881, 1)])
+
     async def test_contributor_cutoff_survives_restart_and_stale_chief_death(self):
         sess,room,rc=self.start()
         chief=next(m for m in rc.mobs.values() if m.type_id in caravans.placement.BASHI_TYPES)

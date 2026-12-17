@@ -4401,6 +4401,7 @@ class RoomCombat:
         if mob.stats.role == 'object' or not (recorded or fighters):
             return 1
         level = max([getattr(mob, 'loot_level', 0)] + [f.level for f in fighters])
+        mob.loot_level = level
         gap = mob.stats.level - level
         if mob.stats.role == 'boss' and not include_scanner:
             # Boss ingots are guaranteed by their table, never by a bonus.
@@ -4801,7 +4802,12 @@ class RoomCombat:
                 return []
         rows = []
         thing = mob.stats.role == "object"
-        restricted = not thing and getattr(mob, 'loot_multiplier', 1) <= 0
+        import caravan_cargo
+        killer_level = getattr(mob, 'blueprint_killer_level', None)
+        level = max(getattr(mob, 'loot_level', 0), killer_level or 0)
+        grey = not thing and level and mobs.loot_level_factor(mob.stats.level - level) <= 0
+        restricted = not thing and (getattr(mob, 'loot_multiplier', 1) <= 0 or grey)
+        grey_pack = caravan_cargo.CAMEL_CARGO.get(mob.type_id) if grey else None
         gold_ok = bosses.keeps_hours(mob.type_id)
         # What a timed event puts on top, by place (events.loot): a
         # prisoner's red armband in the uprising. An ore rock leaves its ore
@@ -4809,7 +4815,7 @@ class RoomCombat:
         native = mobs.loot_for(mob.stats, RNG, mob.quest_wants,
                               loc_id=self.room.loc.id,
                               ambush_camp=getattr(self.room, 'ambush', None),
-                              killer_level=getattr(mob, "blueprint_killer_level", None),
+                              killer_level=killer_level, contributor_level=level,
                               multiplier=getattr(mob, "loot_multiplier", 1),
                               gold_multiplier=getattr(mob, "gold_loot_multiplier", 1),
                               scanner_multiplier=getattr(mob, "scanner_multiplier", 1),
@@ -4827,7 +4833,7 @@ class RoomCombat:
         extra = [(t, n) for t, n in extra if thing or not mob_equipment_loot.kind_of(t)
                  or (t in mob.quest_wants and mobs.personal_quest_item(t))]
         for type_id, count in native + extra:
-            if (restricted and type_id != prison_armbands.TYPE
+            if (restricted and type_id != grey_pack and type_id != prison_armbands.TYPE
                     and not (mob.stats.role == 'boss' and type_id in items.GOLD_INGOTS)
                     and (type_id not in mob.quest_wants or not mobs.quest_drop_survives_cutoff(type_id))):
                 continue

@@ -130,7 +130,7 @@ class CampLootIntegration(unittest.TestCase):
 
         room = NS(loc=NS(id=123456), ambush=80)
         rc = NS(room=room, store=NS(create_item=create))
-        mob = NS(type_id=258, stats=NS(role='mob'), quest_wants=(),
+        mob = NS(type_id=258, stats=NS(role='mob', level=1), quest_wants=(),
                  blueprint_killer_level=1, loot_multiplier=1.05, gold_loot_multiplier=1.05)
         with patch.object(mobs, 'loot_for', return_value=[(self.a, 1)]) as native, \
                 patch.object(events, 'loot', return_value=[(self.sturm, 10), (self.g, 1)]), \

@@ -26,9 +26,7 @@ GUARD_FAMILIES = (
     (1945, 1946, 1947, 1948, 1985, 1986),
 )
 CHIEFS = frozenset((1929, 1934, 1939, 1944))
-SOURCE_MAPPING = {guard: CHAPTER_PAGES[chapter]
-                  for guards, chapter in zip(GUARD_FAMILIES, CHAPTERS)
-                  for guard in guards}
+SOURCE_MAPPING = {guard: PAGES for family in GUARD_FAMILIES for guard in family}
 SOURCE_MAPPING.update({chief: (CLASP,) for chief in CHIEFS})
 
 
@@ -36,7 +34,7 @@ def loot(mob_type, rng):
     """One fixed roll; caller retains ordinary coast/grey-loot gates.
 
     No scanner, player-level or active-quest input can multiply this drop.
-    Chiefs need no random draw. Guards choose one page only after success.
+    Chiefs need no random draw. Any guard can supply all four chapters.
     """
     choices = SOURCE_MAPPING.get(mob_type)
     if choices is None:

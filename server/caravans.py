@@ -718,6 +718,8 @@ class Caravans:
             slot = state['slots'][index]
         slot.update(dead=True, hp=0, cell=mob.cell, sp=mob.sp, ap=mob.ap,
                     loot_level=max(slot.get('loot_level', 0), mob.loot_level))
+        # A stale room may not have seen an earlier high-level contributor.
+        mob.loot_level = slot['loot_level']
         site = state.get('astroblema')
         if site and mob.type_id in placement.BASHI_TYPES and self._astroblema_unlocked(state):
             # Commit the strongest-contributor decision with this sole chief's

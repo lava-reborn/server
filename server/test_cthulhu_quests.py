@@ -51,32 +51,25 @@ class CthulhuQuests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(q['type'] in range(18450, 18456)
                              for q in self.store.quests(self.s.char_id)))
         rng = random.Random(seed)
-        killed = []
-        for guards, chapter in zip(cthulhu.GUARD_FAMILIES, cthulhu.CHAPTERS):
-            target = set(cthulhu.CHAPTER_PAGES[chapter])
-            found = set()
-            for i in range(2000):
-                kind = guards[i % len(guards)]
-                drops = mobs.loot_for(mobs.stats(kind), rng, killer_level=mobs.stats(kind).level,
-                                      multiplier=1, scanner_multiplier=1)
-                pages = [(t, n) for t, n in drops if t in cthulhu.PAGES]
-                self.assertLessEqual(len(pages), 1)
-                for t, n in pages:
-                    self.assertIn(t, target)
-                    self.assertEqual(n, 1)
-                    self.s.inv.give_pieces(t, n)
-                    found.add(t)
-                if found == target:
-                    break
-            else:
-                self.fail('Fixed seeded guard series did not collect all four pages')
-            killed.append(i + 1)
-        chief = min(cthulhu.CHIEFS)
+        # A single high-level guard family must now supply the entire book.
+        st = mobs.stats(1945)
+        found = set()
+        for _ in range(2000):
+            drops = mobs.loot_for(st, rng, killer_level=18)
+            pages = [(t, n) for t, n in drops if t in cthulhu.PAGES]
+            self.assertLessEqual(len(pages), 1)
+            for t, n in pages:
+                self.assertEqual(n, 1)
+                self.s.inv.give_pieces(t, n)
+                found.add(t)
+            if found == set(cthulhu.PAGES):
+                break
+        self.assertEqual(found, set(cthulhu.PAGES))
+        chief = 1944
         drops = mobs.loot_for(mobs.stats(chief), rng, killer_level=mobs.stats(chief).level)
         self.assertEqual([(t, n) for t, n in drops if t == cthulhu.CLASP], [(cthulhu.CLASP, 1)])
         self.s.inv.give_pieces(cthulhu.CLASP, 1)
         self.s.count_bag()
-        return killed
 
     def assemble(self, from_loot=None):
         if from_loot is None:
@@ -233,9 +226,9 @@ class CthulhuQuests(unittest.IsolatedAsyncioTestCase):
                 return choices[self.index]
 
         self.assertEqual(len(cthulhu.SOURCE_MAPPING), 28)
-        for family, chapter in zip(cthulhu.GUARD_FAMILIES, cthulhu.CHAPTERS):
+        for family in cthulhu.GUARD_FAMILIES:
             for kind in family:
-                for index, page in enumerate(cthulhu.CHAPTER_PAGES[chapter]):
+                for index, page in enumerate(cthulhu.PAGES):
                     hit = Dice(.249999, index)
                     self.assertEqual(cthulhu.loot(kind, hit), [(page, 1)])
                     self.assertEqual((hit.rolls, hit.choices), (1, 1))
@@ -246,9 +239,11 @@ class CthulhuQuests(unittest.IsolatedAsyncioTestCase):
             dice = Dice(1)
             self.assertEqual(cthulhu.loot(chief, dice), [(cthulhu.CLASP, 1)])
             self.assertEqual((dice.rolls, dice.choices), (0, 0))
-        dice = Dice(0)
-        self.assertEqual(cthulhu.loot(1953, dice), [])
-        self.assertEqual((dice.rolls, dice.choices), (0, 0))
+            self.assertEqual(cthulhu.loot(chief, Dice(0)), [(cthulhu.CLASP, 1)])
+        for kind in (259, 279, 1730, 1949, 1952, 1953):
+            dice = Dice(0)
+            self.assertEqual(cthulhu.loot(kind, dice), [])
+            self.assertEqual((dice.rolls, dice.choices), (0, 0))
 
     async def test_real_loot_hook_keeps_fixed_count_after_scanner_and_quest_pipeline(self):
         kind = cthulhu.GUARD_FAMILIES[0][0]

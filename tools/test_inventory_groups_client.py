@@ -219,6 +219,44 @@ class InventoryGroups(unittest.TestCase):
         self.helper('__bkDelta', owner['bank'], dict(param=dict(
             s_status=7, bank_delta='old:0', bag_delta=delta)))
 
+    def test_bank_filter_prioritizes_both_panes_and_only_its_own_unsent_reads(self):
+        owner = self.bank_view()
+        bank, bag = owner['visavisBag_mc'], owner['bag_mc']
+        owner['bank']['__bkQuests'] = {'t228': True}
+        for item in (self.item(1, 11289, 1), self.item(2, 228, 4), self.item(3, 6096, 3),
+                     self.item(4, 6156, 3), self.item(5, 6043, 2)):
+            self.add(bank, item)
+        for item in (self.item(6, 11289, 1), self.item(7, 6096, 3), self.item(8, 25566, 0)):
+            self.add(bag, item)
+        bag['__igItems']['i8']['received'] = True
+        def di(n):
+            return dict(name='ss_get_di', propList=dict(obj='x' + str(n)))
+        def si(t):
+            return dict(name='ss_get_si', propList=dict(type=t))
+        original = [si(11289), di(1), di(99), si(228), di(2), si(6096), di(3), di(7), di(4), di(5)]
+        queue = Arr(original)
+        self.env['lol']['core'] = dict(objects=dict(ItemFactory=dict(callStack=queue, callCount=5)))
+        def focus(category):
+            owner['sortMask'] = Arr(i == category for i in range(8))
+            self.helper('__bkFocus', None, owner)
+            self.assertIs(queue[2], original[2])
+            self.assertCountEqual(list(map(id, queue)), list(map(id, original)))
+            return [e['item']['id'] for e in bank['itemStack']]
+        self.assertEqual(focus(3), [3, 4, 1, 2, 5])
+        self.assertEqual([e['item']['id'] for e in bag['itemStack']], [8, 7, 6])
+        self.assertEqual(queue[:5], [si(6096), di(3), di(99), di(7), di(4)])
+        self.assertEqual(focus(7), [2, 3, 4, 1, 5])
+        self.assertEqual(queue[:2], [si(228), di(2)])
+        self.assertEqual(focus(2), [5, 2, 3, 4, 1])
+        self.assertEqual(queue[0], di(5))
+        self.assertEqual(focus(3), [3, 4, 5, 2, 1])
+        # Weapon root 0 is a valid category, unlike an unrelated request.
+        queue.extend([si(25566), di(8)])
+        original.extend(queue[-2:])
+        focus(0)
+        self.assertEqual(queue[:2], [si(25566), di(8)])
+        self.assertEqual(self.env['lol']['core']['objects']['ItemFactory']['callCount'], 5)
+
     def test_bank_batches_both_panes_in_order_and_aligns_once_per_frame(self):
         owner = self.bank_view()
         for bag in (owner['bag_mc'], owner['visavisBag_mc']):
