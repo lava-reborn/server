@@ -35,9 +35,10 @@ def cellar_allowed(store, char_id, kind):
     """The last paid entry covers one box reward, even across exits or relogs."""
     if kind not in (CELLAR_RETURN, CELLAR_PAID, CELLAR_BOX):
         return True
+    # Hand-ins are serialized per character. The wall clock can move backwards.
     row = store.db.execute(
         "SELECT type FROM char_quests_done WHERE char_id = ? AND type IN (699, 700, 704)"
-        " ORDER BY done_at DESC, id DESC LIMIT 1", (char_id,)).fetchone()
+        " ORDER BY id DESC LIMIT 1", (char_id,)).fetchone()
     if row is None:
         return False
     if kind in (CELLAR_RETURN, CELLAR_BOX):

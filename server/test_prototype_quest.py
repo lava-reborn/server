@@ -128,6 +128,30 @@ class PrototypeRoute(unittest.IsolatedAsyncioTestCase):
             bag = self.s.inv.bag_pieces()
             self.assertEqual(sum(bag.get(t, 0) for t in prototype.PARTS), 2 - left)
 
+    async def test_cellar_clock_rollback_keeps_one_part_per_envelope(self):
+        cid = self.s.char_id
+        self.at(79, 678)
+        self.envelope()
+        self.envelope()
+        self.at(608, 675)
+        self.store.finish_quest(self.store.take_quest(cid, 698, {}, True), cid, 698)
+        now = int(time.time())
+        with patch.object(time, 'time', return_value=now):
+            self.step(699)
+        with patch.object(time, 'time', return_value=now - 1):
+            self.step(700)
+            self.assertFalse(self.s.quest_available(quests.get(prototype.CELLAR_RETURN)))
+            self.assertTrue(self.s.quest_available(quests.get(704)))
+        with patch.object(time, 'time', return_value=now - 2):
+            self.step(704)
+            self.step(707)
+            self.step(prototype.CELLAR_RETURN)
+            self.step(700)
+            self.assertFalse(self.s.quest_available(quests.get(prototype.CELLAR_RETURN)))
+        bag = self.s.inv.bag_pieces()
+        self.assertEqual(bag.get(1309, 0), 0)
+        self.assertEqual(sum(bag.get(t, 0) for t in prototype.PARTS), 2)
+
     async def test_interrupted_box_exit_cannot_pay_twice(self):
         cid = self.s.char_id
         self.at(79, 678)
