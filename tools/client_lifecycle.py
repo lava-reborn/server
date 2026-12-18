@@ -551,9 +551,9 @@ def __lcUnloadSources(locInfo):
     # including the growing tail of null names from previous locations.
     keep = {}
     keep[locInfo.libraryID] = True
-    recent = []
-    pixels = 0
-    compressed = 0
+    # Remember names only. Shared sprites already belong to the next scene
+    # and must not consume any of the return-trip budget.
+    sprites = []
     if locInfo.back.resType == "ext":
         keep[locInfo.back.id] = True
     groups = [locInfo.sprites, locInfo.bgDecorations]
@@ -565,33 +565,37 @@ def __lcUnloadSources(locInfo):
             row = rows[i]
             if row.resType == "ext":
                 name = row.resID
-                if not keep[name] and len(recent) < 40:
-                    src = this.loadedSourceList[name]
-                    url = src.sourceURL
-                    # Keep at most one return trip's static external sprites.
-                    # Never pin the large location library, background or FX.
-                    if (src and src.status == "loaded" and src.cont_mc._totalframes == 1
-                            and url and url.indexOf("/locations/libs/sprite/") >= 0
-                            and url.substring(len(url) - 8) == ".png.swf" and src.totalBytes and src.totalBytes > 0):
-                        area = src.cont_mc._width * src.cont_mc._height
-                        if area > 0 and pixels + area <= 1048576 and compressed + src.totalBytes <= 524288:
-                            pixels = pixels + area
-                            compressed = compressed + src.totalBytes
-                            recent.push(name)
-                keep[name] = True
+                if not keep[name]:
+                    sprites.push(name)
+                    keep[name] = True
             i = i + 1
         g = g + 1
-    previous = this.__lcRecent
+    previous = this.__lcSpriteNames
+    this.__lcSpriteNames = sprites
     warm = {}
+    pixels = 0
+    compressed = 0
+    count = 0
     i = 0
-    while previous and i < len(previous):
+    while previous and i < len(previous) and count < 40:
         name = previous[i]
-        if not keep[name]:
-            keep[name] = True
-            warm[name] = True
         i = i + 1
+        if keep[name]:
+            continue
+        src = this.loadedSourceList[name]
+        if not src or src.status != "loaded" or src.cont_mc._totalframes != 1:
+            continue
+        url = src.sourceURL
+        if (url and url.indexOf("/locations/libs/sprite/") >= 0
+                and url.substring(len(url) - 8) == ".png.swf" and src.totalBytes and src.totalBytes > 0):
+            area = src.cont_mc._width * src.cont_mc._height
+            if area > 0 and pixels + area <= 1048576 and compressed + src.totalBytes <= 524288:
+                pixels = pixels + area
+                compressed = compressed + src.totalBytes
+                count = count + 1
+                keep[name] = True
+                warm[name] = True
     this.__lcWarm = warm
-    this.__lcRecent = recent
     _global.__lcUnloadUnused(this, keep)
 '''
 

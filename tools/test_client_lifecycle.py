@@ -119,7 +119,7 @@ class Lifecycle(unittest.TestCase):
                        sprites=Arr(dict(resType='ext', resID=i) for i in ids), bgDecorations=Arr())
             self.call('__lcUnloadSources', loader, loc)
         enter('town', list(images) + ['can.png'])
-        self.assertEqual(loader['__lcRecent'], ['can.png'])
+        self.assertEqual(loader['__lcSpriteNames'], list(images))
         self.assertFalse(released)
         enter('school', [])
         self.assertEqual(list(images), ['can.png'])
@@ -143,7 +143,7 @@ class Lifecycle(unittest.TestCase):
         loader = dict(loadedSourceList=images, unloadSource=calls.append,
                       __lcRequestSourceOrig=lambda *args: calls.append(args))
         self.call('__lcUnloadSources', loader, loc)
-        self.assertEqual(len(loader['__lcRecent']), 40)
+        self.assertEqual(len(loader['__lcSpriteNames']), 54)
         loc['sprites'] = Arr()
         self.call('__lcUnloadSources', loader, loc)
         self.assertEqual(len(images), 40)
@@ -154,6 +154,24 @@ class Lifecycle(unittest.TestCase):
         self.call('__lcRequestSource', loader, name, url + '?new')
         self.assertEqual(calls, [(name, url), name, (name, url + '?new')])
         self.assertIsNone(images[name])
+
+    def test_shared_scenery_does_not_spend_return_budget(self):
+        def source(name):
+            return dict(status='loaded', totalBytes=262144,
+                        sourceURL='/res/locations/libs/sprite/' + name + '.swf',
+                        cont_mc=dict(_totalframes=1, _width=64, _height=64))
+        images = {name: source(name) for name in ('shared.png', 'one.png', 'two.png', 'three.png')}
+        loader = dict(loadedSourceList=images, unloadSource=lambda name: None)
+        def enter(ids):
+            rows = Arr(dict(resType='ext', resID=i) for i in ids)
+            self.call('__lcUnloadSources', loader, dict(libraryID='town', back=dict(resType='lib'),
+                                                        sprites=rows, bgDecorations=rows))
+        enter(list(images))
+        enter(['shared.png'])
+        self.assertEqual(set(images), {'shared.png', 'one.png', 'two.png'})
+        self.assertEqual(loader['__lcWarm'], {'one.png': True, 'two.png': True})
+        enter([])
+        self.assertEqual(set(images), {'shared.png'})
 
     def test_duplicate_static_art_shares_pixels_only_during_one_build(self):
         def draw(name):
