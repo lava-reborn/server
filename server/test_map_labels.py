@@ -76,7 +76,7 @@ def warehouse_wording(text, cell):
                   'Захват: два участника клана '+participants+'. Побеждает клан, нанёсший больше урона.', text)
     text = re.sub(r'<br>Внимание!!!.*$', '', text, flags=re.I)
     if cell in DONGOLA_WAREHOUSES or cell == (6183, 1976):
-        return text + '<br>Вход во время захвата и дележа открыт всем. Золото получает только клан-владелец.'
+        return text
     return text + ('<br>Вход во время захвата — без ограничения уровня.' if high is None else
                    '<br>Вход во время захвата: до %d-го уровня.' % high) + \
                    ' Во время дележа — только клан-владелец, любого уровня.'
