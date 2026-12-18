@@ -8088,7 +8088,7 @@
       "start": "Вот и прифло время, моя фладенькая, это я не тефе. Скофо мы будем вмефте<Br><Br><b>Задача:</b> Пойти вместе с Ведичем.",
       "notfinish": "",
       "own_texts": ["finish"],
-      "finish": "Когда будем на мефте, я тефе фё объяфню.<Br><Br><b>Дальше:</b> Поговорите с Ведичем в Пустоши.",
+      "finish": "Когда будем на мефте, я тефе фё объяфню.",
       "give": [1174],
       "take": [1174],
       "obj": 0,
@@ -8103,7 +8103,7 @@
       "need_quest": 472,
       "loc": 48006955,
       "finish_loc": 48006955,
-      "why": "RECOVERED texts (texts.xml 46978-46980), Ведич's «Заполучить амазонку» (Ведич, «Знахарь», 1174, texts.xml 46947, the healer of Абри's Портовый рынок 187; his copy 1178 waits in 193, the desert beside the Амазонка's 192). Part 4, «Пойти вместе с Ведичем»: a way from the market (187) to 193 «Пустошь», where Ведич's copy (1178) stands, DESIGNED (no file draws it). Repeatable once part 3 is in, so a player who walked back home (474) can go again until the Амазонка is beaten; the potion stays with Ведич. His own finish directs players to him instead of promising an item."
+      "why": "RECOVERED texts (texts.xml 46978-46980), Ведич's «Заполучить амазонку» (Ведич, «Знахарь», 1174, texts.xml 46947, the healer of Абри's Портовый рынок 187; his copy 1178 waits in 193, the desert beside the Амазонка's 192). Part 4, «Пойти вместе с Ведичем»: a way from the market (187) to 193 «Пустошь», where Ведич's copy (1178) stands, DESIGNED (no file draws it). Repeatable once part 3 is in, so a player who walked back home (474) can go again until the Амазонка is beaten; the potion stays with Ведич. The finish omits the original promise of an item."
     },
     {
       "type": 474,
@@ -8133,7 +8133,7 @@
       "kind": "kill_mobs",
       "name": "Заполучить амазонку (Часть 5)",
       "own_texts": ["start"],
-      "start": "Амазонка — фильный воин. Зельем займусь я.<Br><Br><b>Задача:</b> Из Пустоши идите на север. Победите Амазонку обычным оружием и вернитесь к Ведичу. Шприц не нужен.",
+      "start": "Она офень фильный воин. <i>Ведич выглядывает из-за вашего плеча и тут же прячется.</i><Br>Вон она... Видифь? Ну, фто ты на меня фмотрифь? Я фелье варил, а дратьфя тефе!<Br><Br><b>Задача:</b> победить Амазонку к северу от Пустоши и вернуться к Ведичу.",
       "notfinish": "",
       "finish": "Моя прелефть.",
       "give": [1178],
@@ -11715,9 +11715,9 @@
       "type": 18502,
       "kind": "del_obj",
       "name": "Вернуться за деталью",
-      "start": "Ты уже заплатил за вход. Ещё один конверт не нужен.<Br><Br><b>Задача:</b> Вернитесь в подвал и завершите у ящика задание «Бери и беги!».",
+      "start": "Наим смотрит на ваши пустые руки и вздыхает.<Br>- Ты там что, на ящик полюбоваться ходил? Ладно, одного конверта с тебя хватит.<Br><Br><b>Задача:</b> вернуться в подвал за деталью.",
       "notfinish": "",
-      "finish": "Наим снова открывает дверь в подвал.",
+      "finish": "Наим приоткрывает дверь и выглядывает в коридор.<Br>- Давай, пока тихо. Я покараулю.",
       "give": [675],
       "take": [675],
       "obj": 0,
