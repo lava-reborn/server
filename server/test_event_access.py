@@ -51,7 +51,8 @@ class EventAccess(unittest.TestCase):
             site = holdings.site_at(loc)
             self.assertEqual((site.min_level, site.max_level), (minimum, cap))
             self.assertIsNone(event_access.denied(self.store, loc, minimum - 1, now=at(20, 5)))
-            self.assertIsNotNone(event_access.denied(self.store, loc, cap + 1, now=at(19, 5)))
+            self.assertEqual(event_access.denied(self.store, loc, cap + 1, now=at(19, 5)) is not None,
+                             loc == 111)
             self.assertEqual(event_access.denied(self.store, loc, cap + 1, now=at(19, 20)) is None,
                              reward_end < 20)
         self.assertIsNone(event_access.denied(self.store, 128, 20, now=at(20, 5)))
@@ -87,8 +88,8 @@ class EventAccess(unittest.TestCase):
         private = NS(loc=world.location(80), key=(80, 1, 2))
         self.assertIsNone(event_access.denied(self.store, 80, 6, room=private, now=at(20, 5)))
 
-    def test_distribution_admits_only_current_owner_at_every_level(self):
-        for loc in (111, 113):
+    def test_halfa_distribution_admits_only_current_owner_at_every_level(self):
+        for loc in (109, 110, 111):
             site = holdings.site_at(loc)
             # Rights/tenure are deliberately not entry requirements: they
             # are rechecked atomically by the separate reward transaction.
@@ -114,6 +115,19 @@ class EventAccess(unittest.TestCase):
             with patch.object(holdings, 'holder', return_value=None):
                 self.assertIsNotNone(event_access.denied(self.store, loc, 17,
                                                          char_id=1, now=at(19, 5)))
+
+    def test_dongola_distribution_is_public_and_does_not_evict_visitors(self):
+        for loc in (112, 113, 114):
+            visitor = NS(char_id=1, skill_level=lambda: 20, leave_restricted_event=Mock())
+            room = NS(loc=world.location(loc), key=loc, players=[visitor])
+            with patch.object(holdings, 'holder', side_effect=AssertionError('no entry ownership check')):
+                for moment in (at(19), at(19, 5), at(19, 14) + 59.999):
+                    for level in (1, 13, 16, 20):
+                        self.assertIsNone(event_access.denied(self.store, loc, level,
+                                                             char_id=1, room=room, now=moment))
+                    with patch.object(bosses, 'clock', return_value=moment):
+                        event_access.evict(NS(room=room, store=self.store))
+            visitor.leave_restricted_event.assert_not_called()
 
     def test_abu_distribution_is_public_without_level_or_membership_gate(self):
         for moment in (at(19), at(19, 5), at(19, 14) + 59.999):

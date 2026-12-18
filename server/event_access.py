@@ -74,7 +74,9 @@ def _distribution_policy(policy):
     # the separate reward transaction, not by room access.
     if policy.anchor == holdings.site('wh_ah_center').loc:
         return None
-    return replace(policy, owner_only=True)
+    # Keep Dongola's existing interception protection during distribution.
+    halfa = holdings.site_at(policy.anchor).key in ('wh_sever', 'wh_vostok', 'wh_ug')
+    return replace(policy, owner_only=True) if halfa else policy
 
 
 def active(store, loc_id, *, rooms=None, room=None, now=None):
@@ -120,7 +122,7 @@ def denied(store, loc_id, level, *, char_id=None, **context):
         if (distribution(configured_policy, now)
                 and (room is None or getattr(room, 'key', loc_id) == loc_id)):
             policy = _distribution_policy(configured_policy)
-            if policy is None:
+            if policy is None or not policy.owner_only:
                 return None
             site = holdings.site_at(loc_id)
             held = holdings.holder(store, site, now)
