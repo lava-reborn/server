@@ -1341,7 +1341,8 @@ REVIEWED_LIVE_TEXTS = {
     (475, 'start'): 'a72e2fdd8a7fd306302dd0ab10f753f7e2a7678616857fc3b049af7ee7dead13',
     (573, 'finish'): 'd4194aacbdf3e2b293d78862c203263d58fc85f829718a922a0d0a2a240ea859',
     (703, 'name'): '4f9fdfdd304b0cd3a3a0e29f8fe3e00e1e8bb4886da945e54ab5ad33626ff909',
-    (703, 'start'): '14165aa5c87f8f4343acdd120fa9b5a6e60f0b89843bd5ca2b9bbac4626e4238',
+    (704, 'start'): 'd9a74a3f70efd6f026a7c2af199732e72e51d6a68cad25e74fffb15230083ef0',
+    (703, 'start'): 'f1a8815edb15faa6a53119e49e6b295dd12854e7d2807ec07cbc9b05bf780575',
 }
 
 

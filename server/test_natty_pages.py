@@ -82,15 +82,18 @@ class FixedPages(unittest.TestCase):
         quest = quests.get(233)
         self.assertEqual(quest.strings()[quest.si_frame()[1]['start_desc']],
                          'Принеси мне первые четыре страницы журнала "Верблюжьи холмы", '
-                         'чтобы мы могли собрать первую часть.')
+                         'чтобы мы могли собрать первую часть.'
+                         '<Br><Br><b>Задача:</b> принести Натти страницы № 1–4.')
 
     def test_original_chapter_dialogue(self):
         originals = orig_texts.quests()
         for kind in range(234, 237):
             quest = quests.get(kind)
+            first = min(t for t, _ in quest.wants()) - 419
             self.assertNotIn('start', quest.own_texts)
             self.assertEqual(quest.strings()[quest.si_frame()[1]['start_desc']],
-                             originals[kind]['start'])
+                             originals[kind]['start'] + '<Br><Br><b>Задача:</b> принести Натти '
+                             f'страницы № {first}–{first + 3}.')
 
     def test_quest_recovery_sources_and_locations(self):
         markers={233:(5969,1723),234:(5993,1720),235:(5867,1853),236:(5921,2010)}
