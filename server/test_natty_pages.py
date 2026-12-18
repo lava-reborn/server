@@ -1,7 +1,4 @@
 """Passive magazine boundaries and native grey-recovery/ground transactions."""
-import hashlib
-import json
-from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -10,6 +7,7 @@ import cthulhu
 import inventory
 import mobs
 import natty_pages as pages
+import orig_texts
 import quests
 import rooms
 import world
@@ -80,12 +78,15 @@ class FixedPages(unittest.TestCase):
             draw.assert_not_called()
         self.assertFalse(set(t for t,n in mobs.loot_for(st,FixedRandom(0),killer_level=st.level+5)) & pages.PAGES)
 
-    def test_quest_recovery_sources_and_live_patrol_hints(self):
-        import importlib.util
-        root=Path(__file__).resolve().parents[1]
-        spec=importlib.util.spec_from_file_location('natty_archive_builder',root/'data/build_orig_misc.py')
-        builder=importlib.util.module_from_spec(spec);spec.loader.exec_module(builder)
-        rows={r['type']:r for r in json.loads((root/'data/quests.json').read_text(encoding='utf-8'))['quests']}
+    def test_original_chapter_dialogue(self):
+        originals = orig_texts.quests()
+        for kind in range(233, 237):
+            quest = quests.get(kind)
+            self.assertNotIn('start', quest.own_texts)
+            self.assertEqual(quest.strings()[quest.si_frame()[1]['start_desc']],
+                             originals[kind]['start'])
+
+    def test_quest_recovery_sources_and_locations(self):
         markers={233:(5969,1723),234:(5993,1720),235:(5867,1853),236:(5921,2010)}
         all_pages=set()
         for kind in range(233,237):
@@ -96,21 +97,12 @@ class FixedPages(unittest.TestCase):
             self.assertEqual(world.location_at(*cell),quest.loc)
             room=rooms.Room(world.location(quest.loc),rooms.IdAllocator(),world.mob_types())
             first=min(t for t,n in quest.wants())
-            hint = quest.strings()[quest.si_frame()[1]['start_desc']]
-            indices = sorted(pages.ALL_PAGES.index(t) + 1 for t, _ in quest.wants())
-            self.assertIn(f'страницы {indices[0]}–{indices[-1]}', hint)
-            self.assertIn('патрульных вокруг лагерей', hint)
-            self.assertIn('любая из 16 страниц', hint)
-            self.assertIn('от 1 до 20', hint)
-            self.assertIn('Абу-Хамед', hint)
             primary={source for source,(pair,chance)in pages.SOURCES.items()if first in pair}
             self.assertTrue(primary & {npc.type_id for npc in room.npcs.values()})
             for item,num,carriers in quest.objs:
                 expected={source for source,(pair,chance)in pages.SOURCES.items()if item in pair}
                 self.assertEqual(set(carriers),expected)
             self.assertEqual((quest.service,quest.repeatable,quest.per_day),(True,1,0))
-            digest=hashlib.sha256(rows[kind]['start'].encode()).hexdigest()
-            self.assertEqual(builder.REVIEWED_LIVE_TEXTS[kind,'start'],digest)
         self.assertEqual(all_pages,set(range(420,436)))
         self.assertEqual(quests.get(232).rew_afro,75000)
         self.assertEqual(quests.get(232).repeatable,0)
