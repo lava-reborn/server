@@ -38,8 +38,7 @@ class FixedPages(unittest.TestCase):
     def test_eligible_patrols_can_give_any_page_but_never_a_book_page(self):
         for loc, rows in world.placements().items():
             for kind in {r['type'] for r in rows if r.get('patrol')}:
-                camp = next(r['patrol'] for r in rows if r.get('patrol') and r['type'] == kind)
-                if camp in (132, 168, 263) or not 1 <= mobs.stats(kind).level <= 16:
+                if not 1 <= mobs.stats(kind).level <= 20:
                     self.assertEqual(pages.loot(kind, FixedRandom(0), loc_id=loc), [])
                     continue
                 self.assertNotIn(kind, cthulhu.SOURCE_MAPPING)
@@ -50,13 +49,14 @@ class FixedPages(unittest.TestCase):
                     dice.choice = lambda choices: choices[i]
                     self.assertEqual(pages.loot(kind, dice, loc_id=loc), [(page, 1)])
 
-    def test_level_boundaries_and_abu_hamed_exclusion_are_independent(self):
-        for kind in (259, 403, 405):
-            self.assertEqual(pages.loot(kind, FixedRandom(0), loc_id=patrol_for(kind)), [(420, 1)])
-        for kind in (258, 765, 1025, 1730, 1734):
-            self.assertEqual(pages.loot(kind, FixedRandom(0), loc_id=patrol_for(kind)), [])
-        with patch.object(mobs.stats(405), 'level', 17):
-            self.assertEqual(pages.loot(405, FixedRandom(0), loc_id=patrol_for(405)), [])
+    def test_abu_hamed_patrols_keep_eight_percent_and_level_limits(self):
+        for kind in (765, 769, 773, 1025, 1029, 1034, 1728, 1734):
+            loc = patrol_for(kind)
+            self.assertEqual(pages.loot(kind, FixedRandom(.079999), loc_id=loc), [(420, 1)])
+            self.assertEqual(pages.loot(kind, FixedRandom(.08), loc_id=loc), [])
+        self.assertEqual(pages.loot(258, FixedRandom(0), loc_id=patrol_for(258)), [])
+        with patch.object(mobs.stats(1734), 'level', 21):
+            self.assertEqual(pages.loot(1734, FixedRandom(0), loc_id=patrol_for(1734)), [])
 
     def test_only_the_matching_patrol_can_roll_the_magazine(self):
         loc = patrol_for(259)
@@ -101,7 +101,7 @@ class FixedPages(unittest.TestCase):
             self.assertIn(f'страницы {indices[0]}–{indices[-1]}', hint)
             self.assertIn('патрульных вокруг лагерей', hint)
             self.assertIn('любая из 16 страниц', hint)
-            self.assertIn('от 1 до 16', hint)
+            self.assertIn('от 1 до 20', hint)
             self.assertIn('Абу-Хамед', hint)
             primary={source for source,(pair,chance)in pages.SOURCES.items()if first in pair}
             self.assertTrue(primary & {npc.type_id for npc in room.npcs.values()})
@@ -167,7 +167,7 @@ class RecoveryPages(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r['type_id']for r in self.corpse(259)],[420,421])
 
     async def test_corpse_pages_do_not_cross_sources_or_restore_grey_loot(self):
-        for kind, loc, expected in ((259, patrol_for(259), [420]), (1730, patrol_for(1730), []),
+        for kind, loc, expected in ((259, patrol_for(259), [420]), (1730, patrol_for(1730), [420]),
                                     (259, 37, []), (1945, 100, [4719]), (1944, 100, []),
                                     (1949, 100, [])):
             self.case.loc.id = loc

@@ -1,4 +1,4 @@
-"""Level 1-16 camp patrols outside Abu Hamed can drop any magazine page.
+"""Level 1-20 camp patrols including Abu Hamed can drop any magazine page.
 
 The original pairs still govern recovery of missing quest pages on grey
 kills. Normal patrols use one roll, with a floor for lower-yield sources.
@@ -7,8 +7,6 @@ ALL_PAGES = tuple(range(420, 436))
 PAGES = frozenset(ALL_PAGES)
 FINAL = 232
 BASE_CHANCE = .08
-# Two Abu Hamed patrols include level 16 fighters as well.
-ABU_HAMED_CAMPS = frozenset((132, 168, 263))
 BANDS = (
     ((420, 421), (259, 260, 261, 262, 263, 266, 267), .05),
     ((422, 423), (271, 272, 273, 274, 276, 277, 278, 280), .05),
@@ -30,10 +28,9 @@ def loot(mob_type, rng, wanted=None, *, loc_id=None):
     # may reuse its fighter type, including as a caravan loot template.
     import world
     import mobs
-    if loc_id is None or not 1 <= mobs.stats(mob_type).level <= 16:
+    if loc_id is None or not 1 <= mobs.stats(mob_type).level <= 20:
         return []
-    if not any(row.get('patrol') and row['patrol'] not in ABU_HAMED_CAMPS
-               and row['type'] == mob_type for row in world.placed_in(loc_id)):
+    if not any(row.get('patrol') and row['type'] == mob_type for row in world.placed_in(loc_id)):
         return []
     rate = max(BASE_CHANCE, len(pages) * chance)
     return [(rng.choice(ALL_PAGES), 1)] if rng.random() < rate else []
