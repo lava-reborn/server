@@ -404,6 +404,8 @@ def historical_params(type_id):
 
 def historical_frame(set_id):
     frame = dict(sets.frame(set_id))
+    # The historic wiki predates carry capacity, covered by test_carry_weight.
+    frame.pop("bonus_5_carry_kg", None)
     if set_id == 11193:
         frame.update(bonus_3_st=5, bonus_4_st=8, bonus_4_od=3,
                      bonus_4_ce=2, bonus_5_st=12, bonus_5_cp=2)
@@ -712,14 +714,14 @@ check("a G piece is never weaker than its A: armour and stamina",
 # --- the frames ----------------------------------------------------------------
 print()
 print("ss_si_set")
-READ = {"type", "res", "name", "desc"}
+READ = {"type", "res", "name", "desc", "bonus_5_carry_kg"}
 for k in sets.PIECES:
     READ |= {"bonus_%d_%s%s" % (k, kind, m) for kind in ("attribs", "skills", "specs")
              for m in ("", "_m")}
     READ |= {"bonus_%d_%s" % (k, key) for key in sets.SCALARS}
 bad = {}
 for st, s in sets.SETS.items():
-    p = historical_frame(st)
+    p = sets.frame(st)
     why = []
     if p["type"] != st:
         why.append("type %r" % p["type"])

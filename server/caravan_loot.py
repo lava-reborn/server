@@ -64,19 +64,17 @@ NPC_NAMES = {1929: 'Халил Дропье<Br>Караван-баши',
  1986: 'Погонщик<Br>Караван особого назначения'}
 
 
-def with_cargo(loot, mob_type):
-    """One eligible native camel gives exactly one own pack and one hide.
-
-    Call only at the existing caravan_cargo.with_cargo integration point,
-    after mobs.loot_for's coast/grey checks and scanner transforms. No new
-    multiplier or bypass is introduced. Legacy rows cannot duplicate or
-    substitute another family's pack, nor multiply the one hide.
-    """
+def with_cargo(loot, mob_type, *, rng=None, overlevel=0):
+    """One native pack at most. Only the pack may cross the grey cutoff."""
     cargo = CAMEL_CARGO.get(mob_type)
     if cargo is None:
         return loot
-    return [(t, n) for t, n in loot if t not in PACKS and t != CAMEL_HIDE] + [
-        (cargo, 1), (CAMEL_HIDE, 1)]
+    out = [(t, n) for t, n in loot if t not in PACKS and t != CAMEL_HIDE]
+    if overlevel <= 3 or rng.random() < .5:
+        out.append((cargo, 1))
+    if overlevel < 5:
+        out.append((CAMEL_HIDE, 1))
+    return out
 
 
 @lru_cache(maxsize=1)

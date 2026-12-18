@@ -33,6 +33,53 @@ class CaravanGroupAggro(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(own and adjacent)
         return room, rc, fighter, source, members, own, adjacent
 
+    async def test_abri_entry_and_reentry_do_not_chain_two_escorts(self):
+        self.manager.placement_rng = RollRandom(0, 2)
+        sess, room, rc = self.start((5903, 1830))
+        fighter = self.fighter(room, sess.pos)
+        guards = [m for m in rc.mobs.values() if self.manager.is_guard(m)]
+        chief = next(m for m in guards if m.type_id == 1934)
+        own = [m for m in guards if m in self.manager.group_members(rc, chief)]
+        other = next(m for m in guards if m not in own)
+        self.assertEqual(len(own), 4)
+        # Interleave two groups in distance order, as can happen after pursuit.
+        fighter.cell = 1200
+        for i, member in enumerate(guards):
+            member.cell = 1210 + i
+        chief.cell, other.cell = 1201, 1202
+        self.assertEqual(rc.nearest_guards(fighter, guards, 2), [chief, other])
+        for _ in range(2):
+            for member in guards:
+                member.target = None
+            self.entered(rc, fighter)
+            engaged = [m for m in guards if m.target is fighter]
+            self.assertEqual(len(engaged), 2)
+            self.assertIn(chief, engaged)
+            self.assertTrue(all(m in own for m in engaged))
+            rc.after_hostile(fighter, chief)
+            self.assertEqual({m.eid for m in guards if m.target is fighter}, {m.eid for m in own})
+        rc.after_hostile(fighter, other)
+        self.assertIs(other.target, fighter)
+
+    async def test_abri_burst_is_local_and_does_not_stack_on_rebind(self):
+        self.manager.placement_rng = RollRandom(0, 2)
+        _, _, rc = self.start((5903, 1830))
+        self.manager.bind_combat(rc)
+        members = [m for m in rc.mobs.values() if self.manager.is_guard(m)]
+        self.assertEqual({m.type_id for m in members}, {1934, 1935, 1936, 1938})
+        for mob in members:
+            base = mobs.stats(mob.type_id)
+            self.assertIsNot(mob.stats, base)
+            for attr in ('level', 'hp_max', 'sp_max', 'armor', 'ap_max', 'weapon_type_id',
+                         'loot_ammo_type', 'kill_xp_multiplier', 'xp_pool', 'range', 'attack_ap'):
+                self.assertEqual(getattr(mob.stats, attr), getattr(base, attr))
+            self.assertLess(mob.stats.dmg_max, base.dmg_max)
+        chief = next(m for m in members if m.type_id == 1934)
+        for stats, expected in ((mobs.stats(1934), (14, 31)), (chief.stats, (11, 23))):
+            weapon, cost, delay = combat.battle_balance.mob_mode(stats, 3)
+            self.assertEqual((stats.level, weapon.num_shots, cost, delay), (14, 5, 23, .45))
+            self.assertEqual((weapon.dmin, weapon.dmax), expected)
+
     async def test_guard_attack_wakes_own_group_including_optional_chief_but_not_next_group(self):
         room, rc, fighter, source, members, own, adjacent = self.setup_group()
         self.assertTrue(any(m.type_id in caravans.placement.BASHI_TYPES for m in members))

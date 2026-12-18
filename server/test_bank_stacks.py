@@ -41,6 +41,20 @@ class BankStacks(unittest.TestCase):
     def move(self, row, n, putting=True):
         return bank_storage.transfer(self.inv, inventory.oid_of(row), n, row['count'], putting)
 
+    def test_bank_filter_hint_is_scoped_deduplicated_and_keeps_native_order(self):
+        self.make(1, inventory.BAG, type_id=253)
+        self.make(1, inventory.BANK, type_id=228)
+        self.make(1, inventory.BANK, type_id=228)
+        self.make(7, inventory.BANK, type_id=6096)
+        mask = inventory.MASK_BAG | inventory.MASK_SESSION
+        expected = self.inv.equipment_list(self.cid, mask)
+        with patch.object(self.inv, 'rows', wraps=self.inv.rows) as reads:
+            self.inv.ss_get({'slot': mask})
+            self.assertEqual(reads.call_count, 1)
+        self.assertEqual(self.frames, [('ss_ack', dict(o_list=expected, bank_quests=inventory.Str('228,253')))])
+        self.inv.ss_get({'slot': inventory.MASK_BAG})
+        self.assertNotIn('bank_quests', self.frames[-1][1])
+
     def test_reopen_after_failure_merges_once_and_reads_current_weight(self):
         self.make(3, inventory.BANK)
         self.make(4, inventory.BANK)

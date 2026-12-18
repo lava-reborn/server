@@ -388,9 +388,9 @@ try:
     drops = {t: [(o, n, ms, c) for (o, n, ms), c in
                  zip(q.objs, [s.get("drop") for s in REAL_ROWS[t]["objs"]])]
              for t, q in rows.items() if q.kind == quests.BRING_L_OBJ}
-    # Passive magazine pages use their approved factions, independently of
-    # an active quest. Verify actual MOB placements on enterable world cells.
-    passive_carriers = {}
+    # The quest table lists targeted recovery sources. Ordinary patrols
+    # can roll any page, so check that the original pairs remain reachable.
+    recovery_carriers = {}
     for lid, entries in world.placements().items():
         if not any(row["type"] in natty_pages.SOURCES for row in entries):
             continue
@@ -402,10 +402,10 @@ try:
             pages, chance = natty_pages.SOURCES.get(npc.type_id, ((), 0))
             if npc.root == world.MOB and chance > 0:
                 for page in pages:
-                    passive_carriers.setdefault(page, set()).add(npc.type_id)
+                    recovery_carriers.setdefault(page, set()).add(npc.type_id)
     carried = {t: [o for o, _n, ms, c in slots
                    if c and not [m for m in ms
-                       if m in passive_carriers.get(o, ())
+                       if m in recovery_carriers.get(o, ())
                        or (o in dict(mobs.quest_table(m))
                            and any(l in reach for l, r in stand.get(m, ())
                                    if r == world.MOB))]]
@@ -438,8 +438,8 @@ try:
           ({t: (rows[t].wants(), rows[t].rew_obj) for t in PARTS}, rows[232].wants()),
           ({t: ([(p, 1) for p in range(page, page + 4)], [ch]) for t, (page, ch) in PARTS.items()},
            [(416, 1), (417, 1), (418, 1), (419, 1)]))
-    check("  ..all sixteen pages have passive faction sources on enterable world cells",
-          sorted(passive_carriers), list(range(420, 436)))
+    check("  ..all sixteen pages have matching recovery sources on enterable world cells",
+          sorted(recovery_carriers), list(range(420, 436)))
     check("«Блудный сын» asks the original's thousand afro of the purse, paying nothing",
           (rows[FEE_Q].has_fee, rows[FEE_Q].cost_afro, rows[FEE_Q].rew_afro), (True, 1000, 0))
     check("«Просьба о помощи» lends the shawarma, sold by no stall: it cannot get away",
@@ -488,6 +488,9 @@ class _Store(object):
 
     def lay_down(self, things, place, cell):
         pass
+
+    def bag_killers(self, place, cell):
+        return set()
 
     def sweep_ground(self, uniqs, loot_owner):
         pass

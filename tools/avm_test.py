@@ -30,10 +30,10 @@ class Arr(list):
         self.insert(0, value)
         return len(self)
 
-    def splice(self, start, count):
+    def splice(self, start, count, *items):
         start, count = int(start), int(count)
         removed = self[start:start + count]
-        del self[start:start + count]
+        self[start:start + count] = items
         return Arr(removed)
 
 

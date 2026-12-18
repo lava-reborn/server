@@ -60,7 +60,8 @@ class PiratePatrolLoot(unittest.TestCase):
                 def loot(place):
                     return mobs.loot_for(st,FixedRandom(),loc_id=place,killer_level=st.level,
                         multiplier=.9,gold_multiplier=.9,scanner_multiplier=1)
-                self.assertEqual(loot(loc_id),loot(132))
+                # The same economic drops, plus the patrol-only magazine roll.
+                self.assertCountEqual(loot(loc_id), loot(132) + [(420, 1)])
 
 
 if __name__=='__main__':run_cases(PiratePatrolLoot)

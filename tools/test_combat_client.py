@@ -123,6 +123,20 @@ class CombatClient(unittest.TestCase):
         self.assertIsNone(item['equip_level'])
         self.assertIsNone(item['equip_allowance'])
 
+    def test_capacity_only_on_five_piece_row(self):
+        panel, rows = self.annotation()
+        item = panel['item'] = dict(__bfSetInitOrig=lambda obj: 'native')
+        for sid, kg in ((11185, 2), (11265, 50), (11167, 0)):
+            self.assertEqual(self.call('__bfSetInit', item, sets.frame(sid)), 'native')
+            for n in (4, 5):
+                title = '<B>Комплект из %d предметов</B>' % n
+                for label in (title, "<font color='#D7B631'>" + title + "</font>"):
+                    panel['addItem'](label + '<BR> Здоровье', ' <BR>+5')
+                    active = n == 5 and kg
+                    self.assertEqual(rows.pop(), (
+                        label + '<BR> Здоровье' + ('<BR> Переносимый вес' if active else ''),
+                        ' <BR>+5' + ('<BR>+%d кг' % kg if active else '')))
+
     def annotation(self):
         rows = []
         panel = dict(__bfAnnotationRowOrig=lambda title, value:
@@ -712,6 +726,89 @@ class CombatClient(unittest.TestCase):
                 self.assertEqual(self.reported, [1])
                 self.assertEqual(figure['__bfBursts'][0]['aim']['seq'], 2)
                 self.assertNotIn('__bfPlayback', figure)
+
+    def test_cancel_during_previous_visual_never_restarts_the_cancelled_aim(self):
+        for actor in (0, 17):
+            self.reported.clear()
+            scene, figure, _ = self.facing_scene(actor)
+            self.call('__bfAim', scene, dict(aim=actor, num_shots=1, seq=1, ang=2))
+            self.call('__bfFire', scene, dict(gunnerID=actor, access=True, shot=True, seq=1))
+            figure['behavior'] = 'fire'
+            self.call('__bfAim', scene, dict(aim=actor, num_shots=3, seq=2, ang=6))
+            for _ in range(2):
+                execute(w.fn_scene_cancel_aim().assemble(), dict(self.env, this=scene, obj=dict(id=actor)))
+            self.assertEqual([b['aim']['seq'] for b in figure['__bfBursts']], [1])
+            self.assertEqual(figure['behavior'], 'fire')
+            self.assertEqual(figure['burstArr'].shift()['seq'], 1)
+            figure['__bfNextSequenceOrig'] = lambda: figure.update(behavior='fire_out')
+            self.call('__bfNextSequence', figure)
+            self.call('__bfVisualFinal', scene, dict(target=figure, data='fire_out'))
+            figure['__bfNextSequenceOrig'] = lambda: figure.update(behavior='stand')
+            self.call('__bfNextSequence', figure)
+            self.assertFalse(figure['__bfBursts'])
+            self.assertEqual((figure['behavior'], self.reported), ('stand', [1]))
+
+    def test_cancel_active_aim_lowers_pose_without_discarding_confirmed_impact(self):
+        for received in (False, True):
+            scene, figure, _ = self.facing_scene()
+            self.call('__bfAim', scene, dict(aim=1, num_shots=1, seq=1, ang=2))
+            if received:
+                self.call('__bfFire', scene, dict(gunnerID=1, access=True, shot=True, seq=1))
+                figure['behavior'] = 'fire'
+            execute(w.fn_scene_cancel_aim().assemble(), dict(self.env, this=scene, obj=dict(id=1)))
+            self.assertEqual(figure['behavior'], 'fire' if received else 'fire_out')
+            self.assertEqual(len(figure['burstArr']), int(received))
+            self.assertEqual(len(figure['__bfBursts']), int(received))
+
+    def test_followup_aim_skips_only_empty_fire_out_for_owner_and_observer(self):
+        for actor in (0, 17):
+            for queued in (True, False):
+                self.reported.clear()
+                scene, figure, _ = self.facing_scene(actor)
+                self.call('__bfAim', scene, dict(aim=actor, num_shots=2, seq=1, ang=2))
+                for i in (1, 2):
+                    self.call('__bfFire', scene, dict(gunnerID=actor, access=True, shot=True, seq=i))
+                figure['behavior'] = 'fire'
+                figure['burstArr'].shift()
+                aim = dict(aim=actor, num_shots=1, seq=2, ang=6)
+                if queued:
+                    self.call('__bfAim', scene, aim)
+                    self.call('__bfFire', scene, dict(gunnerID=actor, access=True, shot=True, seq=3))
+                    self.assertEqual(figure['behavior'], 'fire')
+                    self.assertEqual(self.reported, [1, 2])
+                figure['burstArr'].shift()
+                figure['__bfNextSequenceOrig'] = lambda: figure.update(behavior='fire_out')
+                self.call('__bfNextSequence', figure)
+                if not queued:
+                    self.assertEqual(figure['behavior'], 'fire_out')
+                    self.call('__bfAim', scene, aim)
+                    self.call('__bfFire', scene, dict(gunnerID=actor, access=True, shot=True, seq=3))
+                self.assertEqual(figure['behavior'], 'fire_in')
+                self.assertEqual([b['aim']['seq'] for b in figure['__bfBursts']], [2])
+                self.assertEqual([e['seq'] for e in figure['burstArr']], [3])
+                self.assertEqual(self.reported, [1, 2, 3])
+
+    def test_interrupted_fire_clears_only_the_unplayed_native_repeats(self):
+        for behavior in ('fire', 'run', 'arm_in', 'die'):
+            scene, figure = self.scene()
+            figure.update(behavior=behavior, next='fire', __fireCount=4, fireCount=1)
+            self.call('__bfVisualFlush', None, scene, figure, False)
+            self.assertEqual(figure['behavior'], behavior)
+            self.assertEqual((figure['next'], figure['__fireCount']),
+                             ('fire_out', 0) if behavior == 'fire' else ('fire', 4))
+        self.assertEqual((self.applied, self.reported), ([], []))
+
+    def test_followup_never_skips_pending_traces_or_a_melee_recovery(self):
+        for melee in (True, False):
+            scene, figure, _ = self.facing_scene()
+            self.call('__bfAim', scene, dict(aim=1, num_shots=1, seq=1, ang=2))
+            self.call('__bfFire', scene, dict(gunnerID=1, access=True, shot=not melee, seq=1))
+            if melee:
+                figure['burstArr'].shift()
+            figure['behavior'] = 'fire_out'
+            self.call('__bfAim', scene, dict(aim=1, num_shots=1, seq=2, ang=6))
+            self.assertEqual(len(figure['__bfBursts']), 2)
+            self.assertEqual(figure['behavior'], 'fire_out')
 
     def test_visual_queue_keeps_active_and_latest_pending_volley_and_every_report_once(self):
         scene, figure = self.scene()

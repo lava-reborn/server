@@ -10,6 +10,7 @@ class ActionRecoveryClient(unittest.TestCase):
     def setUp(self):
         self.fx=fixture.CombatClient()
         self.fx.setUp()
+        self.fx.env['lol']['core']['objects']['Item'].update(FIRE=4,LOAD=0)
         self.now=100
         self.timers=[]
         self.cleared=[]
@@ -27,6 +28,112 @@ class ActionRecoveryClient(unittest.TestCase):
 
     def call(self,name,target,*args):
         return self.fx.call(name,target,*args)
+
+    def test_reload_resolves_live_stacks_per_weapon_and_never_mixes(self):
+        def stack(t, size):
+            return dict(__className='Ammo', typeID=t, size=size, getProp=lambda k:0)
+        cheap, small, gold = stack(1,80), stack(2,1), stack(2,20)
+        bag = Arr([stack(3,100), cheap, small, gold])
+        equip = dict(bag=dict(getItems=lambda:bag), gamer=dict(premium=0),
+                     loadFireArm=lambda gun,ammo:self.executed.append(ammo))
+        gun = dict(ammo_type=2, ammo_count=0, __lastAmmoType=1,
+                   compare=lambda ammo:ammo['typeID'] in (1,2))
+        self.call('__bfReload',equip,gun)
+        self.call('__bfReload',equip,dict(gun,ammo_type=1))
+        bag.remove(gold)
+        self.call('__bfReload',equip,dict(gun,ammo_type=0,__lastAmmoType=2))
+        small['size']=0
+        self.call('__bfReload',equip,dict(gun,ammo_count=1))
+        self.call('__bfReload',equip,gun)
+        bag.clear()
+        self.call('__bfReload',equip,gun)
+        self.assertEqual(self.executed,[gold,cheap,small,cheap])
+
+    def test_reload_respects_premium_and_pending_load(self):
+        self.fx.env['lol']['utils']=dict(ErrorReport=dict(
+            callReport=lambda kind,code:self.executed.append(code)))
+        bag = Arr([dict(__className='Ammo',typeID=t,size=5,getProp=lambda k,t=t:t-1)
+                   for t in (1,2)])
+        equip = dict(bag=dict(getItems=lambda:bag), gamer=dict(premium=0),
+                     loadFireArm=lambda *args:self.fail('unexpected load'))
+        self.call('__bfReload',equip,dict(ammo_type=2,ammo_count=0,compare=lambda a:True))
+        self.call('__bfRequest1',dict(coolDownBlock=True,useType=0,
+                  __bfRequestFireOrig=lambda *args:self.fail('duplicate')),1,42)
+        self.assertEqual(self.executed,[1002])
+
+    def test_empty_attack_waits_for_last_shot_and_cannot_fire_after_reload(self):
+        self.call('__bfClearInput',None)
+        settings=dict(AUTO_RELOAD='reload',getSetting=lambda key:True)
+        self.fx.env['lol']['gpui']=dict(UserSettings=settings)
+        gamer=self.master['gamer']
+        gun=dict(__className='FireArm',ammo_count=0)
+        gamer['equipment']=dict(primaryItem=gun)
+        owner=dict(gamer=gamer,useType=4,coolDownBlock=True,
+                   __bfRequestFireOrig=lambda *args:self.executed.append(args))
+        for target in (4,5):
+            self.call('__bfRequest1',owner,1,target)
+        self.assertEqual(len(self.timers),1)
+        self.call('__bfDrainInput',None)
+        self.assertFalse(self.executed)
+        owner['coolDownBlock']=False
+        self.call('__bfDrainInput',None)
+        self.assertEqual(self.executed,[(1,5)])
+        owner['coolDownBlock']=True
+        self.call('__bfRequest1',owner,1,6)
+        gun['ammo_count']=10
+        owner['coolDownBlock']=False
+        self.call('__bfDrainInput',None)
+        self.assertEqual(self.executed,[(1,5)])
+        gun['ammo_count']=0
+        owner['coolDownBlock']=True
+        settings['getSetting']=lambda key:False
+        self.call('__bfRequest1',owner,1,7)
+        self.assertIsNone(self.global_['__bfPendingInput'])
+
+    def test_bren_fire_uses_native_setting_and_manual_reload_keeps_type(self):
+        self.call('__bfClearInput',None)
+        self.location['locInfo']=dict(battle=True)
+        self.fx.env['lol']['gpui']=dict(UserSettings=dict(AUTO_RELOAD='autoReload',getSetting=lambda key:False))
+        gamer=self.master['gamer']
+        gun=dict(__className='FireArm',typeID=25039,ammo_count=0,ammo_type=6119,
+                 compare=lambda a:a['typeID'] in (6095,6119,60013))
+        stacks=Arr([dict(__className='Ammo',typeID=t,size=90,getProp=lambda k:0) for t in (6095,6119,60013)])
+        equip=dict(primaryItem=gun,bag=dict(getItems=lambda:stacks),gamer=gamer,
+                   loadFireArm=lambda g,a:self.executed.append((g['typeID'],a['typeID'])))
+        gamer['equipment']=equip
+        equip['loadPrimary']=lambda:self.call('__bfReload',equip,gun)
+        # Stand in for the native ItemActivator.fire empty-magazine branch.
+        settings=self.fx.env['lol']['gpui']['UserSettings']
+        def native_fire(*args):
+            if settings['getSetting'](settings['AUTO_RELOAD']):
+                equip['loadPrimary']()
+        owner=dict(gamer=gamer,coolDownBlock=False,__bfRequestFireOrig=native_fire)
+        self.call('__bfRequest1',owner,1,42)
+        self.assertFalse(self.executed)
+        equip['loadPrimary']()
+        self.assertEqual(self.executed,[(25039,6119)])
+        settings['getSetting']=lambda key:True
+        gun['ammo_type']=60013
+        self.call('__bfRequest1',owner,0,3886)
+        self.assertEqual(self.executed,[(25039,6119),(25039,60013)])
+        owner.update(coolDownBlock=True,useType=4)
+        self.call('__bfRequest1',owner,1,42)
+        settings['getSetting']=lambda key:False
+        owner['coolDownBlock']=False
+        self.call('__bfDrainInput',None)
+        self.assertEqual(self.executed,[(25039,6119),(25039,60013)])
+
+    def test_empty_auto_attack_accepts_exact_reload_cost(self):
+        self.fx.env['lol']['core']['objects']=dict(Item=dict(LOAD=0))
+        gun = dict(__className='FireArm',ammo_count=0,getAP=lambda action:{0:7}[action])
+        gamer = self.master['gamer']
+        gamer.update(equipment=dict(primaryItem=gun),apManager=dict(ap=6))
+        owner = dict(__bfCanFireOrig=lambda:'native')
+        self.assertFalse(self.call('__bfCanFire',owner))
+        gamer['apManager']['ap']=7
+        self.assertTrue(self.call('__bfCanFire',owner))
+        gun['ammo_count']=1
+        self.assertEqual(self.call('__bfCanFire',owner),'native')
 
     def stalled_shot(self):
         scene,figure=self.fx.scene()
@@ -394,7 +501,7 @@ class ActionRecoveryClient(unittest.TestCase):
                     self.timers.clear()
                     self.now = 100
                     self.global_['__bfRecoveryUntil'] = 500 if recovering else 0
-                    activator = dict(coolDownBlock=True, useType=16)
+                    activator = dict(coolDownBlock=True, useType=4)
                     activator[method] = lambda *args: self.executed.append(args)
                     for target in range(1000):
                         self.call('__bfRequest' + str(index), activator, 1, target)
@@ -709,6 +816,147 @@ class ActionRecoveryClient(unittest.TestCase):
         transfer=dict(item=dict(id='weapon'), **{'from':dict(maskIndex=2,index=1)},
                       to=dict(maskIndex=2,index=0))
         return equip,transfer,sent,callbacks,restored
+
+    def swap_hands(self, primary='A', secondary='B'):
+        equip,_,sent,callbacks,_=self.transfer_fixture([True])
+        self.master['gamer']['equipment']=equip
+        panel=dict(equipment=equip,changeFlag=True)
+        hands=[dict(maskIndex=2,index=i,item=dict(id=oid) if oid else None)
+               for i,oid in enumerate((primary,secondary))]
+        def change_primary():
+            # PersEquip.changePrimary always prefers the occupied secondary.
+            source,dest=hands[::-1] if hands[1]['item'] else hands
+            transfer={'from':source,'to':dest,'item':source['item']}
+            equip['transferStack'].push(transfer)
+            self.call('__bfTransferRequest',equip,transfer)
+        def change_weapon():
+            if panel['changeFlag']:
+                panel['changeFlag']=False
+                self.call('__bfRequest8',equip)
+        def apply(success):
+            transfer=equip['transferStack'].shift()
+            if success:
+                a,b=transfer['from'],transfer['to']
+                a['item'],b['item']=b['item'],a['item']
+                panel['changeFlag']=True
+        def ack(success=True):
+            self.assertEqual(len(callbacks),1)
+            self.assertEqual(callbacks.pop(0),('cmdAck',equip,'nativeAck'))
+            self.call('__bfApplyTransfer',equip,success)
+        equip.update(__bfRequestSwapOrig=change_primary,__bfApplyTransferOrig=apply)
+        panel.update(__bfPanelSwapOrig=change_weapon,
+                     changeWeapon=lambda:self.call('__bfPanelSwap',panel))
+        return panel['changeWeapon'],ack,hands,sent,callbacks
+
+    def test_double_swap_returns_to_original_hands_using_confirmed_slots(self):
+        for before,expected in (
+                (('A','B'),[(513,512,'B'),(513,512,'A')]),
+                (('A',None),[(512,513,'A'),(513,512,'A')]),
+                ((None,'B'),[(513,512,'B'),(512,513,'B')])):
+            with self.subTest(before=before):
+                press,ack,hands,sent,callbacks=self.swap_hands(*before)
+                self.global_['__bfMoveIntent']=dict(retried=False)
+                press()
+                press()
+                self.assertIsNone(self.global_['__bfMoveIntent'])
+                self.assertIn('stop-auto',self.executed)
+                self.assertEqual(sent,expected[:1])
+                ack()
+                self.assertEqual(sent,expected)
+                ack()
+                self.assertEqual(tuple(h['item'] and h['item']['id'] for h in hands),before)
+                self.assertEqual((callbacks,self.timers),([],[]))
+                self.assertIsNone(self.global_['__bfSwap'])
+
+    def test_rapid_swap_keeps_only_the_requested_final_hand(self):
+        for count in (1,3,4,10):
+            with self.subTest(count=count):
+                press,ack,hands,sent,callbacks=self.swap_hands()
+                for _ in range(count):
+                    press()
+                self.assertEqual(len(sent),1)
+                ack()
+                if count % 2 == 0:
+                    ack()
+                self.assertEqual(hands[0]['item']['id'],'B' if count % 2 else 'A')
+                self.assertEqual(callbacks,[])
+
+    def test_refused_first_swap_discards_repeat_and_next_press_still_works(self):
+        press,ack,hands,sent,callbacks=self.swap_hands()
+        press()
+        press()
+        ack(False)
+        self.assertEqual((len(sent),callbacks,hands[0]['item']['id']),(1,[],'A'))
+        press()
+        ack()
+        self.assertEqual((len(sent),callbacks,hands[0]['item']['id']),(2,[],'B'))
+
+    def test_move_after_double_swap_follows_return_and_only_keeps_last_click(self):
+        for accepted in (True,False):
+            with self.subTest(accepted=accepted):
+                press,ack,_,sent,callbacks=self.swap_hands()
+                moves=[]
+                owner=dict(__bfRequestMoveOrig=lambda cell,n:moves.append((cell,n,len(sent))))
+                owner['movePlayer']=lambda cell,n:self.call('__bfRequest0',owner,cell,n)
+                owner['movePlayer']('before',0)
+                press()
+                press()
+                owner['movePlayer']('first',1)
+                owner['movePlayer']('last',2)
+                self.call('__bfRetryMove',dict(__bfRetryMoveOrig=lambda obj:None),
+                          dict(param=dict(id=0,recovery_ms=80)))
+                self.assertEqual(moves,[('before',0,0)])
+                self.assertEqual(self.timers,[])
+                ack(accepted)
+                self.assertEqual(moves,[('before',0,0),('last',2,2 if accepted else 1)])
+                self.assertFalse(self.global_['__bfMoveIntent'].get('waitingSwap'))
+                if accepted:
+                    ack()
+                self.assertEqual((len(moves),callbacks),(2,[]))
+
+    def test_inventory_drag_cannot_claim_a_weapon_repeat(self):
+        press,ack,hands,sent,callbacks=self.swap_hands()
+        equip=self.master['gamer']['equipment']
+        transfer={'from':hands[1],'to':hands[0],'item':hands[1]['item']}
+        equip['transferStack'].push(transfer)
+        self.call('__bfTransferRequest',equip,transfer)
+        press()
+        ack()
+        self.assertEqual((len(sent),callbacks),(1,[]))
+
+    def test_swap_repeat_does_not_cross_scene_reset_or_other_inventory_transfer(self):
+        for event in ('leave','clear','other','new-owner'):
+            with self.subTest(event=event):
+                self.call('__bfClearInput',None)
+                press,ack,_,sent,callbacks=self.swap_hands()
+                press()
+                press()
+                if event == 'leave':
+                    self.master['currentLocation']=dict(name='elsewhere')
+                elif event == 'clear':
+                    self.call('__bfClearInput',None)
+                elif event == 'other':
+                    self.master['gamer']['equipment']['transferStack'].push(dict(item='other'))
+                else:
+                    self.master['gamer']['equipment']=dict(other=True)
+                ack()
+                self.assertEqual((len(sent),callbacks),(1,[]))
+
+    def test_double_swap_during_committed_recovery_cancels_only_unsent_toggle(self):
+        press,ack,_,sent,callbacks=self.swap_hands()
+        self.global_['__bfRecoveryUntil']=200
+        press()
+        press()
+        self.assertEqual(self.cleared,[1])
+        self.assertIsNone(self.global_['__bfPendingInput'])
+        self.assertEqual(self.global_['__bfRecoveryUntil'],200)
+        press()
+        self.assertEqual((sent,callbacks),([],[]))
+        self.now=200
+        self.call('__bfDrainInput',None)
+        self.assertEqual(len(sent),1)
+        ack()
+        self.assertEqual(callbacks,[])
 
     def test_locally_filtered_weapon_swap_does_not_leave_a_permanent_queue_lock(self):
         allowed=[False]

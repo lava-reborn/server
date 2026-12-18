@@ -1,7 +1,71 @@
 """Bank quantities, modal select-all and authoritative compact stack updates."""
 from avm_codegen import Compiler
+from bank_pages_client import SOURCE as PAGES
 
 SOURCE = '''
+def __bkSetHeap(item, count):
+    if item and (item.rootID == 2 or item.rootID == 3 or item.rootID == 4) and item.heapSize != count:
+        item.updateProperties({"size":count})
+
+def __bkLateDelta(obj):
+    # The window may close before the transfer delta. ItemFactory reuses
+    # cached stacks by OID without requesting their sizes again on reopen.
+    if obj.param.s_status != 7 or not obj.param.bank_delta:
+        return
+    this.removeEventListener("ss_upd", this, _global.__bkLateDelta)
+    entries = String(obj.param.bank_delta).split(",")
+    i = 0
+    while i < len(entries):
+        parts = entries[i].split(":")
+        if len(parts) == 2 and Number(parts[1]) > 0:
+            _global.__bkSetHeap(lol.core.objects.ItemFactory.getItem(parts[0]), Number(parts[1]))
+        i = i + 1
+
+def __bkCreateSession():
+    # Never carry a watch across a fresh snapshot after a disconnect.
+    this.XMC.removeEventListener("ss_upd", this.XMC, _global.__bkLateDelta)
+    # ss_propose borrows the NPC's bag, which outlives this window. A
+    # withdrawal may commit after close, so its removal delta never reached
+    # that bag. Begin each accepted session with a private empty container
+    # before the interface attaches. The snapshot can be empty, too.
+    this.visavisBag = new(lol.core.player.Bag, "visavisBag")
+    return this.__bkCreateSessionOrig()
+
+def __bkClosedAck(obj):
+    # Only a successful transfer is followed by a bank delta.
+    if obj.param.res == 0:
+        this.addEventListener("ss_upd", this, _global.__bkLateDelta)
+
+def __bkDiscardReply(obj):
+    return
+
+def __bkRetireReply(owner, channel, callback):
+    # Native kill removes an outstanding request. Both the bank and NPC
+    # shop still get its reply, which would then reach the next window.
+    # Keep exactly that FIFO position, without retaining its owner or data.
+    queue = lol.server.XMLCCallStack.callList[channel].commandList
+    i = 0
+    while queue and i < len(queue):
+        entry = queue[i]
+        if entry.handler == owner and entry.handlerFunc == callback:
+            if channel == "cmdAck" and owner.__bkPending:
+                queue[i] = {"handler":owner.XMC, "handlerFunc":_global.__bkClosedAck}
+            else:
+                queue[i] = {"handler":{}, "handlerFunc":_global.__bkDiscardReply}
+        i = i + 1
+
+def __bkSessionKill():
+    # Barter has a different close protocol: the server can suppress the
+    # corresponding replies. It must keep its native skipCall behavior.
+    _global.__bkRetireReply(this, "ss_ack", this.ss_ack)
+    _global.__bkRetireReply(this, "cmdAck", this.transferAck)
+    if this.__bkAwaitingDelta:
+        # Keep only the connection, never the old panel, bag or NPC.
+        this.XMC.addEventListener("ss_upd", this.XMC, _global.__bkLateDelta)
+    if this.onClose:
+        this.XMC.removeEventListener("onClose", this, this.onClose)
+    return this.__bkSessionKillOrig()
+
 def __bkPersReady(obj):
     obj.target.removeEventListener("itemUpdate", this)
     this.__bkPersReadyOrig(obj)
@@ -13,10 +77,122 @@ def __bkPersStatus(obj):
             item.removeEventListener("itemUpdate", this)
     this.__bkPersStatusOrig(obj)
 
+def __bkAck(obj):
+    selfQuests = {}
+    if obj.param.bank_quests:
+        ids = String(obj.param.bank_quests).split(",")
+        i = 0
+        while i < len(ids):
+            selfQuests["t" + ids[i]] = True
+            i = i + 1
+    this.__bkQuests = selfQuests
+    this.__bkAckOrig(obj)
+    # The window may already be open when its first snapshot arrives.
+    views = _global.__igViews
+    i = 0
+    while views and i < len(views):
+        owner = views[i].__bkOwner
+        if owner and owner.bank == this:
+            _global.__bkFocus(owner)
+            owner.__bkBar.reader.onEnterFrame = _global.__bpRead
+            return
+        i = i + 1
+
+def __bkFocusBag(bag, mask):
+    # In-place stable partition. Keep withdrawals ahead of snapshot rows.
+    pending = bag.itemStack
+    selected = []
+    rest = []
+    i = 0
+    write = 0
+    while i < len(pending):
+        entry = pending[i]
+        node = bag.__igItems["i" + String(entry.item.id)]
+        if node.received:
+            pending[write] = entry
+            write = write + 1
+        elif mask[node.category]:
+            selected.push(entry)
+        else:
+            rest.push(entry)
+        i = i + 1
+    i = 0
+    while i < len(selected):
+        pending[write] = selected[i]
+        write = write + 1
+        i = i + 1
+    i = 0
+    while i < len(rest):
+        pending[write] = rest[i]
+        write = write + 1
+        i = i + 1
+
+def __bkFocus(owner):
+    mask = owner.sortMask
+    queue = lol.core.objects.ItemFactory.callStack
+    if not mask:
+        return
+    i = 0
+    while i < 8 and mask[i]:
+        i = i + 1
+    owner.__bkFiltered = i < 8
+    if not owner.__bkFiltered:
+        return
+    bag = owner.bag_mc
+    bank = owner.visavisBag_mc
+    _global.__bkFocusBag(bag, mask)
+    _global.__bkFocusBag(bank, mask)
+    if not len(queue):
+        return
+    # Only unsent property reads belonging to this snapshot may switch
+    # places. Preserve every unrelated queue slot and all reads in flight.
+    slots = []
+    later = []
+    i = 0
+    write = 0
+    while i < len(queue):
+        request = queue[i]
+        category = None
+        if request.name == "ss_get_di":
+            # BigUINT adds an x prefix to the native hexadecimal OID.
+            key = "i" + String(request.propList.obj).substring(1)
+            node = bank.__igItems[key] or bag.__igItems[key]
+            if node:
+                category = node.category
+        elif request.name == "ss_get_si":
+            key = "category" + String(request.propList.type)
+            category = bank.__igTypes[key]
+            if category == None:
+                category = bag.__igTypes[key]
+        if category != None:
+            slots.push(i)
+            if mask[category]:
+                queue[slots[write]] = request
+                write = write + 1
+            else:
+                later.push(request)
+        i = i + 1
+    if write == 0:
+        return
+    i = 0
+    while i < len(later):
+        queue[slots[write]] = later[i]
+        write = write + 1
+        i = i + 1
+
+def __bkMask(obj):
+    this.__bkMaskOrig(obj)
+    if this.visavisBag_mc.__bp:
+        this.__bkBar.resetPage = True
+        this.__bkBar.onEnterFrame = _global.__bpRefresh
+    _global.__bkFocus(this)
+
 def __bkInit():
-    this.__bkInitOrig()
     this.bag_mc.__bkOwner = this
     this.visavisBag_mc.__bkOwner = this
+    this.__bkInitOrig()
+    _global.__bpInit(this)
+    _global.__bkFocus(this)
 
 def __bkShift(obj):
     if this.__bkOwner:
@@ -184,6 +360,7 @@ def __bkApply(success):
     this.transferStack.shift()
     event = lol.gpui.DDEvents.TRANSFER_ERROR
     if success:
+        this.__bkAwaitingDelta = True
         event = lol.gpui.DDEvents.TRANSFER_SUCCESS
     this.dispatchEvent({"type":event})
     if len(this.transferStack) > 0:
@@ -236,6 +413,7 @@ def __bkDelta(obj):
     if obj.param.s_status != 7:
         this.__bkDeltaOrig(obj)
         return
+    this.__bkAwaitingDelta = False
     if obj.param.bag_delta:
         _global.__bkReceived(this, obj.param.bag_delta)
     entries = String(obj.param.bank_delta).split(",")
@@ -277,8 +455,7 @@ def __bkDelta(obj):
                             added.push(item)
                         else:
                             this.addItem(bag, item)
-                if item and (item.rootID == 2 or item.rootID == 3 or item.rootID == 4) and item.heapSize != Number(parts[1]):
-                    item.updateProperties({"size":Number(parts[1])})
+                _global.__bkSetHeap(item, Number(parts[1]))
         i = i + 1
     if not bulk:
         return
@@ -359,12 +536,18 @@ def __bkQuantityKill():
 
 
 def patches(Asm, undef):
-    functions = Compiler(Asm, undef).functions(SOURCE)
+    functions = Compiler(Asm, undef).functions(SOURCE + PAGES)
     bodies = {name: (params, body) for name, params, body in functions}
     wraps = []
     for path, method, keep, helper in (
         (('core', 'player', 'PersEquip'), 'itemUpdate', '__bkPersReadyOrig', '__bkPersReady'),
         (('core', 'player', 'PersEquip'), 'ss_obj_status', '__bkPersStatusOrig', '__bkPersStatus'),
+        (('core', 'player', 'Bank'), 'ss_ack', '__bkAckOrig', '__bkAck'),
+        (('core', 'player', 'Bank'), 'parseSession', '__bpParseOrig', '__bpParse'),
+        (('gpui', 'BankInterface'), 'changeMaskBag', '__bpMaskBagOrig', '__bpMaskBag'),
+        (('gpui', 'BankInterface'), 'bagInfo', '__bpInfoOrig', '__bpInfo'),
+        (('gpui', 'BankInterface'), 'changeView', '__bpViewOrig', '__bpView'),
+        (('gpui', 'BankInterface'), 'changeMask', '__bkMaskOrig', '__bkMask'),
         (('gpui', 'BankInterface'), 'init', '__bkInitOrig', '__bkInit'),
         (('gpui', 'BagInterface'), 'shiftSelect', '__bkShiftOrig', '__bkShift'),
         (('gpui', 'BankInterface'), 'onMouseUp', '__bkMouseUpOrig', '__bkMouseUp'),
@@ -373,6 +556,9 @@ def patches(Asm, undef):
         (('gpui', 'BankInterface'), 'exchangeDropAck', '__bkExchangeAckOrig', '__bkExchangeAck'),
         (('gpui', 'BankInterface'), 'exchangeCancel', '__bkCancelOrig', '__bkCancel'),
         (('gpui', 'BankInterface'), 'sendTransferToServer', '__bkSendTransferOrig', '__bkSendTransfer'),
+        (('core', 'player', 'Bank'), 'createSession', '__bkCreateSessionOrig', '__bkCreateSession'),
+        (('core', 'player', 'Bank'), 'kill', '__bkSessionKillOrig', '__bkSessionKill'),
+        (('core', 'player', 'Trade'), 'kill', '__bkSessionKillOrig', '__bkSessionKill'),
         (('core', 'player', 'Bank'), 'transferItem', '__bkTransferOrig', '__bkTransfer'),
         (('core', 'player', 'Bank'), 'requestTranfer', '__bkRequestOrig', '__bkRequest'),
         (('core', 'player', 'Bank'), 'checkUse', '__bkCheckUseOrig', '__bkNoMerge'),

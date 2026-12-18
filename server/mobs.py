@@ -855,7 +855,7 @@ def loot_level_factor(gap):
 
 
 def loot_for(st, rng, wanted=(), *, loc_id=None, ambush_camp=None,
-             killer_level=None, multiplier=1, gold_multiplier=1, scanner_multiplier=1,
+             killer_level=None, contributor_level=0, multiplier=1, gold_multiplier=1, scanner_multiplier=1,
              box_player_kill=False, box_weapon_type=None):
     """[(type_id, count)] for a corpse of this type: what it carried, then
     what its kind's table rolled, then the quest rows for what those who
@@ -864,17 +864,20 @@ def loot_for(st, rng, wanted=(), *, loc_id=None, ambush_camp=None,
     whatever a list says."""
     import coasts
     import maghrib_tokens
+    import caravan_cargo
+    level = max(contributor_level, killer_level or 0)
+    overlevel = level - st.level if level and st.role != 'object' else 0
+    grey = loot_level_factor(-overlevel) <= 0
     wanted = maghrib_tokens.wanted_here(wanted, loc_id)
     if coasts.without_loot(loc_id, getattr(st, 'type_id', None)):
         # Shared level-19 patrols remain free of ordinary valuable/equipment
         # loot. Their approved fixed token is the only exception, still
         # subject to the same level-gap gate as other ordinary patrol loot.
         if (st.type_id == maghrib_tokens.SHARED_PATROL and multiplier > 0
-                and (killer_level is None or loot_level_factor(st.level - killer_level) > 0)):
+                and not grey):
             return maghrib_tokens.patrol_loot([], loc_id, st.type_id, ambush_camp)
         return []
-    if st.role != 'object' and (multiplier <= 0 or
-            (killer_level is not None and loot_level_factor(st.level - killer_level) <= 0)):
+    if st.role != 'object' and (multiplier <= 0 or grey):
         personal = [t for t in wanted if quest_drop_survives_cutoff(t)]
         out = quest_roll(st.type_id, personal, rng) if personal else []
         out += natty_pages.loot(st.type_id, rng, personal)
@@ -887,6 +890,8 @@ def loot_for(st, rng, wanted=(), *, loc_id=None, ambush_camp=None,
             # Its native ingot kinds/counts are certain at every level.
             out += [(t, n) for t, n in roll_table(st.type_id, rng, guarantee_ingots=True)
                     if t in items.GOLD_INGOTS]
+        if grey:
+            return caravan_cargo.with_cargo(out, st.type_id, rng=rng, overlevel=overlevel)
         return out
     import bosses                  # late: keep module initialization separate
     blueprint = bosses.blueprint_for(loc_id, st.type_id)
@@ -927,15 +932,17 @@ def loot_for(st, rng, wanted=(), *, loc_id=None, ambush_camp=None,
     rare_multiplier = multiplier / scanner * items.scanner_rare_multiplier(scanner)
     out += mob_equipment_loot.roll(st, rng, loc_id=loc_id, ambush_camp=ambush_camp,
                                   multiplier=rare_multiplier, protected=personal)
-    import caravan_cargo
     import cthulhu
-    # Fixed collection drops are outside scanner quantity/chance transforms.
-    out += natty_pages.loot(st.type_id, rng)
-    out += cthulhu.loot(st.type_id, rng)
+    # Separate collections, outside scanner and ordinary loot multipliers.
+    if st.type_id in cthulhu.SOURCE_MAPPING:
+        out += cthulhu.loot(st.type_id, rng)
+    elif st.role == 'mob':
+        out += natty_pages.loot(st.type_id, rng, loc_id=loc_id)
     import transmutation
     out += transmutation.loot(st.type_id, rng, scanner_multiplier=scanner)
     return caravan_cargo.with_cargo(
-        maghrib_tokens.patrol_loot(out, loc_id, st.type_id, ambush_camp), st.type_id)
+        maghrib_tokens.patrol_loot(out, loc_id, st.type_id, ambush_camp), st.type_id,
+        rng=rng, overlevel=overlevel)
 
 
 _STATS = {}

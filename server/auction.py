@@ -20,8 +20,7 @@ decided:
   * the money reaches the seller and the outbid bidder at once, not an
     hour later as on the original;
   * the commission on a stack is exactly what the window prints: the
-    item's wire cost (for rounds the price of a pack) times the rate times
-    every piece in the stack;
+    per-unit auction valuation times the rate times the listed quantity;
   * gold lots are accepted, although the shipped client cannot make one
     (checkCreateLot enables its button only for an afro starting bid);
   * at most MAX_LOTS lots per seller at once;
@@ -95,7 +94,7 @@ AFRO, GOLD = 0, 1
 # named 12/24/48, and checkComission:833-868 prints the rates the seller is
 # charged: afro lots a share of the item's own afro price times the stack,
 # gold lots a share of the sale price with a floor (hundredths of an ounce).
-AFRO_FEE = {24: 0.05, 72: 0.07, 168: 0.09}
+AFRO_FEE_PERCENT = {24: 5, 72: 7, 168: 9}
 GOLD_FEE = {24: (0.02, 50), 72: (0.03, 75), 168: (0.04, 100)}
 # AuctionInterface.RATE_PERCENT: the least next bid is the last one + 10 %.
 RATE_STEP = 0.1
@@ -174,15 +173,15 @@ def meta(type_id):
 
 # --- money --------------------------------------------------------------------
 
-def afro_fee(cost, size, hours):
-    """The commission exactly as checkComission prints it:
-    Math.ceil(Number(cost) * rate * size), evaluated in the same order, so
-    100 afro for three days is 8 and not 7 (100 * 0.07 is 7.000000000000001
-    in a double, on both sides). For rounds cost is the price of a pack of
-    twenty and size counts single rounds, so 200 rounds of 9 mm at 20 afro a
-    pack cost 200/280/360 to list; the owner chose to charge what the window
-    shows rather than something the player was never told."""
-    return int(math.ceil(float(cost) * AFRO_FEE[hours] * size))
+def afro_fee(cost, size, hours, *, ammo=False):
+    """Match the order of operations in the Flash auction preview."""
+    percent = AFRO_FEE_PERCENT[hours]
+    if ammo:
+        # Keep whole percentages until the final division. In particular,
+        # 100 rounds at 1 A for three days cost exactly 7 A to list.
+        return math.ceil(float(cost) * size * percent / 100)
+    # Other lots retain the native Flash rounding, including 100 A -> 8 A.
+    return math.ceil(float(cost) * (percent / 100) * size)
 
 
 def gold_fee(price, hours):
@@ -482,7 +481,7 @@ class Auction:
                 and row["brk"] < MIN_QUALITY * row["max_break_cur"]:
             return self.refuse("Предмет поломан более чем на 85%")
         hours = _int(p.get("time"))
-        if hours not in AFRO_FEE:
+        if hours not in AFRO_FEE_PERCENT:
             return RES_REFUSED, None
         prices = [_int(p.get(k), -1) if p.get(k) is not None else 0
                   for k in ("a_bid", "a_buyout", "g_bid", "g_buyout")]
@@ -500,7 +499,7 @@ class Auction:
         if buyout and buyout < start:
             return self.refuse("Цена выкупа не может быть ниже начальной ставки")
         size = row["count"] if items.heapable(row["type_id"]) else 1
-        fee = afro_fee(cost, size, hours) if currency == AFRO else 0
+        fee = afro_fee(cost, size, hours, ammo=row["root"] == items.AMMO) if currency == AFRO else 0
         now = time.time()
         try:
             with storage.atomic(self.store.db):

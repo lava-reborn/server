@@ -1,11 +1,12 @@
-"""Approved passive magazine pages; one independent fixed roll per page.
+"""Camp patrols can drop any of the sixteen magazine pages.
 
-Sources1/2 have direct archived New-Colonist evidence; the remaining
-progression and5%/2.5% are owner-approved Reborn choices,2026-12-04.
-The caller keeps coast/grey rules and owns durable corpse creation.
+The original pairs still govern recovery of missing quest pages on grey
+kills. Normal patrols use one roll, with a floor for lower-yield sources.
 """
-PAGES = frozenset(range(420, 436))
+ALL_PAGES = tuple(range(420, 436))
+PAGES = frozenset(ALL_PAGES)
 FINAL = 232
+BASE_CHANCE = .08
 BANDS = (
     ((420, 421), (259, 260, 261, 262, 263, 266, 267), .05),
     ((422, 423), (271, 272, 273, 274, 276, 277, 278, 280), .05),
@@ -19,12 +20,15 @@ BANDS = (
 SOURCES = {mob: (pages, chance) for pages, mobs, chance in BANDS for mob in mobs}
 
 
-def loot(mob_type, rng, wanted=None):
-    """Passive normally; wanted restricts the existing grey recovery branch.
-
-    No scanner input, ordinary-drop cap, second quest roll or missing-page
-    selection. Duplicate pages remain ordinary goods for storage/trade.
-    """
+def loot(mob_type, rng, wanted=None, *, loc_id=None):
     pages, chance = SOURCES.get(mob_type, ((), 0))
-    return [(page, 1) for page in pages
-            if (wanted is None or page in wanted) and rng.random() < chance]
+    if wanted is not None:
+        return [(page, 1) for page in pages if page in wanted and rng.random() < chance]
+    # Match the actual patrol spawn. Camp interiors and other encounters
+    # may reuse its fighter type, including as a caravan loot template.
+    import world
+    if loc_id is None or not any(row.get('patrol') and row['type'] == mob_type
+                                 for row in world.placed_in(loc_id)):
+        return []
+    rate = max(BASE_CHANCE, len(pages) * chance)
+    return [(rng.choice(ALL_PAGES), 1)] if rng.random() < rate else []

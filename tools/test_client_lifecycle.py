@@ -104,6 +104,193 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(len(released), 26)
         self.assertEqual(len(sources), 4)
 
+    def test_return_trip_only_reuses_small_static_sprites_for_one_transition(self):
+        def source(name, frames=1, width=100, size=8192):
+            return dict(status='loaded', totalBytes=size,
+                        sourceURL='/res/locations/libs/sprite/' + name + '.swf',
+                        cont_mc=dict(_totalframes=frames, _width=width, _height=100))
+        images = {'can.png': source('can.png'), 'big.png': source('big.png', width=12000),
+                  'fx.png': source('fx.png', frames=4), 'huge.png': source('huge.png', size=524289),
+                  'actor': source('actor'), 'pending.png': dict(status='loading')}
+        released = []
+        loader = dict(loadedSourceList=images, unloadSource=released.append)
+        def enter(name, ids):
+            loc = dict(libraryID=name, back=dict(resType='lib'),
+                       sprites=Arr(dict(resType='ext', resID=i) for i in ids), bgDecorations=Arr())
+            self.call('__lcUnloadSources', loader, loc)
+        enter('town', list(images) + ['can.png'])
+        self.assertEqual(loader['__lcRecent'], ['can.png'])
+        self.assertFalse(released)
+        enter('school', [])
+        self.assertEqual(list(images), ['can.png'])
+        enter('town', ['can.png'])
+        self.assertNotIn('can.png', released)
+        enter('school', [])
+        enter('station', [])
+        self.assertFalse(images)
+        self.assertEqual(released.count('can.png'), 1)
+
+    def test_return_trip_cache_limits_and_changed_url_reload(self):
+        images = {}
+        for i in range(54):
+            name = 'prop%d.png' % i
+            images[name] = dict(status='loaded', totalBytes=2048,
+                                sourceURL='/res/locations/libs/sprite/' + name + '.swf',
+                                cont_mc=dict(_totalframes=1, _width=40, _height=40))
+        loc = dict(libraryID='town', back=dict(resType='lib'), bgDecorations=Arr(),
+                   sprites=Arr(dict(resType='ext', resID=i) for i in images))
+        calls = []
+        loader = dict(loadedSourceList=images, unloadSource=calls.append,
+                      __lcRequestSourceOrig=lambda *args: calls.append(args))
+        self.call('__lcUnloadSources', loader, loc)
+        self.assertEqual(len(loader['__lcRecent']), 40)
+        loc['sprites'] = Arr()
+        self.call('__lcUnloadSources', loader, loc)
+        self.assertEqual(len(images), 40)
+        calls.clear()
+        name = 'prop0.png'
+        url = images[name]['sourceURL']
+        self.call('__lcRequestSource', loader, name, url)
+        self.call('__lcRequestSource', loader, name, url + '?new')
+        self.assertEqual(calls, [(name, url), name, (name, url + '?new')])
+        self.assertIsNone(images[name])
+
+    def test_duplicate_static_art_shares_pixels_only_during_one_build(self):
+        def draw(name):
+            return dict(width=32 if name != 'big.png' else 50000, height=48)
+        src = dict(status='loaded', cont_mc=dict(_totalframes=1), __lcFromLibOrig=draw)
+        self.env['lol']['display'] = dict(SourceLibrary=dict(_lib=dict(store_arr=dict(town=src))))
+        def art(name):
+            return self.call('__lcFromLib', src, name)
+        held = []
+        def build():
+            held.append(art('house.png'))
+            self.assertIs(art('house.png'), held[-1])
+            for name in ('big.png', 'movie', 'background.jpg'):
+                self.assertIsNot(art(name), art(name))
+        builder = dict(currentLocation=dict(locInfo=dict(libraryID='town')), __lcBuildOrig=build)
+        for _ in range(2):
+            self.call('__lcBuild', builder)
+            self.assertIsNone(src['__lcArt'])
+            self.assertEqual(src['__lcArtBytes'], 0)
+        self.assertIsNot(held[0], held[1])
+        def fail():
+            art('house.png')
+            raise ValueError('bad library')
+        builder['__lcBuildOrig'] = fail
+        with self.assertRaises(ValueError):
+            self.call('__lcBuild', builder)
+        self.assertIsNone(src['__lcArt'])
+        self.assertEqual(held[0]['width'], 32)
+
+    def test_walker_skips_missing_front_columns_but_keeps_real_edges_and_ties(self):
+        # Residential quarter 127. O_can has a gap across the market.
+        def prop(*points):
+            pts = [dict(x=x, y=y) for x, y in points]
+            return dict(type='static', left=pts[0], right=pts[-1],
+                        getFrontHex=lambda key, x: next((p for p in pts if p[key] == x), None))
+        def collision(actor, row):
+            x = actor['point']['x']
+            if x < row['left']['x'] or x > row['right']['x']:
+                return 0
+            front = row['getFrontHex']('x', x)
+            return 1 if front and actor['point']['y'] > front['y'] else -1
+        actor = dict(type='dynamic')
+        rows = Arr([prop((29, 21), (40, 26)), actor, prop((35, 40), (39, 43)),
+                    prop((37, 78), (38, 78), (39, 78)), prop((38, 99))])
+        def native(obj):
+            return next((i for i, row in enumerate(rows)
+                         if row is not obj and collision(obj, row) < 0), len(rows))
+        dm = dict(objectList=rows, __lcSearchTopOrig=native, getSimpleCollision=collision)
+        for x, y, expected in [(38, 79, 4), (38, 78, 3), (38, 77, 3), (38, 100, 5),
+                               (29, 21, 0), (40, 25, 0), (35, 38, 2), (45, 50, 5)]:
+            actor['point'] = dict(x=x, y=y)
+            self.assertEqual(self.call('__lcSearchTop', dm, actor), expected)
+
+    def test_kills_pickups_and_deliveries_update_without_consuming_other_reads(self):
+        cls = dict(callCount=4)
+        self.env['lol']['core']['quests'] = dict(QuestInspector=cls)
+        updates = []
+        def ack():
+            cls['callCount'] -= 1
+        ins = dict(__lcUpdateOrig=ack)
+        def native(event):
+            updates.append(event['param']['q_id'])
+            self.call('__lcQuestAck', ins)
+        def fail(event):
+            raise ValueError('bad progress')
+        for action in ('Kill', 'Bring', 'Deliver'):
+            fn = '__lc' + action + 'Progress'
+            original = '__lc' + action + 'Orig'
+            ins[original] = native
+            cls['callCount'] = 4
+            self.call(fn, ins, dict(param=dict(q_id=1)))
+            self.assertEqual(cls['callCount'], 4)
+            self.call('__lcQuestAck', ins)
+            self.assertEqual(cls['callCount'], 3)
+            cls['callCount'] = 1
+            ins['__lcWaitingID'] = 2
+            for qid, pending in ((1, 1), (2, 0), (2, 0)):
+                self.call(fn, ins, dict(param=dict(q_id=qid)))
+                self.assertEqual(cls['callCount'], pending)
+            self.assertIsNone(ins['__lcWaitingID'])
+            ins[original] = fail
+            with self.assertRaises(ValueError):
+                self.call(fn, ins, dict(param=dict(q_id=1)))
+            self.assertIsNone(ins['__lcProgress'])
+        self.assertEqual(updates, [1, 1, 2, 2] * 3)
+
+    def test_retired_minimap_and_npc_markers_leave_the_quest_dispatcher(self):
+        inspector, location = Publisher(), Publisher()
+        self.env['lol']['core']['quests'] = dict(QuestInspector=dict(sInstance=inspector))
+        view = dict(currentLocation=location, questUpdate='map', __lcMiniUpdateOrig=lambda: None)
+        panel = dict(content=view, __lcMiniShowOrig=lambda _: None)
+        info = dict(setNPCMark='mark', __lcInfoKillOrig=lambda: None)
+        for event in ('addPlayer', 'removePlayer', 'dead', 'finishPart', 'enemy'):
+            view[event] = event
+            location.addEventListener(event, view)
+        inspector.addEventListener('update', view, 'map')
+        inspector.addEventListener('update', info, 'mark')
+        inspector.addEventListener('update', self.chat, 'live')
+        self.call('__lcMiniUpdate', view, dict(target=dict(__lcReading=97)))
+        self.call('__lcMiniShow', panel, False)
+        self.call('__lcInfoKill', info)
+        self.call('__lcInfoKill', info)
+        self.assertIsNone(view['onEnterFrame'])
+        self.assertFalse(location.listeners)
+        self.assertEqual(inspector.listeners, [('update', self.chat, 'live')])
+
+    def test_quest_status_scope_only_skips_unrelated_markers_and_coalesces_map_redraws(self):
+        marks, paints = [], []
+        inspector = {}
+        npc = dict(hasQuest=lambda q, kind: (q, kind) in ((10, 'get'), (11, 'take')))
+        info = dict(player=npc, __lcNPCMarkOrig=lambda event=None: marks.append(inspector.get('__lcReading')))
+        view = dict(__lcMiniUpdateOrig=lambda: paints.append('map'))
+        def status(event):
+            self.call('__lcNPCMark', info, dict(target=inspector))
+            self.call('__lcMiniUpdate', view, dict(target=inspector))
+        inspector['__lcStatusOrig'] = status
+        for q in (10, 11, 12, 13):
+            self.call('__lcStatusDispatch', inspector, dict(param=dict(type=q)))
+            self.assertIsNone(inspector['__lcReading'])
+        self.assertFalse(paints)
+        view['onEnterFrame'].invoke(view, [])
+        self.assertIsNone(view['onEnterFrame'])
+        self.assertEqual(paints, ['map'])
+        self.call('__lcNPCMark', info, dict(target=inspector))
+        self.shifter['locationScreen'] = dict(miniMapPan=dict(content=view))
+        self.call('__lcNPCMark', info)
+        self.assertIs(view['onEnterFrame'], self.functions['__lcMiniPaint'])
+        self.assertEqual(marks, [10, 11, None, None])
+        self.call('__lcMiniUpdate', view, dict(target=inspector))
+        self.assertEqual(paints, ['map', 'map'])
+        def fail(event):
+            raise ValueError('bad status')
+        inspector['__lcStatusOrig'] = fail
+        with self.assertRaises(ValueError):
+            self.call('__lcStatusDispatch', inspector, dict(param=dict(type=14)))
+        self.assertIsNone(inspector['__lcReading'])
+
     def setUp(self):
         self.timers, self.cleared = {}, []
         self.next_timer = 0
@@ -601,6 +788,22 @@ class Lifecycle(unittest.TestCase):
             self.assertEqual(calls, ['native'])
             self.assertIs(owner['objectList'], rows)
             self.assertNotIn('__lcBins', owner)
+
+    def test_four_narrow_roots_still_need_a_disjoint_extent(self):
+        import math
+        self.functions['__lcSort'].closure['Math'] = math
+        rows = Arr(dict(minD=2, left=dict(x=0), right=dict(x=1)) for _ in range(96))
+        for row in rows[:4]:
+            row['minD'] = 1
+        calls = []
+        owner = dict(objectList=rows)
+        owner['__lcSortOrig'] = lambda: calls.append(bool(owner.get('__lcBins')))
+        self.call('__lcSort', owner)
+        rows[-1] = dict(minD=2, left=dict(x=8), right=dict(x=9))
+        self.call('__lcSort', owner)
+        rows[3]['minD'] = 2
+        self.call('__lcSort', owner)
+        self.assertEqual(calls, [False, True, False])
 
     def test_fully_overlapping_extents_keep_native_sort_without_a_useless_index(self):
         calls = []

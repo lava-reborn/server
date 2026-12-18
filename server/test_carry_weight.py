@@ -12,9 +12,41 @@ import combat
 import inventory
 import items
 import progression
+import sets
 logging.disable(logging.CRITICAL)
 import server
 from testkit import run_cases
+
+
+class SetCapacity(unittest.TestCase):
+    def test_capacity_matches_cards_and_stacks_with_strength_and_residence(self):
+        ladder = {8: (2, 3, 4), 10: (5, 7, 9), 12: (10, 13, 16), 13: (13, 17, 21),
+                  14: (17, 22, 27), 16: (27, 34, 41), 17: (33, 42, 51), 18: (40, 50, 60)}
+        for sid, record in sets.SETS.items():
+            with self.subTest(sid=sid):
+                expected = dict(zip("APG", ladder.get(record["level"], ()))).get(record["variant"], 0)
+                if sid == 11111:
+                    expected = 9  # Zuberi mirrors the full level 10 G set.
+                self.assertEqual(sets.frame(sid).get("bonus_5_carry_kg", 0), expected)
+                rows = [dict(type_id=record["members"][name], root=items.WEAR, slot=slot, brk=1)
+                        for name, slot in zip(sets.SLOTS, inventory.SET_SLOTS)]
+                ch = progression.Character()
+                ch.premium = 1
+                for outfit, kg in ((rows, expected), (rows, expected), (rows[:4], 0),
+                                   (rows[:4] + [dict(rows[4], brk=0)], 0), ([], 0)):
+                    ch.set_gear(inventory.gear_bonus(outfit))
+                    base = (30 + 2 * ch.attr(progression.STRENGTH)) * 1000 + 25000
+                    self.assertEqual(ch.rp_info()["max_weight"], base + kg * 1000)
+
+    def test_mixed_variants_do_not_grant_capacity(self):
+        parts = list(sets.SETS[11185]["members"].values())
+        parts[-1] = sets.SETS[11187]["members"]["boots"]
+        self.assertEqual(sets.outfit_capacity(parts), 0)
+        self.assertEqual(sets.outfit_capacity([parts[0]] * 5), 0)
+        self.assertEqual(sets.outfit_capacity(list(sets.SETS[11111]["members"].values())), 9000)
+        quest = list(sets.SETS[11111]["members"].values())
+        quest[-1] = sets.SETS[11184]["members"]["boots"]
+        self.assertEqual(sets.outfit_capacity(quest), 0)
 
 
 class Fighter(combat.Fighter):
@@ -242,6 +274,6 @@ class CarryWeight(unittest.TestCase):
 
 if __name__ == "__main__":
     try:
-        run_cases(CarryWeight)
+        run_cases(SetCapacity, CarryWeight)
     finally:
         server.STORE.close()

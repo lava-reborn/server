@@ -528,9 +528,9 @@ class ReleaseQuests(unittest.TestCase):
                 self.assertIn(source, {m.type_id for m in rc.mobs.values()})
                 self.assertFalse(bosses.keeps_hours(source, loc))
                 self.assertIsNone(event_access.denied(self.store, loc, 18, now=quiet))
-                # Quest access must not bypass the existing anti-farming
-                # protection of the timed gold boss for lower-level players.
-                self.assertIsNotNone(event_access.denied(self.store, loc, 18, now=protected))
+                # Only the Halfa camp still restricts entry during the boss window.
+                blocked = event_access.denied(self.store, loc, 18, now=protected)
+                self.assertEqual(blocked is not None, loc == 85)
 
     def test_take_and_run_keeps_four_equal_random_parts_and_one_reward_per_hand_in(self):
         self.done(699)

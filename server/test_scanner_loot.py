@@ -319,7 +319,7 @@ class ScannerLootStorage(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len([row for row in rows if row['type_id'] == 3789]), 2)
             self.assertEqual(store.db.execute('SELECT COUNT(*) FROM ground').fetchone()[0], len(rows))
             generator.assert_called_with(mob.stats, combat.RNG, mob.quest_wants, loc_id=100,
-                ambush_camp=None, killer_level=None, multiplier=3, gold_multiplier=1,
+                ambush_camp=None, killer_level=None, contributor_level=0, multiplier=3, gold_multiplier=1,
                 scanner_multiplier=3, box_player_kill=False, box_weapon_type=None)
             combat.RoomCombat.materialize_loot(rc, mob)
             self.assertEqual(len(store.items_of(combat.LOOT_OWNER)), len(rows))

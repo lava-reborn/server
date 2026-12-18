@@ -2,12 +2,54 @@
 from avm_codegen import Compiler
 
 SOURCE = '''
-def __bfClearInput():
+def __bfCanFire():
+    gamer = lol.core.Master.getInstance().gamer
+    gun = gamer.equipment.primaryItem
+    if gun and gun.__className == "FireArm" and gun.ammo_count == 0:
+        return gamer.apManager.ap >= gun.getAP(lol.core.objects.Item.LOAD)
+    return this.__bfCanFireOrig()
+
+def __bfReload(gun):
+    # The ammoType getter hides the server type at zero rounds. The last
+    # stack may have disappeared, so resolve by type in the current bag.
+    preferred = gun.ammo_type or gun.__lastAmmoType
+    stacks = this.bag.getItems()
+    choice = None
+    fallback = None
+    locked = 0
+    i = 0
+    while i < len(stacks):
+        ammo = stacks[i]
+        i = i + 1
+        if ammo and ammo.__className == "Ammo" and ammo.size != 0 and gun.compare(ammo):
+            same = ammo.typeID == preferred
+            if same or gun.ammo_count == 0:
+                premium = ammo.getProp("premium")
+                if premium and premium > this.gamer.premium:
+                    if same:
+                        lol.utils.ErrorReport.callReport(0, 1001 + Number(premium))
+                        return
+                    locked = premium
+                elif same:
+                    if not choice or ammo.size > choice.size:
+                        choice = ammo
+                elif not fallback:
+                    fallback = ammo
+    if choice or fallback:
+        this.loadFireArm(gun, choice or fallback)
+    elif locked:
+        lol.utils.ErrorReport.callReport(0, 1001 + Number(locked))
+
+def __bfCancelPending():
     if _global.__bfInputTimer:
         clearInterval(_global.__bfInputTimer)
     _global.__bfInputTimer = None
     _global.__bfInputTimerAt = None
     _global.__bfPendingInput = None
+
+def __bfClearInput():
+    _global.__bfCancelPending()
+    _global.__bfSwap = None
     _global.__bfRecoveryUntil = 0
     _global.__bfNoRecovery = False
     _global.__bfOwnerFigure = None
@@ -69,12 +111,8 @@ def __bfDefer(owner, method, args):
         if method != "__bfRequestFireOrig" and figure and figure.__bfScene:
             if figure.__bfBursts and len(figure.__bfBursts) > 0 and figure.__bfBursts[0].got > 0:
                 _global.__bfVisualFlush(figure.__bfScene, figure, False)
-        _global.__bfPendingInput = None
+        _global.__bfCancelPending()
         _global.__bfObservedFigure = None
-        if _global.__bfInputTimer:
-            clearInterval(_global.__bfInputTimer)
-        _global.__bfInputTimer = None
-        _global.__bfInputTimerAt = None
         return False
     master = lol.core.Master.getInstance()
     if method != "__bfRequestFireOrig" and method != "__bfRequestStrikeOrig":
@@ -98,6 +136,17 @@ def __bfDrainInput():
     if master.currentLocation != pending.location:
         _global.__bfClearInput()
         return
+    if pending.emptyGun:
+        # A late acknowledgement must never turn a reload into a shot.
+        if pending.emptyGun != master.gamer.equipment.primaryItem or pending.emptyGun.ammo_count != 0:
+            _global.__bfCancelPending()
+            return
+        if pending.owner.coolDownBlock:
+            if pending.owner.useType == lol.core.objects.Item.FIRE and getTimer() < pending.expires:
+                _global.__bfScheduleInput()
+            else:
+                _global.__bfCancelPending()
+            return
     if _global.__bfWaiting(pending.method == "__bfRequestFireOrig" or pending.method == "__bfRequestMoveOrig"):
         _global.__bfScheduleInput()
         return
@@ -141,7 +190,7 @@ def __bfRetryMove(obj):
     p = obj.param
     intent = _global.__bfMoveIntent
     master = lol.core.Master.getInstance()
-    if p.id or not p.recovery_ms or not (p.recovery_ms > 0) or not intent or intent.retried or intent.location != master.currentLocation:
+    if p.id or not p.recovery_ms or not (p.recovery_ms > 0) or not intent or intent.retried or intent.waitingSwap or intent.location != master.currentLocation:
         return
     pending = _global.__bfPendingInput
     if pending and pending.method != "__bfRequestMoveOrig":
@@ -160,6 +209,9 @@ def __bfNextSequence():
         this.__bfAdvanceReady = False
         if this.__bfBursts and len(this.__bfBursts) > 0:
             _global.__bfVisualStart(this.__bfScene, this, this.__bfBursts[0])
+    elif this.behavior == "fire_out" and this.__bfBursts:
+        # All finalFrame listeners have run, including the native last shot.
+        _global.__bfLinkAim(this)
     if not this.id:
         _global.__bfDrainInput()
 
@@ -204,21 +256,63 @@ def __bfPosition(obj):
         _global.__bfVisualFlush(this, figure, False)
     this.__bfPositionOrig(obj)
 
+def __bfCurrentSwap(equip, location):
+    swap = _global.__bfSwap
+    if swap and swap.location == location and swap.panel.equipment == equip and equip.transferStack and swap.transfer == equip.transferStack[0]:
+        return swap
+    return None
+
 def __bfPanelSwap():
     # Native WeaponPan locks changeFlag before calling PersEquip. Queue before
     # that lock; a replaced input must not leave the weapon button disabled.
     equip = this.equipment
-    if not equip or (equip.transferStack and len(equip.transferStack) > 0):
+    if not equip:
         return
     master = lol.core.Master.getInstance()
+    if equip.transferStack and len(equip.transferStack) > 0:
+        # Only a hotkey/button swap owns a repeat. An inventory transfer
+        # must never turn a blocked keypress into a later weapon change.
+        swap = _global.__bfCurrentSwap(equip, master.currentLocation)
+        if swap and swap.panel == this and len(equip.transferStack) == 1:
+            swap.again = not swap.again
+            _global.__bfMoveIntent = None
+        return
     if master.gamer.acManager:
         master.gamer.acManager.autoFireTargetDead()
     _global.__bfMoveIntent = None
+    pending = _global.__bfPendingInput
+    if pending and pending.owner == this and pending.method == "changeWeapon" and pending.location == master.currentLocation:
+        # Both presses preceded the first send. Keep the shot deadline.
+        _global.__bfCancelPending()
+        return
     if _global.__bfDefer(this, "changeWeapon", []):
         return
     # No transfer is in flight: a flag left by a refusal is not a real lock.
     this.changeFlag = True
-    return this.__bfPanelSwapOrig()
+    this.__bfPanelSwapOrig()
+    if equip.transferStack and len(equip.transferStack) == 1:
+        _global.__bfSwap = {"panel":this, "transfer":equip.transferStack[0], "location":master.currentLocation, "again":False}
+
+def __bfApplyTransfer(success):
+    swap = _global.__bfSwap
+    if not swap or swap.panel.equipment != this or not this.transferStack or swap.transfer != this.transferStack[0]:
+        return this.__bfApplyTransferOrig(success)
+    _global.__bfSwap = None
+    # Native applyTransfer updates BOTH slots and dispatches changePrimary.
+    # Re-enter the normal panel path only after it has finished.
+    this.__bfApplyTransferOrig(success)
+    if not swap.again or _global.__bfPendingInput:
+        return
+    master = lol.core.Master.getInstance()
+    if master.currentLocation != swap.location or master.gamer.equipment != this or swap.panel.equipment != this:
+        return
+    move = _global.__bfMoveIntent
+    if success and len(this.transferStack) == 0:
+        swap.panel.changeWeapon()
+    # A click AFTER the double press must follow the return request, or the
+    # server would stop the new walk when applying the second change.
+    if move and move.waitingSwap and move.location == swap.location:
+        move.owner.movePlayer.apply(move.owner, move.args)
 
 def __bfCancelUnsentTransfer(transfer):
     # No ACK will arrive for a locally filtered command. Remove its exact
@@ -278,11 +372,20 @@ def patches(Asm, undef):
     for i, (path, method, keep, params) in enumerate(REQUESTS):
         args = ', '.join(params)
         if method in ('fire', 'strike'):
+            empty = '''
+        if this.useType == lol.core.objects.Item.FIRE and this.gamer:
+            gun = this.gamer.equipment.primaryItem
+            if gun and gun.__className == "FireArm" and gun.ammo_count == 0 and lol.gpui.UserSettings.getSetting(lol.gpui.UserSettings.AUTO_RELOAD):
+                master = lol.core.Master.getInstance()
+                _global.__bfMoveIntent = None
+                _global.__bfPendingInput = {"owner":this, "method":"__bfRequestFireOrig", "args":[targetType, target], "location":master.currentLocation, "emptyGun":gun, "expires":getTimer() + 3000}
+                _global.__bfScheduleInput()
+''' if method == 'fire' else ''
             source += f'''
 def __bfRequest{i}({args}):
     # Keep the native acknowledgement latch; a repeated space must neither
     # restart the aim/swing bar nor enqueue another request/timer.
-    if this.coolDownBlock and this.useType == 16:
+    if this.coolDownBlock and (this.useType == lol.core.objects.Item.FIRE or this.useType == lol.core.objects.Item.LOAD):{empty}
         return
     _global.__bfMoveIntent = None
     if _global.__bfDefer(this, "{keep}", [{args}]):
@@ -304,10 +407,13 @@ def __bfRequest{i}({args}):
 '''
             source += f'''
 def __bfRequest{i}({args}):
-{stop_auto}{remember}    _global.__bfPendingInput = None
-    if _global.__bfInputTimer:
-        clearInterval(_global.__bfInputTimer)
-    _global.__bfInputTimer = None
+{stop_auto}{remember}    _global.__bfCancelPending()
+    swap = _global.__bfSwap
+    if swap and swap.again and _global.__bfCurrentSwap(master.gamer.equipment, master.currentLocation):
+        # Keep only the latest destination until the first swap resolves.
+        # A late breakMv still belongs to the previous, already sent walk.
+        _global.__bfMoveIntent.waitingSwap = True
+        return
     return this.{keep}({args})
 '''
             continue
@@ -321,6 +427,8 @@ def __bfRequest{i}({args}):
     bodies = {name:(params,body) for name,params,body in functions}
     wraps=[]
     for path,method,keep,helper in (
+        (('services','AutoCommandManager'),'canFire','__bfCanFireOrig','__bfCanFire'),
+        (('core','player','PersEquip'),'reloadloadFireArm','__bfReloadOrig','__bfReload'),
         (('server','XMLConnection'),'sendNotification','__bfRecoveryNotifyOrig','__bfRecoveryNotify'),
         (('core','location','Location'),'faShot','__bfLocationShotOrig','__bfLocationShot'),
         (('core','location','Location'),'breakMv','__bfRetryMoveOrig','__bfRetryMove'),
@@ -332,6 +440,7 @@ def __bfRequest{i}({args}):
         (('core','location','DisplayLocScene'),'position','__bfPositionOrig','__bfPosition'),
         (('gpui','WeaponPan'),'changeWeapon','__bfPanelSwapOrig','__bfPanelSwap'),
         (('core','player','PersEquip'),'requestTranfer','__bfTransferRequestOrig','__bfTransferRequest'),
+        (('core','player','PersEquip'),'applyTransfer','__bfApplyTransferOrig','__bfApplyTransfer'),
         (('core','location','Location'),'kill','__bfLocationKillOrig','__bfLocationKill'),
     ):
         params,body=bodies[helper]

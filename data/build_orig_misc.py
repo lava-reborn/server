@@ -1301,10 +1301,10 @@ PRISON_REWARD_START_REPLACEMENTS = {
 # These hashes authorize no later text edit. The generated archive still uses
 # only the original XML strings; it never stores the adapted live narratives.
 REVIEWED_LIVE_TEXTS = {
-    (233, 'start'): 'c7b9f5f450ec882d95b34043713d2603dd2cc416f1938e57ee0be54f1fa4b1c7',
-    (234, 'start'): 'bcba16868c08acdc7d5dcc438c1c28f9b4e164694048a41981c2785e0e5c96c7',
-    (235, 'start'): '04d5783efe7082697fac14b26cb191952991bdee5444a9da784b7ba686456b5d',
-    (236, 'start'): 'c45a4fa8814ac0b5036cc7c1c46b5e273c93d239e1d9308a8e6e7ee2ab9a68b8',
+    (233, 'start'): '87c25a0f94d06a23d06359db009bb397b34b6f0e83aae8c2614dbe8ceec41dd9',
+    (234, 'start'): '5c54c36cb40754d35d77e8231dd313f904e4e5cbe1d5fb086d09f7176b2d2bef',
+    (235, 'start'): '9597a7ae872ba3518d39f1957aafc13a15df36aa77c09fad7ae9128c4224b556',
+    (236, 'start'): '48d7a4cde58c2f79ade782f48b97f334a0bb36b56bc18cf1ca5d320ceea83143',
     (367, 'start'): '987a38cb83699e55a51580b072986ff0e0daca4f0374b6034c1484bb71126da2',
     (379, 'name'): '87b2047d8dd6616aed0b4ffa4e7b992130cca0bf0bf63b0ae78fc2efcc0546dd',
     (380, 'name'): '6ca4f0ced7382d5750a455cf9809d5973495de06a3e67b6c26ebfea162d9b84b',

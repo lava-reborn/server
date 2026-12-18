@@ -1,8 +1,10 @@
-"""Build-time AVM1 cleanup for retired scenes and interrupted asset loads.
+"""Build-time AVM1 scene lifecycle, bounded scenery reuse and depth checks.
 
-No per-frame hooks, new timers, network requests or shared texture eviction.
-Only the departing object's own subscriptions and timer handles are removed.
+No persistent frame loops, extra timers or network requests. Status bursts
+schedule one minimap repaint. Retired views release their own listeners.
 """
+import struct
+
 from avm_codegen import Compiler
 
 SOURCE = '''
@@ -68,6 +70,9 @@ def __lcInfoKill():
     if this.__lcInfoDisposed:
         return
     this.__lcInfoDisposed = True
+    inspector = lol.core.quests.QuestInspector.sInstance
+    if inspector:
+        inspector.removeEventListener("update", this, this.setNPCMark)
     _global.__lcStopTimer(this, "timer")
     _global.__lcStopTimer(this, "removePhraseInterval")
     party = this.__lcInfoParty
@@ -214,15 +219,94 @@ def __lcMiniInit():
     if not this.__lcMiniDisposed:
         return this.__lcMiniInitOrig()
 
+def __lcMiniDetach(panel):
+    # MiniMapPan attaches locMM twice on initial display and replaces it
+    # again after closing. Its DisplayMM has no native kill method.
+    view = panel.content
+    if not view or view.__lcRetired:
+        return
+    view.__lcRetired = True
+    if view.onEnterFrame == _global.__lcMiniPaint:
+        view.onEnterFrame = None
+    inspector = lol.core.quests.QuestInspector.sInstance
+    if inspector:
+        inspector.removeEventListener("update", view, view.questUpdate)
+    _global.__lcUnlisten(view.currentLocation, ["addPlayer", "removePlayer", "dead", "finishPart", "enemy"], view)
+
+def __lcMiniPaint():
+    this.onEnterFrame = None
+    if not this.__lcRetired:
+        this.__lcMiniUpdateOrig()
+
+def __lcMiniUpdate(event):
+    # A status burst rebuilds exactly the same set of minimap clips several
+    # times before Flash can draw. Keep the last state for the next frame.
+    if this.__lcRetired:
+        return
+    if event.target.__lcReading and (not this.onEnterFrame or this.onEnterFrame == _global.__lcMiniPaint):
+        this.onEnterFrame = _global.__lcMiniPaint
+        return
+    if this.onEnterFrame == _global.__lcMiniPaint:
+        this.onEnterFrame = None
+    this.__lcMiniUpdateOrig()
+
+def __lcStatusDispatch(event):
+    # Only the synchronous status handler carries this scope. Explicit
+    # refreshes, hand-ins and asynchronous name updates still reach everyone.
+    this.__lcReading = event.param.type
+    this.__lcStatusOrig(event)
+
+def __lcKillProgress(event):
+    this.__lcProgress = event.param
+    this.__lcKillOrig(event)
+
+def __lcBringProgress(event):
+    this.__lcProgress = event.param
+    this.__lcBringOrig(event)
+
+def __lcDeliverProgress(event):
+    this.__lcProgress = event.param
+    this.__lcDeliverOrig(event)
+
+def __lcQuestAck():
+    # q_di_* also arrives unsolicited on acceptance, kills and inventory
+    # changes. Always let the native handler update the journal, but only
+    # spend a read slot on the requested instance.
+    if lol.core.quests.QuestInspector.callCount <= 0:
+        return
+    if this.__lcProgress:
+        if this.__lcWaitingID == None or this.__lcProgress.q_id != this.__lcWaitingID:
+            return
+        this.__lcWaitingID = None
+    this.__lcUpdateOrig()
+
+def __lcNPCMark(event):
+    if this.__lcInfoDisposed:
+        return
+    # userInfoUpdate also calls setNPCMark() directly. On return the
+    # minimap may have drawn before NPC info, with all statuses cached
+    # and thus no later quest event to correct its markers.
+    if not event:
+        view = lol.core.SceneShifter.locationScreen.miniMapPan.content
+        if view and view.__lcMiniUpdateOrig and not view.__lcRetired and not view.onEnterFrame:
+            view.onEnterFrame = _global.__lcMiniPaint
+    q = event.target.__lcReading
+    npc = this.player
+    if q and not event.quest and npc.hasQuest and not npc.hasQuest(q, "get") and not npc.hasQuest(q, "take"):
+        return
+    return this.__lcNPCMarkOrig(event)
+
 def __lcMiniShow(show):
     # Both doLater and the slide queues can finish after a scene switch.
     if not this.__lcMiniDisposed:
+        _global.__lcMiniDetach(this)
         return this.__lcMiniShowOrig(show)
 
 def __lcMiniKill():
     if this.__lcMiniDisposed:
         return
     this.__lcMiniDisposed = True
+    _global.__lcMiniDetach(this)
     this.onEnterFrame = None
     if this.openEQ.run:
         this.openEQ.Break()
@@ -263,6 +347,56 @@ def __lcMapKill():
     this.__lcMapKillOrig()
     this.__lcMapModel = None
 
+def __lcBuild():
+    # The same exported PNG may be placed many times. Share its read-only
+    # pixels for this synchronous build, never its position, clip or depth.
+    name = this.currentLocation.locInfo.libraryID
+    src = lol.display.SourceLibrary._lib.store_arr[name]
+    if not src or src.status != "loaded" or src.cont_mc._totalframes != 1:
+        return this.__lcBuildOrig()
+    src.__lcArt = {}
+    src.__lcArtBytes = 0
+    _global.__lcBuildOnce(this, src)
+
+def __lcBuildOnce(builder, src):
+    builder.__lcBuildOrig()
+
+def __lcFromLib(linkID):
+    art = this.__lcArt
+    if art == None or not linkID or linkID.substring(len(linkID) - 4) != ".png":
+        return this.__lcFromLibOrig(linkID)
+    cached = art[linkID]
+    if cached:
+        return cached
+    image = this.__lcFromLibOrig(linkID)
+    if image and image.width > 0 and image.height > 0:
+        size = image.width * image.height * 4
+        if this.__lcArtBytes + size <= 4194304:
+            this.__lcArtBytes = this.__lcArtBytes + size
+            art[linkID] = image
+    return image
+
+def __lcSearchTop(obj):
+    # A sparse front can bracket x without a single cell at that x
+    # (127, O_can.png spans 29..40 with just two endpoints). Native
+    # getSimpleCollision treats the missing y as "behind" only when
+    # searching from the top. Resume past that false hit in list order.
+    i = this.__lcSearchTopOrig(obj)
+    rows = this.objectList
+    x = obj.point.x
+    while i < len(rows):
+        row = rows[i]
+        if (row.type != "static" or not row.getFrontHex or row.left.x == x
+                or row.right.x == x or row.getFrontHex("x", x)):
+            return i
+        i = i + 1
+        while i < len(rows):
+            row = rows[i]
+            if row != obj and this.getSimpleCollision(obj, row) < 0:
+                break
+            i = i + 1
+    return i
+
 def __lcNativeSort():
     # A fallback must not add wrappers to every recursive collision check.
     find = this.findCollisions
@@ -281,26 +415,26 @@ def __lcSort():
         return _global.__lcNativeSort.apply(this, [])
     # A sorted dense scene usually has only one remaining depth root.
     # One native scan is cheaper than constructing a spatial index for it.
-    pending = 0
+    size = len(rows)
+    # Every narrow root already has minD == 1, so one counter suffices.
     narrow = 0
     common = True
     sharedLeft = None
     sharedRight = None
     i = 0
-    while i < len(rows) and (pending < 4 or narrow < 4 or common):
+    while i < size and (narrow < 4 or common):
         obj = rows[i]
-        if pending < 4 and obj.minD == 1:
-            pending = pending + 1
-        if not obj.left or not obj.right:
-            common = False
-        elif common:
-            if sharedLeft == None or obj.left.x > sharedLeft:
-                sharedLeft = obj.left.x
-            if sharedRight == None or obj.right.x < sharedRight:
-                sharedRight = obj.right.x
-            if sharedLeft > sharedRight:
+        if common:
+            if not obj.left or not obj.right:
                 common = False
-        if obj.minD == 1 and obj.left and obj.right:
+            else:
+                if sharedLeft == None or obj.left.x > sharedLeft:
+                    sharedLeft = obj.left.x
+                if sharedRight == None or obj.right.x < sharedRight:
+                    sharedRight = obj.right.x
+                if sharedLeft > sharedRight:
+                    common = False
+        if obj.minD == 1 and narrow < 4 and obj.left and obj.right:
             span = obj.right.x - obj.left.x
             if span <= 4 or (span < 8 and Math.floor(obj.right.x / 4) <= Math.floor(obj.left.x / 4) + 1):
                 narrow = narrow + 1
@@ -309,11 +443,11 @@ def __lcSort():
     # Stop checking as soon as both useful conditions are established.
     # Wider queries fall back to the full list in __lcFind. Without several
     # narrow roots an index would cost allocations but discard no work.
-    if pending < 4 or narrow < 4 or common:
+    if narrow < 4 or common:
         return _global.__lcNativeSort.apply(this, [])
     bins = {}
     i = 0
-    while i < len(rows):
+    while i < size:
         obj = rows[i]
         i = i + 1
         if not obj.left or not obj.right:
@@ -401,11 +535,25 @@ def __lcLoaderClear():
         i = i + 1
     this.__lcLoaderClearOrig()
 
+def __lcRequestSource(name, url):
+    # SourceLibrary is keyed only by name. A return trip with a changed
+    # base URL or a background reusing that name must take the native load.
+    if this.__lcWarm[name]:
+        src = this.loadedSourceList[name]
+        if src and src.sourceURL != url:
+            this.unloadSource(name)
+            this.loadedSourceList[name] = None
+            this.__lcWarm[name] = None
+    return this.__lcRequestSourceOrig(name, url)
+
 def __lcUnloadSources(locInfo):
     # Native exist() scans every scenery record for each retained name,
     # including the growing tail of null names from previous locations.
     keep = {}
     keep[locInfo.libraryID] = True
+    recent = []
+    pixels = 0
+    compressed = 0
     if locInfo.back.resType == "ext":
         keep[locInfo.back.id] = True
     groups = [locInfo.sprites, locInfo.bgDecorations]
@@ -416,9 +564,34 @@ def __lcUnloadSources(locInfo):
         while i < len(rows):
             row = rows[i]
             if row.resType == "ext":
-                keep[row.resID] = True
+                name = row.resID
+                if not keep[name] and len(recent) < 40:
+                    src = this.loadedSourceList[name]
+                    url = src.sourceURL
+                    # Keep at most one return trip's static external sprites.
+                    # Never pin the large location library, background or FX.
+                    if (src and src.status == "loaded" and src.cont_mc._totalframes == 1
+                            and url and url.indexOf("/locations/libs/sprite/") >= 0
+                            and url.substring(len(url) - 8) == ".png.swf" and src.totalBytes and src.totalBytes > 0):
+                        area = src.cont_mc._width * src.cont_mc._height
+                        if area > 0 and pixels + area <= 1048576 and compressed + src.totalBytes <= 524288:
+                            pixels = pixels + area
+                            compressed = compressed + src.totalBytes
+                            recent.push(name)
+                keep[name] = True
             i = i + 1
         g = g + 1
+    previous = this.__lcRecent
+    warm = {}
+    i = 0
+    while previous and i < len(previous):
+        name = previous[i]
+        if not keep[name]:
+            keep[name] = True
+            warm[name] = True
+        i = i + 1
+    this.__lcWarm = warm
+    this.__lcRecent = recent
     _global.__lcUnloadUnused(this, keep)
 '''
 
@@ -459,6 +632,22 @@ def unload_unused(Asm):
 def patches(Asm, undef):
     functions = Compiler(Asm, undef).functions(SOURCE)
     functions.append(('__lcKillHelpers', ('helpers',), kill_helpers(Asm)))
+    # Limit temporary art and status context to the native call, even on errors.
+    for i, (name, args, body) in enumerate(functions):
+        if name == '__lcBuildOnce':
+            final = (Asm().var('src').push('__lcArt', undef).op('setmember')
+                     .var('src').push('__lcArtBytes', 0).op('setmember').assemble())
+        elif name in ('__lcKillProgress', '__lcBringProgress', '__lcDeliverProgress'):
+            final = Asm().var('this').push('__lcProgress', undef).op('setmember').assemble()
+        elif name == '__lcStatusDispatch':
+            final = Asm().var('this').push('__lcReading', undef).op('setmember').assemble()
+        else:
+            continue
+        native = body.assemble()
+        header = bytes((2,)) + struct.pack('<HHH', len(native), 0, len(final)) + b'unused\0'
+        guarded = Asm()
+        guarded.parts.append(b'\x8f' + struct.pack('<H', len(header)) + header + native + final)
+        functions[i] = (name, args, guarded)
     functions.append(('__lcUnloadUnused', ('loader', 'keep'), unload_unused(Asm)))
     bodies = {name: (params, body) for name, params, body in functions}
     wraps = []
@@ -472,16 +661,27 @@ def patches(Asm, undef):
         (('core', 'location', 'DisplayLocScene'), 'kill', '__lcSceneKillOrig', '__lcSceneKill'),
         (('core', 'location', 'CursorManager'), 'kill', '__lcCursorKillOrig', '__lcCursorKill'),
         (('gpui', 'view', 'SlideWindowContainer'), 'kill', '__lcSlideKillOrig', '__lcSlideKill'),
+        (('core', 'quests', 'QuestInspector'), 'q_di_kill_mobs', '__lcKillOrig', '__lcKillProgress'),
+        (('core', 'quests', 'QuestInspector'), 'q_di_bring_l_obj', '__lcBringOrig', '__lcBringProgress'),
+        (('core', 'quests', 'QuestInspector'), 'q_di_del_obj', '__lcDeliverOrig', '__lcDeliverProgress'),
+        (('core', 'quests', 'QuestInspector'), 'updateCall', '__lcUpdateOrig', '__lcQuestAck'),
+        (('core', 'quests', 'QuestInspector'), 'questStatus', '__lcStatusOrig', '__lcStatusDispatch'),
+        (('core', 'location', 'CharInfo'), 'setNPCMark', '__lcNPCMarkOrig', '__lcNPCMark'),
+        (('core', 'location', 'DisplayMM'), 'questUpdate', '__lcMiniUpdateOrig', '__lcMiniUpdate'),
         (('gpui', 'MiniMapPan'), 'init', '__lcMiniInitOrig', '__lcMiniInit'),
         (('gpui', 'MiniMapPan'), 'showMM', '__lcMiniShowOrig', '__lcMiniShow'),
         (('gpui', 'MiniMapPan'), 'kill', '__lcMiniKillOrig', '__lcMiniKill'),
         (('gpui', 'GlobalMapInterface'), 'kill', '__lcGlobalKillOrig', '__lcGlobalKill'),
         (('core', 'globmap', 'DisplayGlobalMap'), 'init', '__lcMapInitOrig', '__lcMapInit'),
         (('core', 'globmap', 'DisplayGlobalMap'), 'kill', '__lcMapKillOrig', '__lcMapKill'),
+        (('core', 'location', 'LocBuilder'), 'buildScene', '__lcBuildOrig', '__lcBuild'),
+        (('display', 'SpriteSource'), 'getFromLib', '__lcFromLibOrig', '__lcFromLib'),
+        (('core', 'location', 'LDepthManager'), 'searchFromTop', '__lcSearchTopOrig', '__lcSearchTop'),
         (('core', 'location', 'LDepthManager'), 'zSort', '__lcSortOrig', '__lcSort'),
         (('core', 'location', 'LDepthManager'), 'findCollisions', '__lcFindOrig', '__lcFind'),
         (('core', 'location', 'LDepthManager'), 'turned', '__lcTurnedOrig', '__lcTurned'),
         (('display', 'AnimationSprite'), 'display', '__lcDisplayOrig', '__lcDisplay'),
+        (('core', 'location', 'LocSourceLoader'), 'loadSource', '__lcRequestSourceOrig', '__lcRequestSource'),
         (('core', 'location', 'LocSourceLoader'), 'onLoadError', '__lcErrorOrig', '__lcLoadError'),
         (('core', 'location', 'LocSourceLoader'), 'clearList', '__lcLoaderClearOrig', '__lcLoaderClear'),
         (('core', 'location', 'LocSourceLoader'), 'unloadAllSources', '__lcUnloadOrig', '__lcUnloadSources'),

@@ -220,7 +220,16 @@ def afro_sale_cap(type_id, params):
 
 @lru_cache(maxsize=None)
 def auction_base(type_id):
+    """Afro per listed unit, shared by the server and Flash preview."""
     params = items.params_of(type_id) or {}
+    value = _auction_value(type_id, params)
+    if items.root_of(type_id) == items.AMMO:
+        # The catalogue quotes a box, but lot size counts individual rounds.
+        return value / (params.get('sell_num') or 1)
+    return value
+
+
+def _auction_value(type_id, params):
     if type_id in range(60042, 60048):
         # Huxley's service coupons have no NPC buyback value. One nominal
         # Afro is only the minimum auction-registration basis, also sent

@@ -7412,7 +7412,7 @@
       "type": 233,
       "kind": "bring_l_obj",
       "name": "Собрать первую часть журнала",
-      "start": "Принеси мне первые четыре страницы журнала \"Верблюжьи холмы\", чтобы мы могли собрать первую часть и сделать первые шаги на пути к успеху.<Br><Br>Первые две страницы можно найти у Новых колонистов, третью и четвёртую — у людей секты Люшера в Вади-Хальфе. Страницы попадаются и без задания; лишними можно обмениваться.",
+      "start": "Для первой части журнала «Верблюжьи холмы» принеси мне страницы 1–4.<Br><Br>Ищи их у патрульных вокруг лагерей. У каждого, с кого тебе полагается обычная добыча, может оказаться любая из 16 страниц. Они попадаются и без задания. Лишними можно обмениваться.",
       "notfinish": "Прошу, принеси мне части журнала, дабы я мог воссоздать его в первозданном виде.",
       "finish": "Отлично!! Еще три части и замечательный журнал у меня в кармане!",
       "give": [106],
@@ -7435,13 +7435,13 @@
       "loc": 48899771,
       "finish_loc": 48883391,
       "own_texts": ["start"],
-      "why": "OWNER APPROVED2026-12-04: passive independent pages1–12 at5%,13–16 at2.5%, paired across live Colonists/Lusher/Maghrib/slavers/flayers/DSR/peacekeepers. Fixed drop has no scanner or active-quest prerequisite; ordinary grey/coast gates remain. Active missing pages for the unfinished first journal retain the same-chance grey recovery, counting all owned storage. One native fixed roll, never an additional legacy25%quest roll. Four-page assembly, original texts/rewards/prerequisites/service and once-only75000final232 stay unchanged; only the start owns the explicit current-source hint."
+      "why": "Camp patrols roll one of 16 pages at 8% or 10% without a scanner bonus. The paired mob lists and individual chances in this recipe are for recovery of missing pages under the level cutoff during the unfinished first journal."
     },
     {
       "type": 234,
       "kind": "bring_l_obj",
       "name": "Собрать вторую часть журнала",
-      "start": "Принеси мне еще четыре страницы журнала \"Верблюжьи холмы\", чтобы мы могли собрать вторую часть.<Br><Br>Пятую и шестую страницы ищи у бойцов Магриба, седьмую и восьмую — у работорговцев. Страницы попадаются и без задания; лишними можно обмениваться.",
+      "start": "Для второй части журнала «Верблюжьи холмы» принеси мне страницы 5–8.<Br><Br>Ищи их у патрульных вокруг лагерей. У каждого, с кого тебе полагается обычная добыча, может оказаться любая из 16 страниц. Они попадаются и без задания. Лишними можно обмениваться.",
       "notfinish": "Поторопись! Пока ты тут стоишь, кто-то вовсю использует страницы моего драгоценного журнала!",
       "finish": "Отлично!! Осталось собрать еще и остальные части.",
       "give": [106],
@@ -7464,13 +7464,13 @@
       "loc": 49096376,
       "finish_loc": 48883391,
       "own_texts": ["start"],
-      "why": "OWNER APPROVED2026-12-04: passive independent pages1–12 at5%,13–16 at2.5%, paired across live Colonists/Lusher/Maghrib/slavers/flayers/DSR/peacekeepers. Fixed drop has no scanner or active-quest prerequisite; ordinary grey/coast gates remain. Active missing pages for the unfinished first journal retain the same-chance grey recovery, counting all owned storage. One native fixed roll, never an additional legacy25%quest roll. Four-page assembly, original texts/rewards/prerequisites/service and once-only75000final232 stay unchanged; only the start owns the explicit current-source hint."
+      "why": "Camp patrols roll one of 16 pages at 8% or 10% without a scanner bonus. The paired mob lists and individual chances in this recipe are for recovery of missing pages under the level cutoff during the unfinished first journal."
     },
     {
       "type": 235,
       "kind": "bring_l_obj",
       "name": "Собрать третью часть журнала",
-      "start": "Принеси мне еще четыре страницы журнала \"Верблюжьи холмы\", чтобы мы могли собрать третью часть.<Br><Br>Девятую и десятую страницы ищи у живодёров Элфрида, одиннадцатую и двенадцатую — у бойцов ДСР. Страницы попадаются и без задания; лишними можно обмениваться.",
+      "start": "Для третьей части журнала «Верблюжьи холмы» принеси мне страницы 9–12.<Br><Br>Ищи их у патрульных вокруг лагерей. У каждого, с кого тебе полагается обычная добыча, может оказаться любая из 16 страниц. Они попадаются и без задания. Лишними можно обмениваться.",
       "notfinish": "В третьей части было самое ценное - волшебный разворот. О, как я по нему скучаю...",
       "finish": "Отлично!! Мы собрали третью часть. Осталось еще немного и журнал будет собран в единое целое.",
       "give": [106],
@@ -7493,13 +7493,13 @@
       "loc": 48064317,
       "finish_loc": 48883391,
       "own_texts": ["start"],
-      "why": "OWNER APPROVED2026-12-04: passive independent pages1–12 at5%,13–16 at2.5%, paired across live Colonists/Lusher/Maghrib/slavers/flayers/DSR/peacekeepers. Fixed drop has no scanner or active-quest prerequisite; ordinary grey/coast gates remain. Active missing pages for the unfinished first journal retain the same-chance grey recovery, counting all owned storage. One native fixed roll, never an additional legacy25%quest roll. Four-page assembly, original texts/rewards/prerequisites/service and once-only75000final232 stay unchanged; only the start owns the explicit current-source hint."
+      "why": "Camp patrols roll one of 16 pages at 8% or 10% without a scanner bonus. The paired mob lists and individual chances in this recipe are for recovery of missing pages under the level cutoff during the unfinished first journal."
     },
     {
       "type": 236,
       "kind": "bring_l_obj",
       "name": "Собрать четвертую часть журнала",
-      "start": "Принеси мне еще четыре страницы журнала \"Верблюжьи холмы\", чтобы мы могли собрать четвертую часть.<Br><Br>Последние четыре страницы встречаются у миротворцев Донголы: тринадцатая и четырнадцатая — у бойцов 14-го уровня, пятнадцатая и шестнадцатая — у бойцов 15–16-го. Страницы попадаются и без задания; лишними можно обмениваться.",
+      "start": "Для четвёртой части журнала «Верблюжьи холмы» принеси мне страницы 13–16.<Br><Br>Ищи их у патрульных вокруг лагерей. У каждого, с кого тебе полагается обычная добыча, может оказаться любая из 16 страниц. Они попадаются и без задания. Лишними можно обмениваться.",
       "notfinish": "Я очень скучаю по четвертой части. Помню, там был кроссворд. Надеюсь, его еще никто не разгадывал.",
       "finish": "О Великий Люшер, мы собрали четвертую часть! Я на четверть счастливее!",
       "give": [106],
@@ -7522,7 +7522,7 @@
       "loc": 48506842,
       "finish_loc": 48883391,
       "own_texts": ["start"],
-      "why": "OWNER APPROVED2026-12-04: passive independent pages1–12 at5%,13–16 at2.5%, paired across live Colonists/Lusher/Maghrib/slavers/flayers/DSR/peacekeepers. Fixed drop has no scanner or active-quest prerequisite; ordinary grey/coast gates remain. Active missing pages for the unfinished first journal retain the same-chance grey recovery, counting all owned storage. One native fixed roll, never an additional legacy25%quest roll. Four-page assembly, original texts/rewards/prerequisites/service and once-only75000final232 stay unchanged; only the start owns the explicit current-source hint."
+      "why": "Camp patrols roll one of 16 pages at 8% or 10% without a scanner bonus. The paired mob lists and individual chances in this recipe are for recovery of missing pages under the level cutoff during the unfinished first journal."
     },
     {
       "type": 237,
@@ -15602,7 +15602,7 @@
       "type": 18223,
       "kind": "del_obj",
       "name": "Забрать золото клана",
-      "start": "Золото склада для клана: 5 G существующими золотыми слитками. Общую награду можно забрать один раз в сутки с этого склада. Получатель — глава или участник с правом расходовать афро из казны, состоящий в клане не менее 24 часов. Прежняя личная выдача патронов и афро отключена. Смена владельца склада не восстанавливает уже полученную за сутки награду.<Br><Br>Во время дележа на склад допускается только клан-владелец, без ограничения уровня.",
+      "start": "Золото склада для клана: 5 G существующими золотыми слитками. Общую награду можно забрать один раз в сутки с этого склада. Получатель — глава или участник с правом расходовать афро из казны, состоящий в клане не менее 24 часов. Прежняя личная выдача патронов и афро отключена. Смена владельца склада не восстанавливает уже полученную за сутки награду.<Br><Br>Во время дележа вход открыт всем.",
       "notfinish": "Награда доступна уполномоченному участнику владеющего складом клана.",
       "finish": "Забрать золотые слитки для клана.",
       "own_texts": ["name", "start", "notfinish", "finish"],
@@ -15626,7 +15626,7 @@
       "type": 18224,
       "kind": "del_obj",
       "name": "Забрать золото клана",
-      "start": "Золото склада для клана: 5 G существующими золотыми слитками. Общую награду можно забрать один раз в сутки с этого склада. Получатель — глава или участник с правом расходовать афро из казны, состоящий в клане не менее 24 часов. Прежняя личная выдача патронов и афро отключена. Смена владельца склада не восстанавливает уже полученную за сутки награду.<Br><Br>Во время дележа на склад допускается только клан-владелец, без ограничения уровня.",
+      "start": "Золото склада для клана: 5 G существующими золотыми слитками. Общую награду можно забрать один раз в сутки с этого склада. Получатель — глава или участник с правом расходовать афро из казны, состоящий в клане не менее 24 часов. Прежняя личная выдача патронов и афро отключена. Смена владельца склада не восстанавливает уже полученную за сутки награду.<Br><Br>Во время дележа вход открыт всем.",
       "notfinish": "Награда доступна уполномоченному участнику владеющего складом клана.",
       "finish": "Забрать золотые слитки для клана.",
       "own_texts": ["name", "start", "notfinish", "finish"],
@@ -15650,7 +15650,7 @@
       "type": 18225,
       "kind": "del_obj",
       "name": "Забрать золото клана",
-      "start": "Золото склада для клана: 5 G существующими золотыми слитками. Общую награду можно забрать один раз в сутки с этого склада. Получатель — глава или участник с правом расходовать афро из казны, состоящий в клане не менее 24 часов. Прежняя личная выдача патронов и афро отключена. Смена владельца склада не восстанавливает уже полученную за сутки награду.<Br><Br>Во время дележа на склад допускается только клан-владелец, без ограничения уровня.",
+      "start": "Золото склада для клана: 5 G существующими золотыми слитками. Общую награду можно забрать один раз в сутки с этого склада. Получатель — глава или участник с правом расходовать афро из казны, состоящий в клане не менее 24 часов. Прежняя личная выдача патронов и афро отключена. Смена владельца склада не восстанавливает уже полученную за сутки награду.<Br><Br>Во время дележа вход открыт всем.",
       "notfinish": "Награда доступна уполномоченному участнику владеющего складом клана.",
       "finish": "Забрать золотые слитки для клана.",
       "own_texts": ["name", "start", "notfinish", "finish"],
@@ -15674,7 +15674,7 @@
       "type": 18226,
       "kind": "del_obj",
       "name": "Забрать золото клана",
-      "start": "Золото склада для клана: 7 G существующими золотыми слитками. Общую награду можно забрать один раз в сутки с этого склада. Получатель — глава или участник с правом расходовать афро из казны, состоящий в клане не менее 24 часов. Прежняя личная выдача патронов и афро отключена. Смена владельца склада не восстанавливает уже полученную за сутки награду.",
+      "start": "Золото склада для клана: 7 G существующими золотыми слитками. Общую награду можно забрать один раз в сутки с этого склада. Получатель — глава или участник с правом расходовать афро из казны, состоящий в клане не менее 24 часов. Прежняя личная выдача патронов и афро отключена. Смена владельца склада не восстанавливает уже полученную за сутки награду.<Br><Br>Во время дележа вход открыт всем.",
       "notfinish": "Награда доступна уполномоченному участнику владеющего складом клана.",
       "finish": "Забрать золотые слитки для клана.",
       "own_texts": ["name", "start", "notfinish", "finish"],

@@ -38,6 +38,12 @@ def __bcStore(owner, frame, bitmap, size):
         _global.__bcClock = 0
     rows = _global.__bcFrames
     while len(rows) >= 256 or _global.__bcBytes + size > 16777216:
+        # A preloaded static prop can be attached without caching it. Once
+        # full, don't flush animation frames just to admit one-use scenery.
+        if (owner.cont_mc._totalframes == 1 and owner.sourceURL
+                and owner.sourceURL.indexOf("/locations/libs/sprite/") >= 0
+                and owner.sourceURL.indexOf(".png.swf") >= 0):
+            return
         oldest = 0
         i = 1
         while i < len(rows):
