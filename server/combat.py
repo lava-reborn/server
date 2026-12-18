@@ -2734,7 +2734,8 @@ class Fighter:
             # Wiki: experience = healed * min(2, patient's max HP / the
             # item's ceiling), half to the skill, half to the specialisation.
             mo = min(2.0, v["hmax"] / float(hi))
-            changed = ch.gain_xp(progression.MEDICINE, int(healed * mo), spec)
+            changed = ch.gain_xp(progression.MEDICINE, int(healed * mo), spec,
+                                 xp_factor=effects.skill_xp_factor(self.sess))
             if any(changed.values()):
                 self.sess.push_stats(**changed)
             if progression.moves_vitals(changed):

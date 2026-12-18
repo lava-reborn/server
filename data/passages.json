@@ -2083,6 +2083,12 @@
   }
  },
  "no_map": {
+  "192": {
+   "why": "DESIGNED. Amazon encounter. Return south to Vedich in 193."
+  },
+  "193": {
+   "why": "DESIGNED. Vedich's expedition. North to 192 or quest 474 back to Abri."
+  },
   "688": {
    "why": "DESIGNED quest-only other-side cemetery: return to Vivek after defeating four ghost guardians."
   },
@@ -3822,6 +3828,13 @@
   ],
   "193": [
    {
+    "quest": 475,
+    "cells": [[35, 63], [37, 63], [36, 64], [35, 64]],
+    "target_loc_id": 187,
+    "return_quest": 473,
+    "why": "DESIGNED. Vedich returns the player to the port market when part 5 is handed in."
+   },
+   {
     "quest": 474,
     "cells": [
      [
@@ -4630,6 +4643,29 @@
     ],
     "target_loc_id": 1009,
     "why": "RECOVERED way (60038-60040), DESIGNED place (the owner's «и потом сделай донголу тоже», 2026-10-13). 608: Наим's «Снова в подвал», the same way into the cellar for another envelope."
+   },
+   {
+    "quest": 18502,
+    "cells": [
+     [
+      41,
+      82
+     ],
+     [
+      40,
+      80
+     ],
+     [
+      40,
+      82
+     ],
+     [
+      42,
+      82
+     ]
+    ],
+    "target_loc_id": 1009,
+    "why": "DESIGNED return through Наим’s door for an unclaimed paid visit."
    }
   ],
   "1009": [

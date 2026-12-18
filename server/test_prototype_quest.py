@@ -101,6 +101,115 @@ class PrototypeRoute(unittest.IsolatedAsyncioTestCase):
         self.step(705)
         self.assertEqual(self.s.loc.id, 79)
 
+    async def test_cellar_return_until_box_claimed_on_first_and_later_visits(self):
+        cid = self.s.char_id
+        free = prototype.CELLAR_RETURN
+        self.at(79, 678)
+        self.envelope()
+        self.envelope()
+        self.at(608, 675)
+        self.store.finish_quest(self.store.take_quest(cid, 698, {}, True), cid, 698)
+        self.assertFalse(self.s.quest_available(quests.get(free)))
+        for paid, left in ((699, 1), (704, 0)):
+            self.step(paid)
+            box = self.take(700) if paid == 704 else None
+            for _ in range(2):
+                self.step(707)
+                self.assertFalse(self.s.quest_available(quests.get(704)))
+                self.step(free)
+                self.assertEqual(self.s.inv.bag_pieces().get(1309, 0), left)
+            self.assertEqual(self.finish(box or self.take(700)), [0])
+            self.assertFalse(self.s.quest_available(quests.get(free)))
+            self.assertTrue(self.s.quest_available(quests.get(704)))
+            stale = self.store.take_quest(cid, free, {}, True)
+            self.assertNotEqual(self.finish(stale), [0])
+            self.assertEqual(self.s.loc.id, 608)
+            self.store.drop_quest(stale, cid)
+            bag = self.s.inv.bag_pieces()
+            self.assertEqual(sum(bag.get(t, 0) for t in prototype.PARTS), 2 - left)
+
+    async def test_cellar_legacy_payments_each_cover_one_box(self):
+        cid = self.s.char_id
+        self.at(608, 675)
+        # An extra old box, then two paid visits abandoned before the box.
+        for kind in (698, 699, 700, 700, 704, 707, 704, 707):
+            self.store.finish_quest(self.store.take_quest(cid, kind, {}, True), cid, kind)
+        self.s.inv.create(1309)
+        for count in (1, 2):
+            self.assertFalse(self.s.quest_available(quests.get(704)))
+            self.step(prototype.CELLAR_RETURN)
+            self.step(707)
+            self.step(prototype.CELLAR_RETURN)
+            box = self.step(700)
+            self.assertNotEqual(self.finish(box), [0])
+            bag = self.s.inv.bag_pieces()
+            self.assertEqual(sum(bag.get(t, 0) for t in prototype.PARTS), count)
+            self.assertEqual(bag.get(1309), 1)
+        self.assertFalse(self.s.quest_available(quests.get(prototype.CELLAR_RETURN)))
+        self.assertTrue(self.s.quest_available(quests.get(704)))
+        self.step(704)
+        self.step(700)
+        self.assertNotIn(1309, self.s.inv.bag_pieces())
+
+    async def test_cellar_two_unused_payments_require_separate_visits(self):
+        cid = self.s.char_id
+        self.at(608, 675)
+        for kind in (698, 699, 707, 704, 707):
+            self.store.finish_quest(self.store.take_quest(cid, kind, {}, True), cid, kind)
+        self.step(prototype.CELLAR_RETURN)
+        with patch.object(self.s, 'hand_in_way'):
+            self.step(700)
+            self.assertFalse(self.s.quest_available(quests.get(700)))
+            stale = self.store.take_quest(cid, 700, {}, True)
+            self.assertNotEqual(self.finish(stale), [0])
+            self.store.drop_quest(stale, cid)
+        self.step(707)
+        self.step(prototype.CELLAR_RETURN)
+        self.step(700)
+        self.assertFalse(self.s.quest_available(quests.get(prototype.CELLAR_RETURN)))
+        self.assertEqual(sum(self.s.inv.bag_pieces().get(t, 0) for t in prototype.PARTS), 2)
+
+    async def test_cellar_clock_rollback_keeps_one_part_per_envelope(self):
+        cid = self.s.char_id
+        self.at(79, 678)
+        self.envelope()
+        self.envelope()
+        self.at(608, 675)
+        self.store.finish_quest(self.store.take_quest(cid, 698, {}, True), cid, 698)
+        now = int(time.time())
+        with patch.object(time, 'time', return_value=now):
+            self.step(699)
+        with patch.object(time, 'time', return_value=now - 1):
+            self.step(700)
+            self.assertFalse(self.s.quest_available(quests.get(prototype.CELLAR_RETURN)))
+            self.assertTrue(self.s.quest_available(quests.get(704)))
+        with patch.object(time, 'time', return_value=now - 2):
+            self.step(704)
+            self.step(707)
+            self.step(prototype.CELLAR_RETURN)
+            self.step(700)
+            self.assertFalse(self.s.quest_available(quests.get(prototype.CELLAR_RETURN)))
+        bag = self.s.inv.bag_pieces()
+        self.assertEqual(bag.get(1309, 0), 0)
+        self.assertEqual(sum(bag.get(t, 0) for t in prototype.PARTS), 2)
+
+    async def test_interrupted_box_exit_cannot_pay_twice(self):
+        cid = self.s.char_id
+        self.at(79, 678)
+        self.envelope()
+        self.at(608, 675)
+        self.store.finish_quest(self.store.take_quest(cid, 698, {}, True), cid, 698)
+        self.step(699)
+        with patch.object(self.s, 'hand_in_way'):
+            self.step(700)
+            self.assertFalse(self.s.quest_available(quests.get(700)))
+            stale = self.store.take_quest(cid, 700, {}, True)
+            self.assertNotEqual(self.finish(stale), [0])
+        bag = self.s.inv.bag_pieces()
+        self.assertEqual(sum(bag.get(t, 0) for t in prototype.PARTS), 1)
+        self.step(707)
+        self.assertTrue(self.s.quest_available(quests.get(704)))
+
     async def test_complete_story_paid_repeat_visits_random_parts_and_one_reward(self):
         initial = self.store.money(self.s.char_id)[0]
         self.at(50, 646)
@@ -128,6 +237,11 @@ class PrototypeRoute(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sum(self.s.inv.bag_pieces().get(t, 0) for t in prototype.PARTS), 1)
         self.assertEqual(self.s.loc.id, 608)
         self.assertNotEqual(self.finish(box), [0])
+        self.assertNotIn(1309, self.s.inv.bag_pieces())
+        self.assertFalse(self.s.quest_available(quests.get(prototype.CELLAR_RETURN)))
+        unpaid = self.take(704)
+        self.assertNotEqual(self.finish(unpaid), [0])
+        self.store.drop_quest(unpaid, self.s.char_id)
         report = self.take(701)
         self.outside()
         self.at(50, 646)

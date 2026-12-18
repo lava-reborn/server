@@ -536,6 +536,20 @@ def __lcMapKill():
     this.__lcMapModel = None
     this.__lcMapKillOrig()
 
+def __lcLocationSources(locInfo):
+    # LocGen has just populated zone_arr in locInfo.zones order. Remove
+    # the orphan east exit before drawing zoneHex or checking finishMove.
+    if locInfo.locID == 192:
+        zones = this.generatedLoc.locationGrid.zone_arr
+        i = len(zones)
+        while i > 0:
+            i = i - 1
+            if zones[i].num == 4991:
+                zones[i].zone = False
+                zones.splice(i, 1)
+                locInfo.zones.splice(i, 1)
+    return this.__lcLocationSourcesOrig(locInfo)
+
 def __lcBuild():
     # The same exported PNG may be placed many times. Share its read-only
     # pixels for this synchronous build, never its position, clip or depth.
@@ -949,6 +963,7 @@ def patches(Asm, undef):
         (('gpui', 'GlobalMapInterface'), 'kill', '__lcGlobalKillOrig', '__lcGlobalKill'),
         (('core', 'globmap', 'DisplayGlobalMap'), 'init', '__lcMapInitOrig', '__lcMapInit'),
         (('core', 'globmap', 'DisplayGlobalMap'), 'kill', '__lcMapKillOrig', '__lcMapKill'),
+        (('core', 'location', 'LocGen'), 'loadSources', '__lcLocationSourcesOrig', '__lcLocationSources'),
         (('core', 'location', 'LocBuilder'), 'buildScene', '__lcBuildOrig', '__lcBuild'),
         (('display', 'SpriteSource'), 'getFromLib', '__lcFromLibOrig', '__lcFromLib'),
         (('core', 'location', 'LDepthManager'), 'searchFromTop', '__lcSearchTopOrig', '__lcSearchTop'),

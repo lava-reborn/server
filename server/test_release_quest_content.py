@@ -168,7 +168,7 @@ class ReleaseQuests(unittest.TestCase):
         self.assertEqual(self.hand_in(qid),[0])
         self.assertTrue(all(t not in self.s.inv.bag_pieces() for t in (416,417,418,419)))
         self.assertEqual(self.hand_in(qid),[server.RES_NO_SUCH])
-        self.assertFalse(self.s.quest_available(quests.get(232)))
+        self.assertTrue(self.s.quest_available(quests.get(232)))
 
     def test_paid_dongola_abri_ride_preserves_pass_and_charges_once_per_trip(self):
         self.at(49,156)
@@ -417,6 +417,107 @@ class ReleaseQuests(unittest.TestCase):
         self.assertEqual(self.hand_in(qid), [server.RES_NOT_AVAILABLE])
         self.assertIsNotNone(self.store.quest(qid))
         self.assertEqual(self.moves, [])
+
+    def test_amazon_map_block_preserves_both_sides_and_vedich_return(self):
+        self.assertFalse(travel.no_map(187))
+        for lid, side, dest in ((193, 'N', 192), (192, 'S', 193)):
+            saved = dict(self.store.character(self.cid))
+            saved.update(loc=lid, gx=5862, gy=1836, pos=None, on_map=0)
+            self.s.restore(saved)
+            self.assertEqual(self.s.loc.id, lid)
+            self.assertFalse(self.s.on_map)
+            self.assertTrue(travel.geo_id(self.s.loc, self.s.gx, self.s.gy) & (1 << 26))
+            self.s.combat = NS(refuse_leave=lambda: False, duels=False, in_combat=lambda: False)
+            self.frames.clear()
+            self.s.cmd_chWorld({})
+            self.assertEqual(self.frames, [('cmdAck', dict(res=server.RES_NO_WAY))])
+            with patch.object(self.s, 'go_home') as home, patch.object(self.s, 'answer') as reply:
+                self.s.cmd_userMsg(dict(entry='/home', group=0))
+                home.assert_not_called()
+                reply.assert_called_once()
+            self.assertEqual(travel.side_way(lid, side)['target_loc_id'], dest)
+            exits = travel.exit_sides(self.s.loc)
+            self.assertEqual(set(exits.values()), {side})
+            if lid == 192:
+                self.assertNotIn(4991, exits)
+                with patch.object(self.s, 'live_cell', return_value=4991):
+                    self.frames.clear()
+                    self.s.cmd_chWorld(dict(to=1))
+                    self.assertEqual(self.frames, [('cmdAck', dict(res=server.RES_NO_WAY))])
+                    self.assertEqual(self.s.loc.id, 192)
+                with self.assertRaises(travel.Refused):
+                    travel.plan_exit(self.s.loc, 4991, 5862, 1836)
+            for cell in exits:
+                self.assertEqual(travel.plan_exit(self.s.loc, cell, 5862, 1836).loc_id, dest)
+        self.assertEqual(travel.quest_way(world.location(193), 474)['target_loc_id'], 187)
+
+    def test_vedich_return_before_during_and_after_amazon(self):
+        self.done(472)
+
+        def travel_with(lid, npc, kind, expected):
+            self.at(lid, npc)
+            self.assertEqual(travel.quest_way(self.s.loc, kind)['target_loc_id'], expected)
+            self.assertTrue(self.s.log_exempt(quests.get(kind)))
+            self.assertFalse(self.s.counts_daily(quests.get(kind)))
+            self.assertEqual(self.hand_in(self.take(kind, npc)), [0])
+
+        def round_trip():
+            travel_with(193, 1178, 474, 187)
+            travel_with(187, 1174, 473, 193)
+            self.at(193, 1178)
+
+        travel_with(187, 1174, 473, 193)
+        round_trip()
+        task = self.take(475, 1178)
+        round_trip()
+        self.assertTrue(self.store.has_quest(self.cid, 475))
+        self.s.cmd_q_ca(dict(q_id=task))
+        self.assertFalse(self.store.has_quest(self.cid, 475))
+        round_trip()
+        task = self.take(475, 1178)
+        self.assertTrue(quests.kill_progress(self.store, self.cid, 1177))
+        round_trip()
+        # The kill alone does not close the route. Hand-in returns us even
+        # if the player already picked up the optional return ticket.
+        ticket = self.take(474, 1178)
+        self.s.combat.dead = False
+        self.s.way = None
+        self.s.hand_in_way = server.Session.hand_in_way.__get__(self.s)
+        with patch.object(self.s, 'hold_line', return_value=None), patch.object(
+                self.s, 'cancel_travel'), patch.object(self.s, 'enter_location',
+                side_effect=self.s.keep_lent) as enter:
+            self.assertEqual(self.hand_in(task), [0])
+            enter.assert_called_once()
+        self.assertEqual(self.s.loc.id, 187)
+        self.assertIsNone(self.store.quest(ticket))
+        self.at(187, 1174)
+        self.s.cmd_q_status(dict(q_type=473))
+        self.assertEqual(self.frames[-1][1]['status'], 0)
+        self.assertFalse(self.s.quest_available(quests.get(473)))
+        self.s.cmd_q_st(dict(mob=1, q_idx=quests.given_by(1174).index(473)))
+        self.assertEqual(self.frames[-1], ('cmdAck', dict(res=server.RES_NOT_AVAILABLE)))
+        self.assertEqual(self.s.inv.bag_pieces().get(7102), 1)
+        self.assertFalse(self.s.quest_available(quests.get(475)))
+
+    def test_amazon_legacy_completion_closes_old_trip_and_recovers_on_login(self):
+        self.done(472)
+        self.done(473)
+        self.at(187, 1174)
+        stale = self.take(473, 1174)
+        self.done(475)
+        self.moves.clear()
+        with patch.object(self.s, 'answer'):
+            self.assertEqual(self.hand_in(stale), [server.RES_NOT_AVAILABLE])
+        self.assertEqual(self.moves, [])
+        for lid in (192, 193):
+            saved = dict(self.store.character(self.cid))
+            saved.update(loc=lid, gx=5862, gy=1836, pos=None, on_map=0)
+            self.s.restore(saved)
+            self.assertEqual(self.s.loc.id, 187)
+            self.s.keep_lent()
+            self.assertFalse(self.store.has_quest(self.cid, 473))
+            self.assertFalse(self.s.quest_available(quests.get(473)))
+            self.assertNotIn(7102, self.s.inv.bag_pieces())
 
     def test_amazon_transport_then_active_kill_step_advances_and_rewards_once(self):
         self.done(472)
