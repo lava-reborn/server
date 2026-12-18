@@ -50,28 +50,40 @@ def __bcStore(owner, frame, bitmap, size):
             if rows[i].entry.__bcUsed < rows[oldest].entry.__bcUsed:
                 oldest = i
             i = i + 1
-        victim = rows[oldest]
-        victim.entry.bitmap = None
-        _global.__bcBytes = _global.__bcBytes - victim.size
-        rows.splice(oldest, 1)
+        _global.__bcRemove(oldest)
     entry = owner.frame_arr[frame]
     _global.__bcClock = _global.__bcClock + 1
     entry.bitmap = bitmap
     entry.__bcUsed = _global.__bcClock
-    rows.push({"owner":owner, "entry":entry, "size":size})
+    if not owner.__bcSlots:
+        owner.__bcSlots = []
+    slots = owner.__bcSlots
+    rows.push({"owner":owner, "entry":entry, "size":size, "slot":len(slots)})
+    slots.push(len(rows) - 1)
     _global.__bcBytes = _global.__bcBytes + size
 
-def __bcForget(owner):
+def __bcRemove(index):
+    # Both arrays are unordered. LRU uses the timestamp, never array order.
+    # Repair the owner index first: the global tail can have the same owner.
     rows = _global.__bcFrames
-    i = 0
-    while rows and i < len(rows):
-        row = rows[i]
-        if row.owner == owner:
-            row.entry.bitmap = None
-            _global.__bcBytes = _global.__bcBytes - row.size
-            rows.splice(i, 1)
-        else:
-            i = i + 1
+    row = rows[index]
+    slots = row.owner.__bcSlots
+    last = slots.pop()
+    if row.slot < len(slots):
+        slots[row.slot] = last
+        rows[last].slot = row.slot
+    tail = rows.pop()
+    if index < len(rows):
+        rows[index] = tail
+        tail.owner.__bcSlots[tail.slot] = index
+    row.entry.bitmap = None
+    _global.__bcBytes = _global.__bcBytes - row.size
+
+def __bcForget(owner):
+    slots = owner.__bcSlots
+    while slots and len(slots) > 0:
+        _global.__bcRemove(slots[len(slots) - 1])
+    owner.__bcSlots = None
 
 def __bcKill():
     if this.__bcDead:
@@ -89,4 +101,4 @@ def patches(Asm, undef):
     for method,keep,helper in (('getBitmap','__bcGetOrig','__bcGet'), ('kill','__bcKillOrig','__bcKill')):
         args,body=bodies[helper]
         wraps.append((('display','SpriteSource'),method,keep,args,body))
-    return dict(globals=tuple(f for f in functions if f[0] in ('__bcStore','__bcForget')),wraps=tuple(wraps))
+    return dict(globals=tuple(f for f in functions if f[0] in ('__bcStore','__bcRemove','__bcForget')),wraps=tuple(wraps))

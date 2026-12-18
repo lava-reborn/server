@@ -90,6 +90,48 @@ class BitmapCache(unittest.TestCase):
         self.assertIs(self.get(prop), self.get(prop))
         self.assertEqual(prop['draws'], 1)
 
+    def test_interleaved_eviction_and_scene_unload_preserve_lru_and_slot_ownership(self):
+        # Four frames fill the byte budget. Evict a non-tail frame while
+        # both the owner's last frame and the global tail move into holes.
+        a, b, c = [self.source(1024, 1024) for _ in range(3)]
+        first = self.get(a, 1)
+        self.get(b, 1)
+        third = self.get(a, 3)
+        fourth = self.get(a, 4)
+        self.get(c, 1)
+        self.assertIsNone(a['frame_arr'][1]['bitmap'])
+        self.assertEqual(first['width'], 1024)
+        self.assertIs(self.get(a, 3), third)
+        self.wraps['kill'].invoke(b, [])
+        self.get(c, 2)
+        self.get(c, 3)
+        self.assertIsNone(a['frame_arr'][4]['bitmap'])
+        self.assertEqual(fourth['height'], 1024)
+        self.assertIs(self.get(a, 3), third)
+        self.wraps['kill'].invoke(c, [])
+        self.assertEqual(self.env['_global']['__bcBytes'], 4194304)
+        self.assertIs(self.get(a, 3), third)
+        self.wraps['kill'].invoke(a, [])
+        self.assertEqual(self.env['_global']['__bcFrames'], [])
+        self.assertEqual(self.env['_global']['__bcBytes'], 0)
+
+    def test_repeated_full_scene_teardown_keeps_actor_and_no_stale_slots(self):
+        actor = self.source(256, 256)
+        held = self.get(actor)
+        for _ in range(50):
+            props = [self.source(256, 256) for _ in range(70)]
+            for prop in props:
+                prop['sourceURL'] = '/res/locations/libs/sprite/shop.png.swf'
+                prop['cont_mc']['_totalframes'] = 1
+                self.get(prop)
+            self.assertEqual(self.env['_global']['__bcBytes'], 16777216)
+            for prop in props[::2] + props[1::2]:
+                self.wraps['kill'].invoke(prop, [])
+                self.assertIsNone(prop['__bcSlots'])
+            self.assertIs(self.get(actor), held)
+            self.assertEqual(self.env['_global']['__bcBytes'], 262144)
+            self.assertEqual(len(self.env['_global']['__bcFrames']), 1)
+
     def test_source_kill_removes_only_its_cache_entries(self):
         first,second=self.source(),self.source()
         self.get(first); self.get(second)
