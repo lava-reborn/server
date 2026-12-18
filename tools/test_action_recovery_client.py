@@ -63,12 +63,13 @@ class ActionRecoveryClient(unittest.TestCase):
 
     def test_empty_attack_waits_for_last_shot_and_cannot_fire_after_reload(self):
         self.call('__bfClearInput',None)
-        self.location['locInfo']=dict(battle=True)
+        settings=dict(AUTO_RELOAD='reload',getSetting=lambda key:True)
+        self.fx.env['lol']['gpui']=dict(UserSettings=settings)
         gamer=self.master['gamer']
         gun=dict(__className='FireArm',ammo_count=0)
-        gamer['equipment']=dict(primaryItem=gun,loadPrimary=lambda:self.executed.append('load'))
+        gamer['equipment']=dict(primaryItem=gun)
         owner=dict(gamer=gamer,useType=4,coolDownBlock=True,
-                   __bfRequestFireOrig=lambda *args:self.fail('unexpected shot'))
+                   __bfRequestFireOrig=lambda *args:self.executed.append(args))
         for target in (4,5):
             self.call('__bfRequest1',owner,1,target)
         self.assertEqual(len(self.timers),1)
@@ -76,22 +77,20 @@ class ActionRecoveryClient(unittest.TestCase):
         self.assertFalse(self.executed)
         owner['coolDownBlock']=False
         self.call('__bfDrainInput',None)
-        self.assertEqual(self.executed,['load'])
+        self.assertEqual(self.executed,[(1,5)])
         owner['coolDownBlock']=True
         self.call('__bfRequest1',owner,1,6)
         gun['ammo_count']=10
         owner['coolDownBlock']=False
         self.call('__bfDrainInput',None)
-        self.assertEqual(self.executed,['load'])
+        self.assertEqual(self.executed,[(1,5)])
         gun['ammo_count']=0
         owner['coolDownBlock']=True
+        settings['getSetting']=lambda key:False
         self.call('__bfRequest1',owner,1,7)
-        gamer['equipment']['primaryItem']=dict(gun,oID=2)
-        owner['coolDownBlock']=False
-        self.call('__bfDrainInput',None)
-        self.assertEqual(self.executed,['load'])
+        self.assertIsNone(self.global_['__bfPendingInput'])
 
-    def test_bren_manual_press_reloads_with_auto_reload_off(self):
+    def test_bren_fire_uses_native_setting_and_manual_reload_keeps_type(self):
         self.call('__bfClearInput',None)
         self.location['locInfo']=dict(battle=True)
         self.fx.env['lol']['gpui']=dict(UserSettings=dict(AUTO_RELOAD='autoReload',getSetting=lambda key:False))
@@ -103,19 +102,26 @@ class ActionRecoveryClient(unittest.TestCase):
                    loadFireArm=lambda g,a:self.executed.append((g['typeID'],a['typeID'])))
         gamer['equipment']=equip
         equip['loadPrimary']=lambda:self.call('__bfReload',equip,gun)
-        owner=dict(gamer=gamer,coolDownBlock=False,__bfRequestFireOrig=lambda *args:self.executed.append('native'))
-        auto=gamer['acManager']
-        auto['__bfAutoAttackOrig']=lambda target:self.call('__bfRequest1',owner,1,target)
-        self.call('__bfAutoAttack',auto,42)
+        # Stand in for the native ItemActivator.fire empty-magazine branch.
+        settings=self.fx.env['lol']['gpui']['UserSettings']
+        def native_fire(*args):
+            if settings['getSetting'](settings['AUTO_RELOAD']):
+                equip['loadPrimary']()
+        owner=dict(gamer=gamer,coolDownBlock=False,__bfRequestFireOrig=native_fire)
         self.call('__bfRequest1',owner,1,42)
+        self.assertFalse(self.executed)
+        equip['loadPrimary']()
+        self.assertEqual(self.executed,[(25039,6119)])
+        settings['getSetting']=lambda key:True
         gun['ammo_type']=60013
         self.call('__bfRequest1',owner,0,3886)
-        owner.update(coolDownBlock=True,useType=0)
+        self.assertEqual(self.executed,[(25039,6119),(25039,60013)])
+        owner.update(coolDownBlock=True,useType=4)
         self.call('__bfRequest1',owner,1,42)
+        settings['getSetting']=lambda key:False
         owner['coolDownBlock']=False
-        self.location['locInfo']['battle']=False
-        self.call('__bfRequest1',owner,1,42)
-        self.assertEqual(self.executed,['native',(25039,6119),(25039,60013),'native'])
+        self.call('__bfDrainInput',None)
+        self.assertEqual(self.executed,[(25039,6119),(25039,60013)])
 
     def test_empty_auto_attack_accepts_exact_reload_cost(self):
         self.fx.env['lol']['core']['objects']=dict(Item=dict(LOAD=0))
