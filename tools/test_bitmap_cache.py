@@ -132,6 +132,66 @@ class BitmapCache(unittest.TestCase):
             self.assertEqual(self.env['_global']['__bcBytes'], 262144)
             self.assertEqual(len(self.env['_global']['__bcFrames']), 1)
 
+    def test_batch_eviction_matches_lru_during_weapon_changes_and_source_removal(self):
+        from collections import OrderedDict
+        import random
+        rng = random.Random(84)
+        state = self.env['_global']
+        expected = OrderedDict()
+        sizes = (64, 128, 256, 512)
+        owners = [self.source(size, size) for size in sizes]
+        total = 0
+        for step in range(1600):
+            index = rng.randrange(len(owners))
+            owner = owners[index]
+            side = sizes[index]
+            if step % 101 == 100:
+                self.wraps['kill'].invoke(owner, [])
+                for key in list(expected):
+                    if key[0] == index:
+                        total -= expected.pop(key)[1]
+                owners[index] = self.source(side, side)
+            else:
+                key = (index, rng.randrange(1, 24))
+                image = self.get(owner, key[1])
+                if key in expected:
+                    self.assertIs(image, expected[key][0])
+                    expected.move_to_end(key)
+                else:
+                    size = side * side * 4
+                    while len(expected) >= 256 or total + size > 16777216:
+                        total -= expected.popitem(last=False)[1][1]
+                    expected[key] = (image, size)
+                    total += size
+            self.assertEqual(state['__bcBytes'], total)
+            rows = state['__bcFrames']
+            self.assertEqual(len(rows), len(expected))
+            for entry in state.get('__bcCandidates') or []:
+                if entry['bitmap']:
+                    self.assertIs(rows[entry['__bcIndex']]['entry'], entry)
+            for (who, frame), (image, _) in expected.items():
+                self.assertIs(owners[who]['frame_arr'][frame]['bitmap'], image)
+        for owner in owners:
+            self.wraps['kill'].invoke(owner, [])
+        self.assertIsNone(state['__bcCandidates'])
+        self.assertEqual(state['__bcBytes'], 0)
+
+    def test_full_frame_table_skips_reused_entries_and_handles_a_large_frame(self):
+        actor = self.source(64, 64)
+        for i in range(1, 258):
+            self.get(actor, i)
+        self.assertIsNone(actor['frame_arr'][1]['bitmap'])
+        for i in range(2, 257):
+            self.get(actor, i)
+        self.get(actor, 258)
+        self.assertIsNone(actor['frame_arr'][257]['bitmap'])
+        self.assertIsNotNone(actor['frame_arr'][2]['bitmap'])
+        large = self.source(2048, 2048)
+        self.get(large)
+        self.assertEqual(len(self.env['_global']['__bcFrames']), 1)
+        self.assertEqual(self.env['_global']['__bcBytes'], 16777216)
+        self.assertEqual(actor['__bcSlots'], [])
+
     def test_source_kill_removes_only_its_cache_entries(self):
         first,second=self.source(),self.source()
         self.get(first); self.get(second)

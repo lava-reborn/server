@@ -44,13 +44,7 @@ def __bcStore(owner, frame, bitmap, size):
                 and owner.sourceURL.indexOf("/locations/libs/sprite/") >= 0
                 and owner.sourceURL.indexOf(".png.swf") >= 0):
             return
-        oldest = 0
-        i = 1
-        while i < len(rows):
-            if rows[i].entry.__bcUsed < rows[oldest].entry.__bcUsed:
-                oldest = i
-            i = i + 1
-        _global.__bcRemove(oldest)
+        _global.__bcRemove(_global.__bcOldest(rows))
     entry = owner.frame_arr[frame]
     _global.__bcClock = _global.__bcClock + 1
     entry.bitmap = bitmap
@@ -61,6 +55,27 @@ def __bcStore(owner, frame, bitmap, size):
     rows.push({"owner":owner, "entry":entry, "size":size, "slot":len(slots)})
     slots.push(len(rows) - 1)
     _global.__bcBytes = _global.__bcBytes + size
+
+def __bcOldest(rows):
+    # Snapshot only under pressure. All entries added or touched later
+    # are newer than every untouched candidate. Never retain source owners.
+    candidates = _global.__bcCandidates
+    while candidates and len(candidates) > 0:
+        entry = candidates.pop()
+        if entry.bitmap and entry.__bcUsed <= _global.__bcCutoff:
+            return entry.__bcIndex
+    candidates = []
+    i = 0
+    while i < len(rows):
+        entry = rows[i].entry
+        entry.__bcIndex = i
+        candidates.push(entry)
+        i = i + 1
+    # NUMERIC | DESCENDING: pop the oldest timestamp from the end.
+    candidates.sortOn("__bcUsed", 18)
+    _global.__bcCutoff = _global.__bcClock
+    _global.__bcCandidates = candidates
+    return candidates.pop().__bcIndex
 
 def __bcRemove(index):
     # Both arrays are unordered. LRU uses the timestamp, never array order.
@@ -75,8 +90,12 @@ def __bcRemove(index):
     tail = rows.pop()
     if index < len(rows):
         rows[index] = tail
+        tail.entry.__bcIndex = index
         tail.owner.__bcSlots[tail.slot] = index
+    row.entry.__bcIndex = None
     row.entry.bitmap = None
+    if len(rows) == 0:
+        _global.__bcCandidates = None
     _global.__bcBytes = _global.__bcBytes - row.size
 
 def __bcForget(owner):
@@ -101,4 +120,4 @@ def patches(Asm, undef):
     for method,keep,helper in (('getBitmap','__bcGetOrig','__bcGet'), ('kill','__bcKillOrig','__bcKill')):
         args,body=bodies[helper]
         wraps.append((('display','SpriteSource'),method,keep,args,body))
-    return dict(globals=tuple(f for f in functions if f[0] in ('__bcStore','__bcRemove','__bcForget')),wraps=tuple(wraps))
+    return dict(globals=tuple(f for f in functions if f[0] in ('__bcStore','__bcOldest','__bcRemove','__bcForget')),wraps=tuple(wraps))
