@@ -77,6 +77,19 @@ class Residence(unittest.TestCase):
             self.assertIn('кроме наград за задания', text)
         self.assertEqual(self.ch.premium_level(),2)
 
+    def test_said_quotes_status_rentals_in_afro(self):
+        for kind in (2129, 18487, 2130):
+            with self.subTest(kind=kind):
+                q = quests.get(kind)
+                start = q.strings()[q.si_frame()[1]["start_desc"]]
+                for vehicle, name in ((17, "УАЗ"), (18, "Хаммер")):
+                    if vehicle == 18 and kind != 2130:
+                        self.assertNotIn(name, start)
+                        continue
+                    afro, gold = transport.price(vehicle, 1)
+                    self.assertEqual(gold, 0)
+                    self.assertIn(f"{name} за {afro:,} афро".replace(",", " "), start)
+
     def test_login_constants_match_the_bonus_used_by_native_client_messages(self):
         frames = []
         s = NS(characters=[], launcher_character_id=None,
