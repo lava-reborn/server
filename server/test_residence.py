@@ -172,21 +172,32 @@ class Residence(unittest.TestCase):
                         self.s.effects = NS(active=active, clock=lambda: stamp, _paused_at=None)
                         with patch.object(effects, 'multiplier', side_effect=AssertionError('quest multiplier')):
                             self.s.pay_xp(((progression.INDUSTRY, 100),), ((2, 100),))
-                        reduced = {3201: 50, 3202: 20, 3203: 1, 3205: 50, 3206: 20, 3207: 1}
-                        expected = [0, reduced[source], 100] if source in reduced else [1, 0, 200]
-                        self.assertEqual(self.ch.skill[progression.INDUSTRY], expected)
+                        self.assertEqual(self.ch.skill[progression.INDUSTRY], [1, 0, 200])
                         self.assertEqual(self.ch.spec[2][1], 100)
                         loaded = progression.Character.load(self.store, self.cid)
-                        self.assertEqual(loaded.skill[progression.INDUSTRY], expected)
+                        self.assertEqual(loaded.skill[progression.INDUSTRY], [1, 0, 200])
                         self.assertEqual(loaded.spec[2][1], 100)
                         info = next(p for cmd, p in reversed(self.frames) if cmd == 'rp_info')
                         self.assertEqual(info['quest_xp'], 1)
 
-    def test_picodin_scales_all_five_quest_skills_without_crossing_fractions(self):
+    def test_picodin_keeps_full_quest_and_exam_rewards(self):
         self.s.effects = NS(active={'experience_down': NS(source=3207, deadline=1)}, clock=lambda: 0)
-        for amount in (99, 1):
-            self.s.pay_xp([(skill, amount) for skill in range(progression.SKILLS)])
-            self.assertEqual([row[1] for row in self.ch.skill], [int(amount == 1)] * progression.SKILLS)
+        for skill in range(progression.SKILLS):
+            self.ch.set_skill(skill, 16)
+        self.s.pay_xp([(skill, 20) for skill in range(progression.SKILLS)])
+        self.assertEqual([row[1] for row in self.ch.skill], [20] * progression.SKILLS)
+
+        exam = quests.get(379)
+        skill, points = exam.rew_xp[0]
+        spec, spec_points = exam.rew_spec_xp[0]
+        self.ch.set_spec(spec, 0)
+        self.assertTrue(exam.training_skill_ready(self.ch))
+        self.s.pay_xp(exam.rew_xp, exam.rew_spec_xp)
+        saved = progression.Character.load(self.store, self.cid)
+        level, xp, _ = saved.skill[skill]
+        self.assertEqual(sum(progression.skill_xp_max(i) for i in range(16, level)) + xp, 20 + points)
+        level, xp, _ = saved.spec[spec]
+        self.assertEqual(sum(progression.spec_xp_max(i) for i in range(level)) + xp, spec_points)
 
     def test_no_money_or_distant_npc_cannot_grant_status(self):
         self.ch.gold = 999
