@@ -2101,19 +2101,6 @@ def fn_sublocation_global():
     return a
 
 
-def fn_stamina_key():
-    """F can precede updateHealBtn after a bag change. Keep eat()'s full-SP guard."""
-    from avm_codegen import Compiler
-    source = """
-def stamina_key():
-    if this.eat_btn.enabled:
-        return this.__staminaKeyOrig()
-    if this.eat_btn and this.equipment and this.gamer.attributes.stamina < this.gamer.attributes.maxStamina:
-        return this.eat()
-"""
-    return Compiler(Asm, UNDEF).functions(source)[0][2]
-
-
 def fn_quick_med_pick():
     """Resolve the requested vital once per key press, using live ownership."""
     from avm_codegen import Compiler
@@ -2921,8 +2908,6 @@ def injected(training=None):
          (), fn_action_listener("__actionKillOrig", remove=True)),
         (("core", "player", "PersEquip"), "useHealItem", "__quickHealOrig",
          (), fn_quick_med_use("healArr", "__quickHealOrig")),
-        (("gpui", "WeaponPan"), "eat_func", "__staminaKeyOrig",
-         (), fn_stamina_key()),
         (("core", "player", "PersEquip"), "useEatItem", "__quickEatOrig",
          (), fn_quick_med_use("eatArr", "__quickEatOrig")),
         (("gpui", "view", "ExtViewFrame"), "boundOX", "__wideBoundXOrig",
