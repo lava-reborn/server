@@ -37,7 +37,7 @@ def cellar_allowed(store, char_id, kind):
         return True
     # Hand-ins are serialized per character. The wall clock can move backwards.
     rows = store.db.execute(
-        "SELECT type FROM char_quests_done WHERE char_id = ? AND type IN (699, 700, 704)"
+        "SELECT type FROM char_quests_done WHERE char_id = ? AND type IN (699, 700, 704, 707, 18502)"
         " ORDER BY id", (char_id,)).fetchall()
     # Old visits could be paid back to back. An unmatched old box must
     # never consume a later payment, so a plain difference of counts is unsafe.
@@ -45,10 +45,14 @@ def cellar_allowed(store, char_id, kind):
     for row in rows:
         if row["type"] == CELLAR_BOX:
             pending = max(0, pending - 1)
-        else:
+        elif row["type"] in (699, CELLAR_PAID):
             pending += 1
     if kind == CELLAR_PAID:
-        return bool(rows) and pending == 0
+        return pending == 0 and any(row["type"] == CELLAR_BOX for row in rows)
+    if kind == CELLAR_BOX:
+        # Even with older unused payments, an interrupted exit cannot
+        # authorize a second box until the next entry through Naim.
+        return pending > 0 and rows[-1]["type"] in (699, CELLAR_PAID, CELLAR_RETURN)
     return pending > 0
 
 

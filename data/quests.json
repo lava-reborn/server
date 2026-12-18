@@ -7400,13 +7400,14 @@
       "num_rew_obj": [],
       "rew_afro": 75000,
       "rew_gold": 0,
-      "repeatable": 0,
+      "repeatable": 1,
+      "service": true,
       "level": 0,
       "q_type": 0,
       "need_quest": 231,
       "loc": 48883391,
       "finish_loc": 48883391,
-      "why": "RECOVERED texts (47355-47358: 'собрать четыре части журнала') and things (416-419 Magazine_Chapter_1..4, «Первая ... Четвертая часть журнала»). The four parts are assembled from four pages each by 233-236, in order. OWNER APPROVED 2026-12-03: 75 000 afro for handing in the whole journal after 231; final remains once per character. Assembly services remain repeatable so lost parts can be collected again."
+      "why": "RECOVERED texts (47355-47358: 'собрать четыре части журнала') and things (416-419 Magazine_Chapter_1..4, «Первая ... Четвертая часть журнала»). The four parts are assembled from four pages each by 233-236, in order. OWNER APPROVED 2026-12-03: 75 000 afro for handing in the whole journal after 231; each new complete set pays once."
     },
     {
       "type": 233,

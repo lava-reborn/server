@@ -151,6 +151,24 @@ class PrototypeRoute(unittest.IsolatedAsyncioTestCase):
         self.step(700)
         self.assertNotIn(1309, self.s.inv.bag_pieces())
 
+    async def test_cellar_two_unused_payments_require_separate_visits(self):
+        cid = self.s.char_id
+        self.at(608, 675)
+        for kind in (698, 699, 707, 704, 707):
+            self.store.finish_quest(self.store.take_quest(cid, kind, {}, True), cid, kind)
+        self.step(prototype.CELLAR_RETURN)
+        with patch.object(self.s, 'hand_in_way'):
+            self.step(700)
+            self.assertFalse(self.s.quest_available(quests.get(700)))
+            stale = self.store.take_quest(cid, 700, {}, True)
+            self.assertNotEqual(self.finish(stale), [0])
+            self.store.drop_quest(stale, cid)
+        self.step(707)
+        self.step(prototype.CELLAR_RETURN)
+        self.step(700)
+        self.assertFalse(self.s.quest_available(quests.get(prototype.CELLAR_RETURN)))
+        self.assertEqual(sum(self.s.inv.bag_pieces().get(t, 0) for t in prototype.PARTS), 2)
+
     async def test_cellar_clock_rollback_keeps_one_part_per_envelope(self):
         cid = self.s.char_id
         self.at(79, 678)
@@ -219,6 +237,11 @@ class PrototypeRoute(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sum(self.s.inv.bag_pieces().get(t, 0) for t in prototype.PARTS), 1)
         self.assertEqual(self.s.loc.id, 608)
         self.assertNotEqual(self.finish(box), [0])
+        self.assertNotIn(1309, self.s.inv.bag_pieces())
+        self.assertFalse(self.s.quest_available(quests.get(prototype.CELLAR_RETURN)))
+        unpaid = self.take(704)
+        self.assertNotEqual(self.finish(unpaid), [0])
+        self.store.drop_quest(unpaid, self.s.char_id)
         report = self.take(701)
         self.outside()
         self.at(50, 646)

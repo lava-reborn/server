@@ -168,7 +168,7 @@ class ReleaseQuests(unittest.TestCase):
         self.assertEqual(self.hand_in(qid),[0])
         self.assertTrue(all(t not in self.s.inv.bag_pieces() for t in (416,417,418,419)))
         self.assertEqual(self.hand_in(qid),[server.RES_NO_SUCH])
-        self.assertFalse(self.s.quest_available(quests.get(232)))
+        self.assertTrue(self.s.quest_available(quests.get(232)))
 
     def test_paid_dongola_abri_ride_preserves_pass_and_charges_once_per_trip(self):
         self.at(49,156)

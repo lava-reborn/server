@@ -114,7 +114,7 @@ class FixedPages(unittest.TestCase):
             self.assertEqual((quest.service,quest.repeatable,quest.per_day),(True,1,0))
         self.assertEqual(all_pages,set(range(420,436)))
         self.assertEqual(quests.get(232).rew_afro,75000)
-        self.assertEqual(quests.get(232).repeatable,0)
+        self.assertEqual((quests.get(232).repeatable, quests.get(232).service), (1, True))
 
 
 class RecoveryPages(unittest.IsolatedAsyncioTestCase):
@@ -130,7 +130,7 @@ class RecoveryPages(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.finish(self.take(231)),[0])
         self.take(233)
 
-    async def test_repeat_chapters_for_trade_but_only_one_final_reward(self):
+    async def test_repeat_journal_requires_new_parts_each_time(self):
         import barter
         import gold_trade
         import mail
@@ -145,7 +145,9 @@ class RecoveryPages(unittest.IsolatedAsyncioTestCase):
             self.s.inv.create(item)
         self.assertEqual(self.finish(self.take(231)), [0])
         before = self.store.money(self.cid)[0]
-        for cycle, copies in enumerate((1, 1, 2)):
+        for cycle in range(3):
+            final = self.take(pages.FINAL)
+            self.assertNotEqual(self.finish(final), [0])
             if cycle:
                 for item in pages.ALL_PAGES:
                     self.s.inv.create(item)
@@ -155,13 +157,12 @@ class RecoveryPages(unittest.IsolatedAsyncioTestCase):
                 self.assertNotEqual(self.finish(instance), [0])
             bag = self.s.inv.bag_pieces()
             self.assertFalse(pages.PAGES.intersection(bag))
-            self.assertEqual([bag.get(t) for t in range(416, 420)], [copies] * 4)
-            if not cycle:
-                final = self.take(pages.FINAL)
-                self.assertEqual(self.finish(final), [0])
-            self.assertFalse(self.s.quest_available(quests.get(pages.FINAL)))
+            self.assertEqual([bag.get(t) for t in range(416, 420)], [1] * 4)
+            self.assertEqual(self.finish(final), [0])
+            self.assertFalse(set(range(416, 420)).intersection(self.s.inv.bag_pieces()))
+            self.assertTrue(self.s.quest_available(quests.get(pages.FINAL)))
             self.assertNotEqual(self.finish(final), [0])
-            self.assertEqual(self.store.money(self.cid)[0], before + 75000)
+            self.assertEqual(self.store.money(self.cid)[0], before + 75000 * (cycle + 1))
 
     async def test_grey_recovery_checks_bank_and_completed_first_journal(self):
         self.start_chapter()
