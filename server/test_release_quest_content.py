@@ -418,6 +418,65 @@ class ReleaseQuests(unittest.TestCase):
         self.assertIsNotNone(self.store.quest(qid))
         self.assertEqual(self.moves, [])
 
+    def test_amazon_map_block_preserves_both_sides_and_vedich_return(self):
+        self.assertFalse(travel.no_map(187))
+        for lid, side, dest in ((193, 'N', 192), (192, 'S', 193)):
+            saved = dict(self.store.character(self.cid))
+            saved.update(loc=lid, gx=5862, gy=1836, pos=None, on_map=0)
+            self.s.restore(saved)
+            self.assertEqual(self.s.loc.id, lid)
+            self.assertFalse(self.s.on_map)
+            self.assertTrue(travel.geo_id(self.s.loc, self.s.gx, self.s.gy) & (1 << 26))
+            self.s.combat = NS(refuse_leave=lambda: False, duels=False, in_combat=lambda: False)
+            self.frames.clear()
+            self.s.cmd_chWorld({})
+            self.assertEqual(self.frames, [('cmdAck', dict(res=server.RES_NO_WAY))])
+            with patch.object(self.s, 'go_home') as home, patch.object(self.s, 'answer') as reply:
+                self.s.cmd_userMsg(dict(entry='/home', group=0))
+                home.assert_not_called()
+                reply.assert_called_once()
+            self.assertEqual(travel.side_way(lid, side)['target_loc_id'], dest)
+            exits = travel.exit_sides(self.s.loc)
+            self.assertIn(side, exits.values())
+            for cell, direction in exits.items():
+                if direction == side:
+                    self.assertEqual(travel.plan_exit(self.s.loc, cell, 5862, 1836).loc_id, dest)
+                else:
+                    with self.assertRaises(travel.Refused):
+                        travel.plan_exit(self.s.loc, cell, 5862, 1836)
+        self.assertEqual(travel.quest_way(world.location(193), 474)['target_loc_id'], 187)
+
+    def test_vedich_return_before_during_and_after_amazon(self):
+        self.done(472)
+
+        def travel_with(lid, npc, kind, expected):
+            self.at(lid, npc)
+            self.assertEqual(travel.quest_way(self.s.loc, kind)['target_loc_id'], expected)
+            self.assertTrue(self.s.log_exempt(quests.get(kind)))
+            self.assertFalse(self.s.counts_daily(quests.get(kind)))
+            self.assertEqual(self.hand_in(self.take(kind, npc)), [0])
+
+        def round_trip():
+            travel_with(193, 1178, 474, 187)
+            travel_with(187, 1174, 473, 193)
+            self.at(193, 1178)
+
+        travel_with(187, 1174, 473, 193)
+        round_trip()
+        task = self.take(475, 1178)
+        round_trip()
+        self.assertTrue(self.store.has_quest(self.cid, 475))
+        self.s.cmd_q_ca(dict(q_id=task))
+        self.assertFalse(self.store.has_quest(self.cid, 475))
+        round_trip()
+        task = self.take(475, 1178)
+        self.assertTrue(quests.kill_progress(self.store, self.cid, 1177))
+        round_trip()
+        self.assertEqual(self.hand_in(task), [0])
+        travel_with(193, 1178, 474, 187)
+        self.assertEqual(self.s.inv.bag_pieces().get(7102), 1)
+        self.assertFalse(self.s.quest_available(quests.get(475)))
+
     def test_amazon_transport_then_active_kill_step_advances_and_rewards_once(self):
         self.done(472)
         self.at(187, 1174)

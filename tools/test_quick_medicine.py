@@ -115,6 +115,35 @@ for key, regular in (('healArr', food), ('eatArr', drink)):
     check('battle A before G ' + key, run([], [battle_gold, combat], True, array=key), ['combat'])
     check('battle G still works in combat ' + key, run([], [battle_gold], True, array=key), ['battle G'])
 
+# Exercise the native F entry point before and after the deferred button refresh.
+def press_f(bag, enabled=False, war=False, stamina=20, hands=(), **kw):
+    sent = []
+    def eat():
+        if stamina < 100:
+            sent.extend(run([], bag, war, array='eatArr', hands=hands, stamina=stamina, **kw))
+    panel = NS(eat_btn=NS(enabled=enabled), equipment=NS(), eat=eat,
+               gamer=NS(attributes=NS(stamina=stamina, maxStamina=100)))
+    panel.__staminaKeyOrig = lambda: eat() if enabled else None
+    execute(w.fn_stamina_key().assemble(), {'this': panel})
+    return sent
+
+for enabled in (False, True):
+    for war in (False, True):
+        for amount in (95, 195, 295, 395, 500, 750):
+            afro = Item('A', 10, 12, max_st_rest=amount, g_cost='0')
+            tag = f'F {amount} enabled={enabled} war={war}'
+            for slots in ([], [afro], [food, afro]):
+                bag = [food, battle_gold] + ([] if slots else [afro])
+                check(tag + ' hands=' + str(len(slots)), press_f(bag, enabled, war, hands=slots), ['A'])
+        check(tag + ' ordinary', press_f([afro, drink], enabled, war), ['A' if war else 'drink'])
+        check(tag + ' G only', press_f([battle_gold], enabled, war), ['battle G'] if war else [])
+        check(tag + ' full', press_f([afro], enabled, war, stamina=100), [])
+        check(tag + ' empty', press_f([], enabled, war), [])
+        check(tag + ' low AP', press_f([afro], enabled, war, max_ap=1), [] if war else ['A'])
+        for bad in (Item('empty', 400, 0, use_count=0), Item('buff', 200, 0, bonus_act_time=30),
+                    Item('locked', 200, 0, need_skills=[0, 0, 8]), Item('P', 200, 6, premium=1), food):
+            check(tag + ' skip ' + bad.name, press_f([bad, afro], enabled, war), ['A'])
+
 # A stale deadline from an older client patch must not affect either key.
 location = NS(warStatus=True, __quickMedUntil=16000)
 for array in ('healArr', 'eatArr'):

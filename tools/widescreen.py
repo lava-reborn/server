@@ -2101,6 +2101,19 @@ def fn_sublocation_global():
     return a
 
 
+def fn_stamina_key():
+    """F can precede updateHealBtn after a bag change. Keep eat()'s full-SP guard."""
+    from avm_codegen import Compiler
+    source = """
+def stamina_key():
+    if this.eat_btn.enabled:
+        return this.__staminaKeyOrig()
+    if this.eat_btn and this.equipment and this.gamer.attributes.stamina < this.gamer.attributes.maxStamina:
+        return this.eat()
+"""
+    return Compiler(Asm, UNDEF).functions(source)[0][2]
+
+
 def fn_quick_med_pick():
     """Resolve the requested vital once per key press, using live ownership."""
     from avm_codegen import Compiler
@@ -2142,12 +2155,12 @@ def pick(equip, resource):
         premium = item.getProp("premium")
         if (premium and not gamer.premium) or (required and skill < required):
             continue
-        gold = item.getProp("g_cost") and not premium
+        gold = Number(item.getProp("g_cost") or 0) > 0 and not premium
         # The secondary +10 on food/drinks is incidental. Combined G/P
         # medicines deliberately restore both vitals in unequal amounts.
         if not gold and not premium and amount < Number(item.getProp(other) or 0):
             continue
-        cost = item.getProp("heal_cost")
+        cost = Number(item.getProp("heal_cost") or 0)
         rank = 0
         if war:
             if not cost or gamer.apManager.maxAP < cost:
@@ -2908,6 +2921,8 @@ def injected(training=None):
          (), fn_action_listener("__actionKillOrig", remove=True)),
         (("core", "player", "PersEquip"), "useHealItem", "__quickHealOrig",
          (), fn_quick_med_use("healArr", "__quickHealOrig")),
+        (("gpui", "WeaponPan"), "eat_func", "__staminaKeyOrig",
+         (), fn_stamina_key()),
         (("core", "player", "PersEquip"), "useEatItem", "__quickEatOrig",
          (), fn_quick_med_use("eatArr", "__quickEatOrig")),
         (("gpui", "view", "ExtViewFrame"), "boundOX", "__wideBoundXOrig",

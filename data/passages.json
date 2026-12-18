@@ -2083,6 +2083,12 @@
   }
  },
  "no_map": {
+  "192": {
+   "why": "DESIGNED. Amazon encounter. Return south to Vedich in 193."
+  },
+  "193": {
+   "why": "DESIGNED. Vedich's expedition. North to 192 or quest 474 back to Abri."
+  },
   "688": {
    "why": "DESIGNED quest-only other-side cemetery: return to Vivek after defeating four ghost guardians."
   },
