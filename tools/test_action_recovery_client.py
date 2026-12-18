@@ -10,6 +10,7 @@ class ActionRecoveryClient(unittest.TestCase):
     def setUp(self):
         self.fx=fixture.CombatClient()
         self.fx.setUp()
+        self.fx.env['lol']['core']['objects']['Item'].update(FIRE=4,LOAD=0)
         self.now=100
         self.timers=[]
         self.cleared=[]
@@ -62,13 +63,12 @@ class ActionRecoveryClient(unittest.TestCase):
 
     def test_empty_attack_waits_for_last_shot_and_cannot_fire_after_reload(self):
         self.call('__bfClearInput',None)
-        settings=dict(AUTO_RELOAD='reload',getSetting=lambda key:True)
-        self.fx.env['lol']['gpui']=dict(UserSettings=settings)
+        self.location['locInfo']=dict(battle=True)
         gamer=self.master['gamer']
         gun=dict(__className='FireArm',ammo_count=0)
-        gamer['equipment']=dict(primaryItem=gun)
-        owner=dict(gamer=gamer,useType=16,coolDownBlock=True,
-                   __bfRequestFireOrig=lambda *args:self.executed.append(args))
+        gamer['equipment']=dict(primaryItem=gun,loadPrimary=lambda:self.executed.append('load'))
+        owner=dict(gamer=gamer,useType=4,coolDownBlock=True,
+                   __bfRequestFireOrig=lambda *args:self.fail('unexpected shot'))
         for target in (4,5):
             self.call('__bfRequest1',owner,1,target)
         self.assertEqual(len(self.timers),1)
@@ -76,18 +76,46 @@ class ActionRecoveryClient(unittest.TestCase):
         self.assertFalse(self.executed)
         owner['coolDownBlock']=False
         self.call('__bfDrainInput',None)
-        self.assertEqual(self.executed,[(1,5)])
+        self.assertEqual(self.executed,['load'])
         owner['coolDownBlock']=True
         self.call('__bfRequest1',owner,1,6)
         gun['ammo_count']=10
         owner['coolDownBlock']=False
         self.call('__bfDrainInput',None)
-        self.assertEqual(self.executed,[(1,5)])
+        self.assertEqual(self.executed,['load'])
         gun['ammo_count']=0
         owner['coolDownBlock']=True
-        settings['getSetting']=lambda key:False
         self.call('__bfRequest1',owner,1,7)
-        self.assertIsNone(self.global_['__bfPendingInput'])
+        gamer['equipment']['primaryItem']=dict(gun,oID=2)
+        owner['coolDownBlock']=False
+        self.call('__bfDrainInput',None)
+        self.assertEqual(self.executed,['load'])
+
+    def test_bren_manual_press_reloads_with_auto_reload_off(self):
+        self.call('__bfClearInput',None)
+        self.location['locInfo']=dict(battle=True)
+        self.fx.env['lol']['gpui']=dict(UserSettings=dict(AUTO_RELOAD='autoReload',getSetting=lambda key:False))
+        gamer=self.master['gamer']
+        gun=dict(__className='FireArm',typeID=25039,ammo_count=0,ammo_type=6119,
+                 compare=lambda a:a['typeID'] in (6095,6119,60013))
+        stacks=Arr([dict(__className='Ammo',typeID=t,size=90,getProp=lambda k:0) for t in (6095,6119,60013)])
+        equip=dict(primaryItem=gun,bag=dict(getItems=lambda:stacks),gamer=gamer,
+                   loadFireArm=lambda g,a:self.executed.append((g['typeID'],a['typeID'])))
+        gamer['equipment']=equip
+        equip['loadPrimary']=lambda:self.call('__bfReload',equip,gun)
+        owner=dict(gamer=gamer,coolDownBlock=False,__bfRequestFireOrig=lambda *args:self.executed.append('native'))
+        auto=gamer['acManager']
+        auto['__bfAutoAttackOrig']=lambda target:self.call('__bfRequest1',owner,1,target)
+        self.call('__bfAutoAttack',auto,42)
+        self.call('__bfRequest1',owner,1,42)
+        gun['ammo_type']=60013
+        self.call('__bfRequest1',owner,0,3886)
+        owner.update(coolDownBlock=True,useType=0)
+        self.call('__bfRequest1',owner,1,42)
+        owner['coolDownBlock']=False
+        self.location['locInfo']['battle']=False
+        self.call('__bfRequest1',owner,1,42)
+        self.assertEqual(self.executed,['native',(25039,6119),(25039,60013),'native'])
 
     def test_empty_auto_attack_accepts_exact_reload_cost(self):
         self.fx.env['lol']['core']['objects']=dict(Item=dict(LOAD=0))
@@ -467,7 +495,7 @@ class ActionRecoveryClient(unittest.TestCase):
                     self.timers.clear()
                     self.now = 100
                     self.global_['__bfRecoveryUntil'] = 500 if recovering else 0
-                    activator = dict(coolDownBlock=True, useType=16)
+                    activator = dict(coolDownBlock=True, useType=4)
                     activator[method] = lambda *args: self.executed.append(args)
                     for target in range(1000):
                         self.call('__bfRequest' + str(index), activator, 1, target)
