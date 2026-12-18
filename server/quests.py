@@ -860,6 +860,10 @@ class Quest:
 
     @property
     def account_once_group(self):
+        if self.type in (19511, 19523):
+            return (self.type,)
+        if self.type in (19506, 19510):
+            return (19506, 19510)
         if self.type in BERT_EXCHANGES:
             return BERT_EXCHANGES
         if self.type == BAR_VOUCHER_ISSUE:
@@ -1323,6 +1327,12 @@ def acquisition_blocked(quest):
     given = list(quest.rew_obj)
     given += [t for t, _n in quest.start_obj + quest.rew_also]
     given += [t for t, _n, _w in quest.rew_random]
+    import ny27_quests
+    if quest.type == 19523:
+        return given != [60120]
+    if quest.type in ny27_quests.TREATS:
+        key, rank = ny27_quests.entitlement(quest.type)
+        return tuple(given) != ny27_quests.ledger.choices(key, rank)
     return any(items.acquisition_blocked(t) for t in given)
 
 
@@ -1710,7 +1720,7 @@ def strings():
     return out
 
 
-def kill_progress(store, char_id, mob_type):
+def kill_progress(store, char_id, mob_type, *, mandarin=False):
     """A mob of this type died by this character's hand: advance every
     kill_mobs instance in the log that wants it.
 
@@ -1724,7 +1734,12 @@ def kill_progress(store, char_id, mob_type):
         quest = get(row["type"])
         if not quest or quest.kind != KILL_MOBS:
             continue
-        counted = quest.kill_also.get(mob_type, mob_type)
+        if quest.type == 19511:
+            if not mandarin:
+                continue
+            counted = quest.mobs_kill[0]
+        else:
+            counted = quest.kill_also.get(mob_type, mob_type)
         if counted not in quest.mobs_kill:
             continue
         progress = json.loads(row["progress_json"])

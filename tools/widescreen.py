@@ -1981,6 +1981,32 @@ def online_frame_art(tags, used):
     return out
 
 
+def fn_season_transfer_ack():
+    """Expose the server reason only during synchronous TRANSFER_ERROR dispatch."""
+    a = Asm()
+    a.var("this").push("__nyReason").var("obj").member("param", "ny_reason").op("setmember")
+    a.var("obj").push(1).var("this").push("__nyAckOrig").op("callmethod").op("pop")
+    a.var("this").push("__nyReason", UNDEF).op("setmember")
+    return a
+
+
+def fn_season_trade_error():
+    a = Asm()
+    a.var("this").member("trade", "__nyReason").iftrue("season")
+    a.push(0).var("this").push("__nyErrorOrig").op("callmethod").op("return")
+    a.label("season")
+    a.push("alert", 1).var("lol").member("core", "SceneShifter")
+    a.push("openNewWindow").op("callmethod").member("content").push("label")
+    a.var("this").member("trade", "__nyReason").op("setmember")
+    # Same rollback as TradeInterface.moveItemError, without the money alert.
+    a.push(0, 0).var("this").member("ddOperation_arr").push("shift").op("callmethod")
+    a.push("failedOperation").op("callmethod").op("pop")
+    a.push(0).var("this").member("currDDOperation", "fromItemMc").push("unblockItem").op("callmethod").op("pop")
+    a.push(0).var("this").member("currDDOperation").push("failedOperation").op("callmethod").op("pop")
+    a.var("this").push("currDDOperation", UNDEF).op("setmember")
+    return a
+
+
 def fn_home_ack():
     """Attendance.cmdAck(obj): the original, then for a home registered
     (`this.id == Attendance.SET_HOME && obj.param.res == 0`) the same top
@@ -2041,6 +2067,11 @@ def fn_corpse_location():
     stepped onto the cell. The gamer's own death follows the original path.
     """
     a = Asm()
+    a.var("obj").member("param", "ny_actor").push(UNDEF).op("equals2").iftrue("ordinary")
+    a.push("type", "nyVisual", "ny").var("obj").member("param").push(2).op("initobject")
+    a.push(1).var("this").push("dispatchEvent").op("callmethod").op("pop")
+    a.push(UNDEF).op("return")
+    a.label("ordinary")
     a.push("id").var("obj").member("param", "dead").op("definelocal")
     a.var("id").push(UNDEF).op("equals2").iftrue("original")
     a.var("id").var("lol").member("core", "player", "Gamer", "ID")
@@ -2656,10 +2687,51 @@ def fn_scene_cancel_aim():
     return a
 
 
+def fn_ny_visual():
+    """Only scene decoration. Never put a cosmetic object into PersEquip."""
+    a = Asm()
+    a.push("p").var("obj").member("ny").op("definelocal")
+    a.push("info").var("this").member("helperObjects").var("p").member("ny_actor")
+    a.op("getmember").op("definelocal")
+    a.var("info").op("not").iftrue("done")
+    a.var("p").member("ny_line").op("not").iftrue("style")
+    a.var("p").member("ny_color").var("p").member("ny_line").push(2)
+    a.var("info").push("showPhrase").op("callmethod").op("pop")
+    # Native phrases truncate at 20 characters and disappear after 2 seconds.
+    a.var("info").member("phraseTextField").push("text").var("p").member("ny_line").op("setmember")
+    a.var("info").member("removePhraseInterval").push(1).var("_global").push("clearInterval").op("callmethod").op("pop")
+    a.var("info").push("removePhraseInterval", 3000, "removePhrase").var("info").push(3)
+    a.var("_global").push("setInterval").op("callmethod").op("setmember")
+    a.label("style")
+    a.var("p").member("ny_style").op("not").iftrue("done")
+    a.push(0).var("info").member("__nyIcon").push("removeMovieClip").op("callmethod").op("pop")
+    for label in ("moroz_hat", "olen_hat", "zayac_hat", "sneg_hat", "helm_Maska_NY_M_LVL_10_Q_mod10Q"):
+        a.var("p").member("ny_style").push(label).op("equals2").iftrue("icon")
+    a.push(True).iftrue("done")
+    a.label("icon")
+    a.push("clip", 0).var("info").push("getNextHighestDepth").op("callmethod")
+    a.push("__nyIcon", 2).var("info").push("createEmptyMovieClip").op("callmethod").op("definelocal")
+    for key, value in (("_x", -12), ("_y", -56), ("_xscale", 30), ("_yscale", 30)):
+        a.var("clip").push(key, value).op("setmember")
+    a.push("base").var("lol").member("services", "SSEmulator", "localPath").op("definelocal")
+    a.var("lol").member("services", "SSEmulator", "PATHTYPE")
+    a.var("lol").member("services", "SSEmulator", "WEB").op("equals2").op("not").iftrue("load")
+    a.push("base", 0).var("lol").member("core", "SSettings").push("getInstance").op("callmethod")
+    a.member("base").push("/").op("add2").op("definelocal")
+    a.label("load")
+    a.var("base").push("classes/WearItem/").op("add2").var("p").member("ny_style").op("add2")
+    a.push("/ico.swf").op("add2").push(1).var("clip").push("loadMovie").op("callmethod").op("pop")
+    a.label("done")
+    return a
+
+
 def fn_scene_action_listener(original, remove=False):
     a = Asm()
     if not remove:
         a.push(0).var("this").push(original).op("callmethod").op("pop")
+    a.var("_global").member("__nyVisual").var("this").push("nyVisual", 3)
+    a.var("this").member("currentLocation")
+    a.push("removeEventListener" if remove else "addEventListener").op("callmethod").op("pop")
     a.var("_global").member("__sceneCancelAim").var("this").push("cancelAim", 3)
     a.var("this").member("currentLocation")
     a.push("removeEventListener" if remove else "addEventListener").op("callmethod").op("pop")
@@ -2798,6 +2870,7 @@ def injected(training=None):
     for name, fn, params in (
             ("__actionCancel", fn_action_cancel, ("obj",)),
             ("__actionStart", fn_action_start, ("obj",)),
+            ("__nyVisual", fn_ny_visual, ("obj",)),
             ("__sceneCancelAim", fn_scene_cancel_aim, ("obj",)),
             ("__quickMedPick", fn_quick_med_pick, ("equip", "resource")),
             ("__applyGameVolume", fn_apply_game_volume, ()),
@@ -2973,6 +3046,10 @@ def injected(training=None):
          (), fn_site_hide("__siteBankInitOrig", (), ("addGold_btn",))),
         (("gpui", "BankInterface"), "addGold", "__siteBankGoldOrig",
          (), fn_site_nothing()),
+        (("core", "player", "StuffManager"), "transferAck", "__nyAckOrig",
+         ("obj",), fn_season_transfer_ack()),
+        (("gpui", "TradeInterface"), "moveItemError", "__nyErrorOrig",
+         (), fn_season_trade_error()),
         (("gpui", "TradeInterface"), "init", "__siteTradeInitOrig",
          (), fn_site_hide("__siteTradeInitOrig", (), ("addGold_btn",))),
         (("gpui", "TradeInterface"), "goToUserPage", "__siteTradeGoldOrig",

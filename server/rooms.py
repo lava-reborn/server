@@ -28,6 +28,7 @@ import eden
 import names
 import travel
 import world
+import ny27_quests
 import mobs
 import movement
 from protocol import FrameBatch, Str
@@ -286,6 +287,8 @@ class Room:
         and the answers go back to whoever asked.
         """
         for npc_id, npc in self.npcs.items():
+            if not ny27_quests.visible(sess, npc.type_id):
+                continue
             mob = self.combat.mobs.get(npc_id) if self.combat is not None else None
             cell = mob.cell if mob is not None and mob.alive else npc.cell
             sess.send("lch", newUser=npc_id, pos=cell, rtype=npc.root)
@@ -683,6 +686,8 @@ class GlobalMapRoom:
                 self._send_move(viewer, other)
         if self.seen:
             self._arm()
+            if getattr(self, 'ny', None):
+                self.ny.heartbeat()
 
 
 class Directory:

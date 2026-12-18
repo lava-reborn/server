@@ -50,6 +50,10 @@ import encounters
 import caravans
 import transmutation
 import ufo_quests
+import ny27_quests
+import ny27_rewards
+import ny27_runtime
+import ny27_arena
 import device_guard
 import eden
 import eden_map
@@ -387,6 +391,7 @@ GMAP = rooms.GlobalMapRoom(VIEW_RADIUS)
 ENCOUNTERS = encounters.Encounters(ROOMS)
 CARAVANS = caravans.Caravans(ROOMS, STORE)
 ONLINE = rooms.Directory()
+NY = GMAP.ny = ny27_runtime.Runtime(GMAP, ROOMS, ONLINE, STORE)
 # Parties outlive the sockets of their members (party.py), so they are
 # kept here and not on the sessions.
 PARTIES = party.Parties(ONLINE)
@@ -554,6 +559,7 @@ class Session:
         # Patched clients opt into the HUD counter in hello. Old clients
         # keep their original frame sequence, but still count as players.
         self.online_counter = False
+        self.ny_key = self.ny_origin = None
         self.account = None
         self.characters = []
         self.launcher_character_id = None
@@ -1165,7 +1171,7 @@ class Session:
             CLANS.offline(self)
             if (self.char_id and not getattr(self, "_failed_entry_before_presence", False)
                     and not getattr(self, '_failed_location_entry', False)):
-                if getattr(self, 'eden_sentence', None):
+                if getattr(self, 'eden_sentence', None) or self.loc.id == ny27_arena.ARENA:
                     self.save_place()
                 else:
                     STORE.save_position(self.char_id, self.loc.id, self.pos,
@@ -1240,6 +1246,12 @@ class Session:
                         combat.RoomCombat.materialize_loot(rc, mob)
                 manager.save_room(rc)
             self.room.leave(self)
+            fight = getattr(self.room, 'ny_fight', None)
+            if fight:
+                self.ny_key = None
+                if not self.room.players and (fight.started or fight.done):
+                    fight.finish(self.room)
+                    ROOMS.rooms.pop(fight.key, None)
             if manager is not None:
                 manager.room_left(self.room)
             self.room = None
@@ -1758,7 +1770,12 @@ class Session:
                 c.update(loc=loc_id, pos=None, gx=gx, gy=gy, on_map=0)
         self.eden_sentence, c = eden.restore_state(
             STORE, self.char_id, c, travel.home(c, (START_LOC, GLOBAL_X, GLOBAL_Y)))
+        self.__dict__.pop("ny_icon", None)
+        self.__dict__.pop("ny_rescued", None)
+        self.ny_key = self.ny_origin = None
         loc_id, pos = c["loc"], c["pos"]
+        if loc_id == ny27_arena.ARENA:
+            loc_id, pos = travel.destination(int(c['gx']), int(c['gy'])), None
         if loc_id is None:
             loc_id, self.gx, self.gy = travel.home(c, (START_LOC, GLOBAL_X, GLOBAL_Y))
         elif c["gx"] and c["gy"]:
@@ -1998,6 +2015,8 @@ class Session:
         the map are still close()'s."""
         if self.char_id and self.loc is not None:
             loc_id, pos, gx, gy = self.loc.id, self.pos, self.gx, self.gy
+            if loc_id == ny27_arena.ARENA and self.ny_origin:
+                loc_id, pos, gx, gy = self.ny_origin
             if getattr(self, 'eden_sentence', None) and self.on_map:
                 gx, gy = eden_map.clamp(*self.current_pos(), self.loc.id)
                 loc_id, pos = eden_map.location_at(gx, gy), None
@@ -2011,6 +2030,12 @@ class Session:
         the failure path only.
         """
         self._quest_status_snapshot = None
+        if (not self.on_map and getattr(self.loc, 'id', None) == ny27_arena.ARENA
+                and self.ny_origin and self.ny_key not in ROOMS.rooms):
+            loc, pos, self.gx, self.gy = self.ny_origin
+            self.ny_origin = self.ny_key = None
+            self.go_to(loc, pos=pos)
+            return
         if not self.on_map and self.enforce_event_entry():
             return
         if self.on_map and getattr(self, 'eden_sentence', None):
@@ -2090,6 +2115,11 @@ class Session:
             self.push_vitals()
         # What the login took off for the level, now that there is a chat
         # to read it in (Inventory.over_level_to_bag); once.
+        if self.char_id:
+            import ny27_store
+            notice = ny27_store.reminder(STORE, self.char_id, time.time())
+            if notice:
+                self.answer(notice)
         for line in self.inv.taken_off_lines():
             self.say(line)
         self._accepted_place = (self.loc.id, self.pos, self.gx, self.gy, self.on_map)
@@ -2097,6 +2127,8 @@ class Session:
     def room_key(self):
         """Which room this location is, for us: see travel.room_key -- or the
         room of the pack that waylaid the player here (encounters.py)."""
+        if self.loc.id == ny27_arena.ARENA and self.ny_key in ROOMS.rooms:
+            return self.ny_key
         if eden.inside(self.loc):
             return travel.room_key(self.loc, self.gx, self.gy)
         return (transmutation.room_key(self) or ENCOUNTERS.room_key(self)
@@ -2116,6 +2148,13 @@ class Session:
         if self.enforce_event_entry():
             return
         self.room.enter(self)
+        if not hasattr(self, 'ny_icon'):
+            self.ny_icon = ny27_rewards.style(STORE, self.char_id)
+        if self.ny_icon:
+            ny27_rewards.publish_style(self)
+        for peer in self.room.players:
+            if peer is not self and getattr(peer, 'ny_icon', ''):
+                self.send('lch', ny_actor=peer.pid, ny_style=Str(peer.ny_icon))
         self._boss_offline_anchor = None
         self.combat.entered()
         # PlayerRegister keeps existing player entities between visits and
@@ -2446,6 +2485,11 @@ class Session:
             self.answer("На плантации Эдем доступны только чат локации и клановый чат.")
             return
         self.send("cmdAck", res=0)
+        if text.casefold().split(None, 1)[:1] == ['/нг']:
+            args = text.casefold().split()[1:]
+            reply = NY.command(self, args)
+            self.answer(reply if reply is not None else ny27_rewards.command(self, STORE, args))
+            return
         # /goto, /give and /money make money, items and distance out of
         # nothing for whoever types them, which stopped being acceptable the
         # moment anyone else could log in. They are the admin panel's now,
@@ -3123,6 +3167,11 @@ class Session:
             if was_chasing:
                 self.lose_chase()
             return
+        if pid == ny27_runtime.PID and not ONLINE.by_pid(pid):
+            self.chase = pid
+            self.chase_until = asyncio.get_running_loop().time() + self.CHASE_LIMIT
+            NY.pursue(self)
+            return
         other = ONLINE.by_pid(pid) if pid else None
         if other is None or not GMAP.can_see(self, other):
             # Old map figures may linger briefly on an unmodified client.
@@ -3155,6 +3204,9 @@ class Session:
         if pid is None:
             return
         loop = asyncio.get_running_loop()
+        if pid == ny27_runtime.PID and not ONLINE.by_pid(pid):
+            NY.pursue(self)
+            return
         other = ONLINE.by_pid(pid)
         positions = GMAP.visible_positions(self, other) if other is not None else None
         if positions is None or loop.time() >= self.chase_until:
@@ -3574,6 +3626,9 @@ class Session:
 
     def send_other_player_info(self, pid):
         """Only describe players visible in this room or on the map."""
+        if pid == ny27_runtime.PID and not ONLINE.by_pid(pid):
+            NY.info(self)
+            return
         other = self._visible_player(pid)
         if other is None and CHEATS and not self.on_map and self.room is not None:
             candidate = self.room.player(pid)
@@ -3622,6 +3677,8 @@ class Session:
         if not entry:
             return
         cell, type_id, root = entry
+        if not ny27_quests.visible(self, type_id):
+            return
         cmd = world.USERINFO.get(root, "userInfo")
         # res is the creature's numeric type id. The client keeps its own copy
         # of mobs.xml and looks the record up by that id, then reads the art
@@ -3760,6 +3817,9 @@ class Session:
                 # share their guard's model, never their actual combat type.
                 params['res'] = mobs.visual_type(params['res'], mob.stats.weapon_type_id)
         params.update(npcs.presentation(type_id, self.room.loc.id))
+        fight = getattr(self.room, 'ny_fight', None)
+        if fight and fight.mob and npc_id == fight.mob.eid:
+            params.update(name=ny27_arena.NAMES[fight.route], lvl=fight.mob.level, res=type_id)
         self.send(cmd, **params)
         if holder is not None:
             self.send("fellow", id=npc_id, reg=int(holder["clan_id"]),
@@ -4249,6 +4309,8 @@ class Session:
         does keep_lent taking all of it back away from its stay_in): a
         lesson dropped by mistake is the player's to take again at once.
         """
+        if quest.type in ny27_quests.TYPES and not ny27_quests.available(self, STORE, quest.type, state):
+            return False
         if quest.type in ufo_quests.QUESTS and not ufo_quests.available(self, quest, STORE):
             return False
         if quest.type == transmutation.EXCAVATION and not transmutation.available(self):
@@ -4763,6 +4825,11 @@ class Session:
             self.send("cmdAck", res=RES_NO_SUCH)
             return
         quest = quests.get(offered[idx])
+        if quest.type in ny27_quests.TYPES and (
+                not ny27_quests.contact(self, p.get("mob"), quest.type)
+                or not ny27_quests.available(self, STORE, quest.type)):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            return
         if not self.quest_npc_reachable(p.get("mob")):
             return
         if quest.type in quests.RECOVERABLE_CONSUMERS:
@@ -4896,6 +4963,13 @@ class Session:
                     if not failed_delivery:
                         raise
                     log.exception("  !!    refreshing warehouse box after failed delivery")
+        if (committed and row and row['char_id'] == self.char_id
+                and row['type'] == ny27_quests.RESCUE and STORE.quest(q_id) is None):
+            self.ny_rescued = True
+            for eid, npc in getattr(self.room, 'npcs', {}).items():
+                if npc.type_id == ny27_quests.FROST:
+                    self.send('lch', newUser=eid, pos=npc.cell, rtype=npc.root)
+                    self.send_npc_info(eid)
         if committed and base is not None and STORE.quest(q_id) is None:
             # Other sessions' frames must follow COMMIT, just like the
             # payer's buffered quest ACK. No stale treasury on rollback.
@@ -4966,6 +5040,11 @@ class Session:
         npc_type = self.npc_type(p.get("mob"))
         if not quest or npc_type not in quest.take:
             self.send("cmdAck", res=RES_WRONG_NPC)
+            return
+        if quest.type in ny27_quests.TYPES and (
+                not ny27_quests.contact(self, p.get("mob"), quest.type)
+                or not ny27_quests.available(self, STORE, quest.type)):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
             return
         if not self.quest_npc_reachable(p.get("mob")):
             return
@@ -5240,7 +5319,7 @@ class Session:
         if equipment_claimed:
             reward = [(obj, num) for obj, num in reward if obj not in limited_equipment]
         gold_site = holdings.gold_site(quest.type)
-        if (gold_site is not None or not QUEST_ITEMS_PAST_WEIGHT) and self.over_weight(reward, taken):
+        if (gold_site is not None or quest.type in ny27_quests.TYPES or not QUEST_ITEMS_PAST_WEIGHT) and self.over_weight(reward, taken):
             self.send("cmdAck", res=RES_OVERLOAD)
             return
         lab_wear = quests.laborant_wear(quest, self.inv)
@@ -5313,6 +5392,8 @@ class Session:
                     raise ValueError("quest input changed during hand-in")
         for obj, num in quest.returns():
             self.inv.reclaim_pieces(obj, num)
+        if quest.type in ny27_quests.TYPES:
+            ny27_quests.finish(STORE, self.char_id, quest.type, self.skill_level(), reward)
         craft.hand_in(self, quest)
         if quest.type in quests.LABORANT_QUESTS:
             STORE.finish_quest(q_id, self.char_id, quest.type, when=lab_now, require_active=True)

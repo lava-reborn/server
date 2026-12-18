@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import items
+import new_year
 import progression
 import storage
 import item_templates
@@ -40,7 +41,7 @@ SCALARS = ('hp', 'sp', 'od', 'cp', 'ce', 'armor')
 EXPERIENCE_UP = (3112, 3113, 3114, 3561)
 EXPERIENCE_DOWN = (3201, 3202, 3203, 3205, 3206, 3207)
 SCANNERS = (3789, 3826)
-ONLINE_ONLY = EXPERIENCE_UP + SCANNERS
+ONLINE_ONLY = EXPERIENCE_UP + SCANNERS + new_year.ONLINE
 MAX_EXPERIENCE_MULTIPLIER = 1.7
 MAX_TOTAL_EXPERIENCE_MULTIPLIER = 2.5
 
@@ -75,8 +76,28 @@ def definitions():
     return result
 
 
+@lru_cache(maxsize=1)
+def live_definitions():
+    """Only gameplay includes seasonal doses. Ordinary vendors and training use definitions()."""
+    result = definitions().copy()
+    for source, dose in new_year.DOSES.items():
+        bonuses = zero()
+        modifiers = {}
+        if dose.stat in ('str', 'dex', 'int'):
+            bonuses['attribs'][{'str': 0, 'dex': 1, 'int': 4}[dose.stat]] = dose.value
+        elif dose.stat == 'xp':
+            modifiers = dict(mob_exp=1 + dose.value / 100, pl_exp=1 + dose.value / 100)
+        elif dose.stat == 'drop':
+            modifiers = dict(mob_drop=dose.value)
+        else:
+            bonuses[dose.stat] = dose.value
+        result[source] = dict(duration=dose.minutes * 60, interval=0, bonuses=bonuses,
+                              family=result[dose.base]['family'], modifiers=modifiers, self_only=True)
+    return result
+
+
 def definition(type_id):
-    return definitions().get(item_templates.source_type(type_id))
+    return live_definitions().get(item_templates.source_type(type_id))
 
 
 def strength(value):
@@ -96,7 +117,7 @@ def multiplier(session, name, *, bonus=0):
     values = []
     if manager is not None:
         clock = manager.clock()
-        values = [definitions()[active.source].get('modifiers', {}).get(name, 1)
+        values = [live_definitions()[active.source].get('modifiers', {}).get(name, 1)
                   for active in manager.active.values() if active.deadline > clock
                   and not (manager._paused_at is not None and active.source in ONLINE_ONLY)]
     if name in ('mob_exp', 'pl_exp'):
@@ -117,7 +138,7 @@ def reuse_status(target, value):
     current = manager.active.get(value['family']) if manager else None
     if not current:
         return None
-    old = definitions()[current.source]
+    old = live_definitions()[current.source]
     elapsed = manager.active_clock(current.source) - (current.deadline - old['duration'])
     if elapsed < REUSE_SECONDS:
         ms = round((REUSE_SECONDS - max(0, elapsed)) * 1000)
@@ -126,6 +147,11 @@ def reuse_status(target, value):
 
 
 def use_error(fighter, target, type_id):
+    if type_id in new_year.DOSES:
+        if time.time() >= new_year.EXPIRY:
+            return new_year.EXPIRED
+        if getattr(fighter.sess, 'training_effects', None) is not None:
+            return 'Праздничные дозы недоступны на тренировке.'
     value = definition(type_id)
     if value is None:
         return None
@@ -186,7 +212,7 @@ class Effects:
             active = {}
             with storage.atomic(store.db):
                 for row in store.effects_for(char_id):
-                    value = definitions().get(row['source'])
+                    value = live_definitions().get(row['source'])
                     anchor = (row['checkpoint_at'] if row['source'] in ONLINE_ONLY
                               and row['checkpoint_at'] is not None else clock)
                     if value and row['deadline'] > anchor:
@@ -251,12 +277,16 @@ class Effects:
             self.bonus = zero()
 
     def check(self, source):
-        value = definitions()[source]
+        value = live_definitions()[source]
         self.active = {key: active for key, active in self.active.items()
                        if active.deadline > self.active_clock(active.source)}
         current = self.active.get(value['family'])
         if current:
-            old = definitions()[current.source]
+            old = live_definitions()[current.source]
+            if source in new_year.DOSES or current.source in new_year.DOSES:
+                remaining = current.deadline - self.active_clock(current.source)
+                if strength(old) == strength(value) and remaining >= value['duration']:
+                    raise ValueError('Этот эффект уже действует.')
             if strength(old) > strength(value):
                 raise ValueError('Уже действует более сильный эффект этого типа')
         elif len(self.active) >= MAX_EFFECTS:
@@ -264,7 +294,7 @@ class Effects:
 
     def add(self, source):
         self.check(source)
-        value = definitions()[source]
+        value = live_definitions()[source]
         clock = self.clock()
         old = self.active.get(value['family'])
         started = old.started if old and old.source == source and value['interval'] else clock
@@ -294,7 +324,7 @@ class Effects:
         total = zero()
         next_event = None
         for active in self.active.values():
-            value = definitions()[active.source]
+            value = live_definitions()[active.source]
             if self._paused_at is not None and active.source in ONLINE_ONLY:
                 continue
             interval = value['interval']
@@ -373,7 +403,7 @@ class Effects:
         source = effect_type - FIRST
         status = STATUS_EFFECTS.get(effect_type)
         value = (dict(duration=status['duration'], interval=0, bonuses=zero()) if status
-                 else definitions().get(source))
+                 else live_definitions().get(source))
         if value is None:
             return False
         bonus = value['bonuses']
@@ -402,7 +432,7 @@ class Effects:
                               immob=int(remaining > 0 and status['immob']), stun=status['stun'])
             return True
         source = effect_type - FIRST
-        if source not in definitions():
+        if source not in live_definitions():
             return False
         active = next((value for value in self.active.values() if value.source == source), None)
         elapsed = int((self.active_clock(source) - active.started) * 1000) if active else 0
@@ -444,6 +474,21 @@ def activate(fighter, uniq, target, ap_cost, peace_damage=None):
         return
     try:
         receiver.check(source)
+        previous = receiver.active.get(effect['family'])
+        if previous and (source in new_year.DOSES or previous.source in new_year.DOSES):
+            remaining = previous.deadline - receiver.active_clock(previous.source)
+            if remaining > effect['duration']:
+                # Require a second deliberate use of the same dose and same active
+                # interval. Network retries and double clicks cannot confirm.
+                stamp = (uniq, source, previous.source, previous.deadline)
+                pending = getattr(receiver, '_ny_replace', None)
+                now = time.monotonic()
+                if not pending or pending[0] != stamp or now - pending[1] > 15:
+                    receiver._ny_replace = (stamp, now)
+                    raise ValueError('Остаток эффекта будет потерян. Повторите через 2 с для замены.')
+                if now - pending[1] < 2:
+                    raise ValueError('Подождите 2 с перед подтверждением замены.')
+                receiver._ny_replace = None
     except ValueError as reason:
         fighter.sess.send('actionCancel', release=1)
         fighter.sess.answer(str(reason))
@@ -461,6 +506,11 @@ def activate(fighter, uniq, target, ap_cost, peace_damage=None):
             fighter.sess.send('actionCancel', release=1)
             return
         clock = receiver.clock()
+        if source in new_year.DOSES and (not receiver.persistent or clock >= new_year.EXPIRY
+                                        or row['type_id'] != source):
+            fighter.sess.send('actionCancel', release=1)
+            fighter.sess.answer(new_year.EXPIRED if clock >= new_year.EXPIRY else 'Недоступно.')
+            return
         old = receiver.active.get(effect['family'])
         started = old.started if old and old.source == source and effect['interval'] else clock
         fighter.store.put_effect(target.sess.char_id, effect['family'], source, started,
