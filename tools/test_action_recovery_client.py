@@ -28,6 +28,79 @@ class ActionRecoveryClient(unittest.TestCase):
     def call(self,name,target,*args):
         return self.fx.call(name,target,*args)
 
+    def test_reload_resolves_live_stacks_per_weapon_and_never_mixes(self):
+        def stack(t, size):
+            return dict(__className='Ammo', typeID=t, size=size, getProp=lambda k:0)
+        cheap, small, gold = stack(1,80), stack(2,1), stack(2,20)
+        bag = Arr([stack(3,100), cheap, small, gold])
+        equip = dict(bag=dict(getItems=lambda:bag), gamer=dict(premium=0),
+                     loadFireArm=lambda gun,ammo:self.executed.append(ammo))
+        gun = dict(ammo_type=2, ammo_count=0, __lastAmmoType=1,
+                   compare=lambda ammo:ammo['typeID'] in (1,2))
+        self.call('__bfReload',equip,gun)
+        self.call('__bfReload',equip,dict(gun,ammo_type=1))
+        bag.remove(gold)
+        self.call('__bfReload',equip,dict(gun,ammo_type=0,__lastAmmoType=2))
+        small['size']=0
+        self.call('__bfReload',equip,dict(gun,ammo_count=1))
+        self.call('__bfReload',equip,gun)
+        bag.clear()
+        self.call('__bfReload',equip,gun)
+        self.assertEqual(self.executed,[gold,cheap,small,cheap])
+
+    def test_reload_respects_premium_and_pending_load(self):
+        self.fx.env['lol']['utils']=dict(ErrorReport=dict(
+            callReport=lambda kind,code:self.executed.append(code)))
+        bag = Arr([dict(__className='Ammo',typeID=t,size=5,getProp=lambda k,t=t:t-1)
+                   for t in (1,2)])
+        equip = dict(bag=dict(getItems=lambda:bag), gamer=dict(premium=0),
+                     loadFireArm=lambda *args:self.fail('unexpected load'))
+        self.call('__bfReload',equip,dict(ammo_type=2,ammo_count=0,compare=lambda a:True))
+        self.call('__bfRequest1',dict(coolDownBlock=True,useType=0,
+                  __bfRequestFireOrig=lambda *args:self.fail('duplicate')),1,42)
+        self.assertEqual(self.executed,[1002])
+
+    def test_empty_attack_waits_for_last_shot_and_cannot_fire_after_reload(self):
+        self.call('__bfClearInput',None)
+        settings=dict(AUTO_RELOAD='reload',getSetting=lambda key:True)
+        self.fx.env['lol']['gpui']=dict(UserSettings=settings)
+        gamer=self.master['gamer']
+        gun=dict(__className='FireArm',ammo_count=0)
+        gamer['equipment']=dict(primaryItem=gun)
+        owner=dict(gamer=gamer,useType=16,coolDownBlock=True,
+                   __bfRequestFireOrig=lambda *args:self.executed.append(args))
+        for target in (4,5):
+            self.call('__bfRequest1',owner,1,target)
+        self.assertEqual(len(self.timers),1)
+        self.call('__bfDrainInput',None)
+        self.assertFalse(self.executed)
+        owner['coolDownBlock']=False
+        self.call('__bfDrainInput',None)
+        self.assertEqual(self.executed,[(1,5)])
+        owner['coolDownBlock']=True
+        self.call('__bfRequest1',owner,1,6)
+        gun['ammo_count']=10
+        owner['coolDownBlock']=False
+        self.call('__bfDrainInput',None)
+        self.assertEqual(self.executed,[(1,5)])
+        gun['ammo_count']=0
+        owner['coolDownBlock']=True
+        settings['getSetting']=lambda key:False
+        self.call('__bfRequest1',owner,1,7)
+        self.assertIsNone(self.global_['__bfPendingInput'])
+
+    def test_empty_auto_attack_accepts_exact_reload_cost(self):
+        self.fx.env['lol']['core']['objects']=dict(Item=dict(LOAD=0))
+        gun = dict(__className='FireArm',ammo_count=0,getAP=lambda action:{0:7}[action])
+        gamer = self.master['gamer']
+        gamer.update(equipment=dict(primaryItem=gun),apManager=dict(ap=6))
+        owner = dict(__bfCanFireOrig=lambda:'native')
+        self.assertFalse(self.call('__bfCanFire',owner))
+        gamer['apManager']['ap']=7
+        self.assertTrue(self.call('__bfCanFire',owner))
+        gun['ammo_count']=1
+        self.assertEqual(self.call('__bfCanFire',owner),'native')
+
     def stalled_shot(self):
         scene,figure=self.fx.scene()
         figure.update(id=0,behavior='fire',currentFrameNumber=0,

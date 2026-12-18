@@ -2,6 +2,44 @@
 from avm_codegen import Compiler
 
 SOURCE = '''
+def __bfCanFire():
+    gamer = lol.core.Master.getInstance().gamer
+    gun = gamer.equipment.primaryItem
+    if gun and gun.__className == "FireArm" and gun.ammo_count == 0:
+        return gamer.apManager.ap >= gun.getAP(lol.core.objects.Item.LOAD)
+    return this.__bfCanFireOrig()
+
+def __bfReload(gun):
+    # The ammoType getter hides the server type at zero rounds. The last
+    # stack may have disappeared, so resolve by type in the current bag.
+    preferred = gun.ammo_type or gun.__lastAmmoType
+    stacks = this.bag.getItems()
+    choice = None
+    fallback = None
+    locked = 0
+    i = 0
+    while i < len(stacks):
+        ammo = stacks[i]
+        i = i + 1
+        if ammo and ammo.__className == "Ammo" and ammo.size != 0 and gun.compare(ammo):
+            same = ammo.typeID == preferred
+            if same or gun.ammo_count == 0:
+                premium = ammo.getProp("premium")
+                if premium and premium > this.gamer.premium:
+                    if same:
+                        lol.utils.ErrorReport.callReport(0, 1001 + Number(premium))
+                        return
+                    locked = premium
+                elif same:
+                    if not choice or ammo.size > choice.size:
+                        choice = ammo
+                elif not fallback:
+                    fallback = ammo
+    if choice or fallback:
+        this.loadFireArm(gun, choice or fallback)
+    elif locked:
+        lol.utils.ErrorReport.callReport(0, 1001 + Number(locked))
+
 def __bfCancelPending():
     if _global.__bfInputTimer:
         clearInterval(_global.__bfInputTimer)
@@ -98,6 +136,17 @@ def __bfDrainInput():
     if master.currentLocation != pending.location:
         _global.__bfClearInput()
         return
+    if pending.emptyGun:
+        # A late acknowledgement must never turn a reload into a shot.
+        if pending.emptyGun != master.gamer.equipment.primaryItem or pending.emptyGun.ammo_count != 0:
+            _global.__bfCancelPending()
+            return
+        if pending.owner.coolDownBlock:
+            if pending.owner.useType == 16 and getTimer() < pending.expires:
+                _global.__bfScheduleInput()
+            else:
+                _global.__bfCancelPending()
+            return
     if _global.__bfWaiting(pending.method == "__bfRequestFireOrig" or pending.method == "__bfRequestMoveOrig"):
         _global.__bfScheduleInput()
         return
@@ -323,11 +372,20 @@ def patches(Asm, undef):
     for i, (path, method, keep, params) in enumerate(REQUESTS):
         args = ', '.join(params)
         if method in ('fire', 'strike'):
+            empty = '''
+        if this.useType == 16 and this.gamer:
+            gun = this.gamer.equipment.primaryItem
+            if gun and gun.__className == "FireArm" and gun.ammo_count == 0 and lol.gpui.UserSettings.getSetting(lol.gpui.UserSettings.AUTO_RELOAD):
+                master = lol.core.Master.getInstance()
+                _global.__bfMoveIntent = None
+                _global.__bfPendingInput = {"owner":this, "method":"__bfRequestFireOrig", "args":[targetType, target], "location":master.currentLocation, "emptyGun":gun, "expires":getTimer() + 3000}
+                _global.__bfScheduleInput()
+''' if method == 'fire' else ''
             source += f'''
 def __bfRequest{i}({args}):
     # Keep the native acknowledgement latch; a repeated space must neither
     # restart the aim/swing bar nor enqueue another request/timer.
-    if this.coolDownBlock and this.useType == 16:
+    if this.coolDownBlock and (this.useType == 16 or this.useType == 0):{empty}
         return
     _global.__bfMoveIntent = None
     if _global.__bfDefer(this, "{keep}", [{args}]):
@@ -369,6 +427,8 @@ def __bfRequest{i}({args}):
     bodies = {name:(params,body) for name,params,body in functions}
     wraps=[]
     for path,method,keep,helper in (
+        (('services','AutoCommandManager'),'canFire','__bfCanFireOrig','__bfCanFire'),
+        (('core','player','PersEquip'),'reloadloadFireArm','__bfReloadOrig','__bfReload'),
         (('server','XMLConnection'),'sendNotification','__bfRecoveryNotifyOrig','__bfRecoveryNotify'),
         (('core','location','Location'),'faShot','__bfLocationShotOrig','__bfLocationShot'),
         (('core','location','Location'),'breakMv','__bfRetryMoveOrig','__bfRetryMove'),
