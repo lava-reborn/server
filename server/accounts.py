@@ -2884,18 +2884,29 @@ class Store:
             return
         with storage.atomic(self.db):
             now = time.time()
-            ground_rows = {int(r["uniq"]): dict(r) for r in self.db.execute(
-                "SELECT uniq, loc AS ground_loc, gx AS ground_gx, gy AS ground_gy,"
-                " cell AS ground_cell, drop_owner, drop_reason FROM ground"
-                " WHERE uniq IN (%s)" % ", ".join("?" * len(serials)), serials).fetchall()}
-            # Mob farming needs only this small metadata read. Item snapshots
-            # are loaded solely when a different player's drop will be audited.
-            owned = [u for u in serials
-                     if int(ground_rows.get(u, {}).get("drop_owner") or 0)
-                     and int(ground_rows[u]["drop_owner"]) != int(char_id)]
-            saved = {int(r["uniq"]): dict(r) for r in self.db.execute(
-                "SELECT * FROM items WHERE uniq IN (%s)"
-                % ", ".join("?" * len(owned)), owned).fetchall()} if owned else {}
+            # Bound both IN lists, including bags entirely dropped by peers.
+            # Only the reads are split. All writes still share one transaction.
+            ground_rows, saved = {}, {}
+            for start in range(0, len(serials), 256):
+                part = serials[start:start + 256]
+                rows = self.db.execute(
+                    "SELECT uniq, loc AS ground_loc, gx AS ground_gx, gy AS ground_gy,"
+                    " cell AS ground_cell, drop_owner, drop_reason FROM ground"
+                    " WHERE uniq IN (%s)" % ", ".join("?" * len(part)), part).fetchall()
+                # Only transfers from another player need an audit snapshot.
+                owned = []
+                for row in rows:
+                    ground = dict(row)
+                    owner = int(ground.get("drop_owner") or 0)
+                    if owner and owner != int(char_id):
+                        uid = int(ground["uniq"])
+                        ground_rows[uid] = ground
+                        owned.append(uid)
+                if owned:
+                    snapshots = self.db.execute(
+                        "SELECT * FROM items WHERE uniq IN (%s)"
+                        % ", ".join("?" * len(owned)), owned).fetchall()
+                    saved.update((int(r["uniq"]), dict(r)) for r in snapshots)
             for u in serials:
                 hit = self.db.execute(
                     "UPDATE items SET char_id = ?, slot = ? WHERE uniq = ? AND char_id = 0"
@@ -2911,13 +2922,12 @@ class Store:
                 self.db.execute("UPDATE trophies SET pickup_until = 0 WHERE uniq = ?"
                                 " AND pickup_until <> 0", (u,))
                 self.db.execute("DELETE FROM ground WHERE uniq = ?", (u,))
-                ground = ground_rows.get(u)
-                owner = int(ground.get("drop_owner") or 0) if ground else 0
-                if ground is not None and u in saved:
+                if u in saved:
+                    ground = ground_rows[u]
                     reason = ground.get("drop_reason") or "manual"
                     self.log_transfer(
                         "pvp_loot" if reason == "pvp_death" else "ground_pickup",
-                        owner, char_id, items=[saved[u]], ref=ground["ground_loc"],
+                        ground["drop_owner"], char_id, items=[saved[u]], ref=ground["ground_loc"],
                         meta={"reason": reason, "cell": ground["ground_cell"],
                               "gx": ground["ground_gx"], "gy": ground["ground_gy"]})
 

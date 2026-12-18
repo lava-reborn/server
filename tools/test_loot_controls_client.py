@@ -180,6 +180,28 @@ class LootControls(unittest.TestCase):
             self.assertEqual(('loot-event','transferAll') in self.calls, state == 'open')
             self.assertIn(old, ground)
 
+    def test_late_partial_receipt_after_reconnect_cannot_repopulate_either_bag(self):
+        old, bag, old_rows, old_heals = self.inventory()
+        old.update(status=True, bag=bag, XMC=dict(Send=lambda msg: True),
+                   allTranferAck=lambda obj: self.fail('receipt belongs to retired equipment'))
+        self.call('__lootTransferAll', old)
+        channel, target, callback = self.calls.pop()[1]
+        self.assertEqual(channel, 'cmdAck')
+        _, _, rows, heals = self.inventory()
+        callback.invoke(target, [dict(param=dict(res=0, loot_partial=1,
+            loot_taken=Arr(['med']), loot_remaining=Arr(['trophy'])))])
+        self.assertFalse(old_rows or old_heals or rows or heals)
+
+    def test_refused_bulk_request_releases_pending_and_leaves_bag_unchanged(self):
+        owner, bag, rows, heals = self.inventory()
+        failures = []
+        owner.update(bag=bag, __lootTakePending=True, __lootTransferAckOrig=failures.append)
+        refusal = dict(param=dict(res=1))
+        self.call('__lootTransferAck', owner, refusal)
+        self.assertFalse(owner['__lootTakePending'])
+        self.assertEqual(failures, [refusal])
+        self.assertFalse(rows or heals)
+
     def test_success_without_receipt_uses_legacy_handler(self):
         owner = dict(__lootTransferAckOrig=self.calls.append)
         event = dict(param=dict(res=0))

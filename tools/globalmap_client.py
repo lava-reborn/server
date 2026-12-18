@@ -75,6 +75,8 @@ def __gmArm(walker, fields):
             walker.__gmBound = True
 
 def __gmFrame(player, obj):
+    if this.master and this.master.globalMap != this:
+        return
     fields = obj.param
     if fields.end_x != None and fields.end_y != None and fields.dx != None and fields.dy != None:
         x = Number(fields.dx)
@@ -87,6 +89,10 @@ def __gmFrame(player, obj):
     return result
 
 def __gmUser(obj):
+    # Local and global movement share the userMove command. A local path
+    # must never be treated as dx/dy or start a second movement timer.
+    if obj.param.path != None or (this.master and this.master.globalMap != this):
+        return
     result = this.__gmUserOrig(obj)
     player = this.gamer
     if obj.param.id:

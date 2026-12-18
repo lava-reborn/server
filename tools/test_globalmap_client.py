@@ -62,6 +62,35 @@ class GlobalMapClient(unittest.TestCase):
     def frame(self,game,**p):
         self.call('moveObject',game,game['gamer'],dict(param=p))
 
+    def test_map_replacement_detaches_before_shared_walker_changes(self):
+        from avm_test import execute
+        calls = []
+        master = {}
+        def replace(obj):
+            calls.append('install')
+            master['globalMap'] = dict(kill=lambda: calls.append('kill'))
+        master['__mailMapOrig'] = replace
+        code = w.fn_mail_scene(False).assemble()
+        env = dict(this=master, _global={}, obj=dict(param=dict(x=1, y=2)))
+        for _ in range(101):
+            execute(code, env)
+        self.assertEqual(calls, ['install'] + ['kill', 'install'] * 100)
+        master['currentLocation'] = dict(active=True)
+        execute(code, env)
+        self.assertEqual(calls[-2:], ['install', 'install'])
+
+    def test_retired_map_cannot_restart_a_local_or_replacement_walker(self):
+        walker = self.walker(7, 8)
+        old, active = self.game(walker), self.game(walker)
+        old['master'] = active['master'] = dict(globalMap=active)
+        fields = dict(id=0, dx=3, dy=4, vx=1, vy=0, t=0, end_x=5, end_y=4)
+        self.call('userMove', old, dict(param=fields))
+        self.frame(old, **fields)
+        self.call('userMove', active, dict(param=dict(id=0, path=[5, 6, 7], step_ms=0)))
+        self.assertEqual((walker['x'], walker['y'], self.starts), (7, 8, []))
+        self.call('userMove', active, dict(param=fields))
+        self.assertEqual((walker['x'], walker['y'], len(self.starts)), (3, 4, 1))
+
     def test_walk_larva_diagonal_and_fast_models_stop_exactly_at_endpoint_without_extra_timer(self):
         for vx,vy in ((.35,0),(1.575,0),(-1.575,0),(.945,1.26),(35,0)):
             with self.subTest(velocity=(vx,vy)):

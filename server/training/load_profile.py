@@ -23,10 +23,12 @@ def contents():
             continue
         choices.append((si['weight'], tid))
     choices.sort()
-    if len(choices) < BANK_ITEMS + BAG_ITEMS:
-        raise ValueError('Too few eligible test items')
-    bag = choices[:BAG_ITEMS]
-    pool = choices[BAG_ITEMS:]
+    if not choices:
+        raise ValueError('В каталоге нет подходящих предметов для тестовых ботов.')
+    # Small local catalogues may have fewer than 720 distinct types.
+    # Reuse only eligible types, with a separate serial for each instance.
+    bag = [choices[i % len(choices)] for i in range(BAG_ITEMS)]
+    pool = choices[BAG_ITEMS:] or choices
     bank = [pool[i * len(pool) // BANK_ITEMS] for i in range(BANK_ITEMS)]
     rows = []
     for slot, selected in ((inventory.BANK, bank), (inventory.BAG, bag)):

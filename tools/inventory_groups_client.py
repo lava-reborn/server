@@ -526,7 +526,7 @@ def __igCountWeight():
     # Native parent initialization calls count before its child glyph widgets
     # have completed construction. Defer the first paint to the next tick.
     if not this.__igWeightReady:
-        if not this.__igWeightInitTimer:
+        if this.__igWeightInitTimer == None:
             this.__igWeightInitTimer = setInterval(_global.__igReadyWeight, 40, this)
         return
     attrs = lol.core.Master.getInstance().gamer.attributes
@@ -552,7 +552,7 @@ def __igCountWeight():
     this.gramm.showValue(String(grams % 1000), None, 3)
 
 def __igReadyWeight(panel):
-    if panel.__igWeightInitTimer:
+    if panel.__igWeightInitTimer != None:
         clearInterval(panel.__igWeightInitTimer)
     panel.__igWeightInitTimer = None
     if panel.__igWeightDead:
@@ -564,7 +564,7 @@ def __igDisposeWeight(panel):
     if not panel or panel.__igWeightDead:
         return
     panel.__igWeightDead = True
-    if panel.__igWeightInitTimer:
+    if panel.__igWeightInitTimer != None:
         clearInterval(panel.__igWeightInitTimer)
     panel.__igWeightInitTimer = None
     if panel.equipment:
@@ -648,7 +648,7 @@ def __igAddHeal(item):
         this.eatArr.push({"item":item, "max_st_rest":Number(stamina)})
     # Quick medicine already compares amounts numerically, rather than
     # relying on list order. Keep the lists live immediately; sort once.
-    if not this.__igHealSortTimer:
+    if this.__igHealSortTimer == None:
         this.__igHealSortTimer = setInterval(_global.__igFlushHealSort, 40, this)
 
 def __igParseBag(arr):
@@ -679,7 +679,7 @@ def __igEquipmentAck(obj):
     return result
 
 def __igFlushHealSort(owner):
-    if owner.__igHealSortTimer:
+    if owner.__igHealSortTimer != None:
         clearInterval(owner.__igHealSortTimer)
     owner.__igHealSortTimer = None
     owner.healArr.sortOn("max_h_rest", 16)
@@ -690,17 +690,17 @@ def __igFlushHealSort(owner):
     owner.dispatchEvent({"type":"updateEatItem"})
 
 def __igEquipKill():
-    if this.__igHealSortTimer:
+    if this.__igHealSortTimer != None:
         clearInterval(this.__igHealSortTimer)
     this.__igHealSortTimer = None
     return this.__igEquipKillOrig()
 
 def __igScheduleWeight():
-    if not _global.__igWeightTimer:
+    if _global.__igWeightTimer == None:
         _global.__igWeightTimer = setInterval(_global.__igFlushWeights, 40)
 
 def __igFlushWeights():
-    if _global.__igWeightTimer:
+    if _global.__igWeightTimer != None:
         clearInterval(_global.__igWeightTimer)
     _global.__igWeightTimer = None
     panels = lol.core.SceneShifter._ref.UIPanels

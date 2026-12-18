@@ -7,6 +7,19 @@ from testkit import run_cases
 
 
 class RoomDelivery(unittest.TestCase):
+    def test_ranged_frames_rewrite_only_the_entity_and_keep_viewers_independent(self):
+        for cmd, key, values in (
+                ('faShot', 'id', dict(status=1, recovery_ms=225)),
+                ('faHit', 'target', dict(dmg=225, sdmg=17, crit=1, no_war=1))):
+            source = {key: 1000042, **values}
+            render = rooms.viewer_frame(cmd, source)
+            source[key] = 1000043
+            name, own = render(NS(pid=1000042))
+            self.assertEqual((name, own), (cmd, {key: 0, **values}))
+            own.clear()
+            for pid in (1, 17, 225, 1000043):
+                self.assertEqual(render(NS(pid=pid)), (cmd, {key: 1000042, **values}))
+
     def test_batched_delivery_skips_failed_writer_until_reconnect(self):
         attempts = []
         batch = rooms.FrameBatch()

@@ -20,31 +20,57 @@ def __bcGet(frame):
     if entry.bitmap:
         this.cont_mc.gotoAndStop(frame)
         _global.__bcClock = _global.__bcClock + 1
+        _global.__bcMissRun = 0
         entry.__bcUsed = _global.__bcClock
         return entry.bitmap
+    # Native drawing can replace the frame metadata. Preserve only a number.
+    used = entry.__bcUsed
     bitmap = this.__bcGetOrig(frame)
     if not bitmap:
         return bitmap
     size = bitmap.width * bitmap.height * 4
     if size <= 0 or size > 16777216:
         return bitmap
-    _global.__bcStore(this, frame, bitmap, size)
+    _global.__bcStore(this, frame, bitmap, size, used)
     return bitmap
 
-def __bcStore(owner, frame, bitmap, size):
+def __bcStore(owner, frame, bitmap, size, used):
     if not _global.__bcFrames:
         _global.__bcFrames = []
         _global.__bcBytes = 0
         _global.__bcClock = 0
+        _global.__bcMissRun = 0
     rows = _global.__bcFrames
-    while len(rows) >= 256 or _global.__bcBytes + size > 16777216:
+    if len(rows) >= 256 or _global.__bcBytes + size > 16777216:
         # A preloaded static prop can be attached without caching it. Once
         # full, don't flush animation frames just to admit one-use scenery.
         if (owner.cont_mc._totalframes == 1 and owner.sourceURL
                 and owner.sourceURL.indexOf("/locations/libs/sprite/") >= 0
                 and owner.sourceURL.indexOf(".png.swf") >= 0):
             return
-        _global.__bcRemove(_global.__bcOldest(rows))
+        # A cyclic scan just larger than the cache can evict every frame
+        # immediately before reuse. After eight consecutive replacements,
+        # sample returning frames, but always admit a new working set.
+        # Only throttle small frames (at most 1/64 of the byte budget)
+        # in a populated cache. Keep ordinary LRU for large images.
+        if len(rows) >= 64 and size <= 262144:
+            run = _global.__bcMissRun + 1
+            _global.__bcMissRun = run
+            if run >= 16:
+                _global.__bcMissRun = 8
+            elif run > 8 and used:
+                # Four table lengths of history. A second request before
+                # any other cache access must be admitted immediately.
+                age = _global.__bcClock - used
+                if age > 0 and age <= 1024:
+                    owner.frame_arr[frame].__bcUsed = _global.__bcClock
+                    return
+        else:
+            _global.__bcMissRun = 0
+        while len(rows) >= 256 or _global.__bcBytes + size > 16777216:
+            _global.__bcRemove(_global.__bcOldest(rows))
+    else:
+        _global.__bcMissRun = 0
     entry = owner.frame_arr[frame]
     _global.__bcClock = _global.__bcClock + 1
     entry.bitmap = bitmap
@@ -96,6 +122,7 @@ def __bcRemove(index):
     row.entry.bitmap = None
     if len(rows) == 0:
         _global.__bcCandidates = None
+        _global.__bcMissRun = 0
     _global.__bcBytes = _global.__bcBytes - row.size
 
 def __bcForget(owner):

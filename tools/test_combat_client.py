@@ -1031,6 +1031,28 @@ class CombatClient(unittest.TestCase):
             self.assertEqual(figure['burstArr'],[])
         self.assertEqual(self.applied,[])
 
+    def test_empty_and_single_impacts_need_no_copy_and_cannot_replay(self):
+        class Hits(Arr):
+            def splice(self, start, count):
+                raise AssertionError('unexpected impact array copy')
+
+        for kind in (None, 'point', 'wall', 'target'):
+            hits = Hits([dict(type=kind)] if kind else [])
+            event = dict(shot=True, gunnerID=0, hits=hits, __bfOrigin=dict(x=1, y=2))
+            seen, traces = [], []
+            def impact(hit):
+                self.assertIs(event['hits'], hits)
+                self.assertEqual(hits, [])
+                seen.append(hit['type'])
+                self.call('__bfApplyFire', scene, event)
+                return dict(x=3, y=4)
+            scene = dict(traceShot=lambda *args: traces.append(args))
+            if kind:
+                scene['hit' + kind.title()] = impact
+            self.call('__bfApplyFire', scene, event)
+            self.assertEqual(seen, [kind] if kind else [])
+            self.assertEqual(traces, [(0, dict(x=3, y=4), event['__bfOrigin'])] if kind else [])
+
     def test_shot_hits_are_consumed_in_order_with_one_bulk_array_removal(self):
         class Hits(Arr):
             removals = 0

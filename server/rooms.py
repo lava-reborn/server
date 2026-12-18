@@ -80,6 +80,29 @@ def viewer_frame(cmd, params):
     # Find candidate fields once per fact. Give each viewer a fresh mapping
     # because quest and training filters can change the outgoing parameters.
     fields = dict(params)
+    if (cmd == 'userMove' and tuple(fields) == ('id', 'path', 'step_ms')
+            and type(fields['id']) is int and type(fields['path']) is list):
+        # A training filter or custom transport may edit its own copy.
+        path = fields['path'].copy()
+        def move_for(viewer):
+            result = fields.copy()
+            result['path'] = path.copy()
+            if viewer.pid == fields['id']:
+                result['id'] = 0
+            return cmd, result
+        return move_for
+    # Each ranged shot has one entity reference per message. Avoid building
+    # a lookup table for status, damage and other scalar fields per bullet.
+    if cmd == 'faShot' or cmd == 'faHit':
+        key = 'id' if cmd == 'faShot' else 'target'
+        entity = fields.get(key)
+        if type(entity) is int:
+            def shot_for(viewer):
+                result = fields.copy()
+                if viewer.pid == entity:
+                    result[key] = 0
+                return cmd, result
+            return shot_for
     references = {}
     for key, value in fields.items():
         if isinstance(value, int) and not isinstance(value, bool) and key != 'recovery_ms':
@@ -259,9 +282,10 @@ class Room:
             fn, batch = frame, FrameBatch()
         else:
             fn = viewer_frame(*frame)
-            # List-valued paths cannot be reused by FrameBatch. Avoid building
-            # and rejecting their cache key separately for every recipient.
-            batch = None if any(isinstance(v, list) for v in frame[1].values()) else FrameBatch()
+            if frame[0] == 'userMove' and 'step_ms' in frame[1]:
+                batch = FrameBatch()
+            else:
+                batch = None if any(isinstance(v, list) for v in frame[1].values()) else FrameBatch()
         for sess in list(self.players):
             if sess is exclude:
                 continue

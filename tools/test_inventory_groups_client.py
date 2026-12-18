@@ -28,8 +28,10 @@ class InventoryGroups(unittest.TestCase):
         spec = patches(w.Asm, w.UNDEF)
         self.global_ = {}
         self.timers = {}
+        self.next_timer = 0
         def schedule(callback, delay, *args):
-            ident = len(self.timers) + 1
+            ident = self.next_timer
+            self.next_timer += 1
             self.timers[ident] = (callback, args)
             return ident
         def avm_string(value):
@@ -966,6 +968,15 @@ class InventoryGroups(unittest.TestCase):
         self.call('WeightPan', 'count', panel)
         self.assertEqual(panel['curWeight'], expected - 29)
         self.assertEqual(len(reads), 2)
+
+    def test_weight_refresh_coalesces_and_releases_handle_zero(self):
+        self.env['lol']['core'] = dict(SceneShifter=dict(_ref=dict(UIPanels={})))
+        for _ in range(100):
+            self.helper('__igScheduleWeight', None)
+        self.assertEqual(list(self.timers), [0])
+        fn, args = self.timers[0]
+        fn.invoke(None, args)
+        self.assertFalse(self.timers)
 
     def test_initial_weight_waits_for_child_widgets_and_close_detaches_exact_sources(self):
         detached, counted = [], []

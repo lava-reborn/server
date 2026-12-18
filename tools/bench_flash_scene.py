@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 
 from test_client_lifecycle import Arr, Lifecycle
 from test_bitmap_cache import BitmapCache
+from lavaloc import dec_cells
 import world
 
 
@@ -21,9 +22,17 @@ ROUTE = (118, 1447, 118, 1442, 1444, 1442, 1397, 1399, 1397, 1381,
 def scenery(number):
     root = ET.parse(ROOT / 'data/locations/static' / f'{number}.xml').getroot()
     def group(tag):
-        return Arr(dict(resType='ext', resID=node.get('id'))
-                   for node in root.findall(tag) if node.get('type') == 'ext')
-    return dict(libraryID=root.get('library'), back=dict(resType='lib'),
+        # LDParser enumerates XML nodes in reverse and expands every anchor.
+        rows = Arr()
+        for node in reversed(root.findall(tag)):
+            count = len(dec_cells(node.text or '', 4)) if tag == 'sprite' else 1
+            rows.extend(dict(resType=node.get('type', 'lib'), resID=node.get('id'))
+                        for _ in range(count))
+        return rows
+    bg = root.find('background')
+    back = (dict(resType=bg.get('type'), id=bg.get('id')) if bg is not None
+            else dict(resType=root.get('bgExt'), id=root.get('bg')))
+    return dict(locID=number, libraryID=root.get('library'), back=back,
                 sprites=group('sprite'), bgDecorations=group('bgdecoration'))
 
 
@@ -33,10 +42,22 @@ def transitions():
     test.setUp()
     cache = {}
     loader = dict(loadedSourceList=cache, unloadSource=lambda name: None)
-    misses = peak = 0
+    def external(scene):
+        return [r['resID'] for g in ('sprites', 'bgDecorations') for r in scene[g]
+                if r['resType'] == 'ext']
+    # The per-scene request list is deterministic. Simulate the wrapper once
+    # per layout; retain only the names for the long transition simulation.
+    plans = {}
+    loader['__lcLoadSourcesOrig'] = external
+    for i, scene in scenes.items():
+        plans[i] = (test.call('__lcLoadSources', loader, scene)
+                    if '__lcLoadSources' in test.functions else external(scene))
+        assert list(dict.fromkeys(plans[i])) == list(dict.fromkeys(external(scene)))
+    misses = peak = lookups = 0
     for i in ROUTE * 50:
         scene = scenes[i]
-        names = {r['resID'] for g in ('sprites', 'bgDecorations') for r in scene[g]}
+        lookups += len(plans[i])
+        names = set(plans[i])
         for name in names - cache.keys():
             misses += 1
             cache[name] = dict(status='loaded', totalBytes=8192,
@@ -47,7 +68,7 @@ def transitions():
         extra = len(cache) - len(names)
         assert extra <= 40 and extra * 192**2 <= 1048576 and extra * 8192 <= 524288
         peak = max(peak, extra)
-    return dict(entries=len(ROUTE)*50, sprite_misses=misses, peak_extra=peak)
+    return dict(entries=len(ROUTE)*50, sprite_lookups=lookups, sprite_misses=misses, peak_extra=peak)
 
 
 def isolated_scene(count):
