@@ -96,7 +96,7 @@ class HalfaClanBase(unittest.TestCase):
         self.assertEqual((self.base.loc, self.base.rooms, self.base.rent_quest), (1444, (1444, 1445), 18212))
         self.assertEqual((self.base.min_level, self.base.max_level), (8, 12))
         self.assertEqual((self.base.level_offset, self.base.health_multiplier, self.base.damage_multiplier), (-2, .7, .7))
-        self.assertEqual(dongola.max_level, 20)
+        self.assertIsNone(dongola.max_level)
         self.assertEqual((dongola.level_offset, dongola.health_multiplier, dongola.damage_multiplier), (0, 1, 1))
 
     def test_all_four_supply_counters_have_exactly_the_dongola_stock(self):

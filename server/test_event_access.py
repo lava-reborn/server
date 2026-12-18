@@ -47,18 +47,18 @@ class EventAccess(unittest.TestCase):
             self.assertIsNone(event_access.denied(self.store, 128, 20, now=at(20, 5)))
 
     def test_warehouse_entry_and_reward_windows_are_separate_from_capture_minimum(self):
-        for loc, minimum, cap, reward_end in ((111, 8, 12, 19.25), (113, 13, 16, 19.25)):
+        for loc, minimum, cap, reward_end in ((111, 8, 12, 19.25), (113, 13, None, 19.25)):
             site = holdings.site_at(loc)
             self.assertEqual((site.min_level, site.max_level), (minimum, cap))
             self.assertIsNone(event_access.denied(self.store, loc, minimum - 1, now=at(20, 5)))
-            self.assertEqual(event_access.denied(self.store, loc, cap + 1, now=at(19, 5)) is not None,
+            self.assertEqual(event_access.denied(self.store, loc, 20, now=at(19, 5)) is not None,
                              loc == 111)
-            self.assertEqual(event_access.denied(self.store, loc, cap + 1, now=at(19, 20)) is None,
+            self.assertEqual(event_access.denied(self.store, loc, 20, now=at(19, 20)) is None,
                              reward_end < 20)
         self.assertIsNone(event_access.denied(self.store, 128, 20, now=at(20, 5)))
         self.assertEqual(holdings.site_at(128).min_level, 17)
         self.assertIsNone(event_access.denied(self.store, 128, 0, now=at(20, 5)))
-        self.assertEqual(holdings.site_at(128).max_level, 20)
+        self.assertIsNone(holdings.site_at(128).max_level)
         self.assertIsNone(event_access.denied(self.store, 128, 21, now=at(20, 5)))
 
     def test_open_event_rooms_keep_battle_protection_without_level_eviction(self):
@@ -74,11 +74,11 @@ class EventAccess(unittest.TestCase):
                 event_access.evict(NS(room=room, store=self.store))
                 visitor.leave_restricted_event.assert_not_called()
 
-    def test_entry_changes_do_not_change_capture_limits(self):
+    def test_only_halfa_has_a_capture_ceiling(self):
         for loc in (109, 110, 111, 1444, 1445):
             self.assertEqual(event_access.configured(loc).max_level, 12)
-        for loc, cap in ((112, 16), (113, 16), (114, 16), (128, 20), (118, 20), (1442, 20)):
-            self.assertEqual(holdings.site_at(loc).max_level, cap)
+        for loc in (112, 113, 114, 128, 118, 1442):
+            self.assertIsNone(holdings.site_at(loc).max_level)
 
     def test_loot_deadline_survives_room_recreation_and_does_not_spread_to_other_rooms(self):
         self.store.protect_event_rewards(80, at(21, 15))

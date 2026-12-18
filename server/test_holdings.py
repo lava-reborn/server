@@ -305,9 +305,9 @@ async def main():
           {key: site.min_level for key, site in holdings.sites().items()
            if site.kind == "warehouse"}, expected_levels)
     expected_maximums = {'wh_sever': 12, 'wh_vostok': 12, 'wh_ug': 12,
-                         'wh_dn_sever': 16, 'wh_dn_vostok': 16, 'wh_dn_ug': 16,
-                         'wh_ah_center': 20}
-    check("all seven warehouses keep their agreed capture ceilings",
+                         'wh_dn_sever': None, 'wh_dn_vostok': None, 'wh_dn_ug': None,
+                         'wh_ah_center': None}
+    check("only Halfa warehouses have a capture ceiling",
           {key: site.max_level for key, site in holdings.sites().items()
            if site.kind == "warehouse"}, expected_maximums)
     for key, minimum in expected_levels.items():
@@ -326,7 +326,7 @@ async def main():
         # Retired personal rewards cannot be taken or paid. Their historical
         # metadata is separate from the live site's capture limits: Abu's old
         # personal quest had no ceiling before capture was capped at level 20.
-        legacy_maximum = None if key == 'wh_ah_center' else expected_maximums[key]
+        legacy_maximum = {8: 12, 13: 16, 17: None}[minimum]
         check("%s: retired personal box keeps its historical levels and stays disabled" % key,
               (row.level, row.max_level, row.type in quests.REPLACED_WAREHOUSE_REWARDS),
               (minimum, legacy_maximum, True))
