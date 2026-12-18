@@ -74,6 +74,7 @@ import os
 import random
 import secrets
 import time
+from functools import lru_cache
 
 import bank_storage
 import craft
@@ -96,6 +97,12 @@ import world
 from protocol import BigUInt, Str
 
 log = logging.getLogger("lava")
+
+@lru_cache(maxsize=4096)
+def _bank_quest_type(type_id):
+    """Cache only the static filter flag, never ownership or transfer eligibility."""
+    return bool((items.params_of(type_id) or {}).get('quest'))
+
 
 # --- the oid ----------------------------------------------------------------
 
@@ -1835,7 +1842,8 @@ class Inventory:
     def equipment_list(self, char_id, mask, rows=None):
         """The o_list for one character and one mask, in the client's order."""
         rows = self.rows(char_id) if rows is None else rows
-        by_slot = {r["slot"]: r for r in rows if r["slot"] not in (BAG, BANK)}
+        if mask & (MASK_WEAR | MASK_HANDS):
+            by_slot = {r["slot"]: r for r in rows if r["slot"] not in (BAG, BANK)}
         out = []
         if mask & MASK_WEAR:
             out += [BigUInt(oid_of(by_slot[s])) if s in by_slot else EMPTY
@@ -1913,7 +1921,7 @@ class Inventory:
             # The OID encodes the root, but quest items use a separate filter.
             # Send only type IDs, reusing this snapshot without another read.
             types = {r['type_id'] for r in rows if r['slot'] in (BANK, BAG)}
-            quests = sorted(t for t in types if (items.params_of(t) or {}).get('quest'))
+            quests = sorted(t for t in types if _bank_quest_type(t))
             if quests:
                 extra['bank_quests'] = Str(','.join(map(str, quests)))
         self.send("ss_ack", o_list=o_list, **extra)

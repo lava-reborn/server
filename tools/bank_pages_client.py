@@ -309,18 +309,23 @@ def __bpRefresh():
     state.query = query
     state.hits = []
     rows = state.rows
-    state.rows = []
+    # Searches keep row positions. Only close gaps left by withdrawals.
+    write = 0
     i = 0
     while i < len(rows):
         node = rows[i]
         if node:
-            state.rows.push(node)
-            node.__bpRow = len(state.rows)
+            if write != i:
+                rows[write] = node
+                node.__bpRow = write + 1
+            write = write + 1
             node.__bpHit = None
             if _global.__bpMatch(bag, node):
                 state.hits.push(node)
                 node.__bpHit = len(state.hits)
         i = i + 1
+    if write < len(rows):
+        rows.splice(write, len(rows) - write)
     if state.page * state.size >= len(state.hits):
         state.page = Math.max(0, Math.ceil(len(state.hits) / state.size) - 1)
     if repaint:

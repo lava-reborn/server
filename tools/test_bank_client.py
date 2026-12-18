@@ -153,6 +153,22 @@ class BankClient(unittest.TestCase):
         self.call('__bpRefresh', bar)
         self.assertEqual((len(state['hits']), state['page']), (0, 0))
 
+    def test_search_reuses_rows_and_compacts_multiple_gaps_in_order(self):
+        state, bag, bar = self.page_fixture()
+        rows = state['rows']
+        for i in range(50):
+            node = dict(item=dict(id=i, rootID=2, getProp={'name': 'Вода'}.get), snapshot=True)
+            self.call('__bpAccept', None, bag, node)
+        bar['query']['text'] = 'вод'
+        self.call('__bpRefresh', bar)
+        self.assertIs(state['rows'], rows)
+        for i in (0, 17, 49):
+            self.call('__bpDetach', None, bag, rows[i])
+        self.call('__bpRefresh', bar)
+        self.assertEqual([n['item']['id'] for n in state['hits']],
+                         [i for i in range(50) if i not in (0, 17, 49)])
+        self.assertEqual([n['__bpRow'] for n in state['rows']], list(range(1, 48)))
+
     def test_continuous_bank_view_restores_page_and_blocks_navigation(self):
         state, bag, bar = self.page_fixture()
         owner = bag['__bkOwner']
