@@ -128,6 +128,23 @@ class PrototypeRoute(unittest.IsolatedAsyncioTestCase):
             bag = self.s.inv.bag_pieces()
             self.assertEqual(sum(bag.get(t, 0) for t in prototype.PARTS), 2 - left)
 
+    async def test_interrupted_box_exit_cannot_pay_twice(self):
+        cid = self.s.char_id
+        self.at(79, 678)
+        self.envelope()
+        self.at(608, 675)
+        self.store.finish_quest(self.store.take_quest(cid, 698, {}, True), cid, 698)
+        self.step(699)
+        with patch.object(self.s, 'hand_in_way'):
+            self.step(700)
+            self.assertFalse(self.s.quest_available(quests.get(700)))
+            stale = self.store.take_quest(cid, 700, {}, True)
+            self.assertNotEqual(self.finish(stale), [0])
+        bag = self.s.inv.bag_pieces()
+        self.assertEqual(sum(bag.get(t, 0) for t in prototype.PARTS), 1)
+        self.step(707)
+        self.assertTrue(self.s.quest_available(quests.get(704)))
+
     async def test_complete_story_paid_repeat_visits_random_parts_and_one_reward(self):
         initial = self.store.money(self.s.char_id)[0]
         self.at(50, 646)
