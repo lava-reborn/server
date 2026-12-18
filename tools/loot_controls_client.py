@@ -83,23 +83,73 @@ def __lootTransferAck(obj):
                 this.removeItem(this.lootBag, item)
             i = i + 1
         ids = obj.param.loot_taken
-        i = 0
-        while ids and i < ids.length:
-            item = this.lootBag.getItem(ids[i])
-            if not item and not this.bag.getItem(ids[i]):
-                item = this.createItem(ids[i])
-            elif item:
-                this.removeItem(this.lootBag, item)
-            if item and not this.bag.getItem(ids[i]):
-                if lol.core.objects.Heapable.prototype.isPrototypeOf(item):
-                    this.heapStack.push(item)
-                this.addItem(this.bag, item)
-            i = i + 1
+        if ids and len(ids):
+            # One snapshot per receipt, never keep inventory references across calls.
+            owned = _global.__lootIndex(this.bag)
+            ground = _global.__lootIndex(this.lootBag)
+            equipment = lol.core.Master.getInstance().gamer.equipment
+            i = 0
+            while i < len(ids):
+                key = "i" + String(ids[i])
+                item = ground[key]
+                if item:
+                    this.removeItem(this.lootBag, item)
+                    ground[key] = None
+                if not owned[key]:
+                    if not item:
+                        item = this.createItem(ids[i])
+                    if item:
+                        owned[key] = item
+                        if lol.core.objects.Heapable.prototype.isPrototypeOf(item):
+                            this.heapStack.push(item)
+                        _global.__lootEquip(this, equipment, this.bag, item, None)
+                i = i + 1
+        if obj.param.loot_partial == 1 and obj.param.loot_remaining != None and this.status:
+            _global.__lootSyncRemaining(this, obj.param.loot_remaining)
         if obj.param.loot_partial == 0 and this.status:
             this.dispatchEvent({"type":"transferAll"})
         this.joinHeapStack()
         return
     this.__lootTransferAckOrig(obj)
+
+def __lootIndex(bag):
+    rows = bag.getItems()
+    index = {}
+    i = 0
+    while i < len(rows):
+        index["i" + String(rows[i].oID)] = rows[i]
+        i = i + 1
+    return index
+
+def __lootSyncRemaining(owner, ids):
+    keep = {}
+    i = 0
+    while i < len(ids):
+        keep["i" + String(ids[i])] = True
+        i = i + 1
+    rows = owner.lootBag.getItems()
+    i = len(rows)
+    while i > 0:
+        i = i - 1
+        item = rows[i]
+        key = "i" + String(item.oID)
+        if keep[key]:
+            keep[key] = False
+        else:
+            owner.removeItem(owner.lootBag, item)
+    i = 0
+    while i < len(ids):
+        key = "i" + String(ids[i])
+        if keep[key]:
+            keep[key] = False
+            item = owner.createItem(ids[i])
+            if item:
+                owner.addItem(owner.lootBag, item)
+        i = i + 1
+
+def __lootEquip(owner, equipment, dest, item, pos):
+    equipment.addItem(dest, item, pos)
+    owner.dispatchEvent({"type":"addItem", "item":item, "slot":dest, "i":pos})
 
 def __lootAddItem(slot, item, pos):
     dest = this.getSlot(slot)
@@ -108,8 +158,7 @@ def __lootAddItem(slot, item, pos):
         # Loot shares the bag, but its inherited mutator bypasses PersEquip's
         # healing index and the weapon panel's inventory notifications.
         if not dest.getItem(item.oID):
-            equipment.addItem(dest, item, pos)
-            this.dispatchEvent({"type":"addItem", "item":item, "slot":dest, "i":pos})
+            _global.__lootEquip(this, equipment, dest, item, pos)
         return
     return this.__lootAddItemOrig(slot, item, pos)
 

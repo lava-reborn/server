@@ -1098,15 +1098,18 @@ def refuse_loot(fighter, reason):
     fighter.sess.send("cmdAck", res=RES_REFUSED, loot_error=Str(reason))
 
 
-def pickup_ack(fighter, rows, partial=False, confirmed=False):
+def pickup_ack(fighter, rows, partial=False, confirmed=False, remaining=()):
     """Selective take-all must never make the client move a reserved trophy."""
     if partial or confirmed:
-        removed = {}
+        extra = {}
+        if confirmed and partial:
+            # Only the reserved items visible to this player in session_items.
+            extra['loot_remaining'] = [BigUInt(oid_of(row)) for row in remaining]
         if fighter.ran_out:
-            removed['loot_removed'] = [BigUInt(oid_of(row)) for row in fighter.ran_out]
+            extra['loot_removed'] = [BigUInt(oid_of(row)) for row in fighter.ran_out]
         fighter.sess.send('cmdAck', res=RES_OK, loot_partial=int(partial),
                           loot_taken=[BigUInt(oid_of(row)) for row in rows],
-                          **removed)
+                          **extra)
     else:
         fighter.ack(RES_OK)
 

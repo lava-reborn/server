@@ -116,7 +116,7 @@ def refresh_rooms(manager):
                 refresh_bag(rc, bag)
 
 
-def take(fighter, bag, requested, partial=False, confirmed=False):
+def take(fighter, bag, requested, partial=False, confirmed=False, remaining=()):
     """Commit ownership before the transfer ack; revalidate every local row."""
     sess, store, inv = fighter.sess, fighter.store, fighter.sess.inv
     rows = []
@@ -159,7 +159,7 @@ def take(fighter, bag, requested, partial=False, confirmed=False):
         bag.dropped_by.pop(row['uniq'], None)
         getattr(bag, '_eden_rows', {}).pop(row['uniq'], None)
     try:
-        inventory.pickup_ack(fighter, rows, partial, confirmed)
+        inventory.pickup_ack(fighter, rows, partial, confirmed, remaining)
         for row in fighter.ran_out:
             inv.push_status(row, 0)
         fighter.ran_out = []

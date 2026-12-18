@@ -3261,16 +3261,19 @@ class Fighter:
                         and (rec := self.store.trophy(row['uniq']))
                         and rec['killer_id'] != self.sess.char_id
                         and rec['pickup_until'] > now}
+            remaining = ()
             if reserved:
                 # Legacy clients move the whole visible bag on a success ACK.
                 # Only a client advertising selective pickup can accept a subset.
                 if p.get('partial') != 1:
                     inventory.refuse_loot(self, 'Трофей пока может забрать только победитель.')
                     return True
+                remaining = tuple(row for row in rows if row['uniq'] in reserved)
                 rows = [row for row in rows if row['uniq'] not in reserved]
             # A shared bag can change after ss_get. Only clients requesting
             # exact IDs understand a full receipt instead of the native ACK.
-            receipt = dict(partial=bool(reserved), confirmed=p.get('confirm_loot') == 1)
+            receipt = dict(partial=bool(reserved), confirmed=p.get('confirm_loot') == 1,
+                           remaining=remaining)
             if any(eden.restricted_item(r['type_id']) for r in rows):
                 eden_ground.take(self, bag, rows, **receipt)
                 return True
@@ -3292,7 +3295,7 @@ class Fighter:
             inventory.refuse_loot(self, 'Неизвестное действие с добычей. Откройте окно заново.')
         return True
 
-    def take(self, bag, rows, all_items=False, partial=False, confirmed=False):
+    def take(self, bag, rows, all_items=False, partial=False, confirmed=False, remaining=()):
         """Commit current ground rows before the native transfer acknowledgement."""
         inv = self.sess.inv
         try:
@@ -3330,7 +3333,7 @@ class Fighter:
             bag.until.pop(row["uniq"], None)
             bag.dropped_by.pop(row['uniq'], None)
         try:
-            inventory.pickup_ack(self, rows, partial, confirmed)
+            inventory.pickup_ack(self, rows, partial, confirmed, remaining)
             if all_items:
                 for row in self.ran_out:
                     inv.push_status(row, 0)

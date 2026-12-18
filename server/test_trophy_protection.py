@@ -296,6 +296,19 @@ class TrophyPickup(unittest.TestCase):
         self.pickup()
         self.assertEqual(self.game.frames,[('cmdAck',dict(res=inventory.RES_OK,loot_partial=1,loot_taken=[]))])
 
+    def test_confirmed_partial_pickup_reports_only_visible_remaining_trophies(self):
+        ordinary = self.game.ground()
+        trophy = self.drop()
+        self.actor(self.thief)
+        with patch.object(accounts.time, 'time', return_value=NOW+1):
+            for taken in ([inventory.oid_of(ordinary)], []):
+                self.game.frames.clear()
+                combat.Fighter.ss_upd(self.game.fighter, dict(s_status=3, partial=1, confirm_loot=1))
+                self.assertEqual(self.game.frames, [('cmdAck', dict(
+                    res=inventory.RES_OK, loot_partial=1, loot_taken=taken,
+                    loot_remaining=[inventory.oid_of(trophy)]))])
+                self.assertEqual(self.game.rc.loot[0].uniqs, [trophy['uniq']])
+
     def test_legacy_client_cannot_receive_success_for_partial_pickup(self):
         ordinary=self.game.ground();trophy=self.drop();self.actor(self.thief)
         self.pickup(partial=False)

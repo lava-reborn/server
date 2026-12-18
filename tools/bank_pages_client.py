@@ -403,6 +403,17 @@ def __bpShow(bag):
 def __bpFillPage(bag):
     state = bag.__bp
     start = state.page * state.size
+    # Late names can shift both page boundaries even with the same query.
+    # Retire only off-page clips, leaving the model and surviving selection intact.
+    i = len(bag.itemList)
+    while i > 0:
+        i = i - 1
+        row = bag.itemList[i]
+        node = bag.__igItems["i" + String(row.item.id)]
+        if node and (not node.__bpHit or node.__bpHit <= start or node.__bpHit > start + state.size):
+            row.item_mc.__igBag = None
+            node.card = None
+            bag.__igRemoveOrig(row.item)
     i = Math.min(len(state.hits), start + state.size)
     while i > start:
         i = i - 1

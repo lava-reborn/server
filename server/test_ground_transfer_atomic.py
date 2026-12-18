@@ -75,6 +75,19 @@ class GroundTransfers(unittest.TestCase):
                 self.assertEqual(self.store.item(row['uniq'])['char_id'], self.cid)
                 self.assertNotIn(0, self.rc.loot)
 
+    def test_special_ground_handlers_preserve_partial_receipt(self):
+        for pickup in (eden_ground.take, prison_armbands.pickup):
+            with self.subTest(pickup=pickup.__module__):
+                row, reserved = self.ground(), self.ground()
+                pickup(self.fighter, self.rc.loot[0], [row], partial=True,
+                       confirmed=True, remaining=(reserved,))
+                ack, = [p for name, p in self.frames if name == 'cmdAck']
+                self.assertEqual(ack, dict(res=inventory.RES_OK, loot_partial=1,
+                                           loot_taken=[inventory.oid_of(row)],
+                                           loot_remaining=[inventory.oid_of(reserved)]))
+                self.assertEqual(self.rc.loot[0].uniqs, [reserved['uniq']])
+                self.pickup(reserved)
+
     def test_special_ground_pickup_closes_committed_empty_bag_even_if_ack_fails(self):
         for pickup in (eden_ground.take, prison_armbands.pickup):
             with self.subTest(pickup=pickup.__module__):

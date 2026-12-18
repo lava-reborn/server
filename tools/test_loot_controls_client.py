@@ -21,7 +21,7 @@ class LootControls(unittest.TestCase):
         self.keys = dict(enabled=True, checkFilter=lambda name: name == 'loot',
                          addEventListener=lambda *a: self.calls.append(('add', a)),
                          removeEventListener=lambda *a: self.calls.append(('remove', a)))
-        self.env = dict(_global={}, lol=dict(
+        self.env = dict(String=str, _global={}, lol=dict(
             core=dict(SceneShifter=dict(hotKeyManager=self.keys), player=dict(Loot=dict(UPD_GET_ALL=3))),
             data=dict(BigUINT=lambda v: v, BigUINTCluster=lambda v: v),
             server=dict(mess=dict(CSM_SSUpdate=message),
@@ -157,7 +157,7 @@ class LootControls(unittest.TestCase):
             self.env['lol']['core']['objects'] = dict(Heapable=dict(prototype=dict(
                 isPrototypeOf=lambda item: item.get('heapable', False))))
             owner.update(status=True, bag=bag, heapStack=Arr(),
-                         lootBag=dict(getItem=lambda oid: next((i for i in ground if i['oID']==oid), None)),
+                         lootBag=dict(getItems=lambda: ground, getItem=lambda oid: next((i for i in ground if i['oID']==oid), None)),
                          createItem=lambda oid: {'ammo': ammo}[oid],
                          removeItem=lambda slot,item: ground.remove(item),
                          addItem=lambda slot,item: self.call('__lootAddItem',owner,slot,item,None),
@@ -193,7 +193,7 @@ class LootControls(unittest.TestCase):
         trophy=dict(oID='trophy')
         expired=dict(oID='expired',medicine=True)
         ground=[med,ammo,trophy,expired]
-        loot=dict(getItem=lambda oid: next((r for r in ground if r['oID']==oid),None))
+        loot=dict(getItems=lambda: ground, getItem=lambda oid: next((r for r in ground if r['oID']==oid),None))
         self.env['lol']['core']['objects']=dict(Heapable=dict(prototype=dict(
             isPrototypeOf=lambda item: item.get('heapable',False))))
         heap=Arr()
@@ -215,6 +215,43 @@ class LootControls(unittest.TestCase):
         self.call('__lootTransferAck',owner,ack)
         self.call('__lootTransferAck',owner,dict(param=dict(res=0,loot_partial=1,loot_taken=Arr())))
         self.assertEqual(rows,[med,ammo]);self.assertEqual(ground,[trophy])
+
+    def test_partial_receipt_reconciles_old_and_new_trophies_without_moving_them(self):
+        owner, bag, rows, healing = self.inventory()
+        ground = [dict(oID='gone'), dict(oID='kept'), dict(oID='gone2')]
+        loot = dict(getItems=lambda: ground)
+        owner.update(status=True, lootBag=loot, bag=bag, joinHeapStack=lambda: None,
+                     removeItem=lambda slot, item: ground.remove(item),
+                     addItem=lambda slot, item: ground.append(item),
+                     createItem=lambda oid: dict(oID=oid))
+        ack = dict(param=dict(res=0, loot_partial=1, loot_taken=Arr(),
+                              loot_remaining=Arr(['kept', 'new'])))
+        for _ in range(2):
+            self.call('__lootTransferAck', owner, ack)
+            self.assertEqual([r['oID'] for r in ground], ['kept', 'new'])
+            self.assertFalse(rows)
+        self.call('__lootTransferAck', owner, dict(param=dict(res=0, loot_partial=1)))
+        self.assertEqual(len(ground), 2)
+
+    def test_bulk_receipt_indexes_each_bag_once_and_ignores_duplicate_ids(self):
+        owner, bag, rows, healing = self.inventory()
+        rows.extend(dict(oID=str(i)) for i in range(500))
+        ground = [dict(oID=str(i)) for i in range(500, 600)]
+        reads = []
+        bag.update(getItems=lambda: reads.append('bag') or rows,
+                   getItem=lambda oid: self.fail('per-item inventory scan'))
+        self.env['lol']['core']['objects'] = dict(Heapable=dict(prototype=dict(
+            isPrototypeOf=lambda item: False)))
+        owner.update(status=True, bag=bag, joinHeapStack=lambda: None,
+                     lootBag=dict(getItems=lambda: reads.append('ground') or ground),
+                     removeItem=lambda slot, item: ground.remove(item),
+                     createItem=lambda oid: dict(oID=oid, medicine=True))
+        ids = Arr([str(i) for i in range(499, 601)] + ['500', '600'])
+        self.call('__lootTransferAck', owner, dict(param=dict(res=0, loot_partial=0, loot_taken=ids)))
+        self.assertEqual(reads, ['bag', 'ground'])
+        self.assertEqual(len(rows), 601)
+        self.assertEqual(healing, [dict(oID='600', medicine=True)])
+        self.assertFalse(ground)
 
     def test_close_removes_keyboard_and_transfer_listeners(self):
         panel = dict(loot=dict(removeEventListener=lambda *a: self.calls.append(('loot', a))),
@@ -276,7 +313,7 @@ class LootControls(unittest.TestCase):
 
     def inventory(self):
         rows, healing = [], []
-        bag = dict(getItem=lambda oid: next((r for r in rows if r['oID'] == oid), None))
+        bag = dict(getItems=lambda: rows, getItem=lambda oid: next((r for r in rows if r['oID'] == oid), None))
 
         def add(slot, item, pos):
             self.assertIs(slot, bag)

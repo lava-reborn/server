@@ -309,6 +309,37 @@ class InventoryGroups(unittest.TestCase):
                     self.assertIs(row['item_mc'], cards[row['item']['id']])
         self.assertEqual((bag['created'], bag['removed']), (28, 4))
 
+    def test_late_search_names_shift_page_without_losing_live_cards(self):
+        owner = self.bank_view()
+        bag = owner['visavisBag_mc']
+        bar = dict(_parent=owner, query=dict(text='sword'))
+        owner.update(__bkBar=bar, doLater=lambda *a: None, bagInfo=lambda: None,
+                     ddOperation_arr=Arr())
+        owner['bank']['transferStack'] = Arr()
+        mask = Arr([1]*8 + [0, 0])
+        state = dict(rows=Arr(), hits=Arr(), size=24, page=1, query='sword', showAll=False,
+                     mask=self.helper('__bpMaskKey', None, mask))
+        bag.update(__addItem=self.functions['BagInterface', '__addItem'],
+                   __bp=state, sortMask=mask, pressOut=lambda: self.fail('page cleared'))
+        items = [self.item(i, 100+i, 1, name='0' if i in (2, 3) else 'sword') for i in range(75)]
+        for item in items:
+            self.add(bag, item)
+        self.drain(bag)
+        selected = bag['itemList'][5]['item_mc']
+        bag['currSelectItem'] = selected
+        bag['bagPan']['vBar'] = dict(__position=64)
+        for i in (2, 3):
+            self.update(items[i], name='sword')
+        self.call('BagInterface', 'removeItem', bag, items[35])
+        self.helper('__bpRefresh', bar)
+        self.drain(bag)
+        self.assertEqual([r['item']['id'] for r in bag['itemList']],
+                         [i for i in range(24, 49) if i != 35])
+        self.assertIs(bag['currSelectItem'], selected)
+        self.assertEqual(bag['bagPan']['vBar']['__position'], 64)
+        self.assertEqual((bag['created'], bag['removed']), (26, 2))
+        self.assertIsNone(bag['__igItems']['i49']['card'])
+
     def test_bank_batches_both_panes_in_order_and_aligns_once_per_frame(self):
         owner = self.bank_view()
         for bag in (owner['bag_mc'], owner['visavisBag_mc']):
