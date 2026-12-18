@@ -136,6 +136,7 @@ class LootControls(unittest.TestCase):
         self.call('__lootTransferAll', owner)
         self.assertEqual(len(self.calls), 2)  # one message, one registered ack
         self.assertEqual(self.calls[0]['partial'],1)
+        self.assertEqual(self.calls[0]['confirm_loot'],1)
         self.call('__lootTransferAck', owner, dict(param=dict(res=1)))
         self.call('__lootTransferAll', owner)
         self.assertEqual(len(self.calls), 4)
@@ -145,6 +146,45 @@ class LootControls(unittest.TestCase):
         self.call('__lootTransferAll', owner)
         self.assertFalse(owner.get('__lootTakePending'))
         self.assertEqual(self.calls, [])
+
+    def test_confirmed_pickup_handles_changed_bag_early_close_and_new_character(self):
+        for state in ('open', 'closed', 'relogin'):
+            owner, bag, rows, healing = self.inventory()
+            old = dict(oID='gone')
+            med = dict(oID='med', medicine=True)
+            ammo = dict(oID='ammo', heapable=True)
+            ground = [old, med]
+            self.env['lol']['core']['objects'] = dict(Heapable=dict(prototype=dict(
+                isPrototypeOf=lambda item: item.get('heapable', False))))
+            owner.update(status=True, bag=bag, heapStack=Arr(),
+                         lootBag=dict(getItem=lambda oid: next((i for i in ground if i['oID']==oid), None)),
+                         createItem=lambda oid: {'ammo': ammo}[oid],
+                         removeItem=lambda slot,item: ground.remove(item),
+                         addItem=lambda slot,item: self.call('__lootAddItem',owner,slot,item,None),
+                         joinHeapStack=lambda: None, XMC=dict(Send=lambda msg: True),
+                         allTranferAck=self.functions['__lootTransferAck'],
+                         __lootTransferAckOrig=lambda obj: self.fail('stale full bag'))
+            self.calls.clear()
+            self.call('__lootTransferAll', owner)
+            channel, target, callback = self.calls.pop()[1]
+            self.assertEqual(channel, 'cmdAck')
+            self.assertIsNot(callback, owner['allTranferAck'])
+            owner['status'] = state == 'open'
+            if state == 'relogin':
+                self.env['lol']['core']['Master'] = dict(getInstance=lambda: dict(
+                    gamer=dict(equipment=dict(bag=dict(other=True)))))
+            callback.invoke(target, [dict(param=dict(res=0, loot_partial=0,
+                                                     loot_taken=Arr(['med','ammo'])))])
+            self.assertEqual(rows, [] if state == 'relogin' else [med, ammo])
+            self.assertEqual(healing, [] if state == 'relogin' else [med])
+            self.assertEqual(('loot-event','transferAll') in self.calls, state == 'open')
+            self.assertIn(old, ground)
+
+    def test_success_without_receipt_uses_legacy_handler(self):
+        owner = dict(__lootTransferAckOrig=self.calls.append)
+        event = dict(param=dict(res=0))
+        self.call('__lootTransferAck', owner, event)
+        self.assertEqual(self.calls, [event])
 
     def test_partial_ack_moves_only_confirmed_items_and_keeps_window_open(self):
         owner,bag,rows,healing=self.inventory()

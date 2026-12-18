@@ -59,13 +59,22 @@ def __lootTransferAll():
         return
     message = new(lol.server.mess.CSM_SSUpdate, lol.core.player.Loot.UPD_GET_ALL, new(lol.data.BigUINT, new(lol.data.BigUINTCluster, 0)))
     message.addProp("partial", 1)
+    message.addProp("confirm_loot", 1)
     if this.XMC.Send(message):
         this.__lootTakePending = True
-        lol.server.XMLCCallStack.addCall("cmdAck", this, this.allTranferAck)
+        # Loot.kill skips allTranferAck, shifting every following reply if
+        # the player closes early. Keep this request in its own FIFO slot.
+        lol.server.XMLCCallStack.addCall("cmdAck", this, _global.__lootReceipt)
+
+def __lootReceipt(obj):
+    if this.bag and this.bag == lol.core.Master.getInstance().gamer.equipment.bag:
+        this.allTranferAck(obj)
 
 def __lootTransferAck(obj):
     this.__lootTakePending = False
-    if obj.param.res == 0 and obj.param.loot_partial == 1:
+    if obj.param.res == 0 and obj.param.loot_partial != None:
+        # A full confirmed pickup can differ from the displayed snapshot.
+        # Missing marker = old server, retain its native full-transfer path.
         ids = obj.param.loot_removed
         i = 0
         while ids and i < ids.length:
@@ -77,14 +86,17 @@ def __lootTransferAck(obj):
         i = 0
         while ids and i < ids.length:
             item = this.lootBag.getItem(ids[i])
-            if item:
+            if not item and not this.bag.getItem(ids[i]):
+                item = this.createItem(ids[i])
+            elif item:
+                this.removeItem(this.lootBag, item)
+            if item and not this.bag.getItem(ids[i]):
                 if lol.core.objects.Heapable.prototype.isPrototypeOf(item):
                     this.heapStack.push(item)
-                this.removeItem(this.lootBag, item)
                 this.addItem(this.bag, item)
             i = i + 1
-        # Keep the protected trophy visible; do not emit transferAll, which
-        # closes the native loot window. Successful stacks still auto-merge.
+        if obj.param.loot_partial == 0 and this.status:
+            this.dispatchEvent({"type":"transferAll"})
         this.joinHeapStack()
         return
     this.__lootTransferAckOrig(obj)

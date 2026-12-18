@@ -33,13 +33,7 @@ class GroundTransfers(unittest.TestCase):
         self.rc = self.room.combat = self.make_room_combat(self.room)
         self.fighter = NS(rc=self.rc, cell=0, loot=0, sess=self.sess, store=self.store,
                           ran_out=[], ack=lambda result: self.sess.send('cmdAck', res=result))
-        def take(bag, rows, all_items=False, partial=False):
-            if partial:
-                return combat.Fighter.take(self.fighter, bag, rows, all_items=all_items, partial=True)
-            if all_items:
-                return combat.Fighter.take(self.fighter, bag, rows, all_items=True)
-            return combat.Fighter.take(self.fighter, bag, rows)
-        self.fighter.take = take
+        self.fighter.take = combat.Fighter.take.__get__(self.fighter)
         self.fighter.session_items = lambda: combat.Fighter.session_items(self.fighter)
 
     def make_room_combat(self, room):
@@ -69,6 +63,17 @@ class GroundTransfers(unittest.TestCase):
     def pickup(self, row=None):
         params = dict(s_status=1, obj=inventory.oid_of(row)) if row else dict(s_status=3)
         return combat.Fighter.ss_upd(self.fighter, params)
+
+    def test_special_ground_handlers_confirm_only_transferred_items(self):
+        for pickup in (eden_ground.take, prison_armbands.pickup):
+            with self.subTest(pickup=pickup.__module__):
+                row = self.ground()
+                pickup(self.fighter, self.rc.loot[0], [row], confirmed=True)
+                ack, = [p for name, p in self.frames if name == 'cmdAck']
+                self.assertEqual(ack, dict(res=inventory.RES_OK, loot_partial=0,
+                                           loot_taken=[inventory.oid_of(row)]))
+                self.assertEqual(self.store.item(row['uniq'])['char_id'], self.cid)
+                self.assertNotIn(0, self.rc.loot)
 
     def test_special_ground_pickup_closes_committed_empty_bag_even_if_ack_fails(self):
         for pickup in (eden_ground.take, prison_armbands.pickup):

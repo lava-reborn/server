@@ -3268,11 +3268,11 @@ class Fighter:
                     inventory.refuse_loot(self, 'Трофей пока может забрать только победитель.')
                     return True
                 rows = [row for row in rows if row['uniq'] not in reserved]
+            # A shared bag can change after ss_get. Only clients requesting
+            # exact IDs understand a full receipt instead of the native ACK.
+            receipt = dict(partial=bool(reserved), confirmed=p.get('confirm_loot') == 1)
             if any(eden.restricted_item(r['type_id']) for r in rows):
-                if reserved:
-                    eden_ground.take(self, bag, rows, partial=True)
-                else:
-                    eden_ground.take(self, bag, rows)
+                eden_ground.take(self, bag, rows, **receipt)
                 return True
             if any(items.acquisition_blocked(r["type_id"])
                    or r["type_id"] == quests.LABORANT_PART
@@ -3285,22 +3285,14 @@ class Fighter:
                 self.ack(inventory.RES_OVERLOAD)
                 return True
             if any(row['type_id'] == prison_armbands.TYPE for row in rows):
-                if reserved:
-                    prison_armbands.pickup(self, bag, rows, partial=True)
-                else:
-                    prison_armbands.pickup(self, bag, rows)
+                prison_armbands.pickup(self, bag, rows, **receipt)
                 return True
-            # Expired cards may only be removed after the take-all commits;
-            # on failure the unchanged window remains available for retry.
-            if reserved:
-                self.take(bag, rows, all_items=True, partial=True)
-            else:
-                self.take(bag, rows, all_items=True)
+            self.take(bag, rows, all_items=True, **receipt)
         else:
             inventory.refuse_loot(self, 'Неизвестное действие с добычей. Откройте окно заново.')
         return True
 
-    def take(self, bag, rows, all_items=False, partial=False):
+    def take(self, bag, rows, all_items=False, partial=False, confirmed=False):
         """Commit current ground rows before the native transfer acknowledgement."""
         inv = self.sess.inv
         try:
@@ -3338,7 +3330,7 @@ class Fighter:
             bag.until.pop(row["uniq"], None)
             bag.dropped_by.pop(row['uniq'], None)
         try:
-            inventory.pickup_ack(self, rows, partial)
+            inventory.pickup_ack(self, rows, partial, confirmed)
             if all_items:
                 for row in self.ran_out:
                     inv.push_status(row, 0)
