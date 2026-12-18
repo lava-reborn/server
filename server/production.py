@@ -162,8 +162,10 @@ def mined_by(fighter, mob):
         return
     ch = fighter.character()
     st = mob.stats
-    xp = ch.carry_xp(progression.INDUSTRY, progression.mob_xp(
-        mob.level, ch.skill_level(progression.INDUSTRY), 1.0, getattr(st, "xp_mult", 1)))
+    import effects
+    base = progression.mob_xp(mob.level, ch.skill_level(progression.INDUSTRY),
+                              1.0, getattr(st, "xp_mult", 1))
+    xp = ch.carry_xp(progression.INDUSTRY, base * effects.skill_xp_factor(fighter.sess))
     if xp <= 0:
         return
     changed = ch.gain_xp(progression.INDUSTRY, xp, MINING_SPEC, spec_on_top=True)

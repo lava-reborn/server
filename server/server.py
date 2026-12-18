@@ -5377,8 +5377,8 @@ class Session:
 
     def pay_xp(self, rewards, spec_rewards=()):
         """Experience a quest pays (rew_xp: (skill, points)), all of it into
-        the skill -- rew_xp trains no specialisation -- at its written value,
-        without residence, calendar or consumable bonuses; and into a
+        the skill -- rew_xp trains no specialisation -- with active XP
+        reductions but without residence, calendar or consumable bonuses; and into a
         specialisation alone (rew_spec_xp: (spec, points),
         Character.gain_spec_xp), where it is learned. The card and the
         client's own «Медицина: +20 опыта» follow from the rp_info pushed
@@ -5387,8 +5387,10 @@ class Session:
         a strength or agility specialisation (progression.moves_vitals)."""
         ch = self.character()
         changed = {"skills": set(), "specs": set(), "attribs": set()}
+        import effects
+        factor = effects.skill_xp_factor(self)
         for skill, xp in rewards:
-            for group, idxs in ch.gain_xp(skill, xp, premium=False).items():
+            for group, idxs in ch.gain_xp(skill, xp, premium=False, xp_factor=factor).items():
                 changed[group] |= idxs
         for spec, xp in spec_rewards:
             for group, idxs in ch.gain_spec_xp(spec, xp, premium=False).items():
