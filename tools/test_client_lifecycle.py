@@ -371,6 +371,128 @@ class Lifecycle(unittest.TestCase):
     def buses(self):
         return (self.state, self.master, self.gamer, self.attrs, self.equipment, self.chat)
 
+    def running_scene(self):
+        walker = dict(id=0, __walkActive=True, x=10.2, y=5, moveTime=40, finishTime=200,
+                      startTime=1000, path=Arr([dict(rx=11, ry=5), dict(rx=12, ry=5)]))
+        figure = dict(behavior='run', currentFrameNumber=7, isActive=True)
+        self.gamer['walker'] = walker
+        scene = self.scene()
+        self.master['currentLocation'] = scene['currentLocation']
+        self.call('__lcSceneInit', scene)
+        frames, points = [], []
+        scene.update(playerList={0: figure}, __lcSceneFrameOrig=lambda: frames.append(True),
+                     placeWalker=lambda who, x, y: points.append((who, x, y)))
+        clock = [1060]
+        self.functions['__lcSceneFrame'].closure['getTimer'] = lambda: clock[0]
+        return scene, walker, figure, clock, frames, points
+
+    def test_running_frame_only_places_owner_without_changing_walk_or_animation(self):
+        from copy import deepcopy
+        scene, walker, figure, clock, frames, points = self.running_scene()
+        original = deepcopy((walker, figure))
+        for tick in (1040, 1060, 1080, 1200, 1500):
+            clock[0] = tick
+            self.call('__lcSceneFrame', scene)
+        self.assertEqual(len(frames), 5)
+        self.assertEqual(len(points), 5)
+        for (who, x, y), expected in zip(points, (10.2, 10.3, 10.4, 10.4, 10.4)):
+            self.assertIs(who, figure)
+            self.assertAlmostEqual(x, expected)
+            self.assertEqual(y, 5)
+        self.assertEqual((walker, figure), original)
+        self.assertEqual(len(self.timers), 1)
+        self.assertEqual(walker['path'][0]['rx'], 11)
+
+    def test_running_frame_replays_steady_and_delayed_movement_ticks(self):
+        import random
+        from avm_test import execute
+        increment = w.fn_walk_increment().assemble()
+        start = w.fn_walk_start().assemble()
+        for jitter in (0, 20):
+            rng = random.Random(83)
+            scene, walker, figure, clock, frames, points = self.running_scene()
+            walker.update(x=0, y=0, vx=0.005, vy=0, startTime=0, moveTime=0,
+                          path=Arr([dict(rx=1, ry=0)]), __walkNextAt=200)
+            def place(x, y):
+                walker.update(x=x, y=y)
+                points.append((figure, x, y))
+            def advance():
+                execute(increment, dict(this=walker, getTimer=lambda: clock[0]))
+            def begin():
+                walker.update(startTime=clock[0], moveTime=0)
+            walker.update(setPosition=place, moveDirectionInc=advance, __walkStartOrig=begin)
+            native, rendered = [0], [0]
+            for i in range(1, 5001):
+                now = i * 40
+                clock[0] = now - rng.randrange(jitter + 1)
+                if jitter and i % 17 == 0:
+                    native.append(native[-1])
+                else:
+                    advance()
+                    if walker['moveTime'] >= 200:
+                        # LocWalker starts the next edge before DisplayLocScene
+                        # places the sprite at the cell reached by finishPart.
+                        cell = walker['path'][0]['rx']
+                        place(cell, 0)
+                        walker['path'] = Arr([dict(rx=cell + 1, ry=0)])
+                        execute(start, dict(this=walker))
+                        points.append((figure, cell, 0))
+                    native.append(points[-1][1])
+                clock[0] = now
+                self.call('__lcSceneFrame', scene)
+                rendered.append(points[-1][1])
+                self.assertLessEqual(rendered[-1], walker['path'][0]['rx'] + 1e-8)
+            def steps(track):
+                return [round(40 * (b - a), 4) for a, b in zip(track, track[1:])]
+            before, after = steps(native), steps(rendered)
+            if jitter:
+                self.assertLess(after.count(0), before.count(0))
+                self.assertLess(max(after), max(before))
+                self.assertGreaterEqual(min(after), 0)
+            else:
+                self.assertEqual(before, after)
+                self.assertEqual(set(after), {8})
+            self.assertEqual(len(frames), 5000)
+
+    def test_running_frame_corrects_late_boundary_and_stops_at_diagonal_destination(self):
+        scene, walker, figure, clock, frames, points = self.running_scene()
+        # The next edge has already advanced when finishPart places the
+        # sprite at the previous endpoint. A render must restore that phase.
+        walker.update(startTime=1200, moveTime=20, x=10.95, y=5.0866,
+                      path=Arr([dict(rx=10.5, ry=5.866)]))
+        clock[0] = 1220
+        self.call('__lcSceneFrame', scene)
+        self.assertEqual(points[-1][1:], (10.95, 5.0866))
+        clock[0] = 1240
+        self.call('__lcSceneFrame', scene)
+        self.assertAlmostEqual(points[-1][1], 10.9)
+        self.assertAlmostEqual(points[-1][2], 5.1732)
+        walker.update(moveTime=180, x=10.55, y=5.7794)
+        clock[0] = 1800
+        self.call('__lcSceneFrame', scene)
+        self.assertEqual(points[-1][1:], (10.5, 5.866))
+
+    def test_render_ignores_interruptions_other_players_and_replaced_scenes(self):
+        scene, walker, figure, clock, frames, points = self.running_scene()
+        for pose in ('stand', 'fire_in', 'fire', 'fire_out', 'arm_in', 'arm_out', 'die'):
+            figure['behavior'] = pose
+            self.call('__lcSceneFrame', scene)
+        figure['behavior'] = 'run'
+        for owner, key, value in ((figure,'locked',True), (figure,'isActive',False),
+                                  (walker,'__walkActive',False), (walker,'__bfStoppingMove',True),
+                                  (walker,'id',7), (walker,'path',Arr()), (walker,'moveTime',200),
+                                  (walker,'startTime',1200), (scene,'__lcDisposed',True),
+                                  (scene,'currentLocation',dict(replaced=True))):
+            before = owner.get(key)
+            owner[key] = value
+            self.call('__lcSceneFrame', scene)
+            owner[key] = before
+        # A stop during native frame dispatch takes precedence, too.
+        scene['__lcSceneFrameOrig'] = lambda: walker.update(__walkActive=False)
+        self.call('__lcSceneFrame', scene)
+        self.assertEqual(len(frames), 17)
+        self.assertFalse(points)
+
     def test_retired_cursor_releases_original_space_step_and_menu_handlers(self):
         keys, walker, menu = Publisher(), Publisher(), Publisher()
         self.shifter.update(hotKeyManager=keys, contextMenuManager=menu)

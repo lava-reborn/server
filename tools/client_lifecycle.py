@@ -146,6 +146,39 @@ def __lcSceneInit():
         cursor.__lcWalker = this.__lcGamer.walker
         cursor.__lcMenu = lol.core.SceneShifter.contextMenuManager
 
+def __lcSceneFrame():
+    # Keep the native depth/camera event. Never advance LocWalker or dispatch
+    # position/finishPart from a render callback.
+    this.__lcSceneFrameOrig()
+    walker = this.__lcGamer.walker
+    if not walker or not walker.__walkActive or walker.__bfStoppingMove or this.__lcDisposed:
+        return
+    if this.currentLocation != this.master.currentLocation or walker.id != 0:
+        return
+    figure = this.playerList[0]
+    if not figure or figure.behavior != "run" or figure.locked or not figure.isActive:
+        return
+    if not walker.path or not walker.path[0] or walker.finishTime != 200:
+        return
+    target = walker.path[0]
+    if target.rx == None or target.ry == None or walker.moveTime == None or walker.startTime == None:
+        return
+    remaining = walker.finishTime - walker.moveTime
+    delta = getTimer() - walker.startTime - walker.moveTime
+    if remaining <= 0 or delta < 0:
+        return
+    # finishPart may have snapped the sprite to the cell after the next
+    # step already started. Reapply even at delta zero. Limit the visual
+    # lead to one native tick and never look beyond the active edge.
+    if delta > 40:
+        delta = 40
+    if delta > remaining:
+        delta = remaining
+    fraction = delta / remaining
+    x = walker.x + (target.rx - walker.x) * fraction
+    y = walker.y + (target.ry - walker.y) * fraction
+    this.placeWalker(figure, x, y)
+
 def __lcSceneKill():
     if this.__lcDisposed:
         return
@@ -745,6 +778,7 @@ def patches(Asm, undef):
         (('gpui', 'LocationInterface'), 'checkPlayerAfterLoading', '__lcTraderLoadedOrig', '__lcDisableTraderNotice'),
         (('services', 'HotKeyFilter'), 'getFilter', '__lcFilterOrig', '__lcFilter'),
         (('core', 'location', 'DisplayLocScene'), 'init', '__lcSceneInitOrig', '__lcSceneInit'),
+        (('core', 'location', 'DisplayLocScene'), 'onEnterFrame', '__lcSceneFrameOrig', '__lcSceneFrame'),
         (('core', 'location', 'DisplayLocScene'), 'kill', '__lcSceneKillOrig', '__lcSceneKill'),
         (('core', 'location', 'CursorManager'), 'kill', '__lcCursorKillOrig', '__lcCursorKill'),
         (('gpui', 'view', 'SlideWindowContainer'), 'kill', '__lcSlideKillOrig', '__lcSlideKill'),
