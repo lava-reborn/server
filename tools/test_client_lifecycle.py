@@ -755,6 +755,74 @@ class Lifecycle(unittest.TestCase):
         self.assertIs(manager['objectList'], rows)
         self.assertIsNone(manager['__lcBins'])
 
+    def test_dense_depth_queries_keep_overlaps_and_order_across_column_boundaries(self):
+        import math
+        for name in ('__lcSort', '__lcFind'):
+            self.functions[name].closure['Math'] = math
+        rows = Arr(dict(left=dict(x=i-8), right=dict(x=i-8), minD=1) for i in range(256))
+        rows[9]['right']['x'] = 5
+        rows[10]['right']['x'] = 14
+        owner = dict(objectList=rows)
+        def visit(obj):
+            def overlap(row):
+                return row['right']['x'] >= obj['left']['x'] and row['left']['x'] <= obj['right']['x']
+            candidates = owner['objectList']
+            self.assertEqual(list(filter(overlap, rows)), list(filter(overlap, candidates)))
+            if obj is rows[8]:
+                self.assertEqual(len(candidates), 4)
+            if obj is rows[10]:
+                self.assertIs(candidates, rows)
+        def sort():
+            for row in rows:
+                self.call('__lcFind', owner, row)
+        owner.update(__lcSortOrig=sort, __lcFindOrig=visit)
+        self.call('__lcSort', owner)
+        self.assertIs(owner['objectList'], rows)
+        self.assertIsNone(owner['__lcSingle'])
+
+    def test_build_reuses_last_static_image_only_with_same_clip_and_url(self):
+        images, clips = [], []
+        url = '/res/locations/libs/sprite/palm.png.swf'
+        def draw(frame):
+            image = dict(width=16, height=32, serial=len(images))
+            images.append(image)
+            return image
+        def content(offset):
+            return dict(_totalframes=1, getRect=lambda _: dict(xMin=offset, yMin=-2))
+        src = dict(status='loaded', cont_mc=content(1), sourceURL=url, getBitmap=draw)
+        lib = dict(status='loaded', cont_mc=dict(_totalframes=1))
+        self.env['lol']['display'] = dict(SourceLibrary=dict(_lib=dict(store_arr=dict(lib=lib, palm=src))))
+        def create(name, depth):
+            clip = {}
+            clip['attachBitmap'] = lambda bitmap, d: clip.update(bitmap=bitmap)
+            return clip
+        owner = dict(createEmptyMovieClip=create, onLoadSource=clips.append)
+        def display():
+            self.call('__lcDisplay', owner, 'palm', src['sourceURL'])
+        def build():
+            display()
+            display()
+            src['cont_mc'] = content(9)
+            display()
+            src['sourceURL'] = url + '?new'
+            display()
+        builder = dict(currentLocation=dict(locInfo=dict(libraryID='lib')), __lcBuildOrig=build)
+        self.call('__lcBuild', builder)
+        self.assertEqual(len(images), 3)
+        self.assertIsNot(clips[0], clips[1])
+        self.assertIs(clips[0]['bitmap'], clips[1]['bitmap'])
+        self.assertEqual([c['_x'] for c in clips], [1, 1, 9, 9])
+        self.assertIsNone(self.global_['__lcLastProp'])
+        def fail():
+            display()
+            raise ValueError('scene aborted')
+        builder['__lcBuildOrig'] = fail
+        with self.assertRaises(ValueError):
+            self.call('__lcBuild', builder)
+        self.assertIsNone(self.global_['__lcLastProp'])
+        display()
+        self.assertEqual(len(images), 5)
+
     def test_scenery_fast_path_reuses_only_the_ready_single_frame_bitmap(self):
         calls = []
         bitmap = dict(width=32, height=64)

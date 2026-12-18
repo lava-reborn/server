@@ -356,9 +356,12 @@ def __lcBuild():
         return this.__lcBuildOrig()
     src.__lcArt = {}
     src.__lcArtBytes = 0
-    _global.__lcBuildOnce(this, src)
+    _global.__lcBuildOnce(this, src, _global.__lcLastProp)
 
-def __lcBuildOnce(builder, src):
+def __lcBuildOnce(builder, src, previous):
+    # LDParser expands each sprite into consecutive placements. Hold only
+    # the last attached image, and only during the synchronous build.
+    _global.__lcLastProp = {}
     builder.__lcBuildOrig()
 
 def __lcFromLib(linkID):
@@ -446,6 +449,11 @@ def __lcSort():
     if narrow < 4 or common:
         return _global.__lcNativeSort.apply(this, [])
     bins = {}
+    # On dense maps most fronts fit one column. Keep their narrower
+    # candidate lists in display order, scoped to this sort only.
+    single = None
+    if size >= 256:
+        single = {}
     i = 0
     while i < size:
         obj = rows[i]
@@ -463,12 +471,18 @@ def __lcSort():
             if not bins[k]:
                 bins[k] = []
             bins[k].push(obj)
+            if single != None and k >= first:
+                if not single[k]:
+                    single[k] = []
+                single[k].push(obj)
             k = k + 1
     this.__lcPass = {}
+    this.__lcSingle = single
     this.__lcBins = bins
     this.__lcRows = rows
     this.__lcSortOrig()
     this.__lcPass = None
+    this.__lcSingle = None
     this.__lcBins = None
     this.__lcRows = None
 
@@ -477,7 +491,10 @@ def __lcFind(obj):
         return this.__lcFindOrig(obj)
     saved = this.objectList
     first = Math.floor(obj.left.x / 4)
-    if Math.floor(obj.right.x / 4) <= first + 1 and this.__lcBins[first]:
+    last = Math.floor(obj.right.x / 4)
+    if last == first and this.__lcSingle and this.__lcSingle[first]:
+        this.objectList = this.__lcSingle[first]
+    elif last <= first + 1 and this.__lcBins[first]:
         this.objectList = this.__lcBins[first]
     else:
         this.objectList = this.__lcRows
@@ -501,9 +518,21 @@ def __lcDisplay(name, url):
     # native MovieClipLoader for animations, missing assets and URL changes.
     if (src and src.status == "loaded" and src.sourceURL == url and src.cont_mc._totalframes == 1
             and url.indexOf("/locations/libs/sprite/") >= 0 and url.indexOf(".png.swf") >= 0):
-        bitmap = src.getBitmap(1)
+        last = _global.__lcLastProp
+        if last != None and last.source == src and last.url == url and last.clip == src.cont_mc:
+            bitmap = last.image
+            bounds = last.bounds
+        else:
+            bitmap = src.getBitmap(1)
+            if bitmap and bitmap.width > 0 and bitmap.height > 0:
+                bounds = src.cont_mc.getRect(src.cont_mc)
+                if last != None:
+                    last.source = src
+                    last.url = url
+                    last.clip = src.cont_mc
+                    last.image = bitmap
+                    last.bounds = bounds
         if bitmap and bitmap.width > 0 and bitmap.height > 0:
-            bounds = src.cont_mc.getRect(src.cont_mc)
             this.display_mc = this.createEmptyMovieClip("display_mc", 0)
             this.display_mc.attachBitmap(bitmap, 0)
             this.display_mc._x = bounds.xMin
@@ -639,7 +668,8 @@ def patches(Asm, undef):
     # Limit temporary art and status context to the native call, even on errors.
     for i, (name, args, body) in enumerate(functions):
         if name == '__lcBuildOnce':
-            final = (Asm().var('src').push('__lcArt', undef).op('setmember')
+            final = (Asm().var('_global').push('__lcLastProp').var('previous').op('setmember')
+                     .var('src').push('__lcArt', undef).op('setmember')
                      .var('src').push('__lcArtBytes', 0).op('setmember').assemble())
         elif name in ('__lcKillProgress', '__lcBringProgress', '__lcDeliverProgress'):
             final = Asm().var('this').push('__lcProgress', undef).op('setmember').assemble()
