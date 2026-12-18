@@ -31,6 +31,7 @@ does):
                 offered (the original's own key; q_si carries the first);
   need_any      a list of types, one of them handed in -- where two branches
                 of a chain meet, as the valley's two starts do;
+  until_done    stop offering and accepting this quest once the named quest is handed in;
   need_account_quest a type or list, all completed by the account; claims
                 survive deletion of the character that earned the reward;
   excludes      a list of types: not offered to a character who has taken
@@ -735,6 +736,7 @@ class Quest:
         # the client keeps it and shows it nowhere.
         self.need_all = _types(row.get("need_quest"))
         self.need_any = _types(row.get("need_any"))
+        self.until_done = _types(row.get("until_done"))
         self.need_account = _types(row.get("need_account_quest"))
         self.need_quest = self.need_all[0] if self.need_all else 0
         if self.type in self.need_all + self.need_any + self.need_account:
@@ -960,6 +962,8 @@ class Quest:
 
     def prerequisites_met(self, done, *, carried=False):
         """Declared history gates, also checked for saved active instances."""
+        if any(done(t) for t in self.until_done):
+            return False
         if carried and self.type in LEGACY_ACTIVE_PREREQUISITES:
             return True
         return all(done(t) for t in self.need_all) and \
@@ -1177,7 +1181,7 @@ def table_problems(out):
     worth reading."""
     found, wrong = [], set()
     for q in out.values():
-        missing = [t for t in q.need_all + q.need_any + q.need_account if t not in out]
+        missing = [t for t in q.need_all + q.need_any + q.need_account + q.until_done if t not in out]
         if missing:
             found.append("quest %d needs %s, which the table does not have"
                          % (q.type, missing))
@@ -1228,7 +1232,7 @@ QUESTS = load()
 # than scanning every quest for every NPC during a character's location load.
 _STATUS_TYPES_BY_NPC = {}
 for _q in QUESTS.values():
-    _related = {_q.type, *_q.need_all, *_q.need_any, *_q.need_account, *_q.branch, *_q.excludes}
+    _related = {_q.type, *_q.need_all, *_q.need_any, *_q.need_account, *_q.until_done, *_q.branch, *_q.excludes}
     for _npc in set(_q.give + _q.take):
         _STATUS_TYPES_BY_NPC.setdefault(_npc, set()).update(_related)
 

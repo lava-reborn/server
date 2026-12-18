@@ -8103,9 +8103,10 @@
       "level": 0,
       "q_type": 0,
       "need_quest": 472,
+      "until_done": 475,
       "loc": 48006955,
       "finish_loc": 48006955,
-      "why": "RECOVERED texts (texts.xml 46978-46980), Ведич's «Заполучить амазонку» (Ведич, «Знахарь», 1174, texts.xml 46947, the healer of Абри's Портовый рынок 187; his copy 1178 waits in 193, the desert beside the Амазонка's 192). Part 4, «Пойти вместе с Ведичем»: a way from the market (187) to 193 «Пустошь», where Ведич's copy (1178) stands, DESIGNED (no file draws it). Repeatable once part 3 is in, so a player who walked back home (474) can go again until the Амазонка is beaten; the potion stays with Ведич. The finish omits the original promise of an item."
+      "why": "RECOVERED texts (texts.xml 46978-46980), Ведич's «Заполучить амазонку» (Ведич, «Знахарь», 1174, texts.xml 46947, the healer of Абри's Портовый рынок 187; his copy 1178 waits in 193, the desert beside the Амазонка's 192). Part 4, «Пойти вместе с Ведичем»: a way from the market (187) to 193 «Пустошь», where Ведич's copy (1178) stands, DESIGNED (no file draws it). Repeatable once part 3 is in, so a player who walked back home (474) can go again until part 5 is handed in; the potion stays with Ведич. The finish omits the original promise of an item."
     },
     {
       "type": 474,
@@ -8135,7 +8136,7 @@
       "kind": "kill_mobs",
       "name": "Заполучить амазонку (Часть 5)",
       "own_texts": ["start"],
-      "start": "— Она офень фильный воин.<Br><i>Ведич начинает дрожать и повисает у вас на куртке.</i><Br><Br><b>Задача:</b> победить Амазонку к северу от Пустоши и вернуться к Ведичу.",
+      "start": "— Она офень фильный воин.<Br><i>Ведич начинает дрожать и повисает у вас на куртке.</i><Br><Br><b>Задача:</b> победить Амазонку к северу от Пустоши и вернуться к Ведичу. После сдачи задания вы вместе вернётесь на Портовый рынок Абри.",
       "notfinish": "",
       "finish": "Моя прелефть.",
       "give": [1178],
@@ -8150,6 +8151,7 @@
       "level": 0,
       "q_type": 0,
       "need_quest": 473,
+      "rew_loc": 1,
       "loc": 48006955,
       "finish_loc": 48006955,
       "why": "RECOVERED texts (texts.xml 46984-46986), Ведич's «Заполучить амазонку» (Ведич, «Знахарь», 1174, texts.xml 46947, the healer of Абри's Портовый рынок 187; his copy 1178 waits in 193, the desert beside the Амазонка's 192). Part 5: own start clarifies the kill objective and the route. «Перейти в соседнюю локацию и победить Амазонку» -- the Амазонка (1177, «[12] Амазонка<Br>Дети цветов», texts.xml 9049) in 192, north of 193 over its edge. The reward is the original's next lines, «Фот я могу тефе дать уфиленнофо фелья ... Хфатит на дфадфать применений» (46987-46989): DESIGNED one pack of twenty «В.И.Л.К.А. (G)» doses (7102 «20 доз В.И.Л.К.А. (G)», 0,60 G of goods, sold for gold alone and bought back by nobody)."

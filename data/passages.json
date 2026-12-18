@@ -3828,6 +3828,13 @@
   ],
   "193": [
    {
+    "quest": 475,
+    "cells": [[35, 63], [37, 63], [36, 64], [35, 64]],
+    "target_loc_id": 187,
+    "return_quest": 473,
+    "why": "DESIGNED. Vedich returns the player to the port market when part 5 is handed in."
+   },
+   {
     "quest": 474,
     "cells": [
      [

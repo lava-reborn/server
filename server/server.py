@@ -1797,6 +1797,17 @@ class Session:
                 except (KeyError, OSError):
                     self.loc = world.location(START_LOC)
                     self.gx, self.gy = GLOBAL_X, GLOBAL_Y
+        # Legacy completions and disconnects between the reward and the lcall.
+        # Only a committed final hand-in ends the expedition, never a kill alone.
+        if (not map_point and self.char_id and self.loc.id in (192, 193)
+                and STORE.quest_done(self.char_id, 475)):
+            try:
+                back = travel.plan_quest_way(world.location(193), 475, self.gx, self.gy)
+                self.loc = world.location(back.loc_id)
+                self.gx, self.gy, pos = back.gx, back.gy, back.pos
+            except (KeyError, OSError, travel.Refused):
+                # The manual return (474) must remain usable in the camp.
+                log.warning("Vedich return unavailable for character %s", self.char_id)
         # A cell saved in one location means nothing in another, and a cell
         # outside the grid would put the player in a wall. So would one that
         # is a wall now: a location of ours changed since the player left it
@@ -1969,6 +1980,12 @@ class Session:
             return
         taken = 0
         for row in STORE.quests(self.char_id):
+            # Neither travel ticket lends an item or costs money. Retire
+            # stale tickets only after the final reward and a safe return.
+            if (row["type"] in (473, 474) and self.loc.id not in (192, 193)
+                    and STORE.quest_done(self.char_id, 475)):
+                STORE.drop_quest(row["q_id"], self.char_id)
+                continue
             quest = quests.get(row["type"])
             if quest is None or not quest.stay_in or self.loc.id in quest.stay_in:
                 continue
@@ -4425,7 +4442,7 @@ class Session:
                 requested.update((215, 217, 218))
             q = quests.get(quest_type)
             if q is not None:
-                requested.update(q.need_all + q.need_any + q.branch + q.excludes)
+                requested.update(q.need_all + q.need_any + q.until_done + q.branch + q.excludes)
         missing = (cached is not None and cached[2].types is not None
                    and not requested <= cached[2].types)
         if cached is None or cached[0] != key or cached[1] <= now or missing:

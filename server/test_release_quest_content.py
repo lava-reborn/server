@@ -477,10 +477,47 @@ class ReleaseQuests(unittest.TestCase):
         task = self.take(475, 1178)
         self.assertTrue(quests.kill_progress(self.store, self.cid, 1177))
         round_trip()
-        self.assertEqual(self.hand_in(task), [0])
-        travel_with(193, 1178, 474, 187)
+        # The kill alone does not close the route. Hand-in returns us even
+        # if the player already picked up the optional return ticket.
+        ticket = self.take(474, 1178)
+        self.s.combat.dead = False
+        self.s.way = None
+        self.s.hand_in_way = server.Session.hand_in_way.__get__(self.s)
+        with patch.object(self.s, 'hold_line', return_value=None), patch.object(
+                self.s, 'cancel_travel'), patch.object(self.s, 'enter_location',
+                side_effect=self.s.keep_lent) as enter:
+            self.assertEqual(self.hand_in(task), [0])
+            enter.assert_called_once()
+        self.assertEqual(self.s.loc.id, 187)
+        self.assertIsNone(self.store.quest(ticket))
+        self.at(187, 1174)
+        self.s.cmd_q_status(dict(q_type=473))
+        self.assertEqual(self.frames[-1][1]['status'], 0)
+        self.assertFalse(self.s.quest_available(quests.get(473)))
+        self.s.cmd_q_st(dict(mob=1, q_idx=quests.given_by(1174).index(473)))
+        self.assertEqual(self.frames[-1], ('cmdAck', dict(res=server.RES_NOT_AVAILABLE)))
         self.assertEqual(self.s.inv.bag_pieces().get(7102), 1)
         self.assertFalse(self.s.quest_available(quests.get(475)))
+
+    def test_amazon_legacy_completion_closes_old_trip_and_recovers_on_login(self):
+        self.done(472)
+        self.done(473)
+        self.at(187, 1174)
+        stale = self.take(473, 1174)
+        self.done(475)
+        self.moves.clear()
+        with patch.object(self.s, 'answer'):
+            self.assertEqual(self.hand_in(stale), [server.RES_NOT_AVAILABLE])
+        self.assertEqual(self.moves, [])
+        for lid in (192, 193):
+            saved = dict(self.store.character(self.cid))
+            saved.update(loc=lid, gx=5862, gy=1836, pos=None, on_map=0)
+            self.s.restore(saved)
+            self.assertEqual(self.s.loc.id, 187)
+            self.s.keep_lent()
+            self.assertFalse(self.store.has_quest(self.cid, 473))
+            self.assertFalse(self.s.quest_available(quests.get(473)))
+            self.assertNotIn(7102, self.s.inv.bag_pieces())
 
     def test_amazon_transport_then_active_kill_step_advances_and_rewards_once(self):
         self.done(472)
