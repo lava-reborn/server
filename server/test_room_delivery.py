@@ -7,6 +7,25 @@ from testkit import run_cases
 
 
 class RoomDelivery(unittest.TestCase):
+    def test_batched_delivery_skips_failed_writer_until_reconnect(self):
+        attempts = []
+        batch = rooms.FrameBatch()
+        class Peer:
+            def send_batched(self, command, params, shared):
+                attempts.append((command, params, shared))
+                if self.writer is broken:
+                    raise BrokenPipeError()
+
+        peer = Peer()
+        broken = peer.writer = NS(close=lambda: None)
+        params = dict(id=42, status=1)
+        for _ in range(2):
+            self.assertFalse(rooms.send_to(peer, 'faShot', params, batch=batch))
+        peer.writer = NS()
+        self.assertTrue(rooms.send_to(peer, 'faShot', params, batch=batch))
+        self.assertEqual(attempts, [('faShot', params, batch)] * 2)
+        self.assertIsNone(peer._failed_fanout_writer)
+
     def test_viewer_id_never_rewrites_a_matching_animation_duration_or_frame_count(self):
         for value in (21, 113, 175, 225):
             viewer = NS(pid=value)

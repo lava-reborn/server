@@ -10,6 +10,15 @@ from testkit import run_cases
 
 
 class FrameBatches(unittest.TestCase):
+    def test_integer_key_tracks_field_names_and_updated_values(self):
+        batch = protocol.FrameBatch()
+        params = dict(target=42, dmg=17)
+        first = batch.frame('faHit', params)
+        params['dmg'] = 0
+        for fields in (params, dict(target=42, sdmg=17), dict(target=42, dmg=False)):
+            self.assertEqual(batch.frame('faHit', fields), protocol.frame('faHit', **fields))
+        self.assertIs(batch.frame('faHit', dict(target=42, dmg=17)), first)
+
     def test_viewer_replacements_do_not_leak_between_recipients(self):
         import rooms
         source = dict(id=protocol.Hex(42), target=42, other=43, flag=True, recovery_ms=42)
@@ -59,6 +68,21 @@ class FrameBatches(unittest.TestCase):
 class BroadcastFrames(unittest.IsolatedAsyncioTestCase):
     asyncSetUp = BattleFixes.asyncSetUp
     asyncTearDown = BattleFixes.asyncTearDown
+
+    async def test_shot_and_hit_keep_each_viewers_ids_and_event_order(self):
+        shooter, target, observer = self.players
+        for peer in self.players:
+            peer.writer.frames.clear()
+        self.room.broadcast(('faShot', dict(id=shooter.pid, status=1, recovery_ms=225)))
+        self.room.broadcast(('faHit', dict(target=target.pid, dmg=17, sdmg=3, crit=0)))
+        self.room.broadcast(('faShot', dict(id=shooter.pid, status=0)))
+        for peer, actor_id, target_id in ((shooter, 0, target.pid), (target, shooter.pid, 0),
+                                          (observer, shooter.pid, target.pid)):
+            self.assertEqual(peer.writer.frames, [
+                ('faShot', dict(id=actor_id, status=1, recovery_ms=225)),
+                ('faHit', dict(target=target_id, dmg=17, sdmg=3, crit=0)),
+                ('faShot', dict(id=actor_id, status=0)),
+            ])
 
     async def test_list_payload_skips_batch_and_still_uses_viewer_ids(self):
         a, b, c = self.players
