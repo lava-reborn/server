@@ -371,6 +371,60 @@ class Lifecycle(unittest.TestCase):
     def buses(self):
         return (self.state, self.master, self.gamer, self.attrs, self.equipment, self.chat)
 
+    def test_retired_cursor_releases_original_space_step_and_menu_handlers(self):
+        keys, walker, menu = Publisher(), Publisher(), Publisher()
+        self.shifter.update(hotKeyManager=keys, contextMenuManager=menu)
+        self.gamer['walker'] = walker
+        self.env['lol']['services'] = dict(HotKeyEvent=dict(SPACE='SPACE'))
+        calls = []
+        def cursor(name):
+            focus = dict(clickContext=lambda: calls.append(name))
+            obj = dict(spacePress=lambda: calls.append(name), calcDistance=lambda: calls.append(name),
+                       sfManager=focus, __lcCursorKillOrig=lambda: None)
+            keys.addEventListener('SPACE', obj, obj['spacePress'])
+            walker.addEventListener('finishPart', obj, obj['calcDistance'])
+            menu.addEventListener('selectItem', focus, focus['clickContext'])
+            return obj
+        old = self.scene()
+        old['cursorManager'] = cursor('old')
+        self.call('__lcSceneInit', old)
+        cursor('live')
+        self.gamer['walker'] = Publisher()
+        self.shifter.update(hotKeyManager=Publisher(), contextMenuManager=Publisher())
+        self.call('__lcCursorKill', old['cursorManager'])
+        self.call('__lcSceneKill', old)
+        for bus, event in ((keys, 'SPACE'), (walker, 'finishPart'), (menu, 'selectItem')):
+            bus.dispatch(event)
+        self.assertEqual(calls, ['live'] * 3)
+
+    def test_location_panel_releases_original_sources_and_ignores_late_init(self):
+        generator, effects, location, bg = [Publisher() for _ in range(4)]
+        self.master['locGen'] = generator
+        self.gamer['effects'] = effects
+        self.env['lol']['events']['PlayerEvent']['NEED_OPEN_FXPAN'] = 'fx'
+        self.env['lol']['core']['battlegrounds'] = dict(BattleGroundManager=dict(BG_EVENT_PREPARE_TIME='bg'))
+        calls = []
+        panel = dict(master=self.master, currentLocation=location, BG_Manager=bg,
+                     timer_mc=dict(onEnterFrame=lambda: None), __lcLocationKillOrig=lambda: calls.append('kill'))
+        events = [(generator, 'locLoaded', 'locLoaded'), (effects, 'fx', 'effectsUpdate'),
+                  (location, 'warState', 'warState'), (location, 'startExitTimer', 'startExitTimer'),
+                  (location, 'addPlayer', 'addPlayer'), (bg, 'bg', 'startBGPrepareTimer')]
+        def init():
+            calls.append('init')
+            for source, event, handler in events:
+                panel[handler] = lambda: self.fail('retired callback')
+                source.addEventListener(event, panel, panel[handler])
+        panel['__lcLocationInitOrig'] = init
+        self.call('__lcLocationInit', panel)
+        self.master['locGen'], self.gamer['effects'], panel['currentLocation'] = [Publisher() for _ in range(3)]
+        self.call('__lcLocationKill', panel)
+        self.call('__lcLocationKill', panel)
+        self.call('__lcLocationInit', panel)
+        self.assertEqual(calls, ['init', 'kill'])
+        self.assertIsNone(panel['timer_mc']['onEnterFrame'])
+        for source, event, handler in events:
+            self.assertFalse(source.listeners)
+
     def test_cursor_kill_clears_its_exit_timer_including_handle_zero(self):
         native_calls = []
         cursor = dict(targetList=dict(active=True), __lcCursorKillOrig=lambda: native_calls.append('kill'))
@@ -475,7 +529,10 @@ class Lifecycle(unittest.TestCase):
 
     def test_global_map_removes_add_player_from_original_model_only(self):
         model, replacement = Publisher(), Publisher()
-        scene = dict(globalMap=model, addPlayer=lambda: None, killed=0)
+        menu = Publisher()
+        self.shifter['contextMenuManager'] = menu
+        scene = dict(globalMap=model, addPlayer=lambda: None, killed=0, clickContext=lambda: None)
+        menu.addEventListener('selectItem', scene, scene['clickContext'])
         scene['__lcMapInitOrig'] = lambda: model.addEventListener('addPlayer', scene)
         def kill():
             scene['killed'] += 1
@@ -486,6 +543,7 @@ class Lifecycle(unittest.TestCase):
         self.call('__lcMapKill', scene)
         self.call('__lcMapKill', scene)
         self.assertEqual(model.listeners, [])
+        self.assertFalse(menu.listeners)
         self.assertEqual(len(replacement.listeners), 1)
         self.assertEqual(scene['killed'], 1)
 

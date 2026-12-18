@@ -138,6 +138,13 @@ def __lcSceneInit():
     this.__lcAttributes = this.master.gamer.attributes
     this.__lcEquipment = this.master.gamer.equipment
     this.__lcSceneInitOrig()
+    # CursorManager subscribes in its constructor. The active walker can
+    # already belong to a different character by the time kill runs.
+    cursor = this.cursorManager
+    if cursor:
+        cursor.__lcKeys = lol.core.SceneShifter.hotKeyManager
+        cursor.__lcWalker = this.__lcGamer.walker
+        cursor.__lcMenu = lol.core.SceneShifter.contextMenuManager
 
 def __lcSceneKill():
     if this.__lcDisposed:
@@ -190,10 +197,50 @@ def __lcCursorKill():
     # moveHexCursor starts this clock over an exit. Native kill removes
     # mouse/key listeners but leaves the repeating timer and scene alive.
     _global.__lcStopTimer(this, "exitTimer")
+    if this.__lcKeys:
+        this.__lcKeys.removeEventListener(lol.services.HotKeyEvent.SPACE, this, this.spacePress)
+        this.__lcKeys = None
+    if this.__lcWalker:
+        this.__lcWalker.removeEventListener("finishPart", this, this.calcDistance)
+        this.__lcWalker = None
+    if this.__lcMenu and this.sfManager:
+        this.__lcMenu.removeEventListener("selectItem", this.sfManager, this.sfManager.clickContext)
+    this.__lcMenu = None
     # TargetList subscribes independently, even when it has no current target.
     if this.targetList:
         Key.removeListener(this.targetList)
     return this.__lcCursorKillOrig()
+
+def __lcLocationInit():
+    if this.__lcLocationClosed:
+        return
+    this.__lcLocationInitOrig()
+    this.__lcGenerator = this.master.locGen
+    this.__lcEffects = this.master.gamer.effects
+    this.__lcLocation = this.currentLocation
+
+def __lcLocationKill():
+    # The original init is deferred. Do not let a retired panel subscribe
+    # after teardown, or dispatch exitEnabled while stopping its display.
+    if this.__lcLocationClosed:
+        return
+    this.__lcLocationClosed = True
+    if this.__lcGenerator:
+        this.__lcGenerator.removeEventListener("locLoaded", this)
+        this.__lcGenerator = None
+    if this.__lcEffects:
+        this.__lcEffects.removeEventListener(lol.events.PlayerEvent.NEED_OPEN_FXPAN, this, this.effectsUpdate)
+        this.__lcEffects = None
+    if this.__lcLocation:
+        this.__lcLocation.removeEventListener("warState", this)
+        this.__lcLocation.removeEventListener("startExitTimer", this, this.startExitTimer)
+        this.__lcLocation.removeEventListener("addPlayer", this, this.addPlayer)
+        this.__lcLocation = None
+    if this.BG_Manager:
+        this.BG_Manager.removeEventListener(lol.core.battlegrounds.BattleGroundManager.BG_EVENT_PREPARE_TIME, this, this.startBGPrepareTimer)
+    if this.timer_mc:
+        this.timer_mc.onEnterFrame = None
+    return this.__lcLocationKillOrig()
 
 def __lcSlideKill():
     # Native SlideWindowContainer kills only the contents. Calling each
@@ -334,6 +381,7 @@ def __lcGlobalKill():
 
 def __lcMapInit():
     this.__lcMapDisposed = False
+    this.__lcMapMenu = lol.core.SceneShifter.contextMenuManager
     this.__lcMapModel = this.globalMap
     this.__lcMapInitOrig()
 
@@ -342,6 +390,9 @@ def __lcMapKill():
         return
     this.__lcMapDisposed = True
     _global.__lcStopTimer(this, "spt_int")
+    if this.__lcMapMenu:
+        this.__lcMapMenu.removeEventListener("selectItem", this, this.clickContext)
+        this.__lcMapMenu = None
     if this.__lcMapModel:
         this.__lcMapModel.removeEventListener("addPlayer", this)
     this.__lcMapKillOrig()
@@ -686,6 +737,8 @@ def patches(Asm, undef):
     bodies = {name: (params, body) for name, params, body in functions}
     wraps = []
     for path, method, keep, helper in (
+        (('gpui', 'LocationInterface'), 'init', '__lcLocationInitOrig', '__lcLocationInit'),
+        (('gpui', 'LocationInterface'), 'kill', '__lcLocationKillOrig', '__lcLocationKill'),
         # Disable only the obsolete top-up advertisement. Do not suppress
         # generic service messages, quest notices or inventory warnings.
         (('gpui', 'LocationInterface'), 'checkTrader', '__lcTraderOrig', '__lcDisableTraderNotice'),
