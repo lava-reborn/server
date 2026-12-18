@@ -2208,6 +2208,11 @@ class Session:
         res but 39 as a silent return to the previous state, so the reason
         for a refusal goes to chat behind the acknowledgement.
         """
+        if (self.loc.id, cell) == travel.AMAZON_UNUSED_EXIT:
+            # Old Flash clients can still request the removed exit. Code 4
+            # would display the unrelated "account already in use" alert.
+            self.send("cmdAck", res=RES_NO_WAY)
+            return
         side = travel.side_at(self.loc, cell)
         try:
             dest = travel.plan_exit(self.loc, cell,

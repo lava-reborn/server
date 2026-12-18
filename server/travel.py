@@ -117,6 +117,8 @@ def _table(name, key):
     return _TABLES[name]
 
 
+# Still present in the archived XML. Flash drops this marker on scene load.
+AMAZON_UNUSED_EXIT = (192, 4991)
 _SIDES = {}
 _WAR_ENTRIES = {}
 
@@ -147,6 +149,8 @@ def exit_sides(loc):
                 side = SIDE_CODE.get(chunk[4])
                 if side is not None:
                     sides[loc._cell(chunk)] = side
+        if loc.id == AMAZON_UNUSED_EXIT[0]:
+            sides.pop(AMAZON_UNUSED_EXIT[1], None)
         _SIDES[loc.id] = sides
     return sides
 

@@ -437,13 +437,18 @@ class ReleaseQuests(unittest.TestCase):
                 reply.assert_called_once()
             self.assertEqual(travel.side_way(lid, side)['target_loc_id'], dest)
             exits = travel.exit_sides(self.s.loc)
-            self.assertIn(side, exits.values())
-            for cell, direction in exits.items():
-                if direction == side:
-                    self.assertEqual(travel.plan_exit(self.s.loc, cell, 5862, 1836).loc_id, dest)
-                else:
-                    with self.assertRaises(travel.Refused):
-                        travel.plan_exit(self.s.loc, cell, 5862, 1836)
+            self.assertEqual(set(exits.values()), {side})
+            if lid == 192:
+                self.assertNotIn(4991, exits)
+                with patch.object(self.s, 'live_cell', return_value=4991):
+                    self.frames.clear()
+                    self.s.cmd_chWorld(dict(to=1))
+                    self.assertEqual(self.frames, [('cmdAck', dict(res=server.RES_NO_WAY))])
+                    self.assertEqual(self.s.loc.id, 192)
+                with self.assertRaises(travel.Refused):
+                    travel.plan_exit(self.s.loc, 4991, 5862, 1836)
+            for cell in exits:
+                self.assertEqual(travel.plan_exit(self.s.loc, cell, 5862, 1836).loc_id, dest)
         self.assertEqual(travel.quest_way(world.location(193), 474)['target_loc_id'], 187)
 
     def test_vedich_return_before_during_and_after_amazon(self):
