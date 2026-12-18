@@ -32,18 +32,24 @@ CELLAR_BOX = 700
 
 
 def cellar_allowed(store, char_id, kind):
-    """The last paid entry covers one box reward, even across exits or relogs."""
+    """Each paid entry covers one box reward, including unused legacy visits."""
     if kind not in (CELLAR_RETURN, CELLAR_PAID, CELLAR_BOX):
         return True
     # Hand-ins are serialized per character. The wall clock can move backwards.
-    row = store.db.execute(
+    rows = store.db.execute(
         "SELECT type FROM char_quests_done WHERE char_id = ? AND type IN (699, 700, 704)"
-        " ORDER BY id DESC LIMIT 1", (char_id,)).fetchone()
-    if row is None:
-        return False
-    if kind in (CELLAR_RETURN, CELLAR_BOX):
-        return row["type"] in (699, 704)
-    return row["type"] == 700
+        " ORDER BY id", (char_id,)).fetchall()
+    # Old visits could be paid back to back. An unmatched old box must
+    # never consume a later payment, so a plain difference of counts is unsafe.
+    pending = 0
+    for row in rows:
+        if row["type"] == CELLAR_BOX:
+            pending = max(0, pending - 1)
+        else:
+            pending += 1
+    if kind == CELLAR_PAID:
+        return bool(rows) and pending == 0
+    return pending > 0
 
 
 def profile():

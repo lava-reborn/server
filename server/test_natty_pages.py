@@ -130,6 +130,39 @@ class RecoveryPages(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.finish(self.take(231)),[0])
         self.take(233)
 
+    async def test_repeat_chapters_for_trade_but_only_one_final_reward(self):
+        import barter
+        import gold_trade
+        import mail
+
+        self.at(37, 106)
+        for item in range(416, 436):
+            self.assertTrue(barter.tradable(item), item)
+            self.assertTrue(mail.postable(item), item)
+            self.assertTrue(gold_trade.auctionable(item), item)
+        # Pages can be collected before meeting Natty.
+        for item in pages.ALL_PAGES:
+            self.s.inv.create(item)
+        self.assertEqual(self.finish(self.take(231)), [0])
+        before = self.store.money(self.cid)[0]
+        for cycle, copies in enumerate((1, 1, 2)):
+            if cycle:
+                for item in pages.ALL_PAGES:
+                    self.s.inv.create(item)
+            for chapter in range(233, 237):
+                instance = self.take(chapter)
+                self.assertEqual(self.finish(instance), [0])
+                self.assertNotEqual(self.finish(instance), [0])
+            bag = self.s.inv.bag_pieces()
+            self.assertFalse(pages.PAGES.intersection(bag))
+            self.assertEqual([bag.get(t) for t in range(416, 420)], [copies] * 4)
+            if not cycle:
+                final = self.take(pages.FINAL)
+                self.assertEqual(self.finish(final), [0])
+            self.assertFalse(self.s.quest_available(quests.get(pages.FINAL)))
+            self.assertNotEqual(self.finish(final), [0])
+            self.assertEqual(self.store.money(self.cid)[0], before + 75000)
+
     async def test_grey_recovery_checks_bank_and_completed_first_journal(self):
         self.start_chapter()
         row=self.s.inv.create(420,1,slot=inventory.BANK)

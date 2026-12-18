@@ -128,6 +128,29 @@ class PrototypeRoute(unittest.IsolatedAsyncioTestCase):
             bag = self.s.inv.bag_pieces()
             self.assertEqual(sum(bag.get(t, 0) for t in prototype.PARTS), 2 - left)
 
+    async def test_cellar_legacy_payments_each_cover_one_box(self):
+        cid = self.s.char_id
+        self.at(608, 675)
+        # An extra old box, then two paid visits abandoned before the box.
+        for kind in (698, 699, 700, 700, 704, 707, 704, 707):
+            self.store.finish_quest(self.store.take_quest(cid, kind, {}, True), cid, kind)
+        self.s.inv.create(1309)
+        for count in (1, 2):
+            self.assertFalse(self.s.quest_available(quests.get(704)))
+            self.step(prototype.CELLAR_RETURN)
+            self.step(707)
+            self.step(prototype.CELLAR_RETURN)
+            box = self.step(700)
+            self.assertNotEqual(self.finish(box), [0])
+            bag = self.s.inv.bag_pieces()
+            self.assertEqual(sum(bag.get(t, 0) for t in prototype.PARTS), count)
+            self.assertEqual(bag.get(1309), 1)
+        self.assertFalse(self.s.quest_available(quests.get(prototype.CELLAR_RETURN)))
+        self.assertTrue(self.s.quest_available(quests.get(704)))
+        self.step(704)
+        self.step(700)
+        self.assertNotIn(1309, self.s.inv.bag_pieces())
+
     async def test_cellar_clock_rollback_keeps_one_part_per_envelope(self):
         cid = self.s.char_id
         self.at(79, 678)
