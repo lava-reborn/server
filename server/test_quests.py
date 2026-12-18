@@ -170,12 +170,14 @@ check("client macros survive untouched", "%имя%" in doc, True)
 # A daily quest says so in its start, in the original's words, whether the
 # row carried the note (the original's dailies) or the server appended it
 # (quests._say_per_day); and the count is declined as the note declines it.
-check("every per_day quest says «не чаще N раз в сутки» in its start",
+check("every per_day quest states its daily allowance in its start",
       [q.type for q in quests.QUESTS.values() if q.per_day
        and ("не чаще %s в сутки" % quests.per_day_times(q.per_day))
        not in q.texts[quests.START]
        and not (q.per_day == 1 and any(phrase in q.texts[quests.START] for phrase in
-           ("не чаще одного раза в сутки", "раз в сутки")))], [])
+           ("не чаще одного раза в сутки", "раз в сутки")))
+       and not (q.type == quests.LABORANT_DETAIL and q.per_day == 1
+                and "Одну в сутки я тебе соберу." in q.texts[quests.START])], [])
 check("  ..and a one-off or a plain repeatable one does not",
       [q.type for q in quests.QUESTS.values() if not q.per_day
        and "не чаще " in q.texts[quests.START]

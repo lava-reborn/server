@@ -155,6 +155,23 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(calls, [(name, url), name, (name, url + '?new')])
         self.assertIsNone(images[name])
 
+    def test_amazon_removes_only_the_orphan_exit_before_native_loading(self):
+        for lid in (192, 193):
+            cells = Arr(dict(num=n, zone=True, unreachable=False) for n in (8067, 4991, 8253))
+            east = cells[1]
+            info = dict(locID=lid, zones=Arr(['south1', 'east', 'south2']))
+            calls = []
+            owner = dict(generatedLoc=dict(locationGrid=dict(zone_arr=cells)),
+                         __lcLocationSourcesOrig=lambda loc: calls.append(list(loc['zones'])))
+            for _ in range(2):
+                self.call('__lcLocationSources', owner, info)
+            expected = ['south1', 'south2'] if lid == 192 else ['south1', 'east', 'south2']
+            self.assertEqual(calls, [expected, expected])
+            self.assertEqual([c['num'] for c in cells], [8067, 8253] if lid == 192 else [8067, 4991, 8253])
+            self.assertEqual(east['zone'], lid != 192)
+            self.assertFalse(east['unreachable'])
+            self.assertTrue(all(c['zone'] for c in cells))
+
     def test_duplicate_static_art_shares_pixels_only_during_one_build(self):
         def draw(name):
             return dict(width=32 if name != 'big.png' else 50000, height=48)

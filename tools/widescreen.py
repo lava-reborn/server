@@ -2142,12 +2142,12 @@ def pick(equip, resource):
         premium = item.getProp("premium")
         if (premium and not gamer.premium) or (required and skill < required):
             continue
-        gold = item.getProp("g_cost") and not premium
+        gold = Number(item.getProp("g_cost") or 0) > 0 and not premium
         # The secondary +10 on food/drinks is incidental. Combined G/P
         # medicines deliberately restore both vitals in unequal amounts.
         if not gold and not premium and amount < Number(item.getProp(other) or 0):
             continue
-        cost = item.getProp("heal_cost")
+        cost = Number(item.getProp("heal_cost") or 0)
         rank = 0
         if war:
             if not cost or gamer.apManager.maxAP < cost:

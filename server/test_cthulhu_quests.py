@@ -219,8 +219,9 @@ class CthulhuQuests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(tuple(t for t, _ in quest.wants()), cthulhu.CHAPTER_PAGES[chapter])
             indices = [cthulhu.PAGES.index(t) + 1 for t, _ in quest.wants()]
             self.assertIn(f'части {indices[0]}–{indices[-1]}', hint)
-            self.assertIn('охранника любого каравана', hint)
-            self.assertIn('обычная добыча', hint)
+            self.assertIn('у охраны любого каравана', hint)
+            self.assertNotIn('обычная добыча', hint)
+            self.assertNotIn('тюке', hint)
 
     async def test_exact_drop_boundary_one_random_page_and_no_quest_scanner_input(self):
         class Dice:

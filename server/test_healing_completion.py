@@ -66,6 +66,43 @@ class HealingCompletion(unittest.IsolatedAsyncioTestCase):
         f.rc.actor = lambda eid: target if eid == target.eid else None
         return target, patient
 
+    async def test_picodin_reduces_healers_xp_only_at_completion(self):
+        for source, percent in ((3201, 50), (3202, 20), (3203, 1),
+                                (3205, 50), (3206, 20), (3207, 1)):
+            for item, other in ((6043, False), (6043, True), (6055, False), (6055, True)):
+                with self.subTest(source=source, item=item, other=other):
+                    f, ch, room, used = self.fixture(item)
+                    room.ws = item == 6055
+                    cost = items.params_of(item)['heal_cost']
+                    target, patient = self.other_patient(f, hp=60) if other else (f, ch)
+                    before = patient.hp
+                    spec = f.healing_spec(patient.vitals())
+                    ch.set_spec(spec, 0)
+                    boost = NS(source=3561, deadline=20)
+                    dose = NS(source=source, deadline=10)
+                    f.sess.effects = NS(active={'experience_down': dose, 'experience_up': boost},
+                                        clock=lambda: 1)
+                    if other:
+                        target.sess.effects = NS(active={}, clock=lambda: 1)
+                    with patch.object(combat.RNG, 'uniform', side_effect=lambda lo, hi: hi):
+                        f.heal_now(1, target, None, cost)
+                    self.assertEqual((used, f.ap, patient.hp), ([1], 100 - cost, patient.vitals()['hmax']))
+                    total = int((patient.hp - before) * min(2, patient.hp / items.params_of(item)['max_h_rest']))
+                    self.assertEqual(ch.skill[progression.MEDICINE][1], (total - total // 2) * percent // 100)
+                    self.assertEqual(ch.spec[spec][1], (total // 2) * percent // 100)
+
+    async def test_small_heals_keep_fractions_and_expired_picodin_stops_reducing(self):
+        f, ch, room, used = self.fixture()
+        f.sess.effects = NS(active={'experience_down': NS(source=3207, deadline=10)}, clock=lambda: 1)
+        for _ in range(100):
+            ch.hp = ch.vitals()['hmax'] - 1
+            f.heal_now(1, f)
+        self.assertEqual((len(used), ch.skill[progression.MEDICINE][1]), (100, 1))
+        f.sess.effects.clock = lambda: 10
+        ch.hp -= 1
+        f.heal_now(1, f)
+        self.assertEqual(ch.skill[progression.MEDICINE][1], 2)
+
     async def test_self_only_buff_on_other_player_explains_refusal_without_timeout(self):
         f, ch, room, used = self.fixture(3112)
         target, patient = self.other_patient(f)

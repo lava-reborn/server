@@ -77,6 +77,19 @@ class Residence(unittest.TestCase):
             self.assertIn('кроме наград за задания', text)
         self.assertEqual(self.ch.premium_level(),2)
 
+    def test_said_quotes_status_rentals_in_afro(self):
+        for kind in (2129, 18487, 2130):
+            with self.subTest(kind=kind):
+                q = quests.get(kind)
+                start = q.strings()[q.si_frame()[1]["start_desc"]]
+                for vehicle, name in ((17, "УАЗ"), (18, "Хаммер")):
+                    if vehicle == 18 and kind != 2130:
+                        self.assertNotIn(name, start)
+                        continue
+                    afro, gold = transport.price(vehicle, 1)
+                    self.assertEqual(gold, 0)
+                    self.assertIn(f"{name} за {afro:,} афро".replace(",", " "), start)
+
     def test_login_constants_match_the_bonus_used_by_native_client_messages(self):
         frames = []
         s = NS(characters=[], launcher_character_id=None,
@@ -166,6 +179,25 @@ class Residence(unittest.TestCase):
                         self.assertEqual(loaded.spec[2][1], 100)
                         info = next(p for cmd, p in reversed(self.frames) if cmd == 'rp_info')
                         self.assertEqual(info['quest_xp'], 1)
+
+    def test_picodin_keeps_full_quest_and_exam_rewards(self):
+        self.s.effects = NS(active={'experience_down': NS(source=3207, deadline=1)}, clock=lambda: 0)
+        for skill in range(progression.SKILLS):
+            self.ch.set_skill(skill, 16)
+        self.s.pay_xp([(skill, 20) for skill in range(progression.SKILLS)])
+        self.assertEqual([row[1] for row in self.ch.skill], [20] * progression.SKILLS)
+
+        exam = quests.get(379)
+        skill, points = exam.rew_xp[0]
+        spec, spec_points = exam.rew_spec_xp[0]
+        self.ch.set_spec(spec, 0)
+        self.assertTrue(exam.training_skill_ready(self.ch))
+        self.s.pay_xp(exam.rew_xp, exam.rew_spec_xp)
+        saved = progression.Character.load(self.store, self.cid)
+        level, xp, _ = saved.skill[skill]
+        self.assertEqual(sum(progression.skill_xp_max(i) for i in range(16, level)) + xp, 20 + points)
+        level, xp, _ = saved.spec[spec]
+        self.assertEqual(sum(progression.spec_xp_max(i) for i in range(level)) + xp, spec_points)
 
     def test_no_money_or_distant_npc_cannot_grant_status(self):
         self.ch.gold = 999
