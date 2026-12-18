@@ -78,9 +78,15 @@ class FixedPages(unittest.TestCase):
             draw.assert_not_called()
         self.assertFalse(set(t for t,n in mobs.loot_for(st,FixedRandom(0),killer_level=st.level+5)) & pages.PAGES)
 
+    def test_short_first_chapter_dialogue(self):
+        quest = quests.get(233)
+        self.assertEqual(quest.strings()[quest.si_frame()[1]['start_desc']],
+                         'Принеси мне первые четыре страницы журнала "Верблюжьи холмы", '
+                         'чтобы мы могли собрать первую часть.')
+
     def test_original_chapter_dialogue(self):
         originals = orig_texts.quests()
-        for kind in range(233, 237):
+        for kind in range(234, 237):
             quest = quests.get(kind)
             self.assertNotIn('start', quest.own_texts)
             self.assertEqual(quest.strings()[quest.si_frame()[1]['start_desc']],
