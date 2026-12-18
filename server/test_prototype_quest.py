@@ -101,6 +101,33 @@ class PrototypeRoute(unittest.IsolatedAsyncioTestCase):
         self.step(705)
         self.assertEqual(self.s.loc.id, 79)
 
+    async def test_cellar_return_until_box_claimed_on_first_and_later_visits(self):
+        cid = self.s.char_id
+        free = prototype.CELLAR_RETURN
+        self.at(79, 678)
+        self.envelope()
+        self.envelope()
+        self.at(608, 675)
+        self.store.finish_quest(self.store.take_quest(cid, 698, {}, True), cid, 698)
+        self.assertFalse(self.s.quest_available(quests.get(free)))
+        for paid, left in ((699, 1), (704, 0)):
+            self.step(paid)
+            box = self.take(700) if paid == 704 else None
+            for _ in range(2):
+                self.step(707)
+                self.assertFalse(self.s.quest_available(quests.get(704)))
+                self.step(free)
+                self.assertEqual(self.s.inv.bag_pieces().get(1309, 0), left)
+            self.assertEqual(self.finish(box or self.take(700)), [0])
+            self.assertFalse(self.s.quest_available(quests.get(free)))
+            self.assertTrue(self.s.quest_available(quests.get(704)))
+            stale = self.store.take_quest(cid, free, {}, True)
+            self.assertNotEqual(self.finish(stale), [0])
+            self.assertEqual(self.s.loc.id, 608)
+            self.store.drop_quest(stale, cid)
+            bag = self.s.inv.bag_pieces()
+            self.assertEqual(sum(bag.get(t, 0) for t in prototype.PARTS), 2 - left)
+
     async def test_complete_story_paid_repeat_visits_random_parts_and_one_reward(self):
         initial = self.store.money(self.s.char_id)[0]
         self.at(50, 646)

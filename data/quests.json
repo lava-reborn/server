@@ -8091,7 +8091,8 @@
       "name": "Заполучить амазонку (Часть 4)",
       "start": "Вот и прифло время, моя фладенькая, это я не тефе. Скофо мы будем вмефте<Br><Br><b>Задача:</b> Пойти вместе с Ведичем.",
       "notfinish": "",
-      "finish": "Когда будем на мефте, я тефе фё объяфню. Вот тебе приваротное зелье.",
+      "own_texts": ["finish"],
+      "finish": "Когда будем на мефте, я тефе фё объяфню.<Br><Br><b>Дальше:</b> Поговорите с Ведичем в Пустоши.",
       "give": [1174],
       "take": [1174],
       "obj": 0,
@@ -8106,7 +8107,7 @@
       "need_quest": 472,
       "loc": 48006955,
       "finish_loc": 48006955,
-      "why": "RECOVERED texts (texts.xml 46978-46980), Ведич's «Заполучить амазонку» (Ведич, «Знахарь», 1174, texts.xml 46947, the healer of Абри's Портовый рынок 187; his copy 1178 waits in 193, the desert beside the Амазонка's 192). Part 4, «Пойти вместе с Ведичем»: a way from the market (187) to 193 «Пустошь», where Ведич's copy (1178) stands, DESIGNED (no file draws it). Repeatable once part 3 is in, so a player who walked back home (474) can go again until the Амазонка is beaten; the potion of the finish stays Ведич's."
+      "why": "RECOVERED texts (texts.xml 46978-46980), Ведич's «Заполучить амазонку» (Ведич, «Знахарь», 1174, texts.xml 46947, the healer of Абри's Портовый рынок 187; his copy 1178 waits in 193, the desert beside the Амазонка's 192). Part 4, «Пойти вместе с Ведичем»: a way from the market (187) to 193 «Пустошь», where Ведич's copy (1178) stands, DESIGNED (no file draws it). Repeatable once part 3 is in, so a player who walked back home (474) can go again until the Амазонка is beaten; the potion stays with Ведич. His own finish directs players to him instead of promising an item."
     },
     {
       "type": 474,
@@ -8135,7 +8136,8 @@
       "type": 475,
       "kind": "kill_mobs",
       "name": "Заполучить амазонку (Часть 5)",
-      "start": "Она офень фильный воин. Единфтвенный фпофоб ей офладеть... <i>(немного начал дрожать)</i>... это пока она фпит, и нам придётфя ей в этом помофь! Приваротное Фелье нуфно вводить фнутримыфыфно. <i>повисает у вас на куртке</i> Рафдобуть мне ВЕНФЕНУ!!!<Br><Br><b>Задача:</b>Перейти в соседнею локацию и победить Амазонку.",
+      "own_texts": ["start"],
+      "start": "Амазонка — фильный воин. Зельем займусь я.<Br><Br><b>Задача:</b> Из Пустоши идите на север. Победите Амазонку обычным оружием и вернитесь к Ведичу. Шприц не нужен.",
       "notfinish": "",
       "finish": "Моя прелефть.",
       "give": [1178],
@@ -8152,7 +8154,7 @@
       "need_quest": 473,
       "loc": 48006955,
       "finish_loc": 48006955,
-      "why": "RECOVERED texts (texts.xml 46984-46986), Ведич's «Заполучить амазонку» (Ведич, «Знахарь», 1174, texts.xml 46947, the healer of Абри's Портовый рынок 187; his copy 1178 waits in 193, the desert beside the Амазонка's 192). Part 5: «Перейти в соседнюю локацию и победить Амазонку» -- the Амазонка (1177, «[12] Амазонка<Br>Дети цветов», texts.xml 9049) in 192, north of 193 over its edge. The reward is the original's next lines, «Фот я могу тефе дать уфиленнофо фелья ... Хфатит на дфадфать применений» (46987-46989): DESIGNED one pack of twenty «В.И.Л.К.А. (G)» doses (7102 «20 доз В.И.Л.К.А. (G)», 0,60 G of goods, sold for gold alone and bought back by nobody)."
+      "why": "RECOVERED texts (texts.xml 46984-46986), Ведич's «Заполучить амазонку» (Ведич, «Знахарь», 1174, texts.xml 46947, the healer of Абри's Портовый рынок 187; his copy 1178 waits in 193, the desert beside the Амазонка's 192). Part 5: own start clarifies the kill objective and the route. «Перейти в соседнюю локацию и победить Амазонку» -- the Амазонка (1177, «[12] Амазонка<Br>Дети цветов», texts.xml 9049) in 192, north of 193 over its edge. The reward is the original's next lines, «Фот я могу тефе дать уфиленнофо фелья ... Хфатит на дфадфать применений» (46987-46989): DESIGNED one pack of twenty «В.И.Л.К.А. (G)» doses (7102 «20 доз В.И.Л.К.А. (G)», 0,60 G of goods, sold for gold alone and bought back by nobody)."
     },
     {
       "type": 477,
@@ -11712,6 +11714,29 @@
       "loc": 48146395,
       "finish_loc": 48146395,
       "why": "DESIGNED texts and way (the owner's «и потом сделай донголу тоже», 2026-10-13): the free way out of the cellar 1009, which has neither sides nor doors (DESIGN.md 4.3, 5.2): at the box (677), back to the collector 608 by «тайный ход» of 60029, at any time, no level, no chain, nothing asked."
+    },
+    {
+      "type": 18502,
+      "kind": "del_obj",
+      "name": "Вернуться за деталью",
+      "start": "Ты уже заплатил за вход. Ещё один конверт не нужен.<Br><Br><b>Задача:</b> Вернитесь в подвал и завершите у ящика задание «Бери и беги!».",
+      "notfinish": "",
+      "finish": "Наим снова открывает дверь в подвал.",
+      "give": [675],
+      "take": [675],
+      "obj": 0,
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_afro": 0,
+      "rew_gold": 0,
+      "rew_loc": 1,
+      "repeatable": 1,
+      "level": 0,
+      "q_type": 0,
+      "need_quest": 699,
+      "loc": 48146395,
+      "finish_loc": 48146395,
+      "why": "DESIGNED recovery at Наим after a paid visit without a box reward. See prototype.cellar_allowed."
     },
     {
       "type": 708,

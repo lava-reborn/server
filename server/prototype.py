@@ -26,6 +26,24 @@ NAME = 'Прототип'
 DESCRIPTION = 'Единственное, что известно об этом устройстве — скорее всего это оружие.'
 
 
+CELLAR_RETURN = 18502
+CELLAR_PAID = 704
+
+
+def cellar_allowed(store, char_id, kind):
+    """The last paid entry covers one box reward, even across exits or relogs."""
+    if kind not in (CELLAR_RETURN, CELLAR_PAID):
+        return True
+    row = store.db.execute(
+        "SELECT type FROM char_quests_done WHERE char_id = ? AND type IN (699, 700, 704)"
+        " ORDER BY done_at DESC, id DESC LIMIT 1", (char_id,)).fetchone()
+    if row is None:
+        return False
+    if kind == CELLAR_RETURN:
+        return row["type"] in (699, 704)
+    return row["type"] == 700
+
+
 def profile():
     """Fresh lists for the wire; disabled modes use finite harmless fillers."""
     return dict(weapon_type=OTHER_WEAPON, cost=48500, g_cost=0, weight=14200,

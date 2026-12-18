@@ -56,6 +56,7 @@ import eden_map
 import eden_shop
 import events
 import prison_armbands
+import prototype
 import holdings
 import inventory
 import items
@@ -4322,6 +4323,8 @@ class Session:
             return False
         if not quest.prerequisites_met(done, carried=carried):
             return False
+        if not prototype.cellar_allowed(STORE, self.char_id, quest.type):
+            return False
         if (quest.requires_spec or quest.rew_spec_xp or quest.type in quests.BERT_EXCHANGES) and (
                 not self.char_id or not quest.training_skill_ready(self.character())):
             return False
@@ -4975,6 +4978,10 @@ class Session:
                 lambda kind: STORE.quest_done(self.char_id, kind), carried=True):
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             self.answer("Сначала завершите предыдущие задания этой цепочки. Задание и предметы сохранены.")
+            return
+        if not prototype.cellar_allowed(STORE, self.char_id, quest.type):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Условия входа изменились. Снова поговорите с Наимом.")
             return
         # Recheck the whole UFO entitlement under quest_write's character
         # lock: an old journal is not another knife or another conversion.

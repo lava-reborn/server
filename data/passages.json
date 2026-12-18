@@ -4630,6 +4630,29 @@
     ],
     "target_loc_id": 1009,
     "why": "RECOVERED way (60038-60040), DESIGNED place (the owner's «и потом сделай донголу тоже», 2026-10-13). 608: Наим's «Снова в подвал», the same way into the cellar for another envelope."
+   },
+   {
+    "quest": 18502,
+    "cells": [
+     [
+      41,
+      82
+     ],
+     [
+      40,
+      80
+     ],
+     [
+      40,
+      82
+     ],
+     [
+      42,
+      82
+     ]
+    ],
+    "target_loc_id": 1009,
+    "why": "DESIGNED return through Наим’s door for an unclaimed paid visit."
    }
   ],
   "1009": [
