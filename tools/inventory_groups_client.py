@@ -165,6 +165,8 @@ def __igDetach(bag, node):
         _global.__igDelete(bag.__igGroups, node.key)
     else:
         if leader and group.head.key.substring(0, 1) != "w":
+            if group.head.__bpRow:
+                group.head.__bpQueued = True
             bag.__igQueueOrig(group.head.item, node.pos)
         _global.__igPaint(bag, group)
 
@@ -220,6 +222,9 @@ def __igDraw(item, pos):
         node.__bpQueued = False
         if not _global.__bpAccept(this, node):
             return
+        # A new stack representative must occupy the old row, not the tail.
+        if not this.__bp.showAll:
+            pos = node.__bpHit - 1 - this.__bp.page * this.__bp.size
     # Native _addItem already shifted the entry. Keep it until the card
     # exists so the pump's finally can recover from a failed attachIcon.
     this.__igDrawing = node
@@ -275,6 +280,10 @@ def __igPump():
             entry = queue.shift()
             this.__addItem(entry.item, entry.pos)
         else:
+            # Native _addItem resets the scroll when a batch finishes.
+            # Page changes already reset it explicitly in __bpShow.
+            if this.__bp and not this.__bp.showAll and len(queue) == 1 and this.attaching:
+                this.attaching = False
             this.__igPumpOrig()
         i = i + 1
         if this.__igCreated:

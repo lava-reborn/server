@@ -33,7 +33,10 @@ def __icRemoveItem(index):
         i = 0
         while i < len(this.selectItem_arr):
             if this.selectItem_arr[i] == card:
-                this.clearSelectList()
+                if this.__bp and not this.__bp.showAll and len(this.selectItem_arr) > 1:
+                    this.selectItem_arr.splice(i, 1)
+                else:
+                    this.clearSelectList()
                 break
             i = i + 1
     card.__icBag = None
