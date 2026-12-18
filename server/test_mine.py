@@ -213,9 +213,10 @@ for (key, qtype), rec in sorted(WAYS.items()):
               (quests.DEL_OBJ, 0, [], 0, 0, 1, 0 if qtype == 18462 else 1,
                8 if qtype in MANSION_REENTRY else {276: 16, 161: 8, 162: 8}.get(qtype, 0),
                [18461] if qtype == 18462 else
+               [699] if qtype == 18502 else  # Наим: return after the first paid entry
                [MANSION_REENTRY[qtype]] if qtype in MANSION_REENTRY else [],
                [OLD_ADITS, GOLD] if qtype == DOWN else []))
-        if qtype in MANSION_REENTRY:
+        if qtype in MANSION_REENTRY or qtype == 18502:
             check("%s: recovery passage never repeats experience or random rewards" % key,
                   (q.rew_xp, q.rew_spec_xp, q.rew_random), ([], [], []))
         if qtype in (161, 162):
