@@ -29,6 +29,70 @@ class ActionRecoveryClient(unittest.TestCase):
     def call(self,name,target,*args):
         return self.fx.call(name,target,*args)
 
+    def confirm(self, owner, event='fire', res=0, actor=0, status=1):
+        # Native ItemActivator releases successful FIRE only on its own
+        # opening faShot or melee result, never on the initial cmdAck.
+        owner['__bfBreakActionOrig'] = lambda: owner.update(coolDownBlock=False, useFireArm=False)
+        owner.setdefault('useFireArm', True)
+        def release(obj):
+            self.call('__bfBreakAction', owner)
+        if event == 'timeout':
+            release(None)
+            return
+        if event == 'item':
+            owner['__bfUseAckOrig'] = lambda obj: release(obj) if res or owner['useType'] != 4 else None
+            self.call('__bfUseAck', owner, dict(param=dict(res=res)))
+        elif event == 'melee':
+            owner['__bfMeleeAckOrig'] = lambda obj: None if actor else release(obj)
+            self.call('__bfMeleeAck', owner, dict(param=dict(id=actor)))
+        else:
+            owner['__bfFireAckOrig'] = lambda obj: release(obj) if not actor and status and owner['useFireArm'] else None
+            self.call('__bfFireAck', owner, dict(param=dict(id=actor, status=status)))
+
+    def test_timeout_cannot_release_reload_even_when_pressed_later(self):
+        for delay in (0, 500, 2000, 2999):
+            with self.subTest(delay=delay):
+                self.call('__bfClearInput', None)
+                self.now = 100 + delay
+                owner = dict(coolDownBlock=True, useType=4)
+                self.call('__bfQueueReload', None, dict(location=self.location, owner={}, method='invalid'), owner)
+                self.now = 3100
+                self.confirm(owner, 'timeout')
+                self.assertIsNone(self.global_['__bfPendingInput'])
+                self.confirm(owner)
+                self.call('__bfDrainInput', None)
+                self.assertFalse(self.timers)
+
+    def test_reload_only_after_own_completed_ack(self):
+        for event in ('fire', 'item', 'melee', 'refused'):
+            with self.subTest(event=event):
+                self.call('__bfClearInput', None)
+                self.timers.clear()
+                block = dict(coolDownBlock=True, useType=3 if event == 'item' else 4)
+                self.master['gamer']['itemActivator'] = block
+                sent = []
+                gun = dict(oID=8)
+                equip = self.master['gamer']['equipment'] = dict(primaryItem=gun, gamer=self.master['gamer'],
+                        loadPrimary=lambda: sent.append(1))
+                self.call('__bfHoldReload', None, equip, gun, None)
+                self.confirm(block, actor=9)
+                self.confirm(block, status=0)
+                if event != 'item':
+                    self.confirm(block, 'item')
+                self.call('__bfDrainInput', None)
+                self.assertFalse(sent)
+                self.assertFalse(self.timers)
+                if event == 'refused':
+                    self.confirm(block, 'item', res=11)
+                    self.assertIsNone(self.global_['__bfPendingInput'])
+                    self.assertFalse(self.timers)
+                    continue
+                self.confirm(block, event)
+                self.assertEqual(len(self.timers), 1)
+                self.call('__bfDrainInput', None)
+                self.call('__bfDrainInput', None)
+                self.assertEqual(sent, [1])
+
     def test_reload_waits_before_native_listener_and_reselects_live_stack(self):
         self.call("__bfClearInput", None)
         gamer = self.master['gamer']
@@ -41,11 +105,11 @@ class ActionRecoveryClient(unittest.TestCase):
         for _ in range(10):
             equip['loadPrimary']()
         self.assertEqual(self.executed, [])
-        self.assertEqual(len(self.timers), 1)
+        self.assertEqual(len(self.timers), 0)
         self.call('__bfDrainInput', None)
         self.assertEqual(self.executed, [])
         bag[0] = dict(bag[0], size=20)
-        block['coolDownBlock'] = False
+        self.confirm(block)
         self.call('__bfDrainInput', None)
         self.call('__bfDrainInput', None)
         self.assertEqual(self.executed, [20])
@@ -65,7 +129,7 @@ class ActionRecoveryClient(unittest.TestCase):
             self.call('__bfRequest9', equip, gun, ammo)
             self.assertEqual(sent, [])
             self.assertEqual(block['useType'], 4)
-            block['coolDownBlock'] = False
+            self.confirm(block)
             self.call('__bfDrainInput', None)
             self.call('__bfDrainInput', None)
             self.assertEqual(sent, [] if removed else [ammo])
@@ -99,7 +163,7 @@ class ActionRecoveryClient(unittest.TestCase):
                         bag[7] = dict(oID=7, size=8)
                     if change == 'timeout':
                         self.now += 3001
-                    block['coolDownBlock'] = False
+                    self.confirm(block)
                     self.call('__bfDrainInput', None)
                     self.call('__bfDrainInput', None)
                     self.assertEqual(sent, [(gun, ammo)] if change == 'none' else [])
@@ -145,7 +209,7 @@ class ActionRecoveryClient(unittest.TestCase):
                 self.call('__bfRequest9', equip, gun, ammo)
                 if delayed:
                     self.assertFalse(listeners)
-                    block['coolDownBlock'] = False
+                    self.confirm(block)
                     self.call('__bfDrainInput', None)
                 for callback in listeners:
                     callback()
@@ -169,7 +233,7 @@ class ActionRecoveryClient(unittest.TestCase):
                 if case=='timeout':self.now+=3001
                 if case=='move':self.call('__bfRequest0',dict(__bfRequestMoveOrig=lambda *a:None),1,False)
                 if case=='death':self.call('__bfDead',self.fx.scene()[0],dict(dead=0))
-                block['coolDownBlock']=False
+                self.confirm(block)
                 self.call('__bfDrainInput',None)
                 self.assertIsNone(self.global_['__bfPendingInput'])
 
@@ -259,16 +323,17 @@ class ActionRecoveryClient(unittest.TestCase):
                    __bfRequestFireOrig=lambda *args:self.executed.append(args))
         for target in (4,5):
             self.call('__bfRequest1',owner,1,target)
-        self.assertEqual(len(self.timers),1)
+        self.assertEqual(len(self.timers),0)
         self.call('__bfDrainInput',None)
         self.assertFalse(self.executed)
-        owner['coolDownBlock']=False
+        self.confirm(owner)
         self.call('__bfDrainInput',None)
         self.assertEqual(self.executed,[(1,5)])
         owner['coolDownBlock']=True
         self.call('__bfRequest1',owner,1,6)
+        owner['useFireArm']=True
         gun['ammo_count']=10
-        owner['coolDownBlock']=False
+        self.confirm(owner)
         self.call('__bfDrainInput',None)
         self.assertEqual(self.executed,[(1,5)])
         gun['ammo_count']=0
@@ -306,7 +371,7 @@ class ActionRecoveryClient(unittest.TestCase):
         owner.update(coolDownBlock=True,useType=4)
         self.call('__bfRequest1',owner,1,42)
         settings['getSetting']=lambda key:False
-        owner['coolDownBlock']=False
+        self.confirm(owner)
         self.call('__bfDrainInput',None)
         self.assertEqual(self.executed,[(25039,6119),(25039,60013)])
 

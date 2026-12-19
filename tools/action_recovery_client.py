@@ -27,6 +27,51 @@ def __bfSendReload(equip, gun, ammo):
         equip.gamer.removeEventListener("useAck", equip, equip.firearmLoaded)
         equip.tryLoading = None
 
+def __bfQueueReload(pending, activator):
+    _global.__bfCancelPending()
+    _global.__bfPendingInput = pending
+    if activator.coolDownBlock:
+        pending.waitFor = activator
+    else:
+        _global.__bfScheduleInput()
+
+def __bfBreakAction():
+    # The native timeout, movement stop and death also release the latch.
+    # Only the matching native confirmation can advance a queued reload.
+    pending = _global.__bfPendingInput
+    this.__bfBreakActionOrig()
+    if pending and pending.waitFor == this:
+        if this.__bfConfirming == pending:
+            pending.waitFor = None
+        else:
+            _global.__bfCancelPending()
+
+def __bfItemResult(owner, method, obj, confirmed):
+    pending = _global.__bfPendingInput
+    if confirmed and pending and pending.waitFor == owner and owner.coolDownBlock:
+        owner.__bfConfirming = pending
+    owner[method].apply(owner, [obj])
+    ready = owner.__bfConfirming
+    owner.__bfConfirming = None
+    # Finish native AP accounting, event dispatch and inventory updates first.
+    if ready and ready == _global.__bfPendingInput and not ready.waitFor:
+        _global.__bfScheduleInput()
+
+def __bfUseAck(obj):
+    if _global.__bfPendingInput.waitFor != this:
+        return this.__bfUseAckOrig(obj)
+    _global.__bfItemResult(this, "__bfUseAckOrig", obj, obj.param.res == 0)
+
+def __bfFireAck(obj):
+    if _global.__bfPendingInput.waitFor != this:
+        return this.__bfFireAckOrig(obj)
+    _global.__bfItemResult(this, "__bfFireAckOrig", obj, not obj.param.id and obj.param.status and this.useFireArm and this.useType == lol.core.objects.Item.FIRE)
+
+def __bfMeleeAck(obj):
+    if _global.__bfPendingInput.waitFor != this:
+        return this.__bfMeleeAckOrig(obj)
+    _global.__bfItemResult(this, "__bfMeleeAckOrig", obj, not obj.param.id and this.useType == lol.core.objects.Item.FIRE)
+
 def __bfHoldReload(equip, gun, ammo):
     # loadFireArm registers a useAck listener before ItemActivator can
     # refuse a blocked send. Keep one intent without changing useType.
@@ -46,8 +91,7 @@ def __bfHoldReload(equip, gun, ammo):
         if ammo:
             pending.method = "__bfEquipLoadOrig"
             pending.args = [gun, ammo]
-        _global.__bfPendingInput = pending
-        _global.__bfScheduleInput()
+        _global.__bfQueueReload(pending, activator)
     return True
 
 def __bfReload(gun):
@@ -137,8 +181,8 @@ def __bfWaiting(serverOnly):
 def __bfScheduleInput():
     now = getTimer()
     due = now + 10
-    if _global.__bfPendingInput.reloadGun:
-        due = now + 40
+    if _global.__bfPendingInput.waitFor:
+        return
     if not _global.__bfObservedFigure and _global.__bfRecoveryUntil > now:
         # A purely authoritative wait needs one wake-up at its deadline.
         # Visual waits keep their progress sampling and completion callback.
@@ -175,7 +219,7 @@ def __bfDrainInput():
     _global.__bfInputTimer = None
     _global.__bfInputTimerAt = None
     pending = _global.__bfPendingInput
-    if not pending:
+    if not pending or pending.waitFor:
         return
     master = lol.core.Master.getInstance()
     if master.currentLocation != pending.location:
@@ -189,10 +233,7 @@ def __bfDrainInput():
             return
         activator = master.gamer.itemActivator
         if activator.coolDownBlock:
-            if activator.useType == lol.core.objects.Item.LOAD:
-                _global.__bfCancelPending()
-            else:
-                _global.__bfScheduleInput()
+            _global.__bfCancelPending()
             return
         if pending.method == "__bfEquipLoadOrig":
             # Never substitute a different stack chosen via the context menu.
@@ -205,11 +246,8 @@ def __bfDrainInput():
         if pending.emptyGun != master.gamer.equipment.primaryItem or pending.emptyGun.ammo_count != 0:
             _global.__bfCancelPending()
             return
-        if pending.owner.coolDownBlock:
-            if pending.owner.useType == lol.core.objects.Item.FIRE and getTimer() < pending.expires:
-                _global.__bfScheduleInput()
-            else:
-                _global.__bfCancelPending()
+        if pending.owner.coolDownBlock or getTimer() >= pending.expires:
+            _global.__bfCancelPending()
             return
     if _global.__bfWaiting(pending.method == "__bfRequestFireOrig" or pending.method == "__bfRequestMoveOrig"):
         _global.__bfScheduleInput()
@@ -457,8 +495,8 @@ def patches(Asm, undef):
             if gun and gun.__className == "FireArm" and gun.ammo_count == 0 and lol.gpui.UserSettings.getSetting(lol.gpui.UserSettings.AUTO_RELOAD):
                 master = lol.core.Master.getInstance()
                 _global.__bfMoveIntent = None
-                _global.__bfPendingInput = {"owner":this, "method":"__bfRequestFireOrig", "args":[targetType, target], "location":master.currentLocation, "emptyGun":gun, "expires":getTimer() + 3000}
-                _global.__bfScheduleInput()
+                pending = {"owner":this, "method":"__bfRequestFireOrig", "args":[targetType, target], "location":master.currentLocation, "emptyGun":gun, "expires":getTimer() + 3000}
+                _global.__bfQueueReload(pending, this)
 ''' if method == 'fire' else ''
             source += f'''
 def __bfRequest{i}({args}):
@@ -511,6 +549,10 @@ def __bfRequest{i}({args}):
     bodies = {name:(params,body) for name,params,body in functions}
     wraps=[]
     for path,method,keep,helper in (
+        (('core','objects','ItemActivator'),'breakAction','__bfBreakActionOrig','__bfBreakAction'),
+        (('core','objects','ItemActivator'),'useAck','__bfUseAckOrig','__bfUseAck'),
+        (('core','objects','ItemActivator'),'useFirearmAck','__bfFireAckOrig','__bfFireAck'),
+        (('core','objects','ItemActivator'),'useMeleeAck','__bfMeleeAckOrig','__bfMeleeAck'),
         (('services','AutoCommandManager'),'canFire','__bfCanFireOrig','__bfCanFire'),
         (('core','player','PersEquip'),'reloadloadFireArm','__bfReloadOrig','__bfReload'),
         (('server','XMLConnection'),'sendNotification','__bfRecoveryNotifyOrig','__bfRecoveryNotify'),
