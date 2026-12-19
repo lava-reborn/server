@@ -1152,6 +1152,7 @@ class Fighter:
         self.interception = None
         self.dead = False
         self.aim = None         # TimerHandle: a burst waiting for fire_times
+        self.aim_pose = None
         self.aim_started_at = None
         self.strike = None      # TimerHandle: a swing waiting for strike_time
         self.healing = None     # TimerHandle: a heal waiting for heal_time
@@ -1493,6 +1494,7 @@ class Fighter:
                 had = True
         if had_reload:
             self.sess.inv.cancel_reloads()
+        self.aim_pose = None
         self.aim_started_at = None
         self.action_revision = getattr(self, "action_revision", 0) + 1
         self.hostile_action = False
@@ -2077,8 +2079,9 @@ class Fighter:
         # cannot walk, and nothing in its table says «too far»; a player who
         # sees the bullets fall short needs no words.
         cost = si["fire_costs"][mode]
+        # Check affordability after charging only completed movement.
+        Fighter.settle_walk(self)
         if rc.room.ws and self.ap < cost:
-            Fighter.settle_walk(self)
             self.refuse_no_ap()
             return
         ch = self.character()
@@ -2103,7 +2106,6 @@ class Fighter:
                         through=wt in THROUGH_TYPES,
                         at_players=not quests.lent(row["type_id"]))
         weapon = checked_weapon(weapon, self.prepare_weapon(weapon, ammo_si, row))
-        Fighter.settle_walk(self)
         revision = Fighter.begin_action(self)
         self.ack(inventory.RES_OK)
         self._recent_fire = (tid, now() + 2) if ttype == 1 else None
@@ -2111,9 +2113,10 @@ class Fighter:
         self.hostile_action = Fighter.starts_war(self, target)
         if self.hostile_action:
             rc.set_ws(True)
+        direction = mobs.direction(self.cell, aim_cell, width)
+        self.aim_pose = (direction, weapon.num_shots)
         rc.room.broadcast(("faAim", dict(id=self.eid, pos=self.cell, ap=self.ap,
-                                         ang=mobs.direction(self.cell, aim_cell, width),
-                                         num_shots=weapon.num_shots)))
+                                         ang=direction, num_shots=weapon.num_shots)))
         # The aim bar on the client runs fire_times[cur_mode] from faAim to
         # the first faShot (WeaponPan.aim); the burst waits the same.
         args = (row["uniq"], target, hexcell, weapon, cost, rounds)
@@ -2132,6 +2135,7 @@ class Fighter:
         share of the pairs empty."""
         self.aim = None
         began = getattr(self, 'aim_started_at', None)
+        self.aim_pose = None
         self.aim_started_at = None
         rc = self.rc
         if rc is None or self.dead:
@@ -2312,12 +2316,12 @@ class Fighter:
             delay = si.get("strike_time", 0) / 1000.0
             dmin = si.get("h_damage_min", 1) + strength
             dmax = si.get("h_damage_max", 1) + strength
+        # Check affordability after charging only completed movement.
+        Fighter.settle_walk(self)
         if rc.room.ws and self.ap < cost:
-            Fighter.settle_walk(self)
             self.refuse_no_ap()
             return
         bounds = checked_melee(self.prepare_melee((max(1, dmin), max(1, dmax)), row))
-        Fighter.settle_walk(self)
         revision = Fighter.begin_action(self)
         self.ack(inventory.RES_OK)
         self.hostile_action = Fighter.starts_war(self, target)

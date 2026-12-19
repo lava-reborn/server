@@ -302,6 +302,12 @@ class Room:
                 else:
                     sess.send("usrUp", **player_health(other))
                 self.send_walk_snapshot(sess, other.pid, other)
+                # A late viewer missed faAim. Only replay the live pose to
+                # that viewer, without exposing AP or restarting any timer.
+                fighter = getattr(other, 'combat', None)
+                pose = getattr(fighter, 'aim_pose', None)
+                if pose and fighter.aim is not None and not fighter.dead and not fighter.aim.cancelled():
+                    sess.send("faAim", id=other.pid, pos=cell, ang=pose[0], num_shots=pose[1])
 
     def send_walk_snapshot(self, viewer, eid, actor):
         """Resume an existing edge with the same index as its placement."""

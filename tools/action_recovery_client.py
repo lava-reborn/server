@@ -9,6 +9,25 @@ def __bfCanFire():
         return gamer.apManager.ap >= gun.getAP(lol.core.objects.Item.LOAD)
     return this.__bfCanFireOrig()
 
+def __bfHoldReload(equip, gun, ammo):
+    # loadFireArm registers a useAck listener before ItemActivator can
+    # refuse a blocked send. Keep one intent without changing useType.
+    activator = equip.gamer.itemActivator
+    if not activator or not activator.coolDownBlock:
+        return False
+    if activator.useType == lol.core.objects.Item.LOAD:
+        return True
+    master = lol.core.Master.getInstance()
+    if master.currentLocation != None and master.gamer.equipment == equip and equip.primaryItem == gun:
+        _global.__bfMoveIntent = None
+        pending = {"owner":equip, "method":"loadPrimary", "args":[], "location":master.currentLocation, "reloadGun":gun, "expires":getTimer() + 3000}
+        if ammo:
+            pending.method = "__bfEquipLoadOrig"
+            pending.args = [gun, ammo]
+        _global.__bfPendingInput = pending
+        _global.__bfScheduleInput()
+    return True
+
 def __bfReload(gun):
     # The ammoType getter hides the server type at zero rounds. The last
     # stack may have disappeared, so resolve by type in the current bag.
@@ -36,6 +55,8 @@ def __bfReload(gun):
                 elif not fallback:
                     fallback = ammo
     if choice or fallback:
+        if _global.__bfHoldReload(this, gun, None):
+            return
         this.loadFireArm(gun, choice or fallback)
     elif locked:
         lol.utils.ErrorReport.callReport(0, 1001 + Number(locked))
@@ -94,6 +115,8 @@ def __bfWaiting(serverOnly):
 def __bfScheduleInput():
     now = getTimer()
     due = now + 10
+    if _global.__bfPendingInput.reloadGun:
+        due = now + 40
     if not _global.__bfObservedFigure and _global.__bfRecoveryUntil > now:
         # A purely authoritative wait needs one wake-up at its deadline.
         # Visual waits keep their progress sampling and completion callback.
@@ -136,6 +159,25 @@ def __bfDrainInput():
     if master.currentLocation != pending.location:
         _global.__bfClearInput()
         return
+    if pending.reloadGun:
+        # Keep only intent. loadPrimary will read current stacks after the ACK.
+        equip = master.gamer.equipment
+        if equip != pending.owner or equip.primaryItem != pending.reloadGun or getTimer() >= pending.expires:
+            _global.__bfCancelPending()
+            return
+        activator = master.gamer.itemActivator
+        if activator.coolDownBlock:
+            if activator.useType == lol.core.objects.Item.LOAD:
+                _global.__bfCancelPending()
+            else:
+                _global.__bfScheduleInput()
+            return
+        if pending.method == "__bfEquipLoadOrig":
+            # Never substitute a different stack chosen via the context menu.
+            ammo = pending.args[1]
+            if equip.bag.getItem(ammo.oID) != ammo or ammo.size == 0 or not equip.primaryItem.compare(ammo):
+                _global.__bfCancelPending()
+                return
     if pending.emptyGun:
         # A late acknowledgement must never turn a reload into a shot.
         if pending.emptyGun != master.gamer.equipment.primaryItem or pending.emptyGun.ammo_count != 0:
@@ -179,6 +221,15 @@ def __bfRecoveryNotify(cmd):
         _global.__bfRecovery({"param":cmd.params})
     this.__bfRecoveryNotifyOrig(cmd)
     _global.__bfQuietHit = False
+    if cmd.messID == "userMove" and not cmd.params.id and cmd.params.path and len(cmd.params.path) > 1:
+        # The route has been accepted. Do not wait for the first position
+        # tick to release a finished burst, even if its victim just died.
+        figure = _global.__bfOwnerFigure
+        if figure and figure.__bfScene and figure.__bfScene.currentLocation == lol.core.Master.getInstance().currentLocation:
+            bundle = figure.__bfIncoming
+            if bundle and not bundle.melee and bundle.got >= bundle.expected and (figure.behavior == "fire" or figure.behavior == "fire_out"):
+                _global.__bfVisualFlush(figure.__bfScene, figure, False)
+                figure.behavior = "run"
 
 def __bfExitTimer():
     if not _global.__bfQuietHit:
@@ -222,6 +273,10 @@ def __bfHitTarget(event):
     if figure and figure.behavior == "die":
         return event.__bfPoint or {"x":figure._x, "y":figure._y - 50}
     if figure and figure.__bfBursts and len(figure.__bfBursts) > 0:
+        # Native hitTarget replaces FIRE_IN with DAMAGE then STAND.
+        # Keep the accepted pose while still returning the impact point.
+        if figure.behavior == "fire_in" and figure.__bfIncoming:
+            return event.__bfPoint or {"x":figure._x, "y":figure._y - 50}
         if figure.__bfBursts[0].got > 0 and (figure.behavior == "fire" or figure.behavior == "fire_out"):
             return event.__bfPoint or {"x":figure._x, "y":figure._y - 50}
     point = this.__bfHitTargetOrig(event)
@@ -417,6 +472,10 @@ def __bfRequest{i}({args}):
     return this.{keep}({args})
 '''
             continue
+        if method == 'loadFireArm':
+            remember += """    if _global.__bfHoldReload(this, fireArm, ammo):
+        return
+"""
         source += f'''
 def __bfRequest{i}({args}):
 {stop_auto}{remember}    if _global.__bfDefer(this, "{keep}", [{args}]):

@@ -29,6 +29,111 @@ class ActionRecoveryClient(unittest.TestCase):
     def call(self,name,target,*args):
         return self.fx.call(name,target,*args)
 
+    def test_reload_waits_before_native_listener_and_reselects_live_stack(self):
+        self.call("__bfClearInput", None)
+        gamer = self.master['gamer']
+        block = gamer['itemActivator'] = dict(coolDownBlock=True, useType=4)
+        gun = dict(ammo_count=1, ammo_type=7, compare=lambda ammo: True)
+        bag = Arr([dict(__className='Ammo', typeID=7, size=6, getProp=lambda k: 0)])
+        equip = gamer['equipment'] = dict(primaryItem=gun, gamer=gamer, bag=dict(getItems=lambda: bag),
+            loadFireArm=lambda g,a: self.executed.append(a['size']))
+        equip['loadPrimary'] = lambda: self.call('__bfReload', equip, gun)
+        for _ in range(10):
+            equip['loadPrimary']()
+        self.assertEqual(self.executed, [])
+        self.assertEqual(len(self.timers), 1)
+        self.call('__bfDrainInput', None)
+        self.assertEqual(self.executed, [])
+        bag[0] = dict(bag[0], size=20)
+        block['coolDownBlock'] = False
+        self.call('__bfDrainInput', None)
+        self.call('__bfDrainInput', None)
+        self.assertEqual(self.executed, [20])
+        self.assertIsNone(self.global_['__bfPendingInput'])
+
+    def test_context_reload_waits_only_for_the_selected_live_stack(self):
+        for removed in (True, False):
+            self.call('__bfClearInput', None)
+            gamer = self.master['gamer']
+            block = gamer['itemActivator'] = dict(coolDownBlock=True, useType=4)
+            gun = dict(compare=lambda ammo: True)
+            ammo = dict(oID=7, size=6)
+            sent = []
+            equip = gamer['equipment'] = dict(primaryItem=gun, gamer=gamer,
+                bag=dict(getItem=lambda oid: None if removed else ammo),
+                __bfEquipLoadOrig=lambda g, a: sent.append(a))
+            self.call('__bfRequest9', equip, gun, ammo)
+            self.assertEqual(sent, [])
+            self.assertEqual(block['useType'], 4)
+            block['coolDownBlock'] = False
+            self.call('__bfDrainInput', None)
+            self.call('__bfDrainInput', None)
+            self.assertEqual(sent, [] if removed else [ammo])
+
+    def test_reload_never_replays_after_switch_exit_timeout_or_duplicate_load(self):
+        for case in ('switch','exit','timeout','duplicate','move','death'):
+            with self.subTest(case=case):
+                self.call('__bfClearInput',None)
+                gamer = self.master['gamer']
+                block = gamer['itemActivator'] = dict(coolDownBlock=True, useType=0 if case=='duplicate' else 4)
+                gun = dict(ammo_count=0, compare=lambda a: True)
+                ammo = dict(__className='Ammo', typeID=7, size=6, getProp=lambda k:0)
+                equip = gamer['equipment'] = dict(primaryItem=gun, gamer=gamer, bag=dict(getItems=lambda:Arr([ammo])),
+                    loadFireArm=lambda *a:self.fail('unexpected load'),loadPrimary=lambda:self.fail('stale input'))
+                self.call('__bfReload',equip,gun)
+                if case!='duplicate':self.assertIsNotNone(self.global_['__bfPendingInput'])
+                if case=='switch':equip['primaryItem']=dict(id=2)
+                if case=='exit':self.master['currentLocation']=dict(id=42)
+                if case=='timeout':self.now+=3001
+                if case=='move':self.call('__bfRequest0',dict(__bfRequestMoveOrig=lambda *a:None),1,False)
+                if case=='death':self.call('__bfDead',self.fx.scene()[0],dict(dead=0))
+                block['coolDownBlock']=False
+                self.call('__bfDrainInput',None)
+                self.assertIsNone(self.global_['__bfPendingInput'])
+
+    def test_incoming_hit_does_not_hide_aim_before_killing_shot(self):
+        for actor in (0, 17):
+            scene, figure, _ = self.fx.facing_scene(actor)
+            scene['__bfHitTargetOrig'] = lambda e: figure.update(behavior='damage')
+            self.call('__bfAim', scene, dict(aim=actor, num_shots=3, seq=1, ang=4))
+            point = self.call('__bfHitTarget', scene, dict(targetID=actor))
+            self.assertEqual(point, dict(x=100, y=150))
+            self.assertEqual(figure['behavior'], 'fire_in')
+            self.call('__bfCancelVisualAim', None, figure)
+            self.call('__bfHitTarget', scene, dict(targetID=actor))
+            self.assertEqual(figure['behavior'], 'damage')
+
+    def test_lethal_and_nonlethal_volley_do_not_hold_owners_next_move(self):
+        for count in (3,6,9):
+            for lethal in (False,True):
+                self.call('__bfClearInput',None)
+                scene, owner = self.fx.scene()
+                victim = dict(id=17)
+                scene['getWalker']=lambda i: owner if i==0 else victim
+                self.call('__bfAim',scene,dict(aim=0,num_shots=count,seq=1))
+                for i in range(count):
+                    self.call('__bfFire',scene,dict(gunnerID=0,access=True,shot=True,seq=i))
+                owner.update(behavior='fire',next='fire',onEnterFrame=lambda:None)
+                if lethal:self.call('__bfDead',scene,dict(dead=17))
+                moves=[]
+                self.call('__bfRequest0',dict(__bfRequestMoveOrig=lambda p,s:moves.append(p)),42,False)
+                self.assertEqual(moves,[42])
+                scene['currentLocation'] = self.location
+                wire = dict(__bfRecoveryNotifyOrig=lambda cmd: None)
+                for actor, path in ((17, [1, 2]), (0, [1])):
+                    self.call('__bfRecoveryNotify', wire, dict(messID='userMove', params=dict(id=actor, path=Arr(path))))
+                    self.assertEqual(owner['behavior'], 'fire')
+                self.call('__bfRecoveryNotify', wire, dict(messID='userMove', params=dict(id=0, path=Arr([1, 2]))))
+                self.assertEqual(owner['behavior'], 'run')
+                self.assertFalse(owner['burstArr'])
+                scene['__bfPositionOrig']=lambda e:owner.update(behavior='run')
+                self.call('__bfPosition',scene,dict(walker=dict(id=0,x=40,y=50)))
+                self.assertEqual(owner['behavior'],'run')
+                self.assertEqual(owner['burstArr'],[])
+                self.assertEqual(owner['__bfBursts'],[])
+                self.assertEqual(self.fx.reported,list(range(count)))
+                self.fx.reported.clear()
+
     def test_reload_resolves_live_stacks_per_weapon_and_never_mixes(self):
         def stack(t, size):
             return dict(__className='Ammo', typeID=t, size=size, getProp=lambda k:0)

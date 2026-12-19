@@ -665,6 +665,23 @@ class ActionSync(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(f.walk_ap)
         self.assertIn(('c_ap', dict(ap=98)), events)
 
+    async def test_completed_step_cannot_start_unaffordable_attack(self):
+        for weapon in (25566, 6241):
+            f, s, room, events, row = self.fixture(weapon)
+            f.ack = events.append
+            f.refuse_no_ap = lambda: combat.Fighter.refuse_no_ap(f)
+            info = items.params_of(weapon)
+            cost = info['fire_costs'][0] if weapon == 25566 else info['strike_cost']
+            f.ap = cost
+            with self.clock(100):
+                self.start_walk(f, s, [0, 1, 2])
+            with self.clock(100 + combat.mobs.HEX_MS / 1000):
+                combat.Fighter.use_fire(f, dict(obj='weapon', target='000000002'))
+                combat.Fighter.settle_walk(f)
+            self.assertEqual(events[-2:], [inventory.RES_NO_AP, ('c_ap', dict(ap=cost-1))])
+            self.assertFalse(f.aim or f.strike)
+            self.assertEqual((f.ap, row['ammo_count'], row['brk']), (cost-1, 10, 100))
+
     async def test_attack_ap_check_does_not_charge_unwalked_tail(self):
         f, s, room, events, row = self.fixture()
         cost = items.params_of(row['type_id'])['fire_costs'][row['cur_mode']]
