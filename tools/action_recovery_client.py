@@ -38,17 +38,42 @@ def __bfWeaponCommand(equip, method, args):
             equip.gamer.removeEventListener("useAck", equip, equip.applyChangeFireMode)
             equip.tryMode = equip.primaryItem.cur_mode
 
-def __bfQueueReload(pending, activator):
+def __bfQueueAfterAck(pending, activator):
     _global.__bfCancelPending()
+    # Stale-input limit, never a delay. A matching ACK wakes the input.
+    pending.expires = getTimer() + 3000
     _global.__bfPendingInput = pending
     if activator.coolDownBlock:
         pending.waitFor = activator
     else:
         _global.__bfScheduleInput()
 
+def __bfHoldControl(owner, method, args, activator):
+    master = lol.core.Master.getInstance()
+    gamer = master.gamer
+    equip = gamer.equipment
+    if master.currentLocation == None or activator != gamer.itemActivator or (owner != equip and owner != activator):
+        return
+    gun = equip.primaryItem
+    pending = {"owner":owner, "method":method, "args":args, "location":master.currentLocation, "control":activator}
+    if method == "__bfEquipUnloadOrig":
+        pending.gun = args[0]
+        pending.slot = _global.__bfReloadSlot(equip, pending.gun)
+        if not pending.slot:
+            return
+    elif method == "__bfEquipModeOrig" or method == "__bfRequestFireOrig":
+        if not gun or (method == "__bfRequestFireOrig" and not gun.ammo_count):
+            return
+        pending.gun = gun
+        pending.slot = "primary"
+    if method != "__bfRequestFireOrig" and gamer.acManager:
+        gamer.acManager.autoFireTargetDead()
+    _global.__bfMoveIntent = None
+    _global.__bfQueueAfterAck(pending, activator)
+
 def __bfBreakAction():
     # The native timeout, movement stop and death also release the latch.
-    # Only the matching native confirmation can advance a queued reload.
+    # Only the matching native confirmation can advance a queued action.
     pending = _global.__bfPendingInput
     this.__bfBreakActionOrig()
     if pending and pending.waitFor == this:
@@ -73,6 +98,9 @@ def __bfItemResult(owner, method, obj, confirmed):
 
 def __bfUseAck(obj):
     if _global.__bfPendingInput.waitFor != this:
+        return this.__bfUseAckOrig(obj)
+    if obj.param.res != 0:
+        _global.__bfCancelPending()
         return this.__bfUseAckOrig(obj)
     _global.__bfItemResult(this, "__bfUseAckOrig", obj, obj.param.res == 0)
 
@@ -101,11 +129,11 @@ def __bfHoldReload(equip, gun, ammo):
         if not activator.coolDownBlock and master.gamer.acManager:
             master.gamer.acManager.autoFireTargetDead()
         _global.__bfMoveIntent = None
-        pending = {"owner":equip, "method":"loadPrimary", "args":[], "location":master.currentLocation, "reloadGun":gun, "reloadSlot":slot, "expires":getTimer() + 3000}
+        pending = {"owner":equip, "method":"loadPrimary", "args":[], "location":master.currentLocation, "reloadGun":gun, "reloadSlot":slot}
         if ammo:
             pending.method = "__bfEquipLoadOrig"
             pending.args = [gun, ammo]
-        _global.__bfQueueReload(pending, activator)
+        _global.__bfQueueAfterAck(pending, activator)
     return True
 
 def __bfReload(gun):
@@ -197,10 +225,13 @@ def __bfScheduleInput():
     due = now + 10
     if _global.__bfPendingInput.waitFor:
         return
-    if not _global.__bfObservedFigure and _global.__bfRecoveryUntil > now:
-        # A purely authoritative wait needs one wake-up at its deadline.
-        # Visual waits keep their progress sampling and completion callback.
+    if _global.__bfRecoveryUntil and _global.__bfRecoveryUntil > now:
+        # No visual change can release a command before the server deadline.
         due = _global.__bfRecoveryUntil
+    elif _global.__bfObservedFigure:
+        # nextSequence releases immediately. Only sample stalled playback
+        # once per nominal 25 fps frame as a fallback.
+        due = now + 40
     if _global.__bfInputTimer:
         if _global.__bfInputTimerAt == due or (_global.__bfObservedFigure and _global.__bfInputTimerAt <= due):
             return
@@ -239,6 +270,17 @@ def __bfDrainInput():
     if master.currentLocation != pending.location:
         _global.__bfClearInput()
         return
+    if pending.control:
+        equip = master.gamer.equipment
+        if pending.control != master.gamer.itemActivator or (pending.owner != equip and pending.owner != pending.control) or getTimer() >= pending.expires:
+            _global.__bfCancelPending()
+            return
+        if pending.gun and _global.__bfReloadSlot(equip, pending.gun) != pending.slot:
+            _global.__bfCancelPending()
+            return
+        if pending.method == "__bfRequestFireOrig" and not pending.gun.ammo_count:
+            _global.__bfCancelPending()
+            return
     if pending.reloadGun:
         # Keep only intent. loadPrimary will read current stacks after the ACK.
         equip = master.gamer.equipment
@@ -514,8 +556,13 @@ def patches(Asm, undef):
             if gun and gun.__className == "FireArm" and gun.ammo_count == 0 and lol.gpui.UserSettings.getSetting(lol.gpui.UserSettings.AUTO_RELOAD):
                 master = lol.core.Master.getInstance()
                 _global.__bfMoveIntent = None
-                pending = {"owner":this, "method":"__bfRequestFireOrig", "args":[targetType, target], "location":master.currentLocation, "emptyGun":gun, "expires":getTimer() + 3000}
-                _global.__bfQueueReload(pending, this)
+                pending = {"owner":this, "method":"__bfRequestFireOrig", "args":[targetType, target], "location":master.currentLocation, "emptyGun":gun}
+                _global.__bfQueueAfterAck(pending, this)
+            elif _global.__bfMoveIntent:
+                # Movement made this a fresh press, not automatic repeat fire.
+                _global.__bfHoldControl(this, "__bfRequestFireOrig", [targetType, target], this)
+        elif this.gamer:
+            _global.__bfHoldControl(this, "__bfRequestFireOrig", [targetType, target], this)
 ''' if method == 'fire' else ''
             source += f'''
 def __bfRequest{i}({args}):
@@ -558,7 +605,10 @@ def __bfRequest{i}({args}):
         if path[-1] == 'ItemActivator':
             remember = "    if this.coolDownBlock:\n        return\n" + remember
         elif method in ('unloadFireArm', 'changeFireMode', 'useHealItem', 'useEatItem'):
-            remember = "    if this.gamer.itemActivator.coolDownBlock:\n        return\n" + remember
+            remember = f"""    if this.gamer.itemActivator.coolDownBlock:
+        _global.__bfHoldControl(this, "{keep}", [{args}], this.gamer.itemActivator)
+        return
+""" + remember
         if method == 'loadFireArm':
             remember += """    if _global.__bfHoldReload(this, fireArm, ammo):
         return

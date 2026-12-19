@@ -115,8 +115,15 @@ class CombatReports(unittest.TestCase):
         self.bullet(1, [(3, 100, 80, True)])
         self.bullet(1, [(3, 90, 70, False)])
         self.bullet(1)
-        self.assertEqual(self.reports[0][:5], (1, 3, 190, 150, 3))
+        self.assertEqual(self.reports[0], (1, 3, 190, 150, 3, True))
         self.assertEqual(len(self.events[-1]['hits']), 0)
+
+    def test_critical_is_per_victim_and_independent_of_bullet_order(self):
+        for first, last in ((True, False), (False, True), (False, False)):
+            self.aim(1, 2)
+            self.bullet(1, [(4, 0, 0, True), (3, 100, 50, first)])
+            self.bullet(1, [(3, 70, 30, last)])
+            self.assertEqual(self.reports[-1], (1, 3, 170, 80, 2, first or last))
 
     def test_penetration_uses_displayed_targets_crit_without_mutating_traces(self):
         for first, last in ((True, False), (False, True)):

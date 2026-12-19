@@ -50,7 +50,8 @@ def __reportHit(obj):
             row.hp = row.hp + obj.param.dmg
         if obj.param.sdmg:
             row.sp = row.sp + obj.param.sdmg
-        row.critical = obj.param.crit
+        if obj.param.crit:
+            row.critical = True
         victim.damage = 0
         victim.sdamage = 0
 

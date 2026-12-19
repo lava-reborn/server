@@ -647,6 +647,19 @@ class Session:
 
     # --- plumbing --------------------------------------------------------
     def send(self, *_cmd, **params):
+        if _cmd[0] == 'cmdAck':
+            # Flash matches replies by order. While the first step is pending,
+            # unrelated commands may run, but their ACK cannot overtake fire.
+            replies = getattr(self, '_after_reaim', None)
+            if replies is not None:
+                if self.combat.pending_reaim is not None:
+                    replies.append(params)
+                    return
+                self._after_reaim = None
+                self._send('cmdAck', params)
+                for reply in replies:
+                    self._send('cmdAck', reply)
+                return
         self._send(_cmd[0], params)
 
     def send_batched(self, command, params, batch):
@@ -704,11 +717,6 @@ class Session:
         # the money exists twice.
         if self.closed:
             return
-        # A local move has its own ACK (or breakMv). Never let a later
-        # command consume the outstanding fire handler in the client's FIFO.
-        if (getattr(self.combat, 'pending_reaim', None) is not None
-                and (cmd == 'moveTo' or expects_ack(cmd, params))):
-            combat.Fighter.cancel_reaim(self.combat)
         if cmd == 'bl':
             self.chat_blacklist.handle(params)
             return
@@ -5974,6 +5982,7 @@ class Session:
                     self.arm_passage(1)
                 return
         # A genuinely new route replaces the pending walk-in as before.
+        combat.Fighter.cancel_reaim(self.combat)
         self.cancel_passage()
         self.send("cmdAck", res=0)
         if walk is not None:
@@ -6249,7 +6258,6 @@ async def handle_client(reader, writer):
                     # and a silence would hand every later reply to the
                     # wrong handler.
                     if bad_frame_expects_ack(raw):
-                        combat.Fighter.cancel_reaim(sess.combat)
                         sess.send("cmdAck", res=bad_frame_res(raw))
                     continue
                 sess.handle(name, params)

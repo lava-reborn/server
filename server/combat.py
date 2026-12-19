@@ -1942,6 +1942,8 @@ class Fighter:
             handle.cancel()
             if not getattr(self.sess, 'closed', False):
                 self.sess.send("cmdAck", res=inventory.RES_NOT_READY, attack_retry=1)
+            else:
+                self.sess._after_reaim = None
 
     def defer_reaim(self, p):
         """Only buffer a primary firearm during the PvP step after cancelled aim."""
@@ -1975,21 +1977,38 @@ class Fighter:
             if now() + movement.TIME_EPSILON < until:
                 handle = self.pending_reaim = loop.call_at(until, resume)
                 return
-            if (getattr(sess, 'closed', False) or self.dead or sess.room is not room
-                    or (target is not None and self.rc.actor(tid) is not target)):
-                Fighter.cancel_reaim(self)
-                return
-            self.pending_reaim = None
-            # Original command, original ACK. Re-read weapon, AP and target now.
-            Fighter.use_fire(self, request)
+            try:
+                if (sess.closed or self.dead or sess.room is not room
+                        or (target is not None and self.rc.actor(tid) is not target)):
+                    Fighter.cancel_reaim(self)
+                    return
+                # Resolve the reserved edge even if the room tick is late.
+                if sess.walk is not None:
+                    movement.get(room).advance()
+                self.pending_reaim = None
+                Fighter.use_fire(self, request)
+            except Exception:
+                log.exception('Failed to resume fire for %s', self.eid)
+            finally:
+                self.pending_reaim = None
+                # send() clears the slot on the first reply. Never issue a
+                # second ACK if the exception came after acceptance.
+                if sess._after_reaim is not None:
+                    sess.send('cmdAck', res=inventory.RES_NOT_READY, attack_retry=1)
 
         handle = self.pending_reaim = loop.call_at(until, resume)
+        sess._after_reaim = []
         return True
 
     def ss_use(self, kind, p):
         """The combat bits of ss_use; inventory.py keeps load/unload/mode/
         delete. One cmdAck whatever happens, before any fa*/ca* frame."""
         if kind == inventory.USE_FIRE:
+            if (getattr(self, 'pending_reaim', None) is not None
+                    and self.sess.walk is not None and now() >= self.reaim_after_move):
+                # Buffered input may run ahead of both overdue timers.
+                movement.get(self.sess.room).advance()
+            Fighter.cancel_reaim(self)
             if getattr(self, 'reaim_after_move', 0) and Fighter.defer_reaim(self, p):
                 return
             self.use_fire(p)
@@ -2199,8 +2218,8 @@ class Fighter:
             return
         self.ack(inventory.RES_OK)
         self._recent_fire = (tid, now() + 2) if ttype == 1 else None
-        # Same-clan target practice does not start or sustain a room war.
-        self.hostile_action = Fighter.starts_war(self, target)
+        # Aiming at a mob alone must not lock exits or reset AP for the room.
+        self.hostile_action = (target is None or target.is_player) and Fighter.starts_war(self, target)
         if self.hostile_action:
             rc.set_ws(True)
         direction = mobs.direction(self.cell, aim_cell, width)
@@ -2303,6 +2322,9 @@ class Fighter:
                                                aimed_for=aimed_for, mode=mode)
         h, s, hits, killed = rc.burst(self, target, hexcell, weapon, live, others,
                                      recovery_ms=recovery_ms)
+        # A paid PvE shot starts combat even on a miss, before accounting AP.
+        if live and target is not None and not target.is_player and not rc.room.ws:
+            rc.set_ws(True)
         if row is not None:
             # WEAR_PER_ROUND of durability per round that left the barrel. The
             # starter pistol holds 120 points, a median firearm 1000 -- and

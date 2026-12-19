@@ -81,6 +81,66 @@ class ActionRecoveryClient(unittest.TestCase):
         self.assertEqual(block['useType'], 3)
         self.assertFalse(self.timers)
 
+    def test_control_waits_for_matching_ack_and_runs_once(self):
+        from action_recovery_client import REQUESTS
+        import widescreen as w
+        from avm_test import execute
+        for index in (1, 10, 11, 12, 13):
+            with self.subTest(index=index):
+                self.call('__bfClearInput', None)
+                gamer = self.master['gamer']
+                gun = dict(__className='FireArm', ammo_count=4, cur_mode=1)
+                block = gamer['itemActivator'] = dict(coolDownBlock=True, useType=3 if index == 1 else 4, gamer=gamer)
+                block['__actionAckOrig'] = lambda obj: None
+                block['__bfUseAckOrig'] = lambda obj: execute(w.fn_action_use_ack().assemble(), dict(this=block, obj=obj))
+                equip = gamer['equipment'] = dict(gamer=gamer, primaryItem=gun)
+                sent = []
+                owner = block if index == 1 else equip
+                method = REQUESTS[index][2]
+                args = {1:(1, 42), 10:(gun,), 11:(2,)}.get(index, ())
+                def send(*values):
+                    sent.append(values)
+                    block['coolDownBlock'] = True
+                owner[method] = send
+                self.call('__bfRequest'+str(index), owner, *args)
+                self.call('__bfDrainInput', None)
+                self.assertFalse(sent)
+                self.call('__bfUseAck', block, dict(param=dict(res=0)))
+                self.call('__bfDrainInput', None)
+                self.call('__bfDrainInput', None)
+                self.assertEqual(sent, [args])
+
+    def test_pending_control_is_replaced_and_cannot_follow_a_swapped_weapon(self):
+        self.call('__bfClearInput', None)
+        gamer = self.master['gamer']
+        block = gamer['itemActivator'] = dict(coolDownBlock=True, useType=4)
+        equip = gamer['equipment'] = dict(gamer=gamer, primaryItem=dict(oID=1), bag=dict(getItem=lambda oid: None),
+            __bfEquipHealOrig=lambda: self.fail('superseded heal'),
+            __bfEquipModeOrig=lambda mode: self.fail('wrong weapon'))
+        self.call('__bfRequest12', equip)
+        self.call('__bfRequest11', equip, 2)
+        self.assertEqual(self.global_['__bfPendingInput']['method'], '__bfEquipModeOrig')
+        equip['primaryItem'] = dict(oID=2)
+        self.confirm(block)
+        self.call('__bfDrainInput', None)
+        self.assertIsNone(self.global_['__bfPendingInput'])
+
+    def test_fire_after_move_during_prior_ack_is_one_new_input(self):
+        self.call('__bfClearInput', None)
+        gamer = self.master['gamer']
+        block = gamer['itemActivator'] = dict(coolDownBlock=True, useType=4, gamer=gamer)
+        gamer['equipment'] = dict(primaryItem=dict(__className='FireArm', ammo_count=5))
+        sent = []
+        block['__bfRequestFireOrig'] = lambda *args: sent.append(args)
+        self.call('__bfRequest0', dict(__bfRequestMoveOrig=lambda *args: None), 10, False)
+        for _ in range(10):
+            self.call('__bfRequest1', block, 1, 42)
+        self.assertFalse(sent)
+        self.confirm(block)
+        self.call('__bfDrainInput', None)
+        self.call('__bfDrainInput', None)
+        self.assertEqual(sent, [(1, 42)])
+
     def test_unload_and_mode_remove_only_unsent_listener(self):
         for index, method, handler in ((10,'__bfEquipUnloadOrig','firearmUnLoaded'),
                                        (11,'__bfEquipModeOrig','applyChangeFireMode')):
@@ -108,7 +168,7 @@ class ActionRecoveryClient(unittest.TestCase):
                 self.call('__bfClearInput', None)
                 self.now = 100 + delay
                 owner = dict(coolDownBlock=True, useType=4)
-                self.call('__bfQueueReload', None, dict(location=self.location, owner={}, method='invalid'), owner)
+                self.call('__bfQueueAfterAck', None, dict(location=self.location, owner={}, method='invalid'), owner)
                 self.now = 3100
                 self.confirm(owner, 'timeout')
                 self.assertIsNone(self.global_['__bfPendingInput'])
@@ -483,14 +543,17 @@ class ActionRecoveryClient(unittest.TestCase):
         self.timers[-1][0].invoke(None, [])
         self.assertEqual(self.executed, ['fire'])
 
-    def test_visual_progress_keeps_its_sampling_when_it_replaces_a_server_only_wait(self):
+    def test_visual_progress_only_needs_sampling_after_server_deadline(self):
         self.stalled_shot()
         self.call('__bfRequest1', dict(__bfRequestFireOrig=lambda *args:None), 1, 42)
         self.assertEqual(self.timers[-1][1], 120)
         old_timer = self.global_['__bfInputTimer']
         self.call('__bfRequest4', dict(__bfRequestHealOrig=lambda *args:None), 'med')
-        self.assertIn(old_timer, self.cleared)
-        self.assertEqual(self.timers[-1][1], 10)
+        self.assertNotIn(old_timer, self.cleared)
+        self.assertEqual(len(self.timers), 1)
+        self.now = 220
+        self.call('__bfDrainInput', None)
+        self.assertEqual(self.timers[-1][1], 40)
         self.assertIsNotNone(self.global_['__bfObservedFigure'])
 
     def test_stalled_firing_releases_last_deferred_input_once_after_server_floor(self):

@@ -246,6 +246,61 @@ class BattleFixes(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(k in ('faAim', 'cmdAck') for k, _ in a.writer.frames))
         return a, gun, request, duration
 
+    async def test_reaim_chat_mail_and_duplicate_route_keep_ack_order(self):
+        a, gun, _, _ = self.queue_reaim()
+        with self.at(100.12):
+            a.handle('userMsg', dict(group=0, entry='test'))
+            a.handle('chkml', {})
+            a.handle('moveTo', dict(path=[0, 1, 2, 3]))
+            self.assertFalse(any(k == 'cmdAck' for k, _ in a.writer.frames))
+            self.assertEqual(len(a._after_reaim), 3)
+            self.store.update_item(gun['uniq'], ammo_count=0)
+        with self.at(100.2):
+            a.combat.pending_reaim._callback()
+        self.assertEqual([p['res'] for k,p in a.writer.frames if k == 'cmdAck'],
+                         [inventory.RES_NO_AMMO, 0, 0, 0])
+        self.assertIsNone(a._after_reaim)
+
+    async def test_reaim_delayed_room_clock_stops_on_first_edge_for_all(self):
+        a, gun, _, duration = self.queue_reaim()
+        before = a.combat.ap
+        with self.at(100.1):
+            a.handle('userMsg', dict(group=0, entry='hello'))
+            a.handle('moveTo', dict(path=[0, 1, 2, 3]))
+        with self.at(102):
+            self.clock.advance()
+            a.combat.pending_reaim._callback()
+            self.assertAlmostEqual(a.combat.aim.when(), 102 + duration)
+            self.assertEqual((a.pos, a.combat.ap, a.walk), (1, before - 1, None))
+        for seat in self.players:
+            self.assertEqual([(k, p.get('pos')) for k,p in seat.writer.frames
+                              if k in ('actionCancel', 'faAim')], [('actionCancel', 1), ('faAim', 1)])
+        self.assertEqual([p['res'] for k,p in a.writer.frames if k == 'cmdAck'], [0,0,0])
+        self.assertEqual(self.store.item(gun['uniq'])['ammo_count'], 8)
+
+    async def test_reaim_exception_releases_ack_exactly_once(self):
+        a, gun, _, _ = self.queue_reaim()
+        a.handle('chkml', {})
+        with self.at(100.2), patch.object(a.combat, 'prepare_weapon', side_effect=ValueError):
+            a.combat.pending_reaim._callback()
+        self.assertEqual([p['res'] for k,p in a.writer.frames if k == 'cmdAck'],
+                         [inventory.RES_NOT_READY, 0])
+        self.assertIsNone(a.combat.pending_reaim)
+        self.assertIsNone(a._after_reaim)
+        self.assertEqual(self.store.item(gun['uniq'])['ammo_count'], 8)
+
+    async def test_reaim_buffered_repeat_before_overdue_timer_cannot_add_steps(self):
+        a, gun, request, _ = self.queue_reaim()
+        before = a.combat.ap
+        callback = a.combat.pending_reaim._callback
+        with self.at(100.65):
+            a.handle('ss_use', request)
+            callback()
+        self.assertEqual((a.pos, a.combat.ap), (1, before - 1))
+        self.assertEqual([p['res'] for k,p in a.writer.frames if k == 'cmdAck'],
+                         [inventory.RES_NOT_READY, 0])
+        self.assertEqual([p['pos'] for k,p in a.writer.frames if k == 'faAim'], [1])
+
     async def test_reaim_single_press_waits_one_step_then_full_aim_for_all(self):
         a, gun, _, duration = self.queue_reaim()
         before = a.combat.ap
