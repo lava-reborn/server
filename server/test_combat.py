@@ -1327,7 +1327,7 @@ try:
     check("one pair around the bullet's fate",
           (burst[0], burst[1] in ("faHit", "faMiss", "faWall"), burst[2]), ("faShot", True, "faShot"))
     check("the pair is the player's, open then closed",
-          [{k: v for k, v in p.items() if k != "recovery_ms"} for n, p in got if n == "faShot"], [{"id": 0, "status": 1}, {"id": 0, "status": 0}])
+          [{k: v for k, v in p.items() if k != "recovery_ms"} for n, p in got if n == "faShot"], [{"id": 0, "status": 1, "num_shots": 1}, {"id": 0, "status": 0}])
     check("the human pistol shot adds no cosmetic recovery delay",
           next(p["recovery_ms"] for n, p in got if n == "faShot" and p["status"] == 0), 0)
     check("native playback receives no fast-forward frame budget",

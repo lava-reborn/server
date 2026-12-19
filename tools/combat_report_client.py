@@ -22,10 +22,11 @@ def __reportShot(obj):
     if not id:
         id = lol.core.player.Gamer.ID
     walker = this.getWalker(id)
-    if obj.param.status and walker and not walker.__reportBurst:
+    if obj.param.status and walker and (obj.param.num_shots or not walker.__reportBurst):
+        count = obj.param.num_shots or 1
         walker.__reportBurst = {"active":True}
-        walker.numOfShot = 1
-        walker.currNumOfShot = 1
+        walker.numOfShot = count
+        walker.currNumOfShot = count
     this.__reportShotOrig(obj)
 
 def __reportHit(obj):

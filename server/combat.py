@@ -4005,6 +4005,9 @@ class RoomCombat:
         for pair_index, (end, fates) in enumerate(pairs):
             start = dict(id=shooter.eid, status=1)
             if pair_index == 0:
+                # A viewer can enter after faAim. Repeat the actual pair count
+                # once so reports also start cleanly after a cancelled aim.
+                start['num_shots'] = len(pairs)
                 # Arm the input guard before native faShot releases its ack latch.
                 start['recovery_ms'] = recovery_ms
             self.room.broadcast(("faShot", start))
