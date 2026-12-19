@@ -255,20 +255,26 @@ class PvpShotExit(unittest.IsolatedAsyncioTestCase):
         self.assertIs(mob.target, self.a.combat)
         self.assertEqual(self.a.combat.last_hit, -1e9)
 
-    async def test_pve_aim_starts_war_then_paid_wall_shot_sustains_it(self):
+    async def test_pve_aim_is_peaceful_until_paid_wall_shot(self):
         mob = self.mob(cell=self.a.pos + 4)
         self.room.ws = False
         self.room.loc.obstacles = {self.a.pos + 2}
         params = dict(obj=inventory.oid_of(self.gun), target='1%08x' % mob.eid)
         with self.case.at(100):
             self.a.combat.use_fire(params)
-            self.assertTrue(self.room.ws)
+            self.assertFalse(self.room.ws)
             self.assertIsNotNone(self.a.combat.aim)
             self.assertEqual(self.a.combat.last_hit, -1e9)
-            self.assertTrue(self.rc.hostilities(100))
+            self.assertFalse(self.rc.hostilities(100))
             self.assertFalse(self.a.combat.refuse_leave())
         with patch.object(combat, 'bullet_offset', return_value=100):
             self.case.finish_aim(self.a)
+        for seat in self.case.players:
+            frames = seat.writer.frames
+            start, = [i for i,(k,p) in enumerate(frames) if k == 'lch' and p.get('ws') == 1]
+            self.assertGreater(start, max(i for i,(k,p) in enumerate(frames) if k == 'faShot'))
+        cost = combat.items.params_of(self.gun['type_id'])['fire_costs'][0]
+        self.assertEqual(self.a.combat.ap, self.a.combat.ap_max - cost)
         self.assertIs(mob.target, self.a.combat)
         self.rc.calm(101)
         self.assertTrue(self.room.ws)
@@ -288,8 +294,35 @@ class PvpShotExit(unittest.IsolatedAsyncioTestCase):
             self.rc.calm(100)
         self.assertIsNone(mob.target)
         self.assertFalse(self.room.ws)
+        self.assertFalse(any(k == 'lch' and 'ws' in p for seat in self.case.players
+                             for k,p in seat.writer.frames))
         self.assertEqual(self.store.item(self.gun['uniq'])['ammo_count'], 8)
         self.assertEqual(self.a.combat.last_hit, -1e9)
+
+    async def test_pve_aim_does_not_reset_another_players_fight(self):
+        mob = self.mob(cell=self.a.pos + 3)
+        mob.target = self.b.combat
+        self.b.combat.ap = 37
+        with self.case.at(100):
+            self.a.combat.use_fire(dict(obj=inventory.oid_of(self.gun), target='1%08x' % mob.eid))
+            self.assertIsNotNone(self.a.combat.aim)
+            self.rc.calm(100)
+            self.assertTrue(self.room.ws)
+            self.a.combat.cancel_pending()
+            self.rc.calm(100)
+        self.assertTrue(self.room.ws)
+        self.assertEqual(self.b.combat.ap, 37)
+        self.assertIs(mob.target, self.b.combat)
+        self.assertFalse(any(k == 'lch' and 'ws' in p for k,p in self.viewer.writer.frames))
+
+    async def test_empty_pve_trigger_does_not_start_war(self):
+        mob = self.mob()
+        self.room.ws = False
+        self.store.update_item(self.gun['uniq'], ammo_count=0)
+        self.fire(target=mob)
+        self.assertFalse(self.room.ws)
+        self.assertIsNone(mob.target)
+        self.assertFalse(any(k == 'lch' and 'ws' in p for k,p in self.viewer.writer.frames))
 
     async def test_pve_objects_and_friendly_guards_do_not_start_persistent_war(self):
         box = self.mob(type_id=409)

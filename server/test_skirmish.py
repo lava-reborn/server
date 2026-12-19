@@ -224,7 +224,11 @@ class NativeSkirmish(unittest.IsolatedAsyncioTestCase):
         gun = self.s.inv.create(25026, slot=inventory.PRIMARY)
         self.store.update_item(gun['uniq'], ammo_type=6097, ammo_count=100)
         self.s.inv.create(6097, 1000)
-        before = list(self.store.db._db.iterdump())
+        # Native ground items advance the monotonic serial even after expiry.
+        def contents():
+            return [line for line in self.store.db._db.iterdump()
+                    if not line.startswith("""INSERT INTO "sqlite_sequence" VALUES('items',""")]
+        before = contents()
         self.enterContext(patch.object(server, 'CHEATS', True))
         self.s.cmd_userMsg(dict(group=0, entry='/test-load 2 5'))
         match = self.s.local_test_skirmish
@@ -252,7 +256,89 @@ class NativeSkirmish(unittest.IsolatedAsyncioTestCase):
         self.s.cmd_userMsg(dict(group=0, entry='/test-load-stop'))
         self.assertFalse(room._load_matches)
         self.assertFalse(room.players)
-        self.assertEqual(list(self.store.db._db.iterdump()), before)
+        self.assertFalse(rc.loot)
+        self.assertEqual(contents(), before)
+
+    async def test_load_pack_is_exact_once_and_preserves_pickup_and_shared_loot(self):
+        import combat, inventory, server
+        from collections import Counter
+        rc = self.location(128)
+        self.s.inv.create(6097, 41)
+        with patch.object(server, 'CHEATS', True):
+            self.s.admin_test_skirmish(1, 1, endurance=True)
+        match = self.s.local_test_skirmish
+        actor = match.actors[0]
+        cell = actor.enemy.live_cell()
+        pack = actor.enemy.inv.rows(slots=(inventory.BAG,))
+        self.assertGreaterEqual(len(pack), 120)
+        other = self.s.inv.create(7100)
+        self.store.update_item(other['uniq'], char_id=combat.LOOT_OWNER)
+        rc.add_to_bag(cell, [self.store.item(other['uniq'])])
+        actor.enemy.combat.die(None)
+        match.died(actor)
+        bag = rc.loot[cell]
+        self.s.pos = cell
+        self.s.combat.open_loot({'target':cell})
+        rows = [r for r in self.s.combat.session_items() if r['uniq'] != other['uniq']]
+        def snapshot(data):
+            return Counter((r['type_id'], r['count'], r['brk'], r['use_count']) for r in data)
+        self.assertEqual(snapshot(rows), snapshot(pack))
+        self.assertTrue({r['uniq'] for r in rows}.isdisjoint(r['uniq'] for r in pack))
+        picked = next(r for r in rows if r['type_id']==6097)
+        self.s.combat.take(bag, [picked])
+        match.exit()
+        self.assertEqual(self.store.item(picked['uniq'])['char_id'], self.s.char_id)
+        self.assertEqual(rc.loot[cell].uniqs, [other['uniq']])
+        self.assertEqual(len(list(self.store.on_ground(combat.LOOT_OWNER))), 1)
+        rc.loot[cell].expiry.cancel()
+
+    async def test_load_drop_transaction_rolls_back_and_respawn_remains_scheduled(self):
+        import server
+        rc = self.location(128)
+        with patch.object(server, 'CHEATS', True):
+            self.s.admin_test_skirmish(1, 1, endurance=True)
+        match = self.s.local_test_skirmish
+        with patch.object(self.store, 'lay_down', side_effect=ValueError), \
+                patch.object(skirmish.logging, 'exception') as logged:
+            match.actors[0].enemy.combat.die(None)
+            logged.assert_called_once()
+        self.assertIn(0, match.pending)
+        self.assertFalse(rc.loot)
+        self.assertIsNone(self.store.db.execute('SELECT 1 FROM items WHERE char_id=0').fetchone())
+
+    async def test_failed_load_publication_preserves_previous_pack_and_cleans_orphans(self):
+        import combat, server
+        rc = self.location(128)
+        with patch.object(server, 'CHEATS', True):
+            self.s.admin_test_skirmish(1, 1, endurance=True)
+        match = self.s.local_test_skirmish
+        first, second = match.actors[0].enemy, match.actors[1].enemy
+        first.combat.die(None)
+        previous = set(rc.loot[first.pos].uniqs)
+        self.assertTrue(previous)
+        second.pos = first.pos
+        with patch.object(rc, 'add_to_bag', side_effect=RuntimeError('publish')), \
+                patch.object(skirmish.logging, 'exception') as logged:
+            second.combat.die(None)
+            logged.assert_called_once()
+        self.assertEqual(set(rc.loot[first.pos].uniqs), previous)
+        self.assertEqual({r['uniq'] for r in self.store.on_ground(combat.LOOT_OWNER)}, previous)
+        match.exit()
+        self.assertFalse(rc.loot)
+        self.assertFalse(self.store.on_ground(combat.LOOT_OWNER))
+        self.assertIsNone(self.store.db.execute('SELECT 1 FROM items WHERE char_id=0').fetchone())
+
+    async def test_shared_ground_bulk_merge_is_ordered_and_deduplicated(self):
+        import combat, inventory
+        rc = self.location(128)
+        cell = self.s.pos
+        rows = [self.s.inv.create(7100, slot=inventory.BAG) for _ in range(34)]
+        for r in rows:
+            self.store.update_item(r['uniq'], char_id=combat.LOOT_OWNER)
+        rc.add_to_bag(cell, rows[:2])
+        rc.add_to_bag(cell, rows + rows[::-1])
+        self.assertEqual(rc.loot[cell].uniqs, [r['uniq'] for r in rows])
+        rc.loot[cell].expiry.cancel()
 
     async def test_disconnect_while_away_releases_pending_load_respawns(self):
         import server

@@ -1311,7 +1311,7 @@ try:
     c.send("ss_get_si;type=195;")
     check("and its static info", c.frames()[0][0], "ss_si_coldarm")
 
-    # --- the first shot: ack, war state, aim, then the burst -----------------------
+    # --- the first shot: ack, aim, burst, then war state -----------------------
     check("the dog is out of its aggro radius but in pistol range",
           dog_stats.aggro < mobs.hex_distance(pos, DOG_HOME, loc.width) <= PISTOL_SI["max_range"][0],
           True)
@@ -1333,8 +1333,8 @@ try:
     tracker = FireTracker(dog, dog_hp)
     c.send("ss_use;type=16;obj=x%s;target=%s;" % (pistol, entity(dog)))
     got = c.frames(0.3)
-    check("ack, then the room goes to war, then the aim",
-          got, [("cmdAck", {"res": 0}), ("lch", {"ws": 1}),
+    check("aiming at a passive mob does not start combat",
+          got, [("cmdAck", {"res": 0}),
                 ("faAim", dict(id=0, pos=pos, ap=50 + 5 * LEVEL, ang=mobs.direction(pos, DOG_HOME, loc.width), num_shots=1))])
     tracker.feed(got)
     # The magazine report closes the burst; the experience and the dog's
@@ -1344,11 +1344,13 @@ try:
     tracker.feed(got)
     names_ = [n for n, _ in got]
     first = names_.index("faShot")
+    check("the first paid burst starts war after the shot",
+          [i > first for i, (name, p) in enumerate(got) if name == 'lch' and p.get('ws') == 1], [True])
     burst = names_[first:first + 3]
     check("one pair around the bullet's fate",
           (burst[0], burst[1] in ("faHit", "faMiss", "faWall"), burst[2]), ("faShot", True, "faShot"))
     check("the pair is the player's, open then closed",
-          [{k: v for k, v in p.items() if k != "recovery_ms"} for n, p in got if n == "faShot"], [{"id": 0, "status": 1}, {"id": 0, "status": 0}])
+          [{k: v for k, v in p.items() if k != "recovery_ms"} for n, p in got if n == "faShot"], [{"id": 0, "status": 1, "num_shots": 1}, {"id": 0, "status": 0}])
     check("the human pistol shot adds no cosmetic recovery delay",
           next(p["recovery_ms"] for n, p in got if n == "faShot" and p["status"] == 0), 0)
     check("native playback receives no fast-forward frame budget",
@@ -1358,15 +1360,15 @@ try:
     if hit:
         check("a hit names the dog and its damage",
               (hit[0]["target"], hit[0]["dmg"] + hit[0]["sdmg"] > 0), (dog, True))
-        check("after the pair: the dog's bars, then c_ap, then the magazine",
-              tail[:3], ["usrUp", "c_ap", "ss_di_firearm"])
+        check("after the pair: the dog's bars, war, AP, then the magazine",
+              tail[:4], ["usrUp", "lch", "c_ap", "ss_di_firearm"])
         check("the dog's health or stamina bar dropped",
               [p["hcur"] < dog_hp or p['scur'] < dog_stats.sp_max
                for n, p in got if n == "usrUp" and p["id"] == dog], [True])
         check("no shooting XP before the dog dies",
               [p for p in named(got, "rp_info") if p.get("xp_skills_mask", 0) & 2], [])
     else:
-        check("after the pair: c_ap, then the magazine", tail[:2], ["c_ap", "ss_di_firearm"])
+        check("after the pair: war, AP, then the magazine", tail[:3], ["lch", "c_ap", "ss_di_firearm"])
     check("the burst cost one shot's action points", named(got, "c_ap")[0]["ap"], 50 + 5 * LEVEL - COST)
     ammo -= 1
     check("the magazine lost a round", named(got, "ss_di_firearm")[0]["ammo_count"], ammo)
@@ -1379,7 +1381,7 @@ try:
           brk - after_brk in (4, 5), True)
     brk = after_brk
     check("the dog turns on the shooter, and the room stays at war",
-          [p for n, p in got if n == "lch"], [{"enemy": dog}])
+          [p for n, p in got if n == "lch"], [{"ws": 1}, {"enemy": dog}])
     dog_cell = last_cell(got, dog, DOG_HOME)
 
     # --- leaving is refused while the exit timer runs -----------------------------------

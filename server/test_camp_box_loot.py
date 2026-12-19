@@ -255,8 +255,9 @@ class CampBoxFinishingShot(unittest.TestCase):
             target = NS(is_player=False, cell=1, hp=10)
             other = NS(is_player=False, cell=2, hp=10)
             room = NS(ws=False)
-            rc = NS(room=room, within_fire=lambda *_: True, after_hostile=Mock(), kill=Mock())
-            fighter = NS(dead=False, is_player=True, level=16, rc=rc, cell=0,
+            rc = NS(room=room, within_fire=lambda *_: True, after_hostile=Mock(), kill=Mock(),
+                    set_ws=lambda active: setattr(room, 'ws', active))
+            fighter = NS(dead=False, is_player=True, level=16, rc=rc, cell=0, ap=20,
                          character=lambda: character, present=lambda _rc: True,
                          store=NS(item=lambda _uniq: dict(row), update_item=Mock()),
                          c_ap=Mock(), award_xp=Mock(), hold_stats=Mock(), release_stats=Mock(),
@@ -270,6 +271,7 @@ class CampBoxFinishingShot(unittest.TestCase):
             weapon = NS(num_shots=1, max_range=10, skill=progression.SHOOTING, spec=None)
             with patch.object(combat.Fighter, 'commit_animation', return_value=0):
                 combat.Fighter.fire_now(fighter, 1, target, None, weapon, 5)
+            self.assertEqual((room.ws, fighter.ap), (True, 15))
             self.assertEqual(rc.kill.call_count, 2)
             self.assertEqual([call.args[0] for call in rc.kill.call_args_list], [target, other])
             for call in rc.kill.call_args_list:

@@ -1175,6 +1175,7 @@ class Fighter:
         self.interception = None
         self.dead = False
         self.aim = None         # TimerHandle: a burst waiting for fire_times
+        self.aim_pose = None
         self.aim_started_at = None
         self.strike = None      # TimerHandle: a swing waiting for strike_time
         self.healing = None     # TimerHandle: a heal waiting for heal_time
@@ -1185,6 +1186,7 @@ class Fighter:
         self.hostile_action = False
         self.recovery_until = 0.0  # Committed attack; cannot be cancelled by a new command.
         self.reaim_after_move = 0.0
+        self.pending_reaim = None
         self.immobile_until = 0.0  # Camel spit restricts movement, never accepted actions.
         self.camel_spit_next_at = 0.0  # One shared spit interval for both camels.
         self.walk_ap = None     # (cells, start time, already charged steps)
@@ -1464,6 +1466,10 @@ class Fighter:
         t = now() if t is None else t
         steps = (movement.elapsed_ms(t, began) // mobs.HEX_MS
                  if completed_steps is None else completed_steps)
+        if completed_steps is None and getattr(self, 'pending_reaim', None) is not None:
+            # Motion stops this route after one edge. A late combat tick
+            # can precede Motion.advance and must not charge the unused tail.
+            steps = min(steps, 1)
         steps = min(len(cells) - 1, max(0, steps))
         cost = max(0, steps - paid)
         rc = self.rc
@@ -1491,6 +1497,7 @@ class Fighter:
         Invalidate the callback even if the player switches back before its
         deadline. Melee swings and healing keep their existing behaviour.
         """
+        Fighter.cancel_reaim(self)
         Fighter.stop_movement(self)
         had_reload = getattr(self, "reloading", None) is not None
         if getattr(self, "aim", None) is not None or had_reload:
@@ -1504,6 +1511,7 @@ class Fighter:
 
     def cancel_pending(self, notify=False, replacing=False, moving=False):
         """Invalidate callbacks as well as removing their timer handles."""
+        Fighter.cancel_reaim(self)
         had = False
         had_heal = getattr(self, "healing", None) is not None
         had_aim = getattr(self, "aim", None) is not None
@@ -1516,6 +1524,7 @@ class Fighter:
                 had = True
         if had_reload:
             self.sess.inv.cancel_reloads()
+        self.aim_pose = None
         self.aim_started_at = None
         self.action_revision = getattr(self, "action_revision", 0) + 1
         self.hostile_action = False
@@ -1577,15 +1586,29 @@ class Fighter:
         self.recovery_until = now() + duration / 1000.0
         return duration
 
-    def begin_action(self):
-        """Called only after the replacement has passed its start checks."""
-        Fighter.settle_walk(self, stop=True)
+    def begin_action(self, *, attack_cost=None):
+        """Use the same step boundary for the final AP check and stop."""
+        t = None
+        if attack_cost is not None:
+            if getattr(self.sess, "walk", None) is not None:
+                t = now()
+                # Resolve any collision before charging the completed prefix.
+                motion = getattr(self.rc.room, "motion", None)
+                if motion is not None:
+                    motion.advance(t)
+            Fighter.settle_walk(self, t=t)
+            if self.rc.room.ws and self.ap < attack_cost:
+                self.refuse_no_ap()
+                return None
+            self.walk_ap = None  # Only an accepted action ends step accounting.
+        else:
+            Fighter.settle_walk(self, stop=True)
         Fighter.cancel_pending(self, notify=True, replacing=True)
         sess = self.sess
         if getattr(sess, "walk", None) is not None:
             stop = getattr(sess, "stop_walk", None)
             if stop is not None:
-                cell = stop()
+                cell = stop(t) if t is not None else stop()
             else:
                 cell = sess.live_cell()
                 sess.pos = cell
@@ -1916,10 +1939,85 @@ class Fighter:
         return True
 
     # --- ss_use 16 / 2 / 4 -------------------------------------------------
+    def cancel_reaim(self):
+        handle = getattr(self, 'pending_reaim', None)
+        if handle is not None:
+            self.pending_reaim = None
+            handle.cancel()
+            if not getattr(self.sess, 'closed', False):
+                self.sess.send("cmdAck", res=inventory.RES_NOT_READY, attack_retry=1)
+            else:
+                self.sess._after_reaim = None
+
+    def defer_reaim(self, p):
+        """Only buffer a primary firearm during the PvP step after cancelled aim."""
+        sess = self.sess
+        until = self.reaim_after_move
+        if now() + movement.TIME_EPSILON >= until:
+            self.reaim_after_move = 0.0
+            return False
+        if (self.dead or sess.on_map or sess.room is None
+                or not sess.loc.pvp or self.preparing() or Fighter.recovering(self)
+                or self.aim is not None or self.strike is not None):
+            return False
+        row = sess.inv.find(p.get('obj'))
+        if not row or row['root'] != items.FIRE_ARM or row['slot'] != inventory.PRIMARY:
+            return False
+        kind, tid = parse_target(p.get('target'))
+        if kind not in (0, 1):
+            return False
+        room = sess.room
+        target = self.rc.actor(tid) if kind == 1 else None
+        if kind == 1 and target is None:
+            return False
+        request = dict(obj=p.get('obj'), target=p.get('target'))
+        loop = asyncio.get_running_loop()
+
+        def resume():
+            nonlocal handle
+            if self.pending_reaim is not handle:
+                return
+            # call_at may run up to one clock tick early.
+            if now() + movement.TIME_EPSILON < until:
+                handle = self.pending_reaim = loop.call_at(until, resume)
+                return
+            try:
+                if sess.closed or self.dead or sess.room is not room:
+                    Fighter.cancel_reaim(self)
+                    return
+                # The reserved stop belongs to the shooter. Resolve it while
+                # the handle is live, even when the target has disappeared.
+                if sess.walk is not None:
+                    movement.get(room).advance()
+                if target is not None and self.rc.actor(tid) is not target:
+                    Fighter.cancel_reaim(self)
+                    return
+                self.pending_reaim = None
+                Fighter.use_fire(self, request)
+            except Exception:
+                log.exception('Failed to resume fire for %s', self.eid)
+            finally:
+                self.pending_reaim = None
+                # send() clears the slot on the first reply. Never issue a
+                # second ACK if the exception came after acceptance.
+                if sess._after_reaim is not None:
+                    sess.send('cmdAck', res=inventory.RES_NOT_READY, attack_retry=1)
+
+        handle = self.pending_reaim = loop.call_at(until, resume)
+        sess._after_reaim = []
+        return True
+
     def ss_use(self, kind, p):
         """The combat bits of ss_use; inventory.py keeps load/unload/mode/
         delete. One cmdAck whatever happens, before any fa*/ca* frame."""
         if kind == inventory.USE_FIRE:
+            if (getattr(self, 'pending_reaim', None) is not None
+                    and self.sess.walk is not None and now() >= self.reaim_after_move):
+                # Buffered input may run ahead of both overdue timers.
+                movement.get(self.sess.room).advance()
+            Fighter.cancel_reaim(self)
+            if getattr(self, 'reaim_after_move', 0) and Fighter.defer_reaim(self, p):
+                return
             self.use_fire(p)
         elif kind in (inventory.USE_IDLE, inventory.USE_TARGET):
             self.use_heal(p, kind)
@@ -2100,10 +2198,6 @@ class Fighter:
         # cannot walk, and nothing in its table says «too far»; a player who
         # sees the bullets fall short needs no words.
         cost = si["fire_costs"][mode]
-        if rc.room.ws and self.ap < cost:
-            Fighter.settle_walk(self)
-            self.refuse_no_ap()
-            return
         ch = self.character()
         wt = si.get("weapon_type", items.PISTOL)
         spec = SPEC_OF_WEAPON.get(wt)
@@ -2126,17 +2220,19 @@ class Fighter:
                         through=wt in THROUGH_TYPES,
                         at_players=not quests.lent(row["type_id"]))
         weapon = checked_weapon(weapon, self.prepare_weapon(weapon, ammo_si, row))
-        Fighter.settle_walk(self)
-        revision = Fighter.begin_action(self)
+        revision = Fighter.begin_action(self, attack_cost=cost)
+        if revision is None:
+            return
         self.ack(inventory.RES_OK)
         self._recent_fire = (tid, now() + 2) if ttype == 1 else None
-        # Same-clan target practice does not start or sustain a room war.
-        self.hostile_action = Fighter.starts_war(self, target)
+        # Aiming at a mob alone must not lock exits or reset AP for the room.
+        self.hostile_action = (target is None or target.is_player) and Fighter.starts_war(self, target)
         if self.hostile_action:
             rc.set_ws(True)
+        direction = mobs.direction(self.cell, aim_cell, width)
+        self.aim_pose = (direction, weapon.num_shots)
         rc.room.broadcast(("faAim", dict(id=self.eid, pos=self.cell, ap=self.ap,
-                                         ang=mobs.direction(self.cell, aim_cell, width),
-                                         num_shots=weapon.num_shots)))
+                                         ang=direction, num_shots=weapon.num_shots)))
         # The aim bar on the client runs fire_times[cur_mode] from faAim to
         # the first faShot (WeaponPan.aim); the burst waits the same.
         args = (row["uniq"], target, hexcell, weapon, cost, rounds)
@@ -2155,6 +2251,7 @@ class Fighter:
         share of the pairs empty."""
         self.aim = None
         began = getattr(self, 'aim_started_at', None)
+        self.aim_pose = None
         self.aim_started_at = None
         rc = self.rc
         if rc is None or self.dead:
@@ -2232,6 +2329,9 @@ class Fighter:
                                                aimed_for=aimed_for, mode=mode)
         h, s, hits, killed = rc.burst(self, target, hexcell, weapon, live, others,
                                      recovery_ms=recovery_ms)
+        # A paid PvE shot starts combat even on a miss, before accounting AP.
+        if live and target is not None and not target.is_player and not rc.room.ws:
+            rc.set_ws(True)
         if row is not None:
             # WEAR_PER_ROUND of durability per round that left the barrel. The
             # starter pistol holds 120 points, a median firearm 1000 -- and
@@ -2335,13 +2435,10 @@ class Fighter:
             delay = si.get("strike_time", 0) / 1000.0
             dmin = si.get("h_damage_min", 1) + strength
             dmax = si.get("h_damage_max", 1) + strength
-        if rc.room.ws and self.ap < cost:
-            Fighter.settle_walk(self)
-            self.refuse_no_ap()
-            return
         bounds = checked_melee(self.prepare_melee((max(1, dmin), max(1, dmax)), row))
-        Fighter.settle_walk(self)
-        revision = Fighter.begin_action(self)
+        revision = Fighter.begin_action(self, attack_cost=cost)
+        if revision is None:
+            return
         self.ack(inventory.RES_OK)
         self.hostile_action = Fighter.starts_war(self, target)
         if self.hostile_action:
@@ -4026,6 +4123,9 @@ class RoomCombat:
         for pair_index, (end, fates) in enumerate(pairs):
             start = dict(id=shooter.eid, status=1)
             if pair_index == 0:
+                # A viewer can enter after faAim. Repeat the actual pair count
+                # once so reports also start cleanly after a cancelled aim.
+                start['num_shots'] = len(pairs)
                 # Arm the input guard before native faShot releases its ack latch.
                 start['recovery_ms'] = recovery_ms
             self.room.broadcast(("faShot", start))
@@ -4727,9 +4827,14 @@ class RoomCombat:
         if created:
             bag = self.loot[cell] = LootBag(cell, [])
             bag.killers.update(self.store.bag_killers(self.place, cell))
+        # A full pack can join an existing pile. Preserve display order
+        # without rescanning the entire pile for each incoming item.
+        seen = set(bag.uniqs) if isinstance(rows, (list, tuple)) and len(rows) >= 32 else None
         for r in rows:
-            if r["uniq"] not in bag.uniqs:
+            if r["uniq"] not in (seen if seen is not None else bag.uniqs):
                 bag.uniqs.append(r["uniq"])
+                if seen is not None:
+                    seen.add(r["uniq"])
             bag.until[r["uniq"]] = until[r["uniq"]]
             owner = dropped_by if dropped_by is not None else r.get('dropped_by')
             if owner:

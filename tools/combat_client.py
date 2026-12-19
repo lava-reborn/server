@@ -576,6 +576,12 @@ def __bfAim(obj):
         figure.__bfBursts = []
     if len(figure.__bfBursts) > 0 and figure.__bfBursts[0].got == 0:
         figure.__bfBursts.shift()
+    # Remote preparation is visible information. Once all results arrived,
+    # an old cosmetic burst must not hide the next accepted aim.
+    if obj.aim and len(figure.__bfBursts) == 1:
+        prior = figure.__bfBursts[0]
+        if not prior.melee and prior.got >= prior.expected and (figure.behavior == "fire" or figure.behavior == "fire_out"):
+            _global.__bfVisualFlush(this, figure, False)
     # Keep the active native animation and only the latest pending one.
     # Confirmed reports survive coalescing; cosmetic shots are not replayed
     # all at once and cannot build a long tail after firing has stopped.

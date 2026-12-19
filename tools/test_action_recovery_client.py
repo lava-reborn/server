@@ -29,6 +29,370 @@ class ActionRecoveryClient(unittest.TestCase):
     def call(self,name,target,*args):
         return self.fx.call(name,target,*args)
 
+    def confirm(self, owner, event='fire', res=0, actor=0, status=1):
+        # Native ItemActivator releases successful FIRE only on its own
+        # opening faShot or melee result, never on the initial cmdAck.
+        owner['__bfBreakActionOrig'] = lambda: owner.update(coolDownBlock=False, useFireArm=False)
+        owner.setdefault('useFireArm', True)
+        def release(obj):
+            self.call('__bfBreakAction', owner)
+        if event == 'timeout':
+            release(None)
+            return
+        if event == 'item':
+            owner['__bfUseAckOrig'] = lambda obj: release(obj) if res or owner['useType'] != 4 else None
+            self.call('__bfUseAck', owner, dict(param=dict(res=res)))
+        elif event == 'melee':
+            owner['__bfMeleeAckOrig'] = lambda obj: None if actor else release(obj)
+            self.call('__bfMeleeAck', owner, dict(param=dict(id=actor)))
+        else:
+            owner['__bfFireAckOrig'] = lambda obj: release(obj) if not actor and status and owner['useFireArm'] else None
+            self.call('__bfFireAck', owner, dict(param=dict(id=actor, status=status)))
+
+    def test_installed_cmd_ack_releases_reload_after_acceptance_without_waiting_for_shot(self):
+        from avm_test import execute
+        self.call('__bfClearInput', None)
+        import widescreen as w
+        block = dict(coolDownBlock=True, useType=4, useFireArm=True)
+        self.master['gamer']['itemActivator'] = block
+        block['__actionAckOrig'] = lambda obj: self.executed.append('ack')
+        block['__bfUseAckOrig'] = lambda obj: execute(w.fn_action_use_ack().assemble(), dict(this=block, obj=obj))
+        gun = dict(oID=8)
+        equip = self.master['gamer']['equipment'] = dict(primaryItem=gun, gamer=self.master['gamer'],
+            loadPrimary=lambda: self.executed.append('reload'))
+        self.call('__bfHoldReload', None, equip, gun, None)
+        self.call('__bfUseAck', block, dict(param=dict(res=0)))
+        self.assertEqual(self.executed, ['ack'])
+        self.assertEqual(len(self.timers), 1)
+        self.call('__bfDrainInput', None)
+        self.call('__bfDrainInput', None)
+        self.assertEqual(self.executed, ['ack', 'reload'])
+
+    def test_busy_item_cannot_be_overwritten_by_other_controls(self):
+        gamer = self.master['gamer']
+        block = gamer['itemActivator'] = dict(coolDownBlock=True, useType=3, gamer=gamer)
+        equip = gamer['equipment'] = dict(gamer=gamer)
+        from action_recovery_client import REQUESTS
+        for index in (1,2,3,4,5,6,7,10,11,12,13):
+            _, _, method, args = REQUESTS[index]
+            owner = block if index < 8 else equip
+            owner[method] = lambda *a: self.fail(method)
+            self.call('__bfRequest' + str(index), owner, *([1] * len(args)))
+        self.assertEqual(block['useType'], 3)
+        self.assertFalse(self.timers)
+
+    def test_control_waits_for_matching_ack_and_runs_once(self):
+        from action_recovery_client import REQUESTS
+        import widescreen as w
+        from avm_test import execute
+        for index in (1, 10, 11, 12, 13):
+            with self.subTest(index=index):
+                self.call('__bfClearInput', None)
+                gamer = self.master['gamer']
+                gun = dict(__className='FireArm', ammo_count=4, cur_mode=1)
+                block = gamer['itemActivator'] = dict(coolDownBlock=True, useType=3 if index == 1 else 4, gamer=gamer)
+                block['__actionAckOrig'] = lambda obj: None
+                block['__bfUseAckOrig'] = lambda obj: execute(w.fn_action_use_ack().assemble(), dict(this=block, obj=obj))
+                equip = gamer['equipment'] = dict(gamer=gamer, primaryItem=gun)
+                sent = []
+                owner = block if index == 1 else equip
+                method = REQUESTS[index][2]
+                args = {1:(1, 42), 10:(gun,), 11:(2,)}.get(index, ())
+                def send(*values):
+                    sent.append(values)
+                    block['coolDownBlock'] = True
+                owner[method] = send
+                self.call('__bfRequest'+str(index), owner, *args)
+                self.call('__bfDrainInput', None)
+                self.assertFalse(sent)
+                self.call('__bfUseAck', block, dict(param=dict(res=0)))
+                self.call('__bfDrainInput', None)
+                self.call('__bfDrainInput', None)
+                self.assertEqual(sent, [args])
+
+    def test_pending_control_is_replaced_and_cannot_follow_a_swapped_weapon(self):
+        self.call('__bfClearInput', None)
+        gamer = self.master['gamer']
+        block = gamer['itemActivator'] = dict(coolDownBlock=True, useType=4)
+        equip = gamer['equipment'] = dict(gamer=gamer, primaryItem=dict(oID=1), bag=dict(getItem=lambda oid: None),
+            __bfEquipHealOrig=lambda: self.fail('superseded heal'),
+            __bfEquipModeOrig=lambda mode: self.fail('wrong weapon'))
+        self.call('__bfRequest12', equip)
+        self.call('__bfRequest11', equip, 2)
+        self.assertEqual(self.global_['__bfPendingInput']['method'], '__bfEquipModeOrig')
+        equip['primaryItem'] = dict(oID=2)
+        self.confirm(block)
+        self.call('__bfDrainInput', None)
+        self.assertIsNone(self.global_['__bfPendingInput'])
+
+    def test_fire_after_move_during_prior_ack_is_one_new_input(self):
+        self.call('__bfClearInput', None)
+        gamer = self.master['gamer']
+        block = gamer['itemActivator'] = dict(coolDownBlock=True, useType=4, gamer=gamer)
+        gamer['equipment'] = dict(primaryItem=dict(__className='FireArm', ammo_count=5))
+        sent = []
+        block['__bfRequestFireOrig'] = lambda *args: sent.append(args)
+        self.call('__bfRequest0', dict(__bfRequestMoveOrig=lambda *args: None), 10, False)
+        for _ in range(10):
+            self.call('__bfRequest1', block, 1, 42)
+        self.assertFalse(sent)
+        self.confirm(block)
+        self.call('__bfDrainInput', None)
+        self.call('__bfDrainInput', None)
+        self.assertEqual(sent, [(1, 42)])
+
+    def test_unload_and_mode_remove_only_unsent_listener(self):
+        for index, method, handler in ((10,'__bfEquipUnloadOrig','firearmUnLoaded'),
+                                       (11,'__bfEquipModeOrig','applyChangeFireMode')):
+            for delayed in (False, True):
+                for sent in (False, True):
+                    self.call('__bfClearInput', None)
+                    self.now = 100
+                    gamer = self.master['gamer']
+                    block = gamer['itemActivator'] = dict(coolDownBlock=False)
+                    removed = []
+                    gamer['removeEventListener'] = lambda event, obj, fn: removed.append((event,fn))
+                    equip = gamer['equipment'] = dict(gamer=gamer, primaryItem=dict(cur_mode=0))
+                    equip[handler] = handler
+                    equip[method] = lambda arg: block.update(coolDownBlock=sent)
+                    if delayed:
+                        self.global_['__bfRecoveryUntil'] = 200
+                    self.call('__bfRequest' + str(index), equip, 1)
+                    self.now = 200
+                    self.call('__bfDrainInput', None)
+                    self.assertEqual(removed, [] if sent else [('useAck', handler)])
+
+    def test_timeout_cannot_release_reload_even_when_pressed_later(self):
+        for delay in (0, 500, 2000, 2999):
+            with self.subTest(delay=delay):
+                self.call('__bfClearInput', None)
+                self.now = 100 + delay
+                owner = dict(coolDownBlock=True, useType=4)
+                self.call('__bfQueueAfterAck', None, dict(location=self.location, owner={}, method='invalid'), owner)
+                self.now = 3100
+                self.confirm(owner, 'timeout')
+                self.assertIsNone(self.global_['__bfPendingInput'])
+                self.confirm(owner)
+                self.call('__bfDrainInput', None)
+                self.assertFalse(self.timers)
+
+    def test_reload_only_after_own_completed_ack(self):
+        for event in ('fire', 'item', 'melee', 'refused'):
+            with self.subTest(event=event):
+                self.call('__bfClearInput', None)
+                self.timers.clear()
+                block = dict(coolDownBlock=True, useType=3 if event == 'item' else 4)
+                self.master['gamer']['itemActivator'] = block
+                sent = []
+                gun = dict(oID=8)
+                equip = self.master['gamer']['equipment'] = dict(primaryItem=gun, gamer=self.master['gamer'],
+                        loadPrimary=lambda: sent.append(1))
+                self.call('__bfHoldReload', None, equip, gun, None)
+                self.confirm(block, actor=9)
+                self.confirm(block, status=0)
+                if event != 'item':
+                    self.confirm(block, 'item')
+                self.call('__bfDrainInput', None)
+                self.assertFalse(sent)
+                self.assertFalse(self.timers)
+                if event == 'refused':
+                    self.confirm(block, 'item', res=11)
+                    self.assertIsNone(self.global_['__bfPendingInput'])
+                    self.assertFalse(self.timers)
+                    continue
+                self.confirm(block, event)
+                self.assertEqual(len(self.timers), 1)
+                self.call('__bfDrainInput', None)
+                self.call('__bfDrainInput', None)
+                self.assertEqual(sent, [1])
+
+    def test_reload_waits_before_native_listener_and_reselects_live_stack(self):
+        self.call("__bfClearInput", None)
+        gamer = self.master['gamer']
+        block = gamer['itemActivator'] = dict(coolDownBlock=True, useType=4)
+        gun = dict(ammo_count=1, ammo_type=7, compare=lambda ammo: True)
+        bag = Arr([dict(__className='Ammo', typeID=7, size=6, getProp=lambda k: 0)])
+        equip = gamer['equipment'] = dict(primaryItem=gun, gamer=gamer, bag=dict(getItems=lambda: bag),
+            loadFireArm=lambda g,a: self.executed.append(a['size']))
+        equip['loadPrimary'] = lambda: self.call('__bfReload', equip, gun)
+        for _ in range(10):
+            equip['loadPrimary']()
+        self.assertEqual(self.executed, [])
+        self.assertEqual(len(self.timers), 0)
+        self.call('__bfDrainInput', None)
+        self.assertEqual(self.executed, [])
+        bag[0] = dict(bag[0], size=20)
+        self.confirm(block)
+        self.call('__bfDrainInput', None)
+        self.call('__bfDrainInput', None)
+        self.assertEqual(self.executed, [20])
+        self.assertIsNone(self.global_['__bfPendingInput'])
+
+    def test_context_reload_waits_only_for_the_selected_live_stack(self):
+        for removed in (True, False):
+            self.call('__bfClearInput', None)
+            gamer = self.master['gamer']
+            block = gamer['itemActivator'] = dict(coolDownBlock=True, useType=4)
+            gun = dict(compare=lambda ammo: True)
+            ammo = dict(oID=7, size=6)
+            sent = []
+            equip = gamer['equipment'] = dict(primaryItem=gun, gamer=gamer,
+                bag=dict(getItem=lambda oid: None if removed else ammo),
+                __bfEquipLoadOrig=lambda g, a: sent.append(a))
+            self.call('__bfRequest9', equip, gun, ammo)
+            self.assertEqual(sent, [])
+            self.assertEqual(block['useType'], 4)
+            self.confirm(block)
+            self.call('__bfDrainInput', None)
+            self.call('__bfDrainInput', None)
+            self.assertEqual(sent, [] if removed else [ammo])
+
+    def test_context_reload_rechecks_secondary_and_bag_guns_before_sending(self):
+        for slot in ('secondary', 'bag'):
+            for change in ('none', 'switch', 'removed', 'ammo', 'timeout'):
+                with self.subTest(slot=slot, change=change):
+                    self.call('__bfClearInput', None)
+                    gamer = self.master['gamer']
+                    block = gamer['itemActivator'] = dict(coolDownBlock=True, useType=4)
+                    gun = dict(oID=8, compare=lambda ammo: True)
+                    ammo = dict(oID=7, size=6)
+                    bag = {7: ammo}
+                    sent = []
+                    equip = gamer['equipment'] = dict(primaryItem=dict(oID=1), gamer=gamer,
+                        bag=dict(getItem=bag.get), __bfEquipLoadOrig=lambda g, a: sent.append((g, a)))
+                    if slot == 'secondary':
+                        equip['secondaryItem'] = gun
+                    else:
+                        bag[8] = gun
+                    for _ in range(3):
+                        self.call('__bfRequest9', equip, gun, ammo)
+                    self.assertEqual(sent, [])
+                    if change in ('switch', 'removed'):
+                        equip['secondaryItem'] = None
+                        bag.pop(8, None)
+                        if change == 'switch':
+                            equip['primaryItem'] = gun
+                    if change == 'ammo':
+                        bag[7] = dict(oID=7, size=8)
+                    if change == 'timeout':
+                        self.now += 3001
+                    self.confirm(block)
+                    self.call('__bfDrainInput', None)
+                    self.call('__bfDrainInput', None)
+                    self.assertEqual(sent, [(gun, ammo)] if change == 'none' else [])
+                    self.assertIsNone(self.global_['__bfPendingInput'])
+
+    def test_secondary_reload_during_recovery_stops_repeat_and_skips_moved_gun(self):
+        gamer = self.master['gamer']
+        gamer['itemActivator'] = dict(coolDownBlock=False)
+        gun = dict(oID=8, compare=lambda ammo: True)
+        ammo = dict(oID=7, size=6)
+        equip = gamer['equipment'] = dict(primaryItem=dict(oID=1), secondaryItem=gun, gamer=gamer,
+            bag=dict(getItem=lambda oid: ammo), __bfEquipLoadOrig=lambda *args: self.fail('stale reload'))
+        self.global_['__bfRecoveryUntil'] = 200
+        self.call('__bfRequest9', equip, gun, ammo)
+        self.assertEqual(self.executed, ['stop-auto'])
+        equip['secondaryItem'] = None
+        self.now = 200
+        self.call('__bfDrainInput', None)
+        self.assertIsNone(self.global_['__bfPendingInput'])
+
+    def test_failed_reload_send_does_not_consume_unrelated_ack(self):
+        for delayed in (False, True):
+            for accepted in (False, True):
+                self.call('__bfClearInput', None)
+                gamer = self.master['gamer']
+                block = gamer['itemActivator'] = dict(coolDownBlock=delayed, useType=4)
+                gun = dict(compare=lambda ammo: True)
+                ammo = dict(oID=7, size=6)
+                listeners = []
+                loaded = []
+                def native(g, a):
+                    equip['tryLoading'] = dict(fireArm=g, ammo=a)
+                    listeners.append(equip['firearmLoaded'])
+                    block.update(coolDownBlock=accepted, useType=0)
+                def remove(event, owner, callback):
+                    self.assertEqual(event, 'useAck')
+                    self.assertIs(owner, equip)
+                    listeners.remove(callback)
+                gamer['removeEventListener'] = remove
+                equip = gamer['equipment'] = dict(primaryItem=gun, gamer=gamer,
+                    bag=dict(getItem=lambda oid: ammo), __bfEquipLoadOrig=native,
+                    firearmLoaded=lambda: loaded.append('reload'))
+                self.call('__bfRequest9', equip, gun, ammo)
+                if delayed:
+                    self.assertFalse(listeners)
+                    self.confirm(block)
+                    self.call('__bfDrainInput', None)
+                for callback in listeners:
+                    callback()
+                self.assertEqual(loaded, ['reload'] if accepted else [])
+                self.assertEqual(bool(equip.get('tryLoading')), accepted)
+
+    def test_reload_never_replays_after_switch_exit_timeout_or_duplicate_load(self):
+        for case in ('switch','exit','timeout','duplicate','move','death'):
+            with self.subTest(case=case):
+                self.call('__bfClearInput',None)
+                gamer = self.master['gamer']
+                block = gamer['itemActivator'] = dict(coolDownBlock=True, useType=0 if case=='duplicate' else 4)
+                gun = dict(ammo_count=0, compare=lambda a: True)
+                ammo = dict(__className='Ammo', typeID=7, size=6, getProp=lambda k:0)
+                equip = gamer['equipment'] = dict(primaryItem=gun, gamer=gamer, bag=dict(getItems=lambda:Arr([ammo])),
+                    loadFireArm=lambda *a:self.fail('unexpected load'),loadPrimary=lambda:self.fail('stale input'))
+                self.call('__bfReload',equip,gun)
+                if case!='duplicate':self.assertIsNotNone(self.global_['__bfPendingInput'])
+                if case=='switch':equip['primaryItem']=dict(id=2)
+                if case=='exit':self.master['currentLocation']=dict(id=42)
+                if case=='timeout':self.now+=3001
+                if case=='move':self.call('__bfRequest0',dict(__bfRequestMoveOrig=lambda *a:None),1,False)
+                if case=='death':self.call('__bfDead',self.fx.scene()[0],dict(dead=0))
+                self.confirm(block)
+                self.call('__bfDrainInput',None)
+                self.assertIsNone(self.global_['__bfPendingInput'])
+
+    def test_incoming_hit_does_not_hide_aim_before_killing_shot(self):
+        for actor in (0, 17):
+            scene, figure, _ = self.fx.facing_scene(actor)
+            scene['__bfHitTargetOrig'] = lambda e: figure.update(behavior='damage')
+            self.call('__bfAim', scene, dict(aim=actor, num_shots=3, seq=1, ang=4))
+            point = self.call('__bfHitTarget', scene, dict(targetID=actor))
+            self.assertEqual(point, dict(x=100, y=150))
+            self.assertEqual(figure['behavior'], 'fire_in')
+            self.call('__bfCancelVisualAim', None, figure)
+            self.call('__bfHitTarget', scene, dict(targetID=actor))
+            self.assertEqual(figure['behavior'], 'damage')
+
+    def test_lethal_and_nonlethal_volley_do_not_hold_owners_next_move(self):
+        for count in (3,6,9):
+            for lethal in (False,True):
+                self.call('__bfClearInput',None)
+                scene, owner = self.fx.scene()
+                victim = dict(id=17)
+                scene['getWalker']=lambda i: owner if i==0 else victim
+                self.call('__bfAim',scene,dict(aim=0,num_shots=count,seq=1))
+                for i in range(count):
+                    self.call('__bfFire',scene,dict(gunnerID=0,access=True,shot=True,seq=i))
+                owner.update(behavior='fire',next='fire',onEnterFrame=lambda:None)
+                if lethal:self.call('__bfDead',scene,dict(dead=17))
+                moves=[]
+                self.call('__bfRequest0',dict(__bfRequestMoveOrig=lambda p,s:moves.append(p)),42,False)
+                self.assertEqual(moves,[42])
+                scene['currentLocation'] = self.location
+                wire = dict(__bfRecoveryNotifyOrig=lambda cmd: None)
+                for actor, path in ((17, [1, 2]), (0, [1])):
+                    self.call('__bfRecoveryNotify', wire, dict(messID='userMove', params=dict(id=actor, path=Arr(path))))
+                    self.assertEqual(owner['behavior'], 'fire')
+                self.call('__bfRecoveryNotify', wire, dict(messID='userMove', params=dict(id=0, path=Arr([1, 2]))))
+                self.assertEqual(owner['behavior'], 'run')
+                self.assertFalse(owner['burstArr'])
+                scene['__bfPositionOrig']=lambda e:owner.update(behavior='run')
+                self.call('__bfPosition',scene,dict(walker=dict(id=0,x=40,y=50)))
+                self.assertEqual(owner['behavior'],'run')
+                self.assertEqual(owner['burstArr'],[])
+                self.assertEqual(owner['__bfBursts'],[])
+                self.assertEqual(self.fx.reported,list(range(count)))
+                self.fx.reported.clear()
+
     def test_reload_resolves_live_stacks_per_weapon_and_never_mixes(self):
         def stack(t, size):
             return dict(__className='Ammo', typeID=t, size=size, getProp=lambda k:0)
@@ -72,16 +436,17 @@ class ActionRecoveryClient(unittest.TestCase):
                    __bfRequestFireOrig=lambda *args:self.executed.append(args))
         for target in (4,5):
             self.call('__bfRequest1',owner,1,target)
-        self.assertEqual(len(self.timers),1)
+        self.assertEqual(len(self.timers),0)
         self.call('__bfDrainInput',None)
         self.assertFalse(self.executed)
-        owner['coolDownBlock']=False
+        self.confirm(owner)
         self.call('__bfDrainInput',None)
         self.assertEqual(self.executed,[(1,5)])
         owner['coolDownBlock']=True
         self.call('__bfRequest1',owner,1,6)
+        owner['useFireArm']=True
         gun['ammo_count']=10
-        owner['coolDownBlock']=False
+        self.confirm(owner)
         self.call('__bfDrainInput',None)
         self.assertEqual(self.executed,[(1,5)])
         gun['ammo_count']=0
@@ -119,7 +484,7 @@ class ActionRecoveryClient(unittest.TestCase):
         owner.update(coolDownBlock=True,useType=4)
         self.call('__bfRequest1',owner,1,42)
         settings['getSetting']=lambda key:False
-        owner['coolDownBlock']=False
+        self.confirm(owner)
         self.call('__bfDrainInput',None)
         self.assertEqual(self.executed,[(25039,6119),(25039,60013)])
 
@@ -178,14 +543,17 @@ class ActionRecoveryClient(unittest.TestCase):
         self.timers[-1][0].invoke(None, [])
         self.assertEqual(self.executed, ['fire'])
 
-    def test_visual_progress_keeps_its_sampling_when_it_replaces_a_server_only_wait(self):
+    def test_visual_progress_only_needs_sampling_after_server_deadline(self):
         self.stalled_shot()
         self.call('__bfRequest1', dict(__bfRequestFireOrig=lambda *args:None), 1, 42)
         self.assertEqual(self.timers[-1][1], 120)
         old_timer = self.global_['__bfInputTimer']
         self.call('__bfRequest4', dict(__bfRequestHealOrig=lambda *args:None), 'med')
-        self.assertIn(old_timer, self.cleared)
-        self.assertEqual(self.timers[-1][1], 10)
+        self.assertNotIn(old_timer, self.cleared)
+        self.assertEqual(len(self.timers), 1)
+        self.now = 220
+        self.call('__bfDrainInput', None)
+        self.assertEqual(self.timers[-1][1], 40)
         self.assertIsNotNone(self.global_['__bfObservedFigure'])
 
     def test_stalled_firing_releases_last_deferred_input_once_after_server_floor(self):
@@ -1049,6 +1417,8 @@ class ActionRecoveryClient(unittest.TestCase):
                 self.global_['__bfRecoveryUntil']=200
                 effects=[]
                 owner={method:lambda *a:effects.append(('ack/UI',a))}
+                if index in (10, 11):
+                    owner['gamer'] = dict(itemActivator=dict(coolDownBlock=False), removeEventListener=lambda *a:None)
                 self.call('__bfRequest'+str(index),owner,*args)
                 self.assertEqual(effects,[])
                 self.now=200

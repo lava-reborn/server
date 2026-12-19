@@ -647,6 +647,19 @@ class Session:
 
     # --- plumbing --------------------------------------------------------
     def send(self, *_cmd, **params):
+        if _cmd[0] == 'cmdAck':
+            # Flash matches replies by order. While the first step is pending,
+            # unrelated commands may run, but their ACK cannot overtake fire.
+            replies = getattr(self, '_after_reaim', None)
+            if replies is not None:
+                if self.combat.pending_reaim is not None:
+                    replies.append(params)
+                    return
+                self._after_reaim = None
+                self._send('cmdAck', params)
+                for reply in replies:
+                    self._send('cmdAck', reply)
+                return
         self._send(_cmd[0], params)
 
     def send_batched(self, command, params, batch):
@@ -1430,14 +1443,15 @@ class Session:
             return self._pos
         return cells[max(0, step)]
 
-    def stop_walk(self):
+    def stop_walk(self, t=None):
         """Stop for an accepted action; retain only the traversed prefix.
 
         A click already in flight can still name a hex behind the figure.
         That history permits a safe replan, never the unwalked old tail.
         Teleports and room transitions continue to clear it through pos.
         """
-        t = asyncio.get_running_loop().time()
+        if t is None:
+            t = asyncio.get_running_loop().time()
         walking = self.walk
         cell = self.live_cell(t)
         origins = self._walk_origins
@@ -5968,6 +5982,7 @@ class Session:
                     self.arm_passage(1)
                 return
         # A genuinely new route replaces the pending walk-in as before.
+        combat.Fighter.cancel_reaim(self.combat)
         self.cancel_passage()
         self.send("cmdAck", res=0)
         if walk is not None:
