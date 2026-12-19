@@ -98,7 +98,7 @@ class SourceChains(unittest.IsolatedAsyncioTestCase):
             self.magazine_sources(qt)
             self.visit(37);self.finish(qid,106)
         # Old players who lost a chapter can use the repeatable assembly;
-        # a missing input cannot pay the once-only final or consume its peers.
+        # a missing input cannot pay the final or consume its peers.
         third=next(r for r in self.s.inv.rows() if r['type_id']==418)
         self.store.delete_item(third['uniq']);self.s.count_bag()
         purse=self.store.money(self.s.char_id)
@@ -123,7 +123,7 @@ class SourceChains(unittest.IsolatedAsyncioTestCase):
         self.finish(final,106)
         self.assertEqual(self.store.money(self.s.char_id),(purse[0]+75000,purse[1]))
         self.assertFalse(set(range(416,420))&self.s.inv.bag_pieces().keys())
-        self.assertEqual(status(232),0)
+        self.assertEqual(status(232),1)
         self.s.writer.frames.clear();self.s.cmd_q_co(dict(mob=self.npc(106),q_id=final,obj_idx=0))
         self.assertNotEqual([p['res'] for c,p in self.s.writer.frames if c=='cmdAck'],[0])
 

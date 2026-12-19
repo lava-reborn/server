@@ -1,4 +1,4 @@
-"""Camp patrols can drop any of the sixteen magazine pages.
+"""Level 1-20 camp patrols including Abu Hamed can drop any magazine page.
 
 The original pairs still govern recovery of missing quest pages on grey
 kills. Normal patrols use one roll, with a floor for lower-yield sources.
@@ -27,8 +27,10 @@ def loot(mob_type, rng, wanted=None, *, loc_id=None):
     # Match the actual patrol spawn. Camp interiors and other encounters
     # may reuse its fighter type, including as a caravan loot template.
     import world
-    if loc_id is None or not any(row.get('patrol') and row['type'] == mob_type
-                                 for row in world.placed_in(loc_id)):
+    import mobs
+    if loc_id is None or not 1 <= mobs.stats(mob_type).level <= 20:
+        return []
+    if not any(row.get('patrol') and row['type'] == mob_type for row in world.placed_in(loc_id)):
         return []
     rate = max(BASE_CHANCE, len(pages) * chance)
     return [(rng.choice(ALL_PAGES), 1)] if rng.random() < rate else []

@@ -12,11 +12,13 @@ import inventory
 import items
 import mobs
 import names
+import orig_texts
 import progression
 import quests
 import rooms
 import server
 import storage
+import travel
 import world
 from test_release_battle import BattleFixes
 from testkit import run_cases
@@ -204,7 +206,9 @@ class QuestFollowup(unittest.IsolatedAsyncioTestCase):
         self.at(671,1262)
         self.assertEqual(self.finish(qid),[0])
         self.assertNotEqual(self.finish(qid),[0])
-        self.assertIn('выйти из особняка',quests.strings()[quests.get(452).string_id(quests.START)])
+        self.assertEqual(quests.strings()[quests.get(452).string_id(quests.START)],
+                         orig_texts.quests()[452]['start'])
+        self.assertEqual(travel.quest_way(world.location(671), 452)['target_loc_id'], 188)
 
 
 class CamelPools(unittest.TestCase):

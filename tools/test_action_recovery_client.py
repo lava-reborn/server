@@ -49,6 +49,59 @@ class ActionRecoveryClient(unittest.TestCase):
             owner['__bfFireAckOrig'] = lambda obj: release(obj) if not actor and status and owner['useFireArm'] else None
             self.call('__bfFireAck', owner, dict(param=dict(id=actor, status=status)))
 
+    def test_installed_cmd_ack_releases_reload_after_acceptance_without_waiting_for_shot(self):
+        from avm_test import execute
+        self.call('__bfClearInput', None)
+        import widescreen as w
+        block = dict(coolDownBlock=True, useType=4, useFireArm=True)
+        self.master['gamer']['itemActivator'] = block
+        block['__actionAckOrig'] = lambda obj: self.executed.append('ack')
+        block['__bfUseAckOrig'] = lambda obj: execute(w.fn_action_use_ack().assemble(), dict(this=block, obj=obj))
+        gun = dict(oID=8)
+        equip = self.master['gamer']['equipment'] = dict(primaryItem=gun, gamer=self.master['gamer'],
+            loadPrimary=lambda: self.executed.append('reload'))
+        self.call('__bfHoldReload', None, equip, gun, None)
+        self.call('__bfUseAck', block, dict(param=dict(res=0)))
+        self.assertEqual(self.executed, ['ack'])
+        self.assertEqual(len(self.timers), 1)
+        self.call('__bfDrainInput', None)
+        self.call('__bfDrainInput', None)
+        self.assertEqual(self.executed, ['ack', 'reload'])
+
+    def test_busy_item_cannot_be_overwritten_by_other_controls(self):
+        gamer = self.master['gamer']
+        block = gamer['itemActivator'] = dict(coolDownBlock=True, useType=3, gamer=gamer)
+        equip = gamer['equipment'] = dict(gamer=gamer)
+        from action_recovery_client import REQUESTS
+        for index in (1,2,3,4,5,6,7,10,11,12,13):
+            _, _, method, args = REQUESTS[index]
+            owner = block if index < 8 else equip
+            owner[method] = lambda *a: self.fail(method)
+            self.call('__bfRequest' + str(index), owner, *([1] * len(args)))
+        self.assertEqual(block['useType'], 3)
+        self.assertFalse(self.timers)
+
+    def test_unload_and_mode_remove_only_unsent_listener(self):
+        for index, method, handler in ((10,'__bfEquipUnloadOrig','firearmUnLoaded'),
+                                       (11,'__bfEquipModeOrig','applyChangeFireMode')):
+            for delayed in (False, True):
+                for sent in (False, True):
+                    self.call('__bfClearInput', None)
+                    self.now = 100
+                    gamer = self.master['gamer']
+                    block = gamer['itemActivator'] = dict(coolDownBlock=False)
+                    removed = []
+                    gamer['removeEventListener'] = lambda event, obj, fn: removed.append((event,fn))
+                    equip = gamer['equipment'] = dict(gamer=gamer, primaryItem=dict(cur_mode=0))
+                    equip[handler] = handler
+                    equip[method] = lambda arg: block.update(coolDownBlock=sent)
+                    if delayed:
+                        self.global_['__bfRecoveryUntil'] = 200
+                    self.call('__bfRequest' + str(index), equip, 1)
+                    self.now = 200
+                    self.call('__bfDrainInput', None)
+                    self.assertEqual(removed, [] if sent else [('useAck', handler)])
+
     def test_timeout_cannot_release_reload_even_when_pressed_later(self):
         for delay in (0, 500, 2000, 2999):
             with self.subTest(delay=delay):
@@ -1301,6 +1354,8 @@ class ActionRecoveryClient(unittest.TestCase):
                 self.global_['__bfRecoveryUntil']=200
                 effects=[]
                 owner={method:lambda *a:effects.append(('ack/UI',a))}
+                if index in (10, 11):
+                    owner['gamer'] = dict(itemActivator=dict(coolDownBlock=False), removeEventListener=lambda *a:None)
                 self.call('__bfRequest'+str(index),owner,*args)
                 self.assertEqual(effects,[])
                 self.now=200

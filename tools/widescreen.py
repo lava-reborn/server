@@ -885,20 +885,24 @@ def fn_location_bound(axis):
     a.push(True).iftrue("apply")
     a.label("clamp")
     # A previous zero scroll span makes ViewFrame.x/yPosition return NaN.
-    a.var("pos").push(1, "isNaN").op("callfunc").op("not").iftrue("finite")
+    a.var("pos").push(1, "isNaN").op("callfunc").iftrue("upper")
+    a.var("pos").var("lo").op("less2").iftrue("lower")
+    a.var("hi").var("pos").op("less2").op("not").iftrue("done")
+    a.label("upper")
     a.push("pos").var("hi").op("definelocal")
-    a.label("finite")
-    a.push("pos").var("pos").var("hi").push(2).var("Math").push("min").op("callmethod")
-    a.var("lo").push(2).var("Math").push("max").op("callmethod").op("definelocal")
+    a.push(True).iftrue("apply")
+    a.label("lower")
+    a.push("pos").var("lo").op("definelocal")
     a.label("apply")
     # A slide targeting a point outside the camera range never reaches its
     # endpoint. Stop it when clamping, or it pulls every manual scroll back
     # to the boundary on the next frame (ViewFrame.slideContX/slideContY).
-    a.var("this").member("cont_mc", prop).var("pos").op("equals2").iftrue("position")
+    # Avoid writing a MovieClip transform when already centered.
+    a.var("this").member("cont_mc", prop).var("pos").op("equals2").iftrue("done")
     a.push("slideCont" + axis)
     call_method(a, "this", "deleteEnterFrame", 1)
-    a.label("position")
     a.var("this").member("cont_mc").push(prop).var("pos").op("setmember")
+    a.label("done")
     a.push(UNDEF).op("return")
     a.label("original")
     call_method(a, "this", "__wideBound" + axis + "Orig", 0)
@@ -1170,6 +1174,14 @@ def fn_mail_scene(location):
     a = Asm()
     if location:
         a.var("obj").member("param", "mail_locked").iftrue("locked")
+    else:
+        # Master.gmap replaces the map without the GlobalMap.kill used by
+        # lenter. Unsubscribe before addGamer installs a new shared walker.
+        # Never clear a local walker's state during a normal location exit.
+        a.var("this").member("currentLocation").iftrue("mail")
+        a.var("this").member("globalMap").op("not").iftrue("mail")
+        a.push(0).var("this").member("globalMap").push("kill").op("callmethod").op("pop")
+        a.label("mail")
     a.var("_global").member("__bunkerMail").op("not").iftrue("native")
     a.var("_global").push("__bunkerMail", False).op("setmember")
     a.push("box").var("lol").member("core", "mail", "MailInspector", "sInstance").op("definelocal")
@@ -2142,12 +2154,12 @@ def pick(equip, resource):
         premium = item.getProp("premium")
         if (premium and not gamer.premium) or (required and skill < required):
             continue
-        gold = item.getProp("g_cost") and not premium
+        gold = Number(item.getProp("g_cost") or 0) > 0 and not premium
         # The secondary +10 on food/drinks is incidental. Combined G/P
         # medicines deliberately restore both vitals in unequal amounts.
         if not gold and not premium and amount < Number(item.getProp(other) or 0):
             continue
-        cost = item.getProp("heal_cost")
+        cost = Number(item.getProp("heal_cost") or 0)
         rank = 0
         if war:
             if not cost or gamer.apManager.maxAP < cost:

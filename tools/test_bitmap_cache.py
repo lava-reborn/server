@@ -41,6 +41,40 @@ class BitmapCache(unittest.TestCase):
         self.assertEqual(owner['frame_arr'][1]['offset'],dict(dx=1,dy=0))
         self.assertEqual(owner['frames'][-1],1)
 
+    def test_body_and_weapon_keep_separate_offsets_on_turns_and_eviction(self):
+        # AnimationFactory.renderFrame uses the body pivot as the origin of
+        # copyPixels. A weapon can share the frame number but not the pivot.
+        def layer(dx, dy):
+            owner = self.source(128, 128)
+            draw = owner['__bcGetOrig']
+            def render(frame):
+                image = draw(frame)
+                image['frame'] = frame
+                owner['frame_arr'][frame]['offset'] = dict(dx=dx + frame % 7, dy=dy - frame % 5)
+                return image
+            owner['__bcGetOrig'] = render
+            return owner
+        body, weapon = layer(-30, -94), layer(-17, -63)
+        other = self.source(512, 512)
+        for direction in range(8):
+            for step in (1, 1, 2, 7, 14, 1):
+                frame = 2 + direction * 14 + step
+                a = self.get(body, frame)
+                b = self.get(weapon, frame)
+                self.assertIsNot(a, b)
+                self.assertEqual((a['frame'], b['frame']), (frame, frame))
+                origin = body['frame_arr'][frame]['offset']
+                overlay = weapon['frame_arr'][frame]['offset']
+                self.assertEqual((overlay['dx'] - origin['dx'], overlay['dy'] - origin['dy']), (13, 31))
+                if step == 14:
+                    for i in range(16):
+                        self.get(other, i + 1)
+                    self.assertIsNone(body['frame_arr'][frame]['bitmap'])
+                    self.assertIsNone(weapon['frame_arr'][frame]['bitmap'])
+        for source in (body, weapon, other):
+            self.wraps['kill'].invoke(source, [])
+        self.assertEqual(self.env['_global']['__bcBytes'], 0)
+
     def test_lru_budget_releases_cache_reference_without_disposing_displayed_bitmap(self):
         owner=self.source(1024,1024)
         displayed=self.get(owner,1)
@@ -89,6 +123,150 @@ class BitmapCache(unittest.TestCase):
         prop['cont_mc']['_totalframes'] = 1
         self.assertIs(self.get(prop), self.get(prop))
         self.assertEqual(prop['draws'], 1)
+
+    def test_interleaved_eviction_and_scene_unload_preserve_lru_and_slot_ownership(self):
+        # Four frames fill the byte budget. Evict a non-tail frame while
+        # both the owner's last frame and the global tail move into holes.
+        a, b, c = [self.source(1024, 1024) for _ in range(3)]
+        first = self.get(a, 1)
+        self.get(b, 1)
+        third = self.get(a, 3)
+        fourth = self.get(a, 4)
+        self.get(c, 1)
+        self.assertIsNone(a['frame_arr'][1]['bitmap'])
+        self.assertEqual(first['width'], 1024)
+        self.assertIs(self.get(a, 3), third)
+        self.wraps['kill'].invoke(b, [])
+        self.get(c, 2)
+        self.get(c, 3)
+        self.assertIsNone(a['frame_arr'][4]['bitmap'])
+        self.assertEqual(fourth['height'], 1024)
+        self.assertIs(self.get(a, 3), third)
+        self.wraps['kill'].invoke(c, [])
+        self.assertEqual(self.env['_global']['__bcBytes'], 4194304)
+        self.assertIs(self.get(a, 3), third)
+        self.wraps['kill'].invoke(a, [])
+        self.assertEqual(self.env['_global']['__bcFrames'], [])
+        self.assertEqual(self.env['_global']['__bcBytes'], 0)
+
+    def test_repeated_full_scene_teardown_keeps_actor_and_no_stale_slots(self):
+        actor = self.source(256, 256)
+        held = self.get(actor)
+        for _ in range(50):
+            props = [self.source(256, 256) for _ in range(70)]
+            for prop in props:
+                prop['sourceURL'] = '/res/locations/libs/sprite/shop.png.swf'
+                prop['cont_mc']['_totalframes'] = 1
+                self.get(prop)
+            self.assertEqual(self.env['_global']['__bcBytes'], 16777216)
+            for prop in props[::2] + props[1::2]:
+                self.wraps['kill'].invoke(prop, [])
+                self.assertIsNone(prop['__bcSlots'])
+            self.assertIs(self.get(actor), held)
+            self.assertEqual(self.env['_global']['__bcBytes'], 262144)
+            self.assertEqual(len(self.env['_global']['__bcFrames']), 1)
+
+    def test_batch_eviction_matches_lru_during_weapon_changes_and_source_removal(self):
+        from collections import OrderedDict
+        import random
+        rng = random.Random(84)
+        state = self.env['_global']
+        expected = OrderedDict()
+        sizes = (64, 128, 256, 512)
+        owners = [self.source(size, size) for size in sizes]
+        total = 0
+        for step in range(1600):
+            index = rng.randrange(len(owners))
+            owner = owners[index]
+            side = sizes[index]
+            if step % 101 == 100:
+                self.wraps['kill'].invoke(owner, [])
+                for key in list(expected):
+                    if key[0] == index:
+                        total -= expected.pop(key)[1]
+                owners[index] = self.source(side, side)
+            else:
+                key = (index, rng.randrange(1, 24))
+                image = self.get(owner, key[1])
+                if key in expected:
+                    self.assertIs(image, expected[key][0])
+                    expected.move_to_end(key)
+                else:
+                    size = side * side * 4
+                    while len(expected) >= 256 or total + size > 16777216:
+                        total -= expected.popitem(last=False)[1][1]
+                    expected[key] = (image, size)
+                    total += size
+            self.assertEqual(state['__bcBytes'], total)
+            rows = state['__bcFrames']
+            self.assertEqual(len(rows), len(expected))
+            for entry in state.get('__bcCandidates') or []:
+                if entry['bitmap']:
+                    self.assertIs(rows[entry['__bcIndex']]['entry'], entry)
+            for (who, frame), (image, _) in expected.items():
+                self.assertIs(owners[who]['frame_arr'][frame]['bitmap'], image)
+        for owner in owners:
+            self.wraps['kill'].invoke(owner, [])
+        self.assertIsNone(state['__bcCandidates'])
+        self.assertEqual(state['__bcBytes'], 0)
+
+    def test_full_frame_table_skips_reused_entries_and_handles_a_large_frame(self):
+        actor = self.source(64, 64)
+        for i in range(1, 258):
+            self.get(actor, i)
+        self.assertIsNone(actor['frame_arr'][1]['bitmap'])
+        for i in range(2, 257):
+            self.get(actor, i)
+        self.get(actor, 258)
+        self.assertIsNone(actor['frame_arr'][257]['bitmap'])
+        self.assertIsNotNone(actor['frame_arr'][2]['bitmap'])
+        large = self.source(2048, 2048)
+        self.get(large)
+        self.assertEqual(len(self.env['_global']['__bcFrames']), 1)
+        self.assertEqual(self.env['_global']['__bcBytes'], 16777216)
+        self.assertEqual(actor['__bcSlots'], [])
+
+    def test_cyclic_overflow_reuses_frames_and_releases_all_owners(self):
+        for size, count in ((128, 19), (160, 16)):
+            self.setUp()
+            state = self.env['_global']
+            owners = [self.source(size, size) for _ in range(count)]
+            for cycle in range(3):
+                before = sum(actor['draws'] for actor in owners)
+                for frame in range(1, 15):
+                    for actor in owners:
+                        image = self.get(actor, frame)
+                        self.assertEqual(image['width'], size)
+                        self.assertLessEqual(state['__bcBytes'], 16777216)
+                        self.assertLessEqual(len(state['__bcFrames']), 256)
+                draws = sum(actor['draws'] for actor in owners) - before
+                if cycle:
+                    self.assertLess(draws, 7 * count)
+            for actor in owners:
+                self.wraps['kill'].invoke(actor, [])
+            self.assertEqual(state['__bcBytes'], 0)
+            self.assertEqual(state['__bcMissRun'], 0)
+            self.assertFalse(state['__bcFrames'])
+
+    def test_full_cache_admits_new_set_and_immediate_reuse_after_bypass(self):
+        state = self.env['_global']
+        first, second = self.source(128, 128), self.source(128, 128)
+        for actor in (first, second):
+            for frame in range(1, 257):
+                self.get(actor, frame)
+        self.assertEqual(len(second['__bcSlots']), 256)
+        self.assertFalse(first['__bcSlots'])
+        # Recently evicted frames may be drawn without being cached.
+        for frame in range(1, 17):
+            shown = self.get(first, frame)
+            if not first['frame_arr'][frame].get('bitmap'):
+                break
+        else:
+            self.fail('expected a bypass after sustained overflow')
+        self.assertEqual(shown['width'], 128)
+        admitted = self.get(first, frame)
+        self.assertIs(admitted, self.get(first, frame))
+        self.assertEqual(state['__bcMissRun'], 0)
 
     def test_source_kill_removes_only_its_cache_entries(self):
         first,second=self.source(),self.source()

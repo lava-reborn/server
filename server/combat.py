@@ -1012,6 +1012,29 @@ def shot_wall(loc, a, b):
 
 # --- a bag on the ground --------------------------------------------------
 
+def _ground_items(store, uniqs, *, lock=False):
+    """Read an ordered bag snapshot. Lock by serial inside the pickup transaction."""
+    if not uniqs:
+        return []
+    suffix = " FOR UPDATE" if lock and storage.using_postgres(store.db) else ""
+    if len(uniqs) == 1:
+        if not suffix:
+            return [store.item(uniqs[0])]
+        row = store.db.execute("SELECT * FROM items WHERE uniq = ? FOR UPDATE", uniqs).fetchone()
+        return [dict(row) if row is not None else None]
+    ordered = sorted(uniqs) if lock else uniqs
+    found = {}
+    for start in range(0, len(ordered), 256):
+        part = ordered[start:start + 256]
+        marks = ','.join('?' for _ in part)
+        rows = store.db.execute(
+            f"SELECT * FROM items WHERE uniq IN ({marks}) ORDER BY uniq" + suffix, part)
+        for row in rows.fetchall():
+            found[row['uniq']] = dict(row)
+    # Keep missing entries and the caller's order, even across batch boundaries.
+    return [found.get(uid) for uid in uniqs]
+
+
 class LootBag:
     def __init__(self, cell, uniqs):
         self.cell = cell
@@ -2723,7 +2746,8 @@ class Fighter:
             # Wiki: experience = healed * min(2, patient's max HP / the
             # item's ceiling), half to the skill, half to the specialisation.
             mo = min(2.0, v["hmax"] / float(hi))
-            changed = ch.gain_xp(progression.MEDICINE, int(healed * mo), spec)
+            changed = ch.gain_xp(progression.MEDICINE, int(healed * mo), spec,
+                                 xp_factor=effects.skill_xp_factor(self.sess))
             if any(changed.values()):
                 self.sess.push_stats(**changed)
             if progression.moves_vitals(changed):
@@ -3138,7 +3162,7 @@ class Fighter:
         bag = rc.loot.get(self.loot) if rc is not None and self.loot is not None else None
         if bag is None:
             return []
-        rows = [self.store.item(u) for u in bag.uniqs]
+        rows = _ground_items(self.store, bag.uniqs)
         return [r for r in rows if r is not None
                 and eden_ground.visible(self, r, bag.cell)]
 
@@ -3273,18 +3297,21 @@ class Fighter:
                         and (rec := self.store.trophy(row['uniq']))
                         and rec['killer_id'] != self.sess.char_id
                         and rec['pickup_until'] > now}
+            remaining = ()
             if reserved:
                 # Legacy clients move the whole visible bag on a success ACK.
                 # Only a client advertising selective pickup can accept a subset.
                 if p.get('partial') != 1:
                     inventory.refuse_loot(self, 'Трофей пока может забрать только победитель.')
                     return True
+                remaining = tuple(row for row in rows if row['uniq'] in reserved)
                 rows = [row for row in rows if row['uniq'] not in reserved]
+            # A shared bag can change after ss_get. Only clients requesting
+            # exact IDs understand a full receipt instead of the native ACK.
+            receipt = dict(partial=bool(reserved), confirmed=p.get('confirm_loot') == 1,
+                           remaining=remaining)
             if any(eden.restricted_item(r['type_id']) for r in rows):
-                if reserved:
-                    eden_ground.take(self, bag, rows, partial=True)
-                else:
-                    eden_ground.take(self, bag, rows)
+                eden_ground.take(self, bag, rows, **receipt)
                 return True
             if any(items.acquisition_blocked(r["type_id"])
                    or r["type_id"] == quests.LABORANT_PART
@@ -3297,22 +3324,14 @@ class Fighter:
                 self.ack(inventory.RES_OVERLOAD)
                 return True
             if any(row['type_id'] == prison_armbands.TYPE for row in rows):
-                if reserved:
-                    prison_armbands.pickup(self, bag, rows, partial=True)
-                else:
-                    prison_armbands.pickup(self, bag, rows)
+                prison_armbands.pickup(self, bag, rows, **receipt)
                 return True
-            # Expired cards may only be removed after the take-all commits;
-            # on failure the unchanged window remains available for retry.
-            if reserved:
-                self.take(bag, rows, all_items=True, partial=True)
-            else:
-                self.take(bag, rows, all_items=True)
+            self.take(bag, rows, all_items=True, **receipt)
         else:
             inventory.refuse_loot(self, 'Неизвестное действие с добычей. Откройте окно заново.')
         return True
 
-    def take(self, bag, rows, all_items=False, partial=False):
+    def take(self, bag, rows, all_items=False, partial=False, confirmed=False, remaining=()):
         """Commit current ground rows before the native transfer acknowledgement."""
         inv = self.sess.inv
         try:
@@ -3320,19 +3339,18 @@ class Fighter:
                 if not self.store.lock_quest_character(self.sess.char_id):
                     inventory.refuse_loot(self, 'Не удалось забрать добычу. Попробуйте ещё раз.')
                     return
-                suffix = " FOR UPDATE" if storage.using_postgres(self.store.db) else ""
-                for shown in sorted(rows, key=lambda row: row["uniq"]):
-                    saved = self.store.db.execute("SELECT * FROM items WHERE uniq = ?" + suffix,
-                                                  (shown["uniq"],)).fetchone()
-                    current = dict(saved) if saved is not None else None
+                ids = [row['uniq'] for row in rows]
+                locked = _ground_items(self.store, ids, lock=True)
+                present = set(bag.uniqs) if len(ids) > 1 else bag.uniqs
+                for shown, current in zip(rows, locked):
                     if (current != shown or current["char_id"] != LOOT_OWNER
-                            or shown["uniq"] not in bag.uniqs):
+                            or shown["uniq"] not in present):
                         self.ack(inventory.RES_NOT_FOUND)
                         return
                 if inv.total_weight() + sum(inventory.weight_of(row) for row in rows) > inv.carry_limit():
                     self.ack(inventory.RES_OVERLOAD)
                     return
-                self.store.pick_up([row["uniq"] for row in rows], self.sess.char_id, inventory.BAG)
+                self.store.pick_up(ids, self.sess.char_id, inventory.BAG)
         except accounts.TrophyReserved:
             inventory.refuse_loot(self, 'Трофей пока может забрать только победитель.')
             return
@@ -3344,13 +3362,16 @@ class Fighter:
             inventory.refuse_loot(self, 'Не удалось забрать добычу. Попробуйте ещё раз.')
             return
         # Update the shared bag before any socket publication can fail.
-        for row in rows:
-            if row["uniq"] in bag.uniqs:
-                bag.uniqs.remove(row["uniq"])
-            bag.until.pop(row["uniq"], None)
-            bag.dropped_by.pop(row['uniq'], None)
+        if len(ids) == 1:
+            bag.uniqs.remove(ids[0])
+        elif ids:
+            taken = set(ids)
+            bag.uniqs[:] = [uid for uid in bag.uniqs if uid not in taken]
+        for uid in ids:
+            bag.until.pop(uid, None)
+            bag.dropped_by.pop(uid, None)
         try:
-            inventory.pickup_ack(self, rows, partial)
+            inventory.pickup_ack(self, rows, partial, confirmed, remaining)
             if all_items:
                 for row in self.ran_out:
                     inv.push_status(row, 0)

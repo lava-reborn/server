@@ -56,6 +56,7 @@ import eden_map
 import eden_shop
 import events
 import prison_armbands
+import prototype
 import holdings
 import inventory
 import items
@@ -112,6 +113,7 @@ COMBAT_LINGER = min(COMBAT_LINGER, disconnected.NORMAL_DURATION)
 # they would be a purse and an armoury for anyone who can type.
 CHEATS = os.environ.get("LAVA_CHEATS", "").strip().lower() not in (
     "", "0", "no", "off", "false")
+TEST_SKIRMISH_PAIRS = 25
 # What an admin's gift of an unreleased premium model comes back as in
 # chat and in the panel log. Explicitly restored residence rewards follow
 # the same model allowlist as ordinary quest issuance.
@@ -1797,6 +1799,17 @@ class Session:
                 except (KeyError, OSError):
                     self.loc = world.location(START_LOC)
                     self.gx, self.gy = GLOBAL_X, GLOBAL_Y
+        # Legacy completions and disconnects between the reward and the lcall.
+        # Only a committed final hand-in ends the expedition, never a kill alone.
+        if (not map_point and self.char_id and self.loc.id in (192, 193)
+                and STORE.quest_done(self.char_id, 475)):
+            try:
+                back = travel.plan_quest_way(world.location(193), 475, self.gx, self.gy)
+                self.loc = world.location(back.loc_id)
+                self.gx, self.gy, pos = back.gx, back.gy, back.pos
+            except (KeyError, OSError, travel.Refused):
+                # The manual return (474) must remain usable in the camp.
+                log.warning("Vedich return unavailable for character %s", self.char_id)
         # A cell saved in one location means nothing in another, and a cell
         # outside the grid would put the player in a wall. So would one that
         # is a wall now: a location of ours changed since the player left it
@@ -1969,6 +1982,12 @@ class Session:
             return
         taken = 0
         for row in STORE.quests(self.char_id):
+            # Neither travel ticket lends an item or costs money. Retire
+            # stale tickets only after the final reward and a safe return.
+            if (row["type"] in (473, 474) and self.loc.id not in (192, 193)
+                    and STORE.quest_done(self.char_id, 475)):
+                STORE.drop_quest(row["q_id"], self.char_id)
+                continue
             quest = quests.get(row["type"])
             if quest is None or not quest.stay_in or self.loc.id in quest.stay_in:
                 continue
@@ -2208,6 +2227,11 @@ class Session:
         res but 39 as a silent return to the previous state, so the reason
         for a refusal goes to chat behind the acknowledgement.
         """
+        if (self.loc.id, cell) == travel.AMAZON_UNUSED_EXIT:
+            # Old Flash clients can still request the removed exit. Code 4
+            # would display the unrelated "account already in use" alert.
+            self.send("cmdAck", res=RES_NO_WAY)
+            return
         side = travel.side_at(self.loc, cell)
         try:
             dest = travel.plan_exit(self.loc, cell,
@@ -2323,6 +2347,20 @@ class Session:
                 self.send('cmdAck', res=RES_NO_WAY)
             self.say('В эту клетку нельзя войти с глобальной карты.')
             return False
+        # A successful chWorld starts the client's scene switch. Decline a
+        # closed camp while the current map and its fractional position are
+        # still live, instead of acknowledging success and sending gmap again.
+        # Keep enforce_event_entry for late changes and all other entry routes.
+        if acknowledge and oriented and self.on_map and self.char_id:
+            import event_access
+            camp = event_access.camps().get(destination)
+            if camp is not None and camp.max_level is not None:
+                denied = event_access.denied(STORE, destination, self.skill_level(),
+                                             char_id=self.char_id, rooms=ROOMS)
+                if denied is not None:
+                    self.send('cmdAck', res=RES_NO_WAY)
+                    self.answer(event_access.message(denied))
+                    return False
         loc = world.location(destination)
         pending = None
         if oriented and not (not getattr(self, 'eden_sentence', None) and eden.inside(destination)):
@@ -2468,13 +2506,13 @@ class Session:
             try:
                 if text.split()[0] in ('/test-load', '/test-load-stop'):
                     stop = text.split()[0] == '/test-load-stop'
-                    out = ('Используйте /test-load [пары 1–8] [минуты 1–30] или /test-load-stop.'
+                    out = (f'Используйте /test-load [пары 1–{TEST_SKIRMISH_PAIRS}] [минуты 1–30] или /test-load-stop.'
                            if len(args) > 2 or stop and args else self.admin_test_skirmish(
                                int(args[0]) if args else 5, int(args[1]) if len(args) == 2 else 20,
                                stop=stop, endurance=True))
                 elif text.split()[0] in ('/test-skirmish', '/test-skirmish-stop'):
                     stop = text.split()[0] == '/test-skirmish-stop'
-                    out = ('Используйте /test-skirmish [пары 1–8] [минуты 1–30] [мин. уровень] [макс. уровень] или /test-skirmish-stop.'
+                    out = (f'Используйте /test-skirmish [пары 1–{TEST_SKIRMISH_PAIRS}] [минуты 1–30] [мин. уровень] [макс. уровень] или /test-skirmish-stop.'
                            if len(args) > 4 or stop and args else self.admin_test_skirmish(
                                int(args[0]) if args else 5, int(args[1]) if len(args) >= 2 else 10, stop=stop,
                                min_level=int(args[2]) if len(args) >= 3 else None,
@@ -2940,8 +2978,8 @@ class Session:
             if previous is not None:
                 previous.exit()
             return 'Тестовый бой остановлен.'
-        if not 1 <= pairs <= 8 or not 1 <= minutes <= 30:
-            return 'Допустимы 1–8 пар и 1–30 минут.'
+        if not 1 <= pairs <= TEST_SKIRMISH_PAIRS or not 1 <= minutes <= 30:
+            return f'Допустимы 1–{TEST_SKIRMISH_PAIRS} пар и 1–30 минут.'
         levels = None
         if min_level is not None or max_level is not None:
             max_level = min_level if max_level is None else max_level
@@ -2964,11 +3002,18 @@ class Session:
         reserved += sum(getattr(actor, 'peer', None) == 'local-test-bot'
                         and getattr(getattr(actor, 'ground', None), 'controller', None) is None
                         for actor in self.room.players)
-        if reserved + pairs * 2 > 16:
-            return 'На локации допускается не больше 16 тестовых ботов.'
+        if reserved + pairs * 2 > 2 * TEST_SKIRMISH_PAIRS:
+            return f'На локации допускается не больше {2 * TEST_SKIRMISH_PAIRS} тестовых ботов.'
         if previous is not None:
             previous.exit()
-        training_ground.local_skirmish(self, pairs, minutes, levels=levels, endurance=endurance)
+        try:
+            training_ground.local_skirmish(self, pairs, minutes, levels=levels, endurance=endurance)
+        except (ValueError, IndexError) as exc:
+            # Arguments were already validated. Keep the actual setup failure
+            # in the local log instead of reporting a chat syntax error.
+            log.exception("Local test battle failed: loc=%s pairs=%s load=%s", self.loc.id, pairs, endurance)
+            reason = str(exc) if isinstance(exc, ValueError) else 'Ошибка подготовки бота'
+            return f'Тестовый бой не запущен. {reason}. См. state/game.log.'
         if endurance:
             return ('Нагрузочный бой %d на %d в локации %d на %d мин. Боты ответят на атаку. '
                     'Бой продолжится после смерти и ухода. Остановка — /test-load-stop.'
@@ -4323,6 +4368,8 @@ class Session:
             return False
         if not quest.prerequisites_met(done, carried=carried):
             return False
+        if not prototype.cellar_allowed(STORE, self.char_id, quest.type):
+            return False
         if (quest.requires_spec or quest.rew_spec_xp or quest.type in quests.BERT_EXCHANGES) and (
                 not self.char_id or not quest.training_skill_ready(self.character())):
             return False
@@ -4418,7 +4465,7 @@ class Session:
                 requested.update((215, 217, 218))
             q = quests.get(quest_type)
             if q is not None:
-                requested.update(q.need_all + q.need_any + q.branch + q.excludes)
+                requested.update(q.need_all + q.need_any + q.until_done + q.branch + q.excludes)
         missing = (cached is not None and cached[2].types is not None
                    and not requested <= cached[2].types)
         if cached is None or cached[0] != key or cached[1] <= now or missing:
@@ -4976,6 +5023,10 @@ class Session:
                 lambda kind: STORE.quest_done(self.char_id, kind), carried=True):
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             self.answer("Сначала завершите предыдущие задания этой цепочки. Задание и предметы сохранены.")
+            return
+        if not prototype.cellar_allowed(STORE, self.char_id, quest.type):
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.answer("Условия входа изменились. Снова поговорите с Наимом.")
             return
         # Recheck the whole UFO entitlement under quest_write's character
         # lock: an old journal is not another knife or another conversion.

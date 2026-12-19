@@ -7,6 +7,53 @@ extrapolating beyond terrain. Old servers/clients keep their original fallback.
 from avm_codegen import Compiler
 
 SOURCE = '''
+def __gmTransport(fields):
+    result = this.__gmTransportOrig(fields)
+    # res arrives in ts_si. The normal itemUpdate can arrive later when
+    # StringCollector finishes, or synchronously inside initialize.
+    card = lol.core.SceneShifter.gmapScreen.rightPan.transport_mc
+    if card and card.__igMapTransport and card.__igWaitingIcon == this and card.item == this and this.res != None:
+        card.attachIcon(this)
+    return result
+
+def __gmDisplayPlayer(event):
+    clip = this.__gmDisplayPlayerOrig(event)
+    # DisplayMapObject.onDoubleClick only allocates an unused rectangle.
+    # EMouse otherwise retains every player clip after it leaves the map.
+    if clip and clip.onDoubleClick:
+        mouse = lol.utils.EMouse
+        mouse.removeEventListener(mouse.DOUBLE_CLICK, clip, clip.onDoubleClick)
+    return clip
+
+def __gmCursor(event):
+    # The native handler writes HTML and moves the border. Repaint on
+    # scale changes and when the asynchronous location table is published.
+    names = lol.utils.GetLocName.instance.locations
+    if this.__gmCursorX == event.x and this.__gmCursorY == event.y and this.__gmScale == event.mapScale and this.__gmNames == names:
+        return
+    this.__gmCursorX = event.x
+    this.__gmCursorY = event.y
+    this.__gmScale = event.mapScale
+    this.__gmNames = names
+    return this.__gmCursorOrig(event)
+
+def __gmMark(mark):
+    # redrawMap asks for every mark in turn. Keep a numeric hint only,
+    # verifying identity after removals, quest refreshes or map re-entry.
+    rows = this.markList
+    if mark and rows:
+        index = mark.__gmIndex
+        if index != None and rows[index].markObj == mark:
+            return index
+        i = len(rows)
+        while i > 0:
+            i = i - 1
+            rows[i].markObj.__gmIndex = i
+        index = mark.__gmIndex
+        if index != None and rows[index].markObj == mark:
+            return index
+    return this.__gmMarkOrig(mark)
+
 def __gmRequest(dx, dy):
     message = new(lol.server.mess.CSM_GM_MovePlayer, dx, dy)
     walker = this.gamer.walker
@@ -28,6 +75,8 @@ def __gmArm(walker, fields):
             walker.__gmBound = True
 
 def __gmFrame(player, obj):
+    if this.master and this.master.globalMap != this:
+        return
     fields = obj.param
     if fields.end_x != None and fields.end_y != None and fields.dx != None and fields.dy != None:
         x = Number(fields.dx)
@@ -40,6 +89,10 @@ def __gmFrame(player, obj):
     return result
 
 def __gmUser(obj):
+    # Local and global movement share the userMove command. A local path
+    # must never be treated as dx/dy or start a second movement timer.
+    if obj.param.path != None or (this.master and this.master.globalMap != this):
+        return
     result = this.__gmUserOrig(obj)
     player = this.gamer
     if obj.param.id:
@@ -87,6 +140,10 @@ def patches(Asm, undef):
     bodies = {name: (params, body) for name, params, body in functions}
     wraps = []
     for path, method, keep, helper in (
+        (('core', 'transport', 'TransObject'), 'initialize', '__gmTransportOrig', '__gmTransport'),
+        (('core', 'globmap', 'DisplayGlobalMap'), 'addPlayer', '__gmDisplayPlayerOrig', '__gmDisplayPlayer'),
+        (('gpui', 'GlobalMapInterface'), 'cursorPosition', '__gmCursorOrig', '__gmCursor'),
+        (('core', 'globmap', 'MarkManager'), 'getMarkNum', '__gmMarkOrig', '__gmMark'),
         (('core', 'globmap', 'GlobalMap'), 'playerMove', '__gmRequestOrig', '__gmRequest'),
         (('core', 'globmap', 'GlobalMap'), 'moveObject', '__gmFrameOrig', '__gmFrame'),
         (('core', 'globmap', 'GlobalMap'), 'userMove', '__gmUserOrig', '__gmUser'),

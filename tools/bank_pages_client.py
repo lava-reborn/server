@@ -137,6 +137,18 @@ def __bpButton(bar, name, x, y, action):
     btn.onRollOut = _global.__bpOut
     btn.onReleaseOutside = _global.__bpOut
 
+def __bpMaskKey(mask):
+    # Native __addItem writes true even when the saved category is already 1.
+    key = ""
+    i = 0
+    while i < len(mask):
+        if mask[i]:
+            key = key + "1"
+        else:
+            key = key + "0"
+        i = i + 1
+    return key
+
 def __bpInit(owner):
     bar = owner.createEmptyMovieClip("__bkBar", owner.getNextHighestDepth())
     # Keep both rows clear of the lower-right rivet and below the weight.
@@ -162,13 +174,13 @@ def __bpInit(owner):
     _global.__bpButton(bar, "allBtn", 109, 23, "all")
     _global.__bpButton(bar, "nextBtn", 151, 23, "next")
     _global.__bpButton(bar, "lastBtn", 179, 23, "last")
-    owner.visavisBag_mc.__bp = {"rows":[], "hits":[], "page":0, "size":24, "showAll":False, "query":"", "mask":owner.sortMask.join(",")}
+    owner.visavisBag_mc.__bp = {"rows":[], "hits":[], "page":0, "size":24, "showAll":False, "query":"", "mask":_global.__bpMaskKey(owner.sortMask)}
 
 def __bpMaskBag(obj):
     this.__bpMaskBagOrig(obj)
     state = this.visavisBag_mc.__bp
     # Native withdrawals can also enable a category on the shared mask.
-    if state and state.mask != this.sortMask.join(","):
+    if state and state.mask != _global.__bpMaskKey(this.sortMask):
         this.__bkBar.onEnterFrame = _global.__bpRefresh
 
 def __bpBusy(owner):
@@ -282,6 +294,9 @@ def __bpDetach(bag, node):
         replacement.__bpQuest = node.__bpQuest
         replacement.__bpHit = node.__bpHit
         replacement.snapshot = True
+    elif node.__bpHit and node.__bpHit <= bag.__bp.page * bag.__bp.size:
+        # A removal before this page changes both ends of its visible range.
+        bag.__bp.shifted = True
     bag.__bp.rows[node.__bpRow - 1] = replacement
     node.__bpRow = None
     node.__bpHit = None
@@ -299,9 +314,14 @@ def __bpRefresh():
     state = bag.__bp
     # A removal already detached its card and queued any replacement.
     # In the continuous view no page needs to be refilled after it.
-    mask = bag.sortMask.join(",")
+    mask = _global.__bpMaskKey(bag.sortMask)
     query = this.query.text.toLowerCase()
-    repaint = not state.showAll or state.indexing or this.resetPage or state.mask != mask or state.query != query
+    repaint = this.resetPage or state.mask != mask or state.query != query
+    if state.showAll:
+        repaint = repaint or state.indexing
+    elif state.shifted:
+        repaint = True
+    state.shifted = False
     if this.resetPage:
         state.page = 0
         this.resetPage = False
@@ -309,23 +329,34 @@ def __bpRefresh():
     state.query = query
     state.hits = []
     rows = state.rows
-    state.rows = []
+    # Searches keep row positions. Only close gaps left by withdrawals.
+    write = 0
     i = 0
     while i < len(rows):
         node = rows[i]
         if node:
-            state.rows.push(node)
-            node.__bpRow = len(state.rows)
+            if write != i:
+                rows[write] = node
+                node.__bpRow = write + 1
+            write = write + 1
             node.__bpHit = None
             if _global.__bpMatch(bag, node):
                 state.hits.push(node)
                 node.__bpHit = len(state.hits)
         i = i + 1
+    if write < len(rows):
+        rows.splice(write, len(rows) - write)
     if state.page * state.size >= len(state.hits):
+        if state.page > 0 and not state.showAll:
+            repaint = True
         state.page = Math.max(0, Math.ceil(len(state.hits) / state.size) - 1)
     if repaint:
         _global.__bpShow(bag)
     else:
+        # Removal already retired its own clip. Keep the remaining cards,
+        # selection and scroll offset, filling only newly visible slots.
+        if not state.showAll:
+            _global.__bpFillPage(bag)
         owner.bagInfo()
 
 def __bpQueueAll(bag):
@@ -366,18 +397,33 @@ def __bpShow(bag):
         _global.__bpQueueAll(bag)
         bag.__bkOwner.bagInfo()
         return
+    _global.__bpFillPage(bag)
+    bag.__bkOwner.bagInfo()
+
+def __bpFillPage(bag):
+    state = bag.__bp
     start = state.page * state.size
+    # Late names can shift both page boundaries even with the same query.
+    # Retire only off-page clips, leaving the model and surviving selection intact.
+    i = len(bag.itemList)
+    while i > 0:
+        i = i - 1
+        row = bag.itemList[i]
+        node = bag.__igItems["i" + String(row.item.id)]
+        if node and (not node.__bpHit or node.__bpHit <= start or node.__bpHit > start + state.size):
+            row.item_mc.__igBag = None
+            node.card = None
+            bag.__igRemoveOrig(row.item)
     i = Math.min(len(state.hits), start + state.size)
     while i > start:
         i = i - 1
         node = state.hits[i]
-        if node.__bpRow and not node.__bpQueued:
+        if node.__bpRow and not node.card and not node.__bpQueued:
             node.snapshot = True
             node.__bpQueued = True
             bag.__igQueueOrig(node.item)
             entry = bag.itemStack.pop()
             bag.itemStack.unshift(entry)
-    bag.__bkOwner.bagInfo()
 
 def __bpEnable(btn, enabled):
     btn.enabled = enabled

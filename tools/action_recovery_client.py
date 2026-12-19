@@ -27,6 +27,17 @@ def __bfSendReload(equip, gun, ammo):
         equip.gamer.removeEventListener("useAck", equip, equip.firearmLoaded)
         equip.tryLoading = None
 
+def __bfWeaponCommand(equip, method, args):
+    # Both native methods register useAck before attempting a local send.
+    equip[method].apply(equip, args)
+    if not equip.gamer.itemActivator.coolDownBlock:
+        if method == "__bfEquipUnloadOrig":
+            equip.gamer.removeEventListener("useAck", equip, equip.firearmUnLoaded)
+            equip.tryUnloading = None
+        else:
+            equip.gamer.removeEventListener("useAck", equip, equip.applyChangeFireMode)
+            equip.tryMode = equip.primaryItem.cur_mode
+
 def __bfQueueReload(pending, activator):
     _global.__bfCancelPending()
     _global.__bfPendingInput = pending
@@ -54,7 +65,10 @@ def __bfItemResult(owner, method, obj, confirmed):
     ready = owner.__bfConfirming
     owner.__bfConfirming = None
     # Finish native AP accounting, event dispatch and inventory updates first.
-    if ready and ready == _global.__bfPendingInput and not ready.waitFor:
+    # The installed action ACK wrapper unlocks an accepted replacement
+    # before faShot. Do not lose that confirmation while waiting for a pose.
+    if ready and ready == _global.__bfPendingInput and not owner.coolDownBlock:
+        ready.waitFor = None
         _global.__bfScheduleInput()
 
 def __bfUseAck(obj):
@@ -259,6 +273,11 @@ def __bfDrainInput():
         _global.__bfVisualFlush(figure.__bfScene, figure, False)
     if pending.method == "__bfEquipLoadOrig":
         return _global.__bfSendReload(pending.owner, pending.args[0], pending.args[1])
+    # Recheck the latch after visual recovery as well as on the initial click.
+    if pending.owner.coolDownBlock or (pending.owner == master.gamer.equipment and pending.method != "__bfRequestSwapOrig" and master.gamer.itemActivator.coolDownBlock):
+        return
+    if pending.method == "__bfEquipUnloadOrig" or pending.method == "__bfEquipModeOrig":
+        return _global.__bfWeaponCommand(pending.owner, pending.method, pending.args)
     pending.owner[pending.method].apply(pending.owner, pending.args)
 
 def __bfRecovery(obj):
@@ -502,7 +521,7 @@ def patches(Asm, undef):
 def __bfRequest{i}({args}):
     # Keep the native acknowledgement latch; a repeated space must neither
     # restart the aim/swing bar nor enqueue another request/timer.
-    if this.coolDownBlock and (this.useType == lol.core.objects.Item.FIRE or this.useType == lol.core.objects.Item.LOAD):{empty}
+    if this.coolDownBlock:{empty}
         return
     _global.__bfMoveIntent = None
     if _global.__bfDefer(this, "{keep}", [{args}]):
@@ -534,11 +553,19 @@ def __bfRequest{i}({args}):
     return this.{keep}({args})
 '''
             continue
+        # Native item methods set useType and install listeners before they
+        # discover the busy latch. Leave the in-flight action untouched.
+        if path[-1] == 'ItemActivator':
+            remember = "    if this.coolDownBlock:\n        return\n" + remember
+        elif method in ('unloadFireArm', 'changeFireMode', 'useHealItem', 'useEatItem'):
+            remember = "    if this.gamer.itemActivator.coolDownBlock:\n        return\n" + remember
         if method == 'loadFireArm':
             remember += """    if _global.__bfHoldReload(this, fireArm, ammo):
         return
 """
         send = 'return _global.__bfSendReload(this, fireArm, ammo)' if method == 'loadFireArm' else f'return this.{keep}({args})'
+        if method in ('unloadFireArm', 'changeFireMode'):
+            send = f'return _global.__bfWeaponCommand(this, "{keep}", [{args}])'
         source += f'''
 def __bfRequest{i}({args}):
 {stop_auto}{remember}    if _global.__bfDefer(this, "{keep}", [{args}]):

@@ -1,7 +1,4 @@
 """Passive magazine boundaries and native grey-recovery/ground transactions."""
-import hashlib
-import json
-from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -10,6 +7,7 @@ import cthulhu
 import inventory
 import mobs
 import natty_pages as pages
+import orig_texts
 import quests
 import rooms
 import world
@@ -35,9 +33,12 @@ class FixedPages(unittest.TestCase):
             self.assertEqual(pages.loot(source, FixedRandom(chance), {first}), [])
             self.assertEqual(pages.loot(source, FixedRandom(0), set()), [])
 
-    def test_all_patrol_levels_can_give_any_page_but_never_a_book_page(self):
+    def test_eligible_patrols_can_give_any_page_but_never_a_book_page(self):
         for loc, rows in world.placements().items():
             for kind in {r['type'] for r in rows if r.get('patrol')}:
+                if not 1 <= mobs.stats(kind).level <= 20:
+                    self.assertEqual(pages.loot(kind, FixedRandom(0), loc_id=loc), [])
+                    continue
                 self.assertNotIn(kind, cthulhu.SOURCE_MAPPING)
                 rate = .10 if pages.SOURCES.get(kind, ((), 0))[1] == .05 else .08
                 self.assertEqual(pages.loot(kind, FixedRandom(rate), loc_id=loc), [])
@@ -45,6 +46,15 @@ class FixedPages(unittest.TestCase):
                     dice = FixedRandom(rate - 1e-8)
                     dice.choice = lambda choices: choices[i]
                     self.assertEqual(pages.loot(kind, dice, loc_id=loc), [(page, 1)])
+
+    def test_abu_hamed_patrols_keep_eight_percent_and_level_limits(self):
+        for kind in (765, 769, 773, 1025, 1029, 1034, 1728, 1734):
+            loc = patrol_for(kind)
+            self.assertEqual(pages.loot(kind, FixedRandom(.079999), loc_id=loc), [(420, 1)])
+            self.assertEqual(pages.loot(kind, FixedRandom(.08), loc_id=loc), [])
+        self.assertEqual(pages.loot(258, FixedRandom(0), loc_id=patrol_for(258)), [])
+        with patch.object(mobs.stats(1734), 'level', 21):
+            self.assertEqual(pages.loot(1734, FixedRandom(0), loc_id=patrol_for(1734)), [])
 
     def test_only_the_matching_patrol_can_roll_the_magazine(self):
         loc = patrol_for(259)
@@ -68,12 +78,24 @@ class FixedPages(unittest.TestCase):
             draw.assert_not_called()
         self.assertFalse(set(t for t,n in mobs.loot_for(st,FixedRandom(0),killer_level=st.level+5)) & pages.PAGES)
 
-    def test_quest_recovery_sources_and_live_patrol_hints(self):
-        import importlib.util
-        root=Path(__file__).resolve().parents[1]
-        spec=importlib.util.spec_from_file_location('natty_archive_builder',root/'data/build_orig_misc.py')
-        builder=importlib.util.module_from_spec(spec);spec.loader.exec_module(builder)
-        rows={r['type']:r for r in json.loads((root/'data/quests.json').read_text(encoding='utf-8'))['quests']}
+    def test_short_first_chapter_dialogue(self):
+        quest = quests.get(233)
+        self.assertEqual(quest.strings()[quest.si_frame()[1]['start_desc']],
+                         'Принеси мне первые четыре страницы журнала "Верблюжьи холмы", '
+                         'чтобы мы могли собрать первую часть.'
+                         '<Br><Br><b>Задача:</b> принести Натти страницы № 1–4.')
+
+    def test_original_chapter_dialogue(self):
+        originals = orig_texts.quests()
+        for kind in range(234, 237):
+            quest = quests.get(kind)
+            first = min(t for t, _ in quest.wants()) - 419
+            self.assertNotIn('start', quest.own_texts)
+            self.assertEqual(quest.strings()[quest.si_frame()[1]['start_desc']],
+                             originals[kind]['start'] + '<Br><Br><b>Задача:</b> принести Натти '
+                             f'страницы № {first}–{first + 3}.')
+
+    def test_quest_recovery_sources_and_locations(self):
         markers={233:(5969,1723),234:(5993,1720),235:(5867,1853),236:(5921,2010)}
         all_pages=set()
         for kind in range(233,237):
@@ -84,22 +106,15 @@ class FixedPages(unittest.TestCase):
             self.assertEqual(world.location_at(*cell),quest.loc)
             room=rooms.Room(world.location(quest.loc),rooms.IdAllocator(),world.mob_types())
             first=min(t for t,n in quest.wants())
-            hint = quest.strings()[quest.si_frame()[1]['start_desc']]
-            indices = sorted(pages.ALL_PAGES.index(t) + 1 for t, _ in quest.wants())
-            self.assertIn(f'страницы {indices[0]}–{indices[-1]}', hint)
-            self.assertIn('патрульных вокруг лагерей', hint)
-            self.assertIn('любая из 16 страниц', hint)
             primary={source for source,(pair,chance)in pages.SOURCES.items()if first in pair}
             self.assertTrue(primary & {npc.type_id for npc in room.npcs.values()})
             for item,num,carriers in quest.objs:
                 expected={source for source,(pair,chance)in pages.SOURCES.items()if item in pair}
                 self.assertEqual(set(carriers),expected)
             self.assertEqual((quest.service,quest.repeatable,quest.per_day),(True,1,0))
-            digest=hashlib.sha256(rows[kind]['start'].encode()).hexdigest()
-            self.assertEqual(builder.REVIEWED_LIVE_TEXTS[kind,'start'],digest)
         self.assertEqual(all_pages,set(range(420,436)))
         self.assertEqual(quests.get(232).rew_afro,75000)
-        self.assertEqual(quests.get(232).repeatable,0)
+        self.assertEqual((quests.get(232).repeatable, quests.get(232).service), (1, True))
 
 
 class RecoveryPages(unittest.IsolatedAsyncioTestCase):
@@ -114,6 +129,40 @@ class RecoveryPages(unittest.IsolatedAsyncioTestCase):
         self.at(37,106)
         self.assertEqual(self.finish(self.take(231)),[0])
         self.take(233)
+
+    async def test_repeat_journal_requires_new_parts_each_time(self):
+        import barter
+        import gold_trade
+        import mail
+
+        self.at(37, 106)
+        for item in range(416, 436):
+            self.assertTrue(barter.tradable(item), item)
+            self.assertTrue(mail.postable(item), item)
+            self.assertTrue(gold_trade.auctionable(item), item)
+        # Pages can be collected before meeting Natty.
+        for item in pages.ALL_PAGES:
+            self.s.inv.create(item)
+        self.assertEqual(self.finish(self.take(231)), [0])
+        before = self.store.money(self.cid)[0]
+        for cycle in range(3):
+            final = self.take(pages.FINAL)
+            self.assertNotEqual(self.finish(final), [0])
+            if cycle:
+                for item in pages.ALL_PAGES:
+                    self.s.inv.create(item)
+            for chapter in range(233, 237):
+                instance = self.take(chapter)
+                self.assertEqual(self.finish(instance), [0])
+                self.assertNotEqual(self.finish(instance), [0])
+            bag = self.s.inv.bag_pieces()
+            self.assertFalse(pages.PAGES.intersection(bag))
+            self.assertEqual([bag.get(t) for t in range(416, 420)], [1] * 4)
+            self.assertEqual(self.finish(final), [0])
+            self.assertFalse(set(range(416, 420)).intersection(self.s.inv.bag_pieces()))
+            self.assertTrue(self.s.quest_available(quests.get(pages.FINAL)))
+            self.assertNotEqual(self.finish(final), [0])
+            self.assertEqual(self.store.money(self.cid)[0], before + 75000 * (cycle + 1))
 
     async def test_grey_recovery_checks_bank_and_completed_first_journal(self):
         self.start_chapter()

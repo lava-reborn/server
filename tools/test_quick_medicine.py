@@ -115,6 +115,11 @@ for key, regular in (('healArr', food), ('eatArr', drink)):
     check('battle A before G ' + key, run([], [battle_gold, combat], True, array=key), ['combat'])
     check('battle G still works in combat ' + key, run([], [battle_gold], True, array=key), ['battle G'])
 
+afro = Item('A', 10, 12, max_st_rest=195, g_cost='0')
+check('peace accepts battle A with zero gold price', run([afro], [afro], False, array='eatArr'), ['A'])
+check('peace skips battle G', run([battle_gold], [battle_gold], False, array='eatArr'), [])
+check('F keeps native button guard', b'__staminaKeyOrig' in w.injected(), False)
+
 # A stale deadline from an older client patch must not affect either key.
 location = NS(warStatus=True, __quickMedUntil=16000)
 for array in ('healArr', 'eatArr'):

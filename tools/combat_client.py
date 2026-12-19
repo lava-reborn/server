@@ -608,9 +608,10 @@ def __bfFire(event):
     if figure and event.shot and event.access:
         # Delayed cosmetic playback must not follow figures to new cells.
         event.__bfOrigin = {"x":figure._x, "y":figure._y - 50}
+        hits = event.hits
         i = 0
-        while event.hits and i < len(event.hits):
-            hit = event.hits[i]
+        while hits and i < len(hits):
+            hit = hits[i]
             if hit.type == "target":
                 target = this.getWalker(hit.targetID)
                 if target:
@@ -643,19 +644,29 @@ def __bfApplyFire(event):
             event.__bfBundle.shown = True
     if not event.__bfOrigin:
         return this.__bfApplyFireOrig(event)
+    # Empty the shared array before any effect callback. A lone impact
+    # needs no splice result; keep the ordered snapshot for penetrations.
+    hits = event.hits
+    count = len(hits)
+    if not count:
+        return
+    if count == 1:
+        hit = hits.pop()
+    else:
+        hits = hits.splice(0, count)
+        hit = hits[0]
     point = None
-    # Consume the shared array once, retaining impact order without shifting
-    # every remaining element for each wall/target of a penetrating shot.
-    hits = event.hits.splice(0, len(event.hits))
-    i = 0
-    while i < len(hits):
-        hit = hits[i]
+    i = 1
+    while True:
         if hit.type == "point":
             point = this.hitPoint(hit)
         elif hit.type == "wall":
             point = this.hitWall(hit)
         elif hit.type == "target":
             point = this.hitTarget(hit)
+        if i == count:
+            break
+        hit = hits[i]
         i = i + 1
     if event.shot and point:
         this.traceShot(event.gunnerID, point, event.__bfOrigin)

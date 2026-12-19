@@ -105,6 +105,18 @@ class AcademySuspension(unittest.TestCase):
     def xp_total(row, ceiling):
         return sum(ceiling(level) for level in range(row[0])) + row[1]
 
+    def test_exam_dialogues_match_fees_and_rewards(self):
+        for kind in range(379, 401):
+            with self.subTest(kind=kind):
+                q = quests.get(kind)
+                start = q.strings()[q.si_frame()[1]['start_desc']]
+                self.assertEqual(start.count('<b>'), start.count('</b>'))
+                self.assertEqual(start.count('<b>Задача:</b>'), 1)
+                self.assertIn('1 G' if q.cost_gold else '25 000 афро', start)
+                self.assertIn('80 000' if q.cost_gold else '40 000', start)
+                self.assertTrue(q.texts[quests.NOTFINISH].startswith('Возьми'))
+                self.assertNotIn('300000 из 800', q.texts[quests.FINISH])
+
     def test_manual_profiles_share_all_existing_ids_fees_and_gates(self):
         teachers = [1425, 1426, 1427, 1428]
         self.assertTrue(set(teachers) <= {t for _cell, t in world.location(1295).spawns})

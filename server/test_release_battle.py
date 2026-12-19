@@ -354,6 +354,92 @@ class BattleFixes(unittest.IsolatedAsyncioTestCase):
             death=next(i for i,(n,p) in enumerate(frames) if n=='lch' and 'dead' in p)
             self.assertLess(stop,death)
 
+    async def test_shared_bag_reports_only_committed_ids_and_pickups_are_usable(self):
+        a, b, _ = self.players
+        b.pos = 1
+        gun = a.inv.create(25636, slot=inventory.PRIMARY)
+        ammo = items.params_of(25636)['comp_array'][0]
+
+        def drop(t, count):
+            fields = inventory.new_fields(t, count)
+            row = self.store.create_item(combat.LOOT_OWNER, t, fields.pop('root'), **fields)
+            self.rc.add_to_bag(0, [row])
+            return inventory.oid_of(row)
+
+        def command(seat, name, **params):
+            seat.writer.frames.clear()
+            seat.handle(name, params)
+            ack, = [p for n, p in seat.writer.frames if n == 'cmdAck']
+            self.assertEqual(ack['res'], inventory.RES_OK)
+            return ack
+
+        def finish(timer):
+            callback, args = timer._callback, timer._args
+            timer.cancel()
+            callback(*args)
+
+        old = [drop(ammo, 3), drop(6059, 1)]
+        for seat in (a, b):
+            seat.combat.loot = 0
+            self.assertCountEqual([inventory.oid_of(r) for r in seat.combat.session_items()], old)
+        # One player picks individually while the other has an old snapshot.
+        self.assertEqual(command(b, 'ss_upd', s_status=1, obj=old[0]), {'res': 0})
+        rounds, doses = drop(ammo, 30), drop(6059, 3)
+        self.assertEqual(command(b, 'ss_upd', s_status=1, obj=old[1]), {'res': 0})
+        receipt = command(a, 'ss_upd', s_status=3, partial=1, confirm_loot=1)
+        self.assertEqual(receipt['loot_partial'], 0)
+        self.assertCountEqual(receipt['loot_taken'], [rounds, doses])
+        for oid in old:
+            self.assertIsNone(a.inv.find(oid))
+            self.assertIsNotNone(b.inv.find(oid))
+        command(a, 'ss_use', type=inventory.USE_LOAD, obj=inventory.oid_of(gun), target=rounds)
+        finish(a.combat.reloading)
+        loaded = self.store.item(gun['uniq'])['ammo_count']
+        self.assertGreater(loaded, 0)
+        self.assertEqual(loaded + (a.inv.find(rounds) or {}).get('count', 0), 30)
+        a.char.set_skill(progression.MEDICINE, 8)
+        a.char.hp = 1
+        command(a, 'ss_use', type=inventory.USE_IDLE, obj=doses)
+        finish(a.combat.healing)
+        self.assertGreater(a.char.hp, 1)
+        self.assertEqual(a.inv.find(doses)['count'], 2)
+
+    async def test_web_take_all_refreshes_changed_bag_without_extra_ack(self):
+        # game SessionLoot uses slot 24 on open, then slot 11 after success.
+        # Only Flash opts into the exact-ID receipt. Both share the same bag.
+        web, flash, _ = self.players
+        flash.pos = 1
+
+        def drop(kind, count):
+            fields = inventory.new_fields(kind, count)
+            row = self.store.create_item(combat.LOOT_OWNER, kind, fields.pop('root'), **fields)
+            self.rc.add_to_bag(0, [row])
+            return inventory.oid_of(row)
+
+        def send(seat, wire):
+            seat.writer.frames.clear()
+            seat.handle(*decode(wire))
+            return [(name, fields) for name, fields in seat.writer.frames
+                    if name in ('cmdAck', 'ss_ack')]
+
+        old = drop(6059, 1)
+        keep = drop(6092, 2)
+        ok = [('cmdAck', {'res': 0})]
+        for seat in (web, flash):
+            self.assertEqual(send(seat, 'ss_create;target=0;s_type=0;'), ok)
+        self.assertEqual(send(web, 'ss_get;target=0;slot=24;'),
+                         [('ss_ack', {'o_list': ['0', old, keep]})])
+        self.assertEqual(send(flash, f'ss_upd;s_status=1;obj=x{old};'), ok)
+        fresh = drop(6092, 17)
+        self.assertEqual(send(web, 'ss_upd;s_status=3;obj=x0;'), ok)
+        refresh = send(web, 'ss_get;target=0;slot=11;')
+        self.assertEqual(refresh, [('ss_ack', {'o_list': ['0'] * 8 + [keep, fresh]})])
+        self.assertEqual(send(web, 'ss_upd;s_status=0;obj=x0;'), [])
+        self.assertEqual(send(web, 'ss_get;target=0;slot=11;'), refresh)
+        self.assertIsNone(web.inv.find(old))
+        self.assertIsNotNone(flash.inv.find(old))
+        self.assertEqual(sum(web.inv.find(uid)['count'] for uid in (keep, fresh)), 19)
+
     async def test_loot_open_stops_running_and_transfer_rechecks_reach(self):
         a = self.players[0]
         row = self.store.create_item(combat.LOOT_OWNER, 2258, items.root_of(2258), count=1)
@@ -392,6 +478,33 @@ class BattleFixes(unittest.IsolatedAsyncioTestCase):
             self.room.leave(a)
             self.assertNotIn(id(a),self.clock.walks)
             self.assertNotIn(1,self.clock.occupied())
+
+    async def test_motion_reads_before_timer_skip_scan_but_process_due_steps(self):
+        class Routes(dict):
+            scans = 0
+            def values(self):
+                self.scans += 1
+                return super().values()
+
+        a = self.players[0]
+        self.clock.schedule = movement.Motion.schedule.__get__(self.clock)
+        with self.at(100):
+            self.move(a, [0, 1, 2, 3])
+            self.clock.walks = routes = Routes(self.clock.walks)
+            for i in range(200):
+                self.clock.advance(100 + i / 1000)
+                self.assertEqual(self.clock.cell(a), 0)
+            self.assertEqual(routes.scans, 0)
+            self.clock.advance(100.2 - movement.TIME_EPSILON / 2)
+            self.assertEqual(self.clock.cell(a), 1)
+            self.assertGreater(routes.scans, 0)
+            # A position read may settle the first edge before tick() runs.
+            self.clock.advance(100.41)
+            self.assertEqual(self.clock.cell(a), 2)
+            self.clock.timer.cancel()
+            self.clock.advance(100.61)
+            self.assertEqual(self.clock.cell(a), 3)
+            self.assertFalse(self.clock.walks)
 
     async def test_motion_timer_reschedules_earlier_deadline_and_cancels_when_empty(self):
         a=self.players[0]

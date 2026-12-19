@@ -17,8 +17,9 @@ class Arr(list):
     def slice(self):
         return Arr(self)
 
-    def sortOn(self, field):
-        self.sort(key=lambda row: str(row.get(field)))
+    def sortOn(self, field, flags=0):
+        convert = float if flags & 16 else str
+        self.sort(key=lambda row: convert(row.get(field)), reverse=bool(flags & 2))
 
     def join(self, separator=","):
         return separator.join("" if value is None else str(value) for value in self)

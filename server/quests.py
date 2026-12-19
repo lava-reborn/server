@@ -31,6 +31,7 @@ does):
                 offered (the original's own key; q_si carries the first);
   need_any      a list of types, one of them handed in -- where two branches
                 of a chain meet, as the valley's two starts do;
+  until_done    stop offering and accepting this quest once the named quest is handed in;
   need_account_quest a type or list, all completed by the account; claims
                 survive deletion of the character that earned the reward;
   excludes      a list of types: not offered to a character who has taken
@@ -735,6 +736,7 @@ class Quest:
         # the client keeps it and shows it nowhere.
         self.need_all = _types(row.get("need_quest"))
         self.need_any = _types(row.get("need_any"))
+        self.until_done = _types(row.get("until_done"))
         self.need_account = _types(row.get("need_account_quest"))
         self.need_quest = self.need_all[0] if self.need_all else 0
         if self.type in self.need_all + self.need_any + self.need_account:
@@ -960,6 +962,8 @@ class Quest:
 
     def prerequisites_met(self, done, *, carried=False):
         """Declared history gates, also checked for saved active instances."""
+        if any(done(t) for t in self.until_done):
+            return False
         if carried and self.type in LEGACY_ACTIVE_PREREQUISITES:
             return True
         return all(done(t) for t in self.need_all) and \
@@ -1177,7 +1181,7 @@ def table_problems(out):
     worth reading."""
     found, wrong = [], set()
     for q in out.values():
-        missing = [t for t in q.need_all + q.need_any + q.need_account if t not in out]
+        missing = [t for t in q.need_all + q.need_any + q.need_account + q.until_done if t not in out]
         if missing:
             found.append("quest %d needs %s, which the table does not have"
                          % (q.type, missing))
@@ -1228,7 +1232,7 @@ QUESTS = load()
 # than scanning every quest for every NPC during a character's location load.
 _STATUS_TYPES_BY_NPC = {}
 for _q in QUESTS.values():
-    _related = {_q.type, *_q.need_all, *_q.need_any, *_q.need_account, *_q.branch, *_q.excludes}
+    _related = {_q.type, *_q.need_all, *_q.need_any, *_q.need_account, *_q.until_done, *_q.branch, *_q.excludes}
     for _npc in set(_q.give + _q.take):
         _STATUS_TYPES_BY_NPC.setdefault(_npc, set()).update(_related)
 
@@ -1449,16 +1453,43 @@ def per_day_start(start, per_day):
     return _TRAILING_BREAKS.sub("", start) + PER_DAY_NOTE % per_day_times(per_day)
 
 
+def _exam_text(q, k, line):
+    """Keep the original tutor's greeting, without the legacy deferred-level advice."""
+    if k == NOTFINISH:
+        return line.replace("Возми книжку", "Возьми книжку")
+    if k == FINISH:
+        return line.partition("<Br><Br><b>Внимание:")[0]
+    if k != START or not line.startswith("Я приму у тебя экзамен"):
+        return line
+    greeting = line.partition(" (")[0].replace("как оказывать первую помощь",
+                                              "по оказанию первой помощи")
+    if q.cost_gold:
+        price = f"{q.cost_gold / 100:g} G"
+        reward = "80 000 очков опыта специализации"
+    else:
+        price = f"{q.cost_afro:,} афро".replace(",", " ")
+        reward = "40 000 очков опыта навыка и 40 000 очков опыта специализации"
+    return (greeting + ". Только сперва проштудируй самоучитель."
+            "<Br><Br><b>Задача:</b> принести самоучитель по этой специальности и "
+            + price + ". Специализация должна быть открыта."
+            "<Br><Br><b>Награда:</b> " + reward + ".")
+
+
 def served(q, k, line):
     """The original's line for slot k of quest q (NAME..FINISH) as this
     server serves it: the start carries its daily note and any skill goal
     after the original overlay (_say_per_day). What the suites hold the laid
     texts to (every «laid over the table's» check)."""
+    if 379 <= q.type <= 400:
+        return _exam_text(q, k, line)
     if q.type in (161, 162, 634, 635, 882, 883) and k in (START, NOTFINISH):
         line = line.replace('они появятся за 5 минут до завершения турнира',
                             'они появятся после 30 минут боя и останутся на 10 минут')
     if k != START:
         return line
+    if 233 <= q.type <= 236:
+        first = 1 + 4 * (q.type - 233)
+        line += f"<Br><Br><b>Задача:</b> принести Натти страницы № {first}–{first + 3}."
     # Keep restored prison invitation/ride texts aligned with the owner's
     # schedule, including lines loaded from the original text archive.
     line = line.replace("12:00, 16:00 и 23:00", "13:00, 17:00 и 21:00")
@@ -1493,8 +1524,8 @@ def served(q, k, line):
         labels = ("Ближний бой", "Стрельба", "Медицина", "Промышленность")
         goals = "; ".join("%s: %d-й уровень" % (labels[i], level)
                           for i, level in q.complete_skills)
-        line += ("<Br><Br><b>Задача:</b> Развить навык до указанного уровня "
-                 "и вернуться к персонажу, выдавшему задание. " + goals + ".")
+        objective = "вернуться к Шульцу" if q.type == 68 else "вернуться к наставнику"
+        line += f"<Br><Br><b>Задача:</b> {objective}. {goals}."
     return line
 
 

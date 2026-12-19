@@ -117,6 +117,8 @@ def _table(name, key):
     return _TABLES[name]
 
 
+# Still present in the archived XML. Flash drops this marker on scene load.
+AMAZON_UNUSED_EXIT = (192, 4991)
 _SIDES = {}
 _WAR_ENTRIES = {}
 
@@ -147,6 +149,8 @@ def exit_sides(loc):
                 side = SIDE_CODE.get(chunk[4])
                 if side is not None:
                     sides[loc._cell(chunk)] = side
+        if loc.id == AMAZON_UNUSED_EXIT[0]:
+            sides.pop(AMAZON_UNUSED_EXIT[1], None)
         _SIDES[loc.id] = sides
     return sides
 
@@ -821,6 +825,10 @@ def plan_exit(loc, pos, gx, gy):
             gx, gy = cell
         return Exit(dest.id, arrival_cell(dest, OPPOSITE[side]), int(gx), int(gy))
     if side in SIDES:
+        # Vedich's two interiors share the market's coordinates. The lone
+        # east outzone in 192 must not step onto a neighbouring world cell.
+        if loc.id in (192, 193):
+            raise Refused("Вернитесь к Ведичу через южный выход")
         nx, ny = neighbour(gx, gy, side)
         if boundary_world.manifest() and not boundary_world.crossing((gx,gy),(nx,ny)):
             raise Refused('Дальше прохода нет')
