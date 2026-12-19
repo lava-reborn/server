@@ -6,6 +6,7 @@ the teams visually; they confer no ownership or rewards in the live store.
 import asyncio
 import copy
 import logging
+import uuid
 
 import combat
 import mobs
@@ -18,6 +19,7 @@ class Skirmish:
         self.endurance = endurance
         self.owner_id = owner.char_id
         if endurance:
+            self.loot_tag = 'test-load-' + uuid.uuid4().hex
             self.character = copy.deepcopy(owner.character())
             self.equipment = copied_equipment(owner)
             if not hasattr(self.room, '_load_matches'):
@@ -74,8 +76,15 @@ class Skirmish:
             default=None)
 
     def died(self, actor):
-        if not self.closed and self.actors.get(actor.index) is actor:
-            self.pending.setdefault(actor.index, combat.now())
+        if self.closed or self.actors.get(actor.index) is not actor or actor.index in self.pending:
+            return
+        self.pending[actor.index] = combat.now()
+        if self.endurance and actor.enemy.combat.dead:
+            from training import load_profile
+            try:
+                load_profile.drop_pack(self.room.combat, actor.enemy, self.loot_tag)
+            except Exception:
+                logging.exception('Local load bot backpack drop failed')
 
     def step(self):
         self.timer = None
@@ -110,6 +119,11 @@ class Skirmish:
         if self.endurance:
             self.room._load_matches.discard(self)
             self.equipment = self.character = None
+            from training import load_profile
+            try:
+                load_profile.clear_packs(self.room.combat, self.loot_tag)
+            except Exception:
+                logging.exception('Local load bot loot cleanup failed')
         if self.timer is not None:
             self.timer.cancel()
             self.timer = None

@@ -11,6 +11,49 @@ BAG_ITEMS = 120
 TROPHIES = 300
 
 
+def drop_pack(rc, enemy, tag):
+    """Local load mode only. Private bot serials are reused on respawn."""
+    import accounts
+    import combat
+    db = rc.store.db
+    if not isinstance(db, storage.SqliteDB) or enemy.peer != 'local-test-bot':
+        return
+    cell = enemy.live_cell()
+    pack = enemy.inv.rows(slots=(inventory.BAG,))
+    if not pack:
+        return
+    fields = ('type_id', 'root') + accounts.ITEM_FIELDS
+    columns = ','.join(fields)
+    values = '(' + ','.join('?' for _ in fields) + ')'
+    rows = []
+    with storage.atomic(db):
+        # Bound variables even on SQLite builds limited to 999 parameters.
+        for offset in range(0, len(pack), 64):
+            part = pack[offset:offset+64]
+            args = [combat.LOOT_OWNER if k == 'char_id' else r[k] for r in part for k in fields]
+            inserts = ','.join([values] * len(part))
+            rows.extend(dict(r) for r in db.execute(
+                f'INSERT INTO items ({columns}) VALUES {inserts} RETURNING uniq', args))
+        deadline = time.time() + combat.LOOT_LIFETIME
+        until = {r['uniq']: deadline for r in rows}
+        rc.store.lay_down(until, rc.place, cell, drop_reason=tag)
+    rc.add_to_bag(cell, rows, until)
+
+
+def clear_packs(rc, tag):
+    """Expire only this match's still-unclaimed loot, including mixed bags."""
+    if not isinstance(rc.store.db, storage.SqliteDB):
+        return
+    cells = set()
+    for uid, cell in rc.store.db.execute('SELECT uniq,cell FROM ground WHERE drop_reason=?', (tag,)):
+        bag = rc.loot.get(cell)
+        if bag is not None and uid in bag.until:
+            bag.until[uid] = 0
+            cells.add(cell)
+    for cell in cells:
+        rc.expire_bag(cell)
+
+
 @lru_cache(maxsize=1)
 def contents():
     # Never query the creator's bank, collection or mail to build a fixture.

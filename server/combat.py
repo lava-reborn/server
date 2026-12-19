@@ -1466,6 +1466,10 @@ class Fighter:
         t = now() if t is None else t
         steps = (movement.elapsed_ms(t, began) // mobs.HEX_MS
                  if completed_steps is None else completed_steps)
+        if completed_steps is None and getattr(self, 'pending_reaim', None) is not None:
+            # Motion stops this route after one edge. A late combat tick
+            # can precede Motion.advance and must not charge the unused tail.
+            steps = min(steps, 1)
         steps = min(len(cells) - 1, max(0, steps))
         cost = max(0, steps - paid)
         rc = self.rc
@@ -1978,13 +1982,16 @@ class Fighter:
                 handle = self.pending_reaim = loop.call_at(until, resume)
                 return
             try:
-                if (sess.closed or self.dead or sess.room is not room
-                        or (target is not None and self.rc.actor(tid) is not target)):
+                if sess.closed or self.dead or sess.room is not room:
                     Fighter.cancel_reaim(self)
                     return
-                # Resolve the reserved edge even if the room tick is late.
+                # The reserved stop belongs to the shooter. Resolve it while
+                # the handle is live, even when the target has disappeared.
                 if sess.walk is not None:
                     movement.get(room).advance()
+                if target is not None and self.rc.actor(tid) is not target:
+                    Fighter.cancel_reaim(self)
+                    return
                 self.pending_reaim = None
                 Fighter.use_fire(self, request)
             except Exception:
@@ -4820,9 +4827,14 @@ class RoomCombat:
         if created:
             bag = self.loot[cell] = LootBag(cell, [])
             bag.killers.update(self.store.bag_killers(self.place, cell))
+        # A full pack can join an existing pile. Preserve display order
+        # without rescanning the entire pile for each incoming item.
+        seen = set(bag.uniqs) if isinstance(rows, (list, tuple)) and len(rows) >= 32 else None
         for r in rows:
-            if r["uniq"] not in bag.uniqs:
+            if r["uniq"] not in (seen if seen is not None else bag.uniqs):
                 bag.uniqs.append(r["uniq"])
+                if seen is not None:
+                    seen.add(r["uniq"])
             bag.until[r["uniq"]] = until[r["uniq"]]
             owner = dropped_by if dropped_by is not None else r.get('dropped_by')
             if owner:

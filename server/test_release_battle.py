@@ -346,12 +346,37 @@ class BattleFixes(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(k == 'faAim' for s in self.players for k, _ in s.writer.frames))
         self.assertEqual(self.store.item(gun['uniq'])['ammo_count'], 8)
 
+    async def test_reaim_overdue_combat_tick_cannot_bill_unused_steps(self):
+        a, gun, _, duration = self.queue_reaim()
+        cost = items.params_of(gun['type_id'])['fire_costs'][0]
+        a.combat.ap = cost + 1
+        a.combat.duels[self.players[2].combat] = 100
+        self.rc.ap_last = 100.65
+        with self.at(100.65):
+            self.rc._step()
+            a.combat.c_ap()
+            self.clock.advance()
+            a.combat.pending_reaim._callback()
+            self.assertEqual((a.pos, a.combat.ap, a.walk), (1, cost, None))
+            self.assertAlmostEqual(a.combat.aim.when(), 100.65 + duration)
+        self.assertEqual([p['res'] for k,p in a.writer.frames if k == 'cmdAck'], [0])
+        self.finish_aim(a)
+        self.assertEqual(self.store.item(gun['uniq'])['ammo_count'], 7)
+
     async def test_reaim_target_death_invalidates_buffered_attack(self):
         a, gun, _, _ = self.queue_reaim()
+        a.combat.duels[self.players[2].combat] = 100
+        before = a.combat.ap
         with self.at(100.1):
             self.players[1].combat.die(a.combat)
         with self.at(100.2):
             a.combat.pending_reaim._callback()
+        with self.at(102):
+            self.clock.advance()
+            self.assertEqual((a.live_cell(), a.combat.ap, a.walk), (1, before - 1, None))
+        for seat in (a, self.players[2]):
+            self.assertEqual([p['pos'] for k,p in seat.writer.frames if k == 'actionCancel'
+                              and p['id'] == (0 if seat is a else a.pid)], [1])
         self.assertEqual([p['res'] for k, p in a.writer.frames if k == 'cmdAck'],
                          [inventory.RES_NOT_READY])
         self.assertIsNone(a.combat.aim)
