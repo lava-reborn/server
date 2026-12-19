@@ -118,6 +118,13 @@ class CombatReports(unittest.TestCase):
         self.assertEqual(self.reports[0][:5], (1, 3, 190, 150, 3))
         self.assertEqual(len(self.events[-1]['hits']), 0)
 
+    def test_penetration_uses_displayed_targets_crit_without_mutating_traces(self):
+        for first, last in ((True, False), (False, True)):
+            self.aim(1)
+            self.bullet(1, [(4, 0, 0, first), (3, 250, 150, last)])
+            self.assertEqual(self.reports[-1], (1, 3, 250, 150, 1, last))
+            self.assertEqual([h['critical'] for h in self.events[-1]['hits']], [first, last])
+
     def test_collateral_buffer_does_not_leak_into_later_weapon(self):
         self.aim(1)
         self.bullet(1, [(4, 0, 0, True), (3, 250, 150, True)])

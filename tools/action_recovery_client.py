@@ -9,18 +9,40 @@ def __bfCanFire():
         return gamer.apManager.ap >= gun.getAP(lol.core.objects.Item.LOAD)
     return this.__bfCanFireOrig()
 
+def __bfReloadSlot(equip, gun):
+    if equip.primaryItem == gun:
+        return "primary"
+    if equip.secondaryItem == gun:
+        return "secondary"
+    if gun.oID != None and equip.bag.getItem(gun.oID) == gun:
+        return "bag"
+    return None
+
+def __bfSendReload(equip, gun, ammo):
+    # Native loadFireArm installs its listener before canUse and XMC.Send.
+    # Only a successfully sent request sets the acknowledgement latch.
+    previous = equip.tryLoading
+    equip.__bfEquipLoadOrig(gun, ammo)
+    if equip.tryLoading and equip.tryLoading != previous and not equip.gamer.itemActivator.coolDownBlock:
+        equip.gamer.removeEventListener("useAck", equip, equip.firearmLoaded)
+        equip.tryLoading = None
+
 def __bfHoldReload(equip, gun, ammo):
     # loadFireArm registers a useAck listener before ItemActivator can
     # refuse a blocked send. Keep one intent without changing useType.
     activator = equip.gamer.itemActivator
-    if not activator or not activator.coolDownBlock:
+    if not activator or (not activator.coolDownBlock and not _global.__bfWaiting(False)):
         return False
-    if activator.useType == lol.core.objects.Item.LOAD:
+    if activator.coolDownBlock and activator.useType == lol.core.objects.Item.LOAD:
         return True
     master = lol.core.Master.getInstance()
-    if master.currentLocation != None and master.gamer.equipment == equip and equip.primaryItem == gun:
+    slot = _global.__bfReloadSlot(equip, gun)
+    if master.currentLocation != None and master.gamer.equipment == equip and slot and (ammo or slot == "primary"):
+        # Preserve the normal recovery queue's cancellation of repeat fire.
+        if not activator.coolDownBlock and master.gamer.acManager:
+            master.gamer.acManager.autoFireTargetDead()
         _global.__bfMoveIntent = None
-        pending = {"owner":equip, "method":"loadPrimary", "args":[], "location":master.currentLocation, "reloadGun":gun, "expires":getTimer() + 3000}
+        pending = {"owner":equip, "method":"loadPrimary", "args":[], "location":master.currentLocation, "reloadGun":gun, "reloadSlot":slot, "expires":getTimer() + 3000}
         if ammo:
             pending.method = "__bfEquipLoadOrig"
             pending.args = [gun, ammo]
@@ -162,7 +184,7 @@ def __bfDrainInput():
     if pending.reloadGun:
         # Keep only intent. loadPrimary will read current stacks after the ACK.
         equip = master.gamer.equipment
-        if equip != pending.owner or equip.primaryItem != pending.reloadGun or getTimer() >= pending.expires:
+        if equip != pending.owner or _global.__bfReloadSlot(equip, pending.reloadGun) != pending.reloadSlot or getTimer() >= pending.expires:
             _global.__bfCancelPending()
             return
         activator = master.gamer.itemActivator
@@ -175,7 +197,7 @@ def __bfDrainInput():
         if pending.method == "__bfEquipLoadOrig":
             # Never substitute a different stack chosen via the context menu.
             ammo = pending.args[1]
-            if equip.bag.getItem(ammo.oID) != ammo or ammo.size == 0 or not equip.primaryItem.compare(ammo):
+            if equip.bag.getItem(ammo.oID) != ammo or ammo.size == 0 or not pending.reloadGun.compare(ammo):
                 _global.__bfCancelPending()
                 return
     if pending.emptyGun:
@@ -197,6 +219,8 @@ def __bfDrainInput():
     figure = _global.__bfOwnerFigure
     if pending.method != "__bfRequestFireOrig" and figure and figure.__bfBursts and len(figure.__bfBursts) > 0:
         _global.__bfVisualFlush(figure.__bfScene, figure, False)
+    if pending.method == "__bfEquipLoadOrig":
+        return _global.__bfSendReload(pending.owner, pending.args[0], pending.args[1])
     pending.owner[pending.method].apply(pending.owner, pending.args)
 
 def __bfRecovery(obj):
@@ -476,11 +500,12 @@ def __bfRequest{i}({args}):
             remember += """    if _global.__bfHoldReload(this, fireArm, ammo):
         return
 """
+        send = 'return _global.__bfSendReload(this, fireArm, ammo)' if method == 'loadFireArm' else f'return this.{keep}({args})'
         source += f'''
 def __bfRequest{i}({args}):
 {stop_auto}{remember}    if _global.__bfDefer(this, "{keep}", [{args}]):
         return
-    return this.{keep}({args})
+    {send}
 '''
     functions = Compiler(Asm, undef).functions(source)
     bodies = {name:(params,body) for name,params,body in functions}

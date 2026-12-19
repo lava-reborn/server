@@ -1428,14 +1428,15 @@ class Session:
             return self._pos
         return cells[max(0, step)]
 
-    def stop_walk(self):
+    def stop_walk(self, t=None):
         """Stop for an accepted action; retain only the traversed prefix.
 
         A click already in flight can still name a hex behind the figure.
         That history permits a safe replan, never the unwalked old tail.
         Teleports and room transitions continue to clear it through pos.
         """
-        t = asyncio.get_running_loop().time()
+        if t is None:
+            t = asyncio.get_running_loop().time()
         walking = self.walk
         cell = self.live_cell(t)
         origins = self._walk_origins

@@ -69,8 +69,9 @@ def __reportEnd(id):
     victim.damage = row.hp
     victim.sdamage = row.sp
     hits = this.curFireEvent.hits
-    if not hits or not hits.length:
-        this.curFireEvent.hits = [{"critical":row.critical}]
+    # Native endOfShot reads hits[0] even when a bullet first crossed a
+    # different body or a wall. Pair the displayed damage with its target.
+    this.curFireEvent.hits = [{"critical":row.critical}]
     this.__reportEndOrig(id)
     this.curFireEvent.hits = hits
 '''

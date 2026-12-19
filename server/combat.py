@@ -1556,15 +1556,29 @@ class Fighter:
         self.recovery_until = now() + duration / 1000.0
         return duration
 
-    def begin_action(self):
-        """Called only after the replacement has passed its start checks."""
-        Fighter.settle_walk(self, stop=True)
+    def begin_action(self, *, attack_cost=None):
+        """Use the same step boundary for the final AP check and stop."""
+        t = None
+        if attack_cost is not None:
+            if getattr(self.sess, "walk", None) is not None:
+                t = now()
+                # Resolve any collision before charging the completed prefix.
+                motion = getattr(self.rc.room, "motion", None)
+                if motion is not None:
+                    motion.advance(t)
+            Fighter.settle_walk(self, t=t)
+            if self.rc.room.ws and self.ap < attack_cost:
+                self.refuse_no_ap()
+                return None
+            self.walk_ap = None  # Only an accepted action ends step accounting.
+        else:
+            Fighter.settle_walk(self, stop=True)
         Fighter.cancel_pending(self, notify=True, replacing=True)
         sess = self.sess
         if getattr(sess, "walk", None) is not None:
             stop = getattr(sess, "stop_walk", None)
             if stop is not None:
-                cell = stop()
+                cell = stop(t) if t is not None else stop()
             else:
                 cell = sess.live_cell()
                 sess.pos = cell
@@ -2079,11 +2093,6 @@ class Fighter:
         # cannot walk, and nothing in its table says «too far»; a player who
         # sees the bullets fall short needs no words.
         cost = si["fire_costs"][mode]
-        # Check affordability after charging only completed movement.
-        Fighter.settle_walk(self)
-        if rc.room.ws and self.ap < cost:
-            self.refuse_no_ap()
-            return
         ch = self.character()
         wt = si.get("weapon_type", items.PISTOL)
         spec = SPEC_OF_WEAPON.get(wt)
@@ -2106,7 +2115,9 @@ class Fighter:
                         through=wt in THROUGH_TYPES,
                         at_players=not quests.lent(row["type_id"]))
         weapon = checked_weapon(weapon, self.prepare_weapon(weapon, ammo_si, row))
-        revision = Fighter.begin_action(self)
+        revision = Fighter.begin_action(self, attack_cost=cost)
+        if revision is None:
+            return
         self.ack(inventory.RES_OK)
         self._recent_fire = (tid, now() + 2) if ttype == 1 else None
         # Same-clan target practice does not start or sustain a room war.
@@ -2316,13 +2327,10 @@ class Fighter:
             delay = si.get("strike_time", 0) / 1000.0
             dmin = si.get("h_damage_min", 1) + strength
             dmax = si.get("h_damage_max", 1) + strength
-        # Check affordability after charging only completed movement.
-        Fighter.settle_walk(self)
-        if rc.room.ws and self.ap < cost:
-            self.refuse_no_ap()
-            return
         bounds = checked_melee(self.prepare_melee((max(1, dmin), max(1, dmax)), row))
-        revision = Fighter.begin_action(self)
+        revision = Fighter.begin_action(self, attack_cost=cost)
+        if revision is None:
+            return
         self.ack(inventory.RES_OK)
         self.hostile_action = Fighter.starts_war(self, target)
         if self.hostile_action:
