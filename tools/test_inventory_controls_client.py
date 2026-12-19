@@ -176,6 +176,11 @@ class InventoryControls(unittest.TestCase):
         panel, bag = self.owner()
         card = self.card()
         slot = dict(item_mc=card)
+        removed = []
+        gamer = dict(loot=dict(removeEventListener=lambda *args: removed.append(args)))
+        self.env['lol']['core']['Master'] = dict(getInstance=lambda: dict(gamer=gamer))
+        self.env['lol']['gpui']['DDEvents'] = dict(TRANSFER_ERROR='error', TRANSFER_SUCCESS='success')
+        panel.update(moveItemError=object(), moveItemSuccess=object())
         panel.update(outfitInterface=dict(head_mc=slot),
                      __icEquipInitOrig=lambda: self.calls.append('init'),
                      __icEquipKillOrig=lambda: self.calls.append('kill'))
@@ -189,7 +194,11 @@ class InventoryControls(unittest.TestCase):
         slot['__icSlotAddOrig'] = lambda item: slot.update(item_mc=replacement)
         self.call('SlotPan', 'addItem', slot, replacement['item'])
         self.assertIs(replacement['__icSlot'], slot)
+        gamer['loot'] = dict(removeEventListener=lambda *args: self.fail('new character'))
         self.call('EquipInterface', 'kill', panel)
+        self.assertEqual(removed, [('error', panel, panel['moveItemError']),
+                                   ('success', panel, panel['moveItemSuccess'])])
+        self.assertIsNone(panel['__icLoot'])
         self.assertIsNone(slot['__icEquipOwner'])
         self.assertIsNone(replacement['__icSlot'])
         self.assertIsNone(bag['__icOwner'])
@@ -426,6 +435,17 @@ class InventoryControls(unittest.TestCase):
                 self.assertEqual(len(self.calls),1)
                 self.assertIs(self.calls[0]['item_mc'],card)
                 self.assertNotIn('currDDOperation',panel)
+
+    def test_paged_bank_removes_only_the_withdrawn_card_from_selection(self):
+        old, keep = self.card(), self.card()
+        keep['item']['id'] = 'two'
+        bag = dict(__bp=dict(showAll=False), itemList=Arr([dict(item_mc=old)]),
+                   currSelectItem=keep, selectItem_arr=Arr([old, keep]),
+                   clearSelectList=lambda: self.fail('cleared surviving selection'),
+                   __icRemoveItemOrig=lambda i: None)
+        self.call('BagInterface', '__removeItem', bag, 0)
+        self.assertEqual(bag['selectItem_arr'], [keep])
+        self.assertIs(bag['currSelectItem'], keep)
 
     def test_consumed_card_is_not_dragged_instead_of_next_stack_member(self):
         old, fresh = self.card(), self.card()

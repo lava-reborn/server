@@ -113,6 +113,7 @@ COMBAT_LINGER = min(COMBAT_LINGER, disconnected.NORMAL_DURATION)
 # they would be a purse and an armoury for anyone who can type.
 CHEATS = os.environ.get("LAVA_CHEATS", "").strip().lower() not in (
     "", "0", "no", "off", "false")
+TEST_SKIRMISH_PAIRS = 25
 # What an admin's gift of an unreleased premium model comes back as in
 # chat and in the panel log. Explicitly restored residence rewards follow
 # the same model allowlist as ordinary quest issuance.
@@ -2345,6 +2346,20 @@ class Session:
                 self.send('cmdAck', res=RES_NO_WAY)
             self.say('В эту клетку нельзя войти с глобальной карты.')
             return False
+        # A successful chWorld starts the client's scene switch. Decline a
+        # closed camp while the current map and its fractional position are
+        # still live, instead of acknowledging success and sending gmap again.
+        # Keep enforce_event_entry for late changes and all other entry routes.
+        if acknowledge and oriented and self.on_map and self.char_id:
+            import event_access
+            camp = event_access.camps().get(destination)
+            if camp is not None and camp.max_level is not None:
+                denied = event_access.denied(STORE, destination, self.skill_level(),
+                                             char_id=self.char_id, rooms=ROOMS)
+                if denied is not None:
+                    self.send('cmdAck', res=RES_NO_WAY)
+                    self.answer(event_access.message(denied))
+                    return False
         loc = world.location(destination)
         pending = None
         if oriented and not (not getattr(self, 'eden_sentence', None) and eden.inside(destination)):
@@ -2490,13 +2505,13 @@ class Session:
             try:
                 if text.split()[0] in ('/test-load', '/test-load-stop'):
                     stop = text.split()[0] == '/test-load-stop'
-                    out = ('Используйте /test-load [пары 1–8] [минуты 1–30] или /test-load-stop.'
+                    out = (f'Используйте /test-load [пары 1–{TEST_SKIRMISH_PAIRS}] [минуты 1–30] или /test-load-stop.'
                            if len(args) > 2 or stop and args else self.admin_test_skirmish(
                                int(args[0]) if args else 5, int(args[1]) if len(args) == 2 else 20,
                                stop=stop, endurance=True))
                 elif text.split()[0] in ('/test-skirmish', '/test-skirmish-stop'):
                     stop = text.split()[0] == '/test-skirmish-stop'
-                    out = ('Используйте /test-skirmish [пары 1–8] [минуты 1–30] [мин. уровень] [макс. уровень] или /test-skirmish-stop.'
+                    out = (f'Используйте /test-skirmish [пары 1–{TEST_SKIRMISH_PAIRS}] [минуты 1–30] [мин. уровень] [макс. уровень] или /test-skirmish-stop.'
                            if len(args) > 4 or stop and args else self.admin_test_skirmish(
                                int(args[0]) if args else 5, int(args[1]) if len(args) >= 2 else 10, stop=stop,
                                min_level=int(args[2]) if len(args) >= 3 else None,
@@ -2962,8 +2977,8 @@ class Session:
             if previous is not None:
                 previous.exit()
             return 'Тестовый бой остановлен.'
-        if not 1 <= pairs <= 8 or not 1 <= minutes <= 30:
-            return 'Допустимы 1–8 пар и 1–30 минут.'
+        if not 1 <= pairs <= TEST_SKIRMISH_PAIRS or not 1 <= minutes <= 30:
+            return f'Допустимы 1–{TEST_SKIRMISH_PAIRS} пар и 1–30 минут.'
         levels = None
         if min_level is not None or max_level is not None:
             max_level = min_level if max_level is None else max_level
@@ -2986,11 +3001,18 @@ class Session:
         reserved += sum(getattr(actor, 'peer', None) == 'local-test-bot'
                         and getattr(getattr(actor, 'ground', None), 'controller', None) is None
                         for actor in self.room.players)
-        if reserved + pairs * 2 > 16:
-            return 'На локации допускается не больше 16 тестовых ботов.'
+        if reserved + pairs * 2 > 2 * TEST_SKIRMISH_PAIRS:
+            return f'На локации допускается не больше {2 * TEST_SKIRMISH_PAIRS} тестовых ботов.'
         if previous is not None:
             previous.exit()
-        training_ground.local_skirmish(self, pairs, minutes, levels=levels, endurance=endurance)
+        try:
+            training_ground.local_skirmish(self, pairs, minutes, levels=levels, endurance=endurance)
+        except (ValueError, IndexError) as exc:
+            # Arguments were already validated. Keep the actual setup failure
+            # in the local log instead of reporting a chat syntax error.
+            log.exception("Local test battle failed: loc=%s pairs=%s load=%s", self.loc.id, pairs, endurance)
+            reason = str(exc) if isinstance(exc, ValueError) else 'Ошибка подготовки бота'
+            return f'Тестовый бой не запущен. {reason}. См. state/game.log.'
         if endurance:
             return ('Нагрузочный бой %d на %d в локации %d на %d мин. Боты ответят на атаку. '
                     'Бой продолжится после смерти и ухода. Остановка — /test-load-stop.'

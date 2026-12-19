@@ -1,4 +1,6 @@
 """Voluntary ground transfers preserve items across failed persistence."""
+import json
+import sqlite3
 import unittest
 import time
 from types import SimpleNamespace as NS
@@ -33,13 +35,7 @@ class GroundTransfers(unittest.TestCase):
         self.rc = self.room.combat = self.make_room_combat(self.room)
         self.fighter = NS(rc=self.rc, cell=0, loot=0, sess=self.sess, store=self.store,
                           ran_out=[], ack=lambda result: self.sess.send('cmdAck', res=result))
-        def take(bag, rows, all_items=False, partial=False):
-            if partial:
-                return combat.Fighter.take(self.fighter, bag, rows, all_items=all_items, partial=True)
-            if all_items:
-                return combat.Fighter.take(self.fighter, bag, rows, all_items=True)
-            return combat.Fighter.take(self.fighter, bag, rows)
-        self.fighter.take = take
+        self.fighter.take = combat.Fighter.take.__get__(self.fighter)
         self.fighter.session_items = lambda: combat.Fighter.session_items(self.fighter)
 
     def make_room_combat(self, room):
@@ -69,6 +65,30 @@ class GroundTransfers(unittest.TestCase):
     def pickup(self, row=None):
         params = dict(s_status=1, obj=inventory.oid_of(row)) if row else dict(s_status=3)
         return combat.Fighter.ss_upd(self.fighter, params)
+
+    def test_special_ground_handlers_confirm_only_transferred_items(self):
+        for pickup in (eden_ground.take, prison_armbands.pickup):
+            with self.subTest(pickup=pickup.__module__):
+                row = self.ground()
+                pickup(self.fighter, self.rc.loot[0], [row], confirmed=True)
+                ack, = [p for name, p in self.frames if name == 'cmdAck']
+                self.assertEqual(ack, dict(res=inventory.RES_OK, loot_partial=0,
+                                           loot_taken=[inventory.oid_of(row)]))
+                self.assertEqual(self.store.item(row['uniq'])['char_id'], self.cid)
+                self.assertNotIn(0, self.rc.loot)
+
+    def test_special_ground_handlers_preserve_partial_receipt(self):
+        for pickup in (eden_ground.take, prison_armbands.pickup):
+            with self.subTest(pickup=pickup.__module__):
+                row, reserved = self.ground(), self.ground()
+                pickup(self.fighter, self.rc.loot[0], [row], partial=True,
+                       confirmed=True, remaining=(reserved,))
+                ack, = [p for name, p in self.frames if name == 'cmdAck']
+                self.assertEqual(ack, dict(res=inventory.RES_OK, loot_partial=1,
+                                           loot_taken=[inventory.oid_of(row)],
+                                           loot_remaining=[inventory.oid_of(reserved)]))
+                self.assertEqual(self.rc.loot[0].uniqs, [reserved['uniq']])
+                self.pickup(reserved)
 
     def test_special_ground_pickup_closes_committed_empty_bag_even_if_ack_fails(self):
         for pickup in (eden_ground.take, prison_armbands.pickup):
@@ -263,6 +283,111 @@ class GroundTransfers(unittest.TestCase):
         self.assertEqual(self.store.on_ground(combat.LOOT_OWNER), [])
         self.assertEqual(self.rc.loot, {})
         self.assertEqual(self.frames, [('ss_loot', dict(s_status=0, hex=[0]))])
+
+    def test_batched_ground_reads_keep_bag_order_and_missing_serials(self):
+        first, second = self.ground(), self.ground()
+        ids = [second['uniq']] + list(range(-255, 0)) + [first['uniq']]
+        with patch.object(self.store.db, 'execute', wraps=self.store.db.execute) as read:
+            result = combat._ground_items(self.store, ids)
+            self.assertEqual(read.call_count, 2)
+        self.assertEqual(result, [second] + [None] * 255 + [first])
+        with combat.storage.atomic(self.store.db):
+            with patch.object(self.store.db, 'execute', wraps=self.store.db.execute) as read:
+                self.assertEqual(combat._ground_items(self.store, ids, lock=True), result)
+                self.assertEqual([uid for call in read.call_args_list for uid in call.args[1]],
+                                 sorted(ids))
+
+    def test_bulk_pickup_batches_snapshot_and_recheck_and_keeps_receipt_order(self):
+        rows = [self.ground() for _ in range(12)]
+        self.rc.loot[0].uniqs.reverse()
+        with patch.object(self.store.db, 'execute', wraps=self.store.db.execute) as read:
+            combat.Fighter.ss_upd(self.fighter, dict(s_status=3, partial=1, confirm_loot=1))
+        queries = [call for call in read.call_args_list
+                   if call.args[0].startswith('SELECT * FROM items WHERE uniq IN')]
+        self.assertEqual(len(queries), 2)
+        self.assertEqual(self.frames[0][1]['loot_taken'],
+                         [inventory.oid_of(row) for row in reversed(rows)])
+        self.assertFalse(self.rc.loot)
+        self.assertTrue(all(self.store.item(row['uniq'])['char_id'] == self.cid for row in rows))
+
+    def test_large_player_drop_rolls_back_and_retries_under_sqlite_variable_limit(self):
+        db = self.store.db
+        if hasattr(db.raw, 'setlimit'):
+            db.raw.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 999)
+        self.inv.carry_limit = lambda: 1_000_000
+        rows = [self.ground(1) for _ in range(1000)]
+        ids = [row['uniq'] for row in rows]
+        # Both the ground metadata and the other player's audit snapshots
+        # exceed the old SQLite limit. Receipts follow bag order, not lock order.
+        db.execute("UPDATE ground SET drop_owner = ?, drop_reason = 'manual'", (7,))
+        self.rc.loot[0].uniqs.reverse()
+        self.store.update_item(ids[-1], char_id=7)
+        with self.assertRaisesRegex(ValueError, 'no longer available'):
+            self.store.pick_up(ids, self.cid, inventory.BAG)
+        self.assertFalse(self.inv.rows())
+        self.assertEqual(db.execute('SELECT COUNT(*) FROM ground').fetchone()[0], len(ids))
+        self.assertEqual(db.execute('SELECT COUNT(*) FROM transfer_log').fetchone()[0], 0)
+        self.assertEqual(self.store.item(ids[-1])['char_id'], 7)
+
+        self.store.update_item(ids[-1], char_id=combat.LOOT_OWNER)
+        combat.Fighter.ss_upd(self.fighter, dict(s_status=3, partial=1, confirm_loot=1))
+        self.assertEqual(self.frames[0], ('cmdAck', dict(
+            res=inventory.RES_OK, loot_partial=0,
+            loot_taken=[inventory.oid_of(row) for row in reversed(rows)])))
+        self.assertFalse(self.rc.loot)
+        self.assertEqual(db.execute('SELECT COUNT(*) FROM ground').fetchone()[0], 0)
+        self.assertCountEqual([row['uniq'] for row in self.inv.rows()], ids)
+        audit = db.execute("SELECT items_json FROM transfer_log WHERE channel='ground_pickup'"
+                           " AND from_char=? AND to_char=? ORDER BY id", (7, self.cid)).fetchall()
+        self.assertEqual([json.loads(row[0])[0]['uniq'] for row in audit], ids)
+
+    def test_confirmed_bulk_disconnect_preserves_exact_stacks_on_reopen(self):
+        rows = [self.ground(3), self.ground(17)]
+        ids = [inventory.oid_of(row) for row in rows]
+        def disconnect(command, **params):
+            self.assertEqual(command, 'cmdAck')
+            self.assertEqual(params['loot_partial'], 0)
+            self.assertCountEqual(params['loot_taken'], ids)
+            self.assertFalse(self.store.on_ground(combat.LOOT_OWNER))
+            raise BrokenPipeError('lost pickup receipt')
+        self.sess.send = disconnect
+        request = dict(s_status=3, partial=1, confirm_loot=1)
+        with self.assertRaises(BrokenPipeError):
+            combat.Fighter.ss_upd(self.fighter, request)
+        self.assertNotIn(0, self.rc.loot)
+        reopened = inventory.Inventory(self.sess, self.store)
+        self.assertEqual([reopened.find(oid)['count'] for oid in ids], [3, 17])
+        self.frames.clear()
+        self.sess.send = lambda cmd, **p: self.frames.append((cmd, p))
+        combat.Fighter.ss_upd(self.fighter, request)
+        self.assertEqual(self.frames, [('cmdAck', dict(res=inventory.RES_NOT_FOUND))])
+        self.assertEqual([reopened.find(oid)['count'] for oid in ids], [3, 17])
+
+    def test_shared_bag_stale_bulk_snapshot_is_atomic_for_both_protocols(self):
+        aid, _ = self.store.register('second-ground', 'test-only')
+        other, _ = self.store.create_character(aid, 'GroundSecond', 0, '1')
+        for confirmed in (False, True):
+            with self.subTest(confirmed=confirmed):
+                first, second = self.ground(4), self.ground(9)
+                bag = self.rc.loot[0]
+                snapshot = self.fighter.session_items()
+                self.store.pick_up([second['uniq']], other, inventory.BAG)
+                bag.uniqs.remove(second['uniq'])
+                self.fighter.take(bag, snapshot, all_items=True, confirmed=confirmed)
+                self.assertEqual(self.frames, [('cmdAck', dict(res=inventory.RES_NOT_FOUND))])
+                self.assertEqual(self.store.item(first['uniq']), first)
+                self.frames.clear()
+                request = dict(s_status=3)
+                if confirmed:
+                    request.update(partial=1, confirm_loot=1)
+                combat.Fighter.ss_upd(self.fighter, request)
+                ack = dict(res=inventory.RES_OK)
+                if confirmed:
+                    ack.update(loot_partial=0, loot_taken=[inventory.oid_of(first)])
+                self.assertEqual(self.frames[0], ('cmdAck', ack))
+                self.assertEqual(self.store.item(first['uniq'])['char_id'], self.cid)
+                self.assertEqual(self.store.item(second['uniq'])['char_id'], other)
+                self.assertFalse(self.store.on_ground(combat.LOOT_OWNER))
 
     def test_take_all_second_ground_delete_failure_rolls_back_rows_and_expired_cards(self):
         first, second = self.ground(), self.ground()

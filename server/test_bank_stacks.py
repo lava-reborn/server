@@ -55,6 +55,24 @@ class BankStacks(unittest.TestCase):
         self.inv.ss_get({'slot': inventory.MASK_BAG})
         self.assertNotIn('bank_quests', self.frames[-1][1])
 
+    def test_repeated_bank_list_reuses_flags_but_reads_current_items(self):
+        row = self.make(1, inventory.BANK, type_id=228)
+        self.make(1, inventory.BAG, type_id=6096)
+        mask = inventory.MASK_BAG | inventory.MASK_SESSION
+        inventory._bank_quest_type.cache_clear()
+        self.addCleanup(inventory._bank_quest_type.cache_clear)
+        with patch.object(items, 'params_of', wraps=items.params_of) as params:
+            self.inv.ss_get({'slot': mask})
+            self.assertEqual(self.frames[-1][1]['bank_quests'], '228')
+            params.reset_mock()
+            self.inv.ss_get({'slot': mask})
+            self.assertEqual(self.frames[-1], self.frames[-2])
+            params.assert_not_called()
+        self.store.delete_item(row['uniq'])
+        self.inv.ss_get({'slot': mask})
+        self.assertNotIn('bank_quests', self.frames[-1][1])
+        self.assertNotIn(inventory.oid_of(row), self.frames[-1][1]['o_list'])
+
     def test_reopen_after_failure_merges_once_and_reads_current_weight(self):
         self.make(3, inventory.BANK)
         self.make(4, inventory.BANK)

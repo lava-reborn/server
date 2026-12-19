@@ -165,6 +165,22 @@ class FrameBatch:
     def frame(self, command, params):
         if len(params) > 32:
             return frame(command, **params)
+        if command == 'userMove' and tuple(params) == ('id', 'path', 'step_ms'):
+            # Only cache a short, plain integer path after recipient filters.
+            # Snapshot its contents, not list identity. The four-part key is
+            # disjoint from both scalar key shapes below.
+            actor, path, phase = params.values()
+            if (type(actor) is int and type(phase) is int and type(path) is list
+                    and len(path) <= 64 and all(type(cell) is int for cell in path)):
+                return self._cached(command, params, (command, actor, tuple(path), phase))
+            return frame(command, **params)
+        # Most combat messages contain only plain integers. Keep field order
+        # and a distinct key shape: bool, Hex and floats must never alias int.
+        for value in params.values():
+            if type(value) is not int:
+                break
+        else:
+            return self._cached(command, params, (command, tuple(params), tuple(params.values())))
         parts = []
         for key, value in params.items():
             kind = type(value)
@@ -175,7 +191,9 @@ class FrameBatch:
             # bool/int and Hex/BigUInt/Str have different wire encodings.
             # Float hex also distinguishes negative zero from positive zero.
             parts.append((key, kind, value.hex() if kind is float else value))
-        key = command, tuple(parts)
+        return self._cached(command, params, (command, tuple(parts)))
+
+    def _cached(self, command, params, key):
         data = self.frames.get(key)
         if data is None:
             data = frame(command, **params)

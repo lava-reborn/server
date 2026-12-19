@@ -181,17 +181,38 @@ class NativeSkirmish(unittest.IsolatedAsyncioTestCase):
             self.s.admin_test_skirmish(2, 1)
             match = self.s.local_test_skirmish
             self.addCleanup(match.exit)
-            # The other owner has 12 slots, even if none are alive right now.
+            # The other owner has 46 slots, even if none are alive right now.
             class Visitor: pass
             visitor = Visitor()
-            visitor.local_test_skirmish = NS(actors=dict.fromkeys(range(12)), closed=False)
+            visitor.local_test_skirmish = NS(actors=dict.fromkeys(range(46)), closed=False)
             self.s.room.players[visitor] = True
             try:
-                self.assertIn('16', self.s.admin_test_skirmish(3, 1))
+                self.assertIn('50', self.s.admin_test_skirmish(3, 1))
                 self.assertIs(self.s.local_test_skirmish, match)
                 self.assertFalse(match.closed)
             finally:
                 self.s.room.players.pop(visitor)
+
+    async def test_local_abu_fifty_slots_reject_overflow_and_stop_cleanly(self):
+        import server
+        self.location(128)
+        before = list(self.store.db._db.iterdump())
+        with patch.object(server, 'CHEATS', False):
+            self.assertIn('локальном', self.s.admin_test_skirmish(25, 1))
+        with patch.object(server, 'CHEATS', True):
+            self.s.cmd_userMsg(dict(group=0, entry='/test-skirmish 25 1 16 18'))
+            match = self.s.local_test_skirmish
+            self.addCleanup(match.exit)
+            self.assertEqual(len(match.actors), 50)
+            self.assertEqual(len({a.enemy.pid for a in match.actors.values()}), 50)
+            self.assertEqual(len({a.enemy.pos for a in match.actors.values()}), 50)
+            self.s.cmd_userMsg(dict(group=0, entry='/test-load 26 1'))
+            self.assertIs(self.s.local_test_skirmish, match)
+            self.assertFalse(match.closed)
+            self.s.cmd_userMsg(dict(group=0, entry='/test-skirmish-stop'))
+            self.assertTrue(match.closed)
+            self.assertFalse(match.actors)
+            self.assertEqual(list(self.store.db._db.iterdump()), before)
 
     async def test_load_retaliation_death_travel_and_private_data(self):
         import combat
@@ -251,6 +272,52 @@ class NativeSkirmish(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(match.pending)
         self.assertIsNone(match.timer)
         self.assertIsNone(self.s.local_test_skirmish)
+
+    async def test_load_chat_retries_blocked_edge_and_reports_setup_failure(self):
+        import movement
+        import server
+        from training import load_profile
+        self.location(128)
+        self.enterContext(patch.object(server, 'CHEATS', True))
+        motion = movement.get(self.s.room)
+        native = motion.free_cell
+        calls = []
+        def blocked(origin):
+            calls.append(origin)
+            if len(calls) == 1:
+                raise ValueError('blocked')
+            return native(origin)
+        with patch.object(motion, 'free_cell', side_effect=blocked):
+            self.s.cmd_userMsg(dict(group=0, entry='/test-load 25 5'))
+        match = self.s.local_test_skirmish
+        self.addCleanup(match.exit)
+        self.assertEqual(len(match.actors), 50)
+        self.assertEqual(calls[1], self.s.live_cell())
+        self.assertEqual(len({a.enemy.pos for a in match.actors.values()}), 50)
+        self.s.cmd_userMsg(dict(group=0, entry='/test-load-stop'))
+        self.assertFalse(self.s.room._load_matches)
+        with patch.object(load_profile, 'contents', side_effect=ValueError('bad catalogue')), \
+                patch.object(self.s, 'answer') as reply, patch.object(server.log, 'exception') as logged:
+            self.s.cmd_userMsg(dict(group=0, entry='/test-load 25 5'))
+            self.assertIn('bad catalogue', reply.call_args.args[0])
+            logged.assert_called_once()
+        self.assertFalse(self.s.room._load_matches)
+        self.assertIsNone(self.s.local_test_skirmish)
+        self.assertEqual(list(self.s.room.players), [self.s])
+
+    async def test_small_catalogue_reuses_only_eligible_types(self):
+        from training import load_profile as profile
+        import items
+        import inventory
+        with patch.object(items, 'catalogue', return_value={1:(items.TRASH,), 2:(items.TRASH,)}), \
+                patch.object(items, 'out_of_game', return_value=False), \
+                patch.object(items, 'acquisition_blocked', return_value=False), \
+                patch.object(items, 'params_of', side_effect=lambda i: dict(weight=1, quest=i==2)), \
+                patch.object(inventory, 'new_fields', return_value=dict(root=items.TRASH)):
+            rows, _ = profile.contents.__wrapped__()
+            self.assertEqual(len(rows), 720)
+            self.assertEqual({row[0] for row in rows}, {1})
+            self.assertEqual(sum(row[2] == inventory.BANK for row in rows), 600)
 
     async def test_native_teams_reuse_identities_and_never_change_owner_items(self):
         import combat

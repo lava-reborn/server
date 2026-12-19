@@ -119,7 +119,16 @@ class LocalOpponent:
                 populate(self.store, cid, enemy.nick, enemy.char.level)
                 self.heal_below = (45, 55, 65)[(index // 2) % 3]
             origin = controller.spawn_cell(index) if controller is not None else owner.live_cell()
-            enemy.pos = movement.get(self.room).free_cell(origin)
+            motion = movement.get(self.room)
+            try:
+                enemy.pos = motion.free_cell(origin)
+            except ValueError:
+                # A team edge can land inside a solid block on the real map.
+                # Retry only local load teams, still respecting occupancy.
+                if controller is None or not (endurance or controller.levels):
+                    raise
+                fallback = owner.live_cell() if owner.room is self.room else self.room.loc.entry_cell()
+                enemy.pos = motion.free_cell(fallback)
             enemy.combat.ap = enemy.combat.amax_sent = enemy.char.ap_ceiling
             self.room.enter(enemy)
             # Cached Player entities do not reliably ask getInfo again after

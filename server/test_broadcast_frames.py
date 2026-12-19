@@ -10,6 +10,38 @@ from testkit import run_cases
 
 
 class FrameBatches(unittest.TestCase):
+    def test_move_cache_tracks_path_content_phase_and_wire_types(self):
+        batch = protocol.FrameBatch()
+        fields = dict(id=14, path=[5, 6], step_ms=17)
+        first = batch.frame('userMove', fields)
+        self.assertIs(first, batch.frame('userMove', dict(fields, path=[5, 6])))
+        fields['path'][1] = 7
+        for variant in (fields, dict(fields, step_ms=18), dict(fields, id=0),
+                        dict(fields, path=[5, protocol.Hex(7)]), dict(fields, path=[5, True]),
+                        dict(fields, path=list(range(65))), dict(fields, ap=12),
+                        dict(step_ms=17, path=[5, 6], id=14)):
+            self.assertEqual(batch.frame('userMove', variant), protocol.frame('userMove', **variant))
+        self.assertEqual(len(batch.frames), 4)
+
+    def test_move_viewers_get_independent_paths_and_keep_step_phase(self):
+        import rooms
+        path = [4, 5, 6]
+        render = rooms.viewer_frame('userMove', dict(id=17, path=path, step_ms=17))
+        mine = render(NS(pid=17))[1]
+        self.assertEqual(mine, dict(id=0, path=path, step_ms=17))
+        mine['path'].clear()
+        self.assertEqual(path, [4, 5, 6])
+        self.assertEqual(render(NS(pid=18))[1], dict(id=17, path=path, step_ms=17))
+
+    def test_integer_key_tracks_field_names_and_updated_values(self):
+        batch = protocol.FrameBatch()
+        params = dict(target=42, dmg=17)
+        first = batch.frame('faHit', params)
+        params['dmg'] = 0
+        for fields in (params, dict(target=42, sdmg=17), dict(target=42, dmg=False)):
+            self.assertEqual(batch.frame('faHit', fields), protocol.frame('faHit', **fields))
+        self.assertIs(batch.frame('faHit', dict(target=42, dmg=17)), first)
+
     def test_viewer_replacements_do_not_leak_between_recipients(self):
         import rooms
         source = dict(id=protocol.Hex(42), target=42, other=43, flag=True, recovery_ms=42)
@@ -59,6 +91,40 @@ class FrameBatches(unittest.TestCase):
 class BroadcastFrames(unittest.IsolatedAsyncioTestCase):
     asyncSetUp = BattleFixes.asyncSetUp
     asyncTearDown = BattleFixes.asyncTearDown
+
+    async def test_mob_route_shared_only_after_recipient_filters(self):
+        a, b, c = self.players
+        a.training_ground = object()
+        self.addCleanup(setattr, a, 'training_ground', None)
+        for peer in self.players:
+            peer.writer.frames.clear()
+        def filter_move(owner, command, fields):
+            fields['path'].pop()
+            return fields
+        route = dict(id=101, path=[20, 21, 22], step_ms=0)
+        with patch.object(server.training_ground, 'outgoing', side_effect=filter_move), \
+                patch.object(protocol, 'frame', wraps=protocol.frame) as encode:
+            self.room.broadcast(('userMove', route))
+        self.assertEqual(encode.call_count, 2)
+        self.assertEqual(a.writer.frames, [('userMove', dict(route, path=[20, 21]))])
+        self.assertEqual(route['path'], [20, 21, 22])
+        for peer in (b, c):
+            self.assertEqual(peer.writer.frames, [('userMove', route)])
+
+    async def test_shot_and_hit_keep_each_viewers_ids_and_event_order(self):
+        shooter, target, observer = self.players
+        for peer in self.players:
+            peer.writer.frames.clear()
+        self.room.broadcast(('faShot', dict(id=shooter.pid, status=1, recovery_ms=225)))
+        self.room.broadcast(('faHit', dict(target=target.pid, dmg=17, sdmg=3, crit=0)))
+        self.room.broadcast(('faShot', dict(id=shooter.pid, status=0)))
+        for peer, actor_id, target_id in ((shooter, 0, target.pid), (target, shooter.pid, 0),
+                                          (observer, shooter.pid, target.pid)):
+            self.assertEqual(peer.writer.frames, [
+                ('faShot', dict(id=actor_id, status=1, recovery_ms=225)),
+                ('faHit', dict(target=target_id, dmg=17, sdmg=3, crit=0)),
+                ('faShot', dict(id=actor_id, status=0)),
+            ])
 
     async def test_list_payload_skips_batch_and_still_uses_viewer_ids(self):
         a, b, c = self.players

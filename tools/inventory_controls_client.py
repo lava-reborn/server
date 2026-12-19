@@ -33,7 +33,10 @@ def __icRemoveItem(index):
         i = 0
         while i < len(this.selectItem_arr):
             if this.selectItem_arr[i] == card:
-                this.clearSelectList()
+                if this.__bp and not this.__bp.showAll and len(this.selectItem_arr) > 1:
+                    this.selectItem_arr.splice(i, 1)
+                else:
+                    this.clearSelectList()
                 break
             i = i + 1
     card.__icBag = None
@@ -120,6 +123,7 @@ def __icEquipInit():
     if this.__icDead:
         return
     this.__icDead = False
+    this.__icLoot = lol.core.Master.getInstance().gamer.loot
     this.__icEquipInitOrig()
     this.bag_mc.__icOwner = this
     _global.__icBindEquipSlots(this, True)
@@ -169,6 +173,12 @@ def __icDeleteAck(obj):
 
 def __icEquipKill():
     this.__icDead = True
+    # Native kill detaches these handlers from equipment only. The loot
+    # model also publishes transfers and outlives the inventory window.
+    if this.__icLoot:
+        this.__icLoot.removeEventListener(lol.gpui.DDEvents.TRANSFER_ERROR, this, this.moveItemError)
+        this.__icLoot.removeEventListener(lol.gpui.DDEvents.TRANSFER_SUCCESS, this, this.moveItemSuccess)
+        this.__icLoot = None
     this.__icDeleteSelection = None
     this.bag_mc.__icOwner = None
     _global.__icBindEquipSlots(this, False)

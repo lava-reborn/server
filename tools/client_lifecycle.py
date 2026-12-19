@@ -138,6 +138,124 @@ def __lcSceneInit():
     this.__lcAttributes = this.master.gamer.attributes
     this.__lcEquipment = this.master.gamer.equipment
     this.__lcSceneInitOrig()
+    # CursorManager subscribes in its constructor. The active walker can
+    # already belong to a different character by the time kill runs.
+    cursor = this.cursorManager
+    if cursor:
+        cursor.__lcKeys = lol.core.SceneShifter.hotKeyManager
+        cursor.__lcWalker = this.__lcGamer.walker
+        cursor.__lcMenu = lol.core.SceneShifter.contextMenuManager
+
+def __lcFinishPart(obj):
+    # LocWalker starts the next edge before finishPart. Native depth sorting
+    # needs the completed cell, but moveSceneObject also snaps the sprite to
+    # it. If the scene frame ran first, restore the position already emitted
+    # by the walker without ticking it or replaying a movement event.
+    this.__lcFinishPartOrig(obj)
+    walker = obj.walker
+    if not walker or walker.id != 0 or this.__lcDisposed or walker != this.__lcGamer.walker:
+        return
+    if not walker.__walkActive or walker.__bfStoppingMove or this.currentLocation != this.master.currentLocation:
+        return
+    if walker.finishTime != 200 or not (walker.moveTime > 0 and walker.moveTime <= 200) or not walker.path or not walker.path[0]:
+        return
+    figure = this.playerList[0]
+    if figure and figure.behavior == "run" and figure.isActive and not figure.locked:
+        this.placeWalker(figure, walker.x, walker.y)
+
+def __lcPlaceWalker(figure, x, y):
+    this.__lcPlaceOrig(figure, x, y)
+    if figure and figure.id != None and this.playerList[figure.id] == figure and figure.__lcFootY != figure._y:
+        figure.__lcFootY = figure._y
+        this.__lcActorsDirty = True
+
+def __lcOrderRun(rows, start, end):
+    # Reuse occupied depths only. Removals can leave holes in native depths.
+    order = []
+    slots = []
+    i = start
+    while i < end:
+        row = rows[i]
+        item = {}
+        item.row = row
+        # MovieClip coordinates are in twips. Tie-break by original order.
+        item.key = Math.round(row.sprite._y * 20) * (end - start) + i
+        order.push(item)
+        slot = {}
+        slot.depth = row.sprite.getDepth()
+        slots.push(slot)
+        i = i + 1
+    order.sortOn("key", 16)
+    slots.sortOn("depth", 16)
+    i = 0
+    while i < end - start:
+        row = order[i].row
+        depth = slots[i].depth
+        if row.sprite.getDepth() != depth:
+            row.sprite.swapDepths(depth)
+        rows[start + i] = row
+        i = i + 1
+
+def __lcActors(rows, players):
+    # Never carry a character across scenery, a bag or a retired clip.
+    start = 0
+    i = 0
+    size = len(rows)
+    inverted = False
+    while i <= size:
+        row = rows[i]
+        if i < size and row and row.type == "dynamic" and row.sprite and row.sprite.id != None and players[row.sprite.id] == row.sprite and row.sprite._y != None:
+            y = row.sprite._y
+            depth = row.sprite.getDepth()
+            if i > start and (y < lastY or depth < lastDepth):
+                inverted = True
+            lastY = y
+            lastDepth = depth
+        else:
+            if inverted:
+                _global.__lcOrderRun(rows, start, i)
+                inverted = False
+            start = i + 1
+        i = i + 1
+
+def __lcSceneFrame():
+    # Keep the native depth/camera event. Never advance LocWalker or dispatch
+    # position/finishPart from a render callback.
+    redraw = this.depthManager.redrawSceneFlag
+    this.__lcSceneFrameOrig()
+    _global.__lcProject.apply(this, [])
+    if not this.__lcDisposed and (redraw or this.__lcActorsDirty) and this.depthManager.objectList and this.currentLocation == this.master.currentLocation:
+        this.__lcActorsDirty = False
+        _global.__lcActors(this.depthManager.objectList, this.playerList)
+
+def __lcProject():
+    walker = this.__lcGamer.walker
+    if not walker or not walker.__walkActive or walker.__bfStoppingMove or this.__lcDisposed:
+        return
+    if this.currentLocation != this.master.currentLocation or walker.id != 0:
+        return
+    figure = this.playerList[0]
+    if not figure or figure.behavior != "run" or figure.locked or not figure.isActive:
+        return
+    if not walker.path or not walker.path[0] or walker.finishTime != 200:
+        return
+    target = walker.path[0]
+    if target.rx == None or target.ry == None or walker.moveTime == None or walker.startTime == None:
+        return
+    remaining = walker.finishTime - walker.moveTime
+    delta = getTimer() - walker.startTime - walker.moveTime
+    if remaining <= 0 or delta < 0:
+        return
+    # Limit the visual lead to one native tick and never look beyond the
+    # active edge. At delta zero use exactly the walker's current position.
+    if delta > 40:
+        delta = 40
+    if delta > remaining:
+        delta = remaining
+    fraction = delta / remaining
+    x = walker.x + (target.rx - walker.x) * fraction
+    y = walker.y + (target.ry - walker.y) * fraction
+    this.placeWalker(figure, x, y)
 
 def __lcSceneKill():
     if this.__lcDisposed:
@@ -190,10 +308,50 @@ def __lcCursorKill():
     # moveHexCursor starts this clock over an exit. Native kill removes
     # mouse/key listeners but leaves the repeating timer and scene alive.
     _global.__lcStopTimer(this, "exitTimer")
+    if this.__lcKeys:
+        this.__lcKeys.removeEventListener(lol.services.HotKeyEvent.SPACE, this, this.spacePress)
+        this.__lcKeys = None
+    if this.__lcWalker:
+        this.__lcWalker.removeEventListener("finishPart", this, this.calcDistance)
+        this.__lcWalker = None
+    if this.__lcMenu and this.sfManager:
+        this.__lcMenu.removeEventListener("selectItem", this.sfManager, this.sfManager.clickContext)
+    this.__lcMenu = None
     # TargetList subscribes independently, even when it has no current target.
     if this.targetList:
         Key.removeListener(this.targetList)
     return this.__lcCursorKillOrig()
+
+def __lcLocationInit():
+    if this.__lcLocationClosed:
+        return
+    this.__lcLocationInitOrig()
+    this.__lcGenerator = this.master.locGen
+    this.__lcEffects = this.master.gamer.effects
+    this.__lcLocation = this.currentLocation
+
+def __lcLocationKill():
+    # The original init is deferred. Do not let a retired panel subscribe
+    # after teardown, or dispatch exitEnabled while stopping its display.
+    if this.__lcLocationClosed:
+        return
+    this.__lcLocationClosed = True
+    if this.__lcGenerator:
+        this.__lcGenerator.removeEventListener("locLoaded", this)
+        this.__lcGenerator = None
+    if this.__lcEffects:
+        this.__lcEffects.removeEventListener(lol.events.PlayerEvent.NEED_OPEN_FXPAN, this, this.effectsUpdate)
+        this.__lcEffects = None
+    if this.__lcLocation:
+        this.__lcLocation.removeEventListener("warState", this)
+        this.__lcLocation.removeEventListener("startExitTimer", this, this.startExitTimer)
+        this.__lcLocation.removeEventListener("addPlayer", this, this.addPlayer)
+        this.__lcLocation = None
+    if this.BG_Manager:
+        this.BG_Manager.removeEventListener(lol.core.battlegrounds.BattleGroundManager.BG_EVENT_PREPARE_TIME, this, this.startBGPrepareTimer)
+    if this.timer_mc:
+        this.timer_mc.onEnterFrame = None
+    return this.__lcLocationKillOrig()
 
 def __lcSlideKill():
     # Native SlideWindowContainer kills only the contents. Calling each
@@ -317,7 +475,19 @@ def __lcMiniKill():
     lol.core.SceneShifter._ref.removeEventListener("resizeStage", this)
     return this.__lcMiniKillOrig()
 
+def __lcGlobalInit():
+    # The constructor queues init via doLater. A fast return to a location
+    # can retire this panel before its subscriptions have even been made.
+    if this.__lcGlobalClosed:
+        return
+    this.__lcGlobalGamer = this.master.gamer
+    this.__lcGlobalWalker = this.master.globalMap.gamer.walker
+    return this.__lcGlobalInitOrig()
+
 def __lcGlobalKill():
+    if this.__lcGlobalClosed:
+        return
+    this.__lcGlobalClosed = True
     Key.removeListener(this)
     Mouse.removeListener(this)
     if this.globalMapFrame:
@@ -326,26 +496,45 @@ def __lcGlobalKill():
         this.tStopMove.Clear()
     lol.core.SceneShifter._ref.removeEventListener("resizeStage", this)
     this.master.removeEventListener("changeWorld", this, this.chWAck)
-    walker = this.globalMap.gamer.walker
+    # Native kill omits gamerUiUpd, so LEventDispatcher looks for uiUpd
+    # instead. The player and walker may already have been replaced.
+    gamer = this.__lcGlobalGamer
+    if gamer:
+        gamer.removeEventListener("uiUpd", this, this.gamerUiUpd)
+    this.__lcGlobalGamer = None
+    walker = this.__lcGlobalWalker or this.globalMap.gamer.walker
     if walker:
         walker.removeEventListener("stopMove", this, this.stopMoveGamer)
         walker.removeEventListener("startMove", this, this.startMoveGamer)
+    this.__lcGlobalWalker = None
     return this.__lcGlobalKillOrig()
 
 def __lcMapInit():
-    this.__lcMapDisposed = False
+    if this.__lcMapDisposed:
+        return
+    this.__lcMapMenu = lol.core.SceneShifter.contextMenuManager
     this.__lcMapModel = this.globalMap
+    this.__lcMapWalker = this.globalMap.gamer.walker
     this.__lcMapInitOrig()
 
 def __lcMapKill():
     if this.__lcMapDisposed:
         return
     this.__lcMapDisposed = True
+    this.onEnterFrame = None
     _global.__lcStopTimer(this, "spt_int")
+    if this.__lcMapMenu:
+        this.__lcMapMenu.removeEventListener("selectItem", this, this.clickContext)
+        this.__lcMapMenu = None
     if this.__lcMapModel:
-        this.__lcMapModel.removeEventListener("addPlayer", this)
-    this.__lcMapKillOrig()
+        # DisplayGlobalMap.globalMap is a getter for master.globalMap.
+        # Native kill can therefore see a different model after a switch.
+        _global.__lcUnlisten(this.__lcMapModel, ["addPlayer", "faraway", "near", "lost", "position"], this)
+    if this.__lcMapWalker:
+        this.__lcMapWalker.removeEventListener("position", this, this.observePlayer)
+    this.__lcMapWalker = None
     this.__lcMapModel = None
+    this.__lcMapKillOrig()
 
 def __lcLocationSources(locInfo):
     # LocGen has just populated zone_arr in locInfo.zones order. Remove
@@ -370,9 +559,12 @@ def __lcBuild():
         return this.__lcBuildOrig()
     src.__lcArt = {}
     src.__lcArtBytes = 0
-    _global.__lcBuildOnce(this, src)
+    _global.__lcBuildOnce(this, src, _global.__lcLastProp)
 
-def __lcBuildOnce(builder, src):
+def __lcBuildOnce(builder, src, previous):
+    # LDParser expands each sprite into consecutive placements. Hold only
+    # the last attached image, and only during the synchronous build.
+    _global.__lcLastProp = {}
     builder.__lcBuildOrig()
 
 def __lcFromLib(linkID):
@@ -417,9 +609,11 @@ def __lcNativeSort():
     turned = this.turned
     this.findCollisions = this.__lcFindOrig
     this.turned = this.__lcTurnedOrig
-    this.__lcSortOrig()
-    this.findCollisions = find
-    this.turned = turned
+    try:
+        this.__lcSortOrig()
+    finally:
+        this.findCollisions = find
+        this.turned = turned
 
 def __lcSort():
     # Native zSort visits scenery in display-list order. A candidate whose
@@ -460,6 +654,11 @@ def __lcSort():
     if narrow < 4 or common:
         return _global.__lcNativeSort.apply(this, [])
     bins = {}
+    # On dense maps most fronts fit one column. Keep their narrower
+    # candidate lists in display order, scoped to this sort only.
+    single = None
+    if size >= 256:
+        single = {}
     i = 0
     while i < size:
         obj = rows[i]
@@ -473,31 +672,50 @@ def __lcSort():
         # Query objects may extend into the next bin. Include each candidate
         # once in the preceding bin too, preserving the original traversal.
         k = first - 1
+        if not bins[k]:
+            bins[k] = []
+        bins[k].push(obj)
+        # Most entries touch just one column. Do not iterate over the
+        # preceding column a second time for the narrow index.
+        k = first
         while k <= last:
             if not bins[k]:
                 bins[k] = []
             bins[k].push(obj)
+            if single != None:
+                if not single[k]:
+                    single[k] = []
+                single[k].push(obj)
             k = k + 1
     this.__lcPass = {}
+    this.__lcSingle = single
     this.__lcBins = bins
     this.__lcRows = rows
-    this.__lcSortOrig()
-    this.__lcPass = None
-    this.__lcBins = None
-    this.__lcRows = None
+    try:
+        this.__lcSortOrig()
+    finally:
+        this.__lcPass = None
+        this.__lcSingle = None
+        this.__lcBins = None
+        this.__lcRows = None
 
 def __lcFind(obj):
     if not this.__lcBins:
         return this.__lcFindOrig(obj)
     saved = this.objectList
     first = Math.floor(obj.left.x / 4)
-    if Math.floor(obj.right.x / 4) <= first + 1 and this.__lcBins[first]:
+    last = Math.floor(obj.right.x / 4)
+    if last == first and this.__lcSingle and this.__lcSingle[first]:
+        this.objectList = this.__lcSingle[first]
+    elif last <= first + 1 and this.__lcBins[first]:
         this.objectList = this.__lcBins[first]
     else:
         this.objectList = this.__lcRows
     # findCollisions can recurse. Restore the caller's exact list on return.
-    this.__lcFindOrig(obj)
-    this.objectList = saved
+    try:
+        this.__lcFindOrig(obj)
+    finally:
+        this.objectList = saved
 
 def __lcTurned(obj):
     if not this.__lcBins:
@@ -515,9 +733,21 @@ def __lcDisplay(name, url):
     # native MovieClipLoader for animations, missing assets and URL changes.
     if (src and src.status == "loaded" and src.sourceURL == url and src.cont_mc._totalframes == 1
             and url.indexOf("/locations/libs/sprite/") >= 0 and url.indexOf(".png.swf") >= 0):
-        bitmap = src.getBitmap(1)
+        last = _global.__lcLastProp
+        if last != None and last.source == src and last.url == url and last.clip == src.cont_mc:
+            bitmap = last.image
+            bounds = last.bounds
+        else:
+            bitmap = src.getBitmap(1)
+            if bitmap and bitmap.width > 0 and bitmap.height > 0:
+                bounds = src.cont_mc.getRect(src.cont_mc)
+                if last != None:
+                    last.source = src
+                    last.url = url
+                    last.clip = src.cont_mc
+                    last.image = bitmap
+                    last.bounds = bounds
         if bitmap and bitmap.width > 0 and bitmap.height > 0:
-            bounds = src.cont_mc.getRect(src.cont_mc)
             this.display_mc = this.createEmptyMovieClip("display_mc", 0)
             this.display_mc.attachBitmap(bitmap, 0)
             this.display_mc._x = bounds.xMin
@@ -549,6 +779,32 @@ def __lcLoaderClear():
         i = i + 1
     this.__lcLoaderClearOrig()
 
+def __lcLoadSources(locInfo):
+    # LDParser expands a sprite into one row per placement. The loader only
+    # needs the first occurrence of each external sprite URL. Both groups
+    # use getSpriteURL("sprite", id); the background has its own URL space.
+    if (len(locInfo.sprites) < 96 and len(locInfo.bgDecorations) < 96) or this.libSrc.status == "loading":
+        return this.__lcLoadSourcesOrig(locInfo)
+    seen = {}
+    unique = []
+    groups = [locInfo.sprites, locInfo.bgDecorations]
+    g = 0
+    while g < 2:
+        rows = groups[g]
+        i = 0
+        while i < len(rows):
+            row = rows[i]
+            i = i + 1
+            if row.resType == "ext":
+                key = "sprite:" + row.resID
+                if not seen[key]:
+                    seen[key] = True
+                    unique.push(row)
+        g = g + 1
+    # Never edit the original arrays: locLoaded can synchronously start a
+    # build that needs every placement, its front, offsets and drawing order.
+    return this.__lcLoadSourcesOrig({"libraryID":locInfo.libraryID, "sprites":unique, "bgDecorations":[], "back":locInfo.back})
+
 def __lcRequestSource(name, url):
     # SourceLibrary is keyed only by name. A return trip with a changed
     # base URL or a background reusing that name must take the native load.
@@ -565,9 +821,9 @@ def __lcUnloadSources(locInfo):
     # including the growing tail of null names from previous locations.
     keep = {}
     keep[locInfo.libraryID] = True
-    recent = []
-    pixels = 0
-    compressed = 0
+    # Remember names only. Shared sprites already belong to the next scene
+    # and must not consume any of the return-trip budget.
+    sprites = []
     if locInfo.back.resType == "ext":
         keep[locInfo.back.id] = True
     groups = [locInfo.sprites, locInfo.bgDecorations]
@@ -579,33 +835,45 @@ def __lcUnloadSources(locInfo):
             row = rows[i]
             if row.resType == "ext":
                 name = row.resID
-                if not keep[name] and len(recent) < 40:
-                    src = this.loadedSourceList[name]
-                    url = src.sourceURL
-                    # Keep at most one return trip's static external sprites.
-                    # Never pin the large location library, background or FX.
-                    if (src and src.status == "loaded" and src.cont_mc._totalframes == 1
-                            and url and url.indexOf("/locations/libs/sprite/") >= 0
-                            and url.substring(len(url) - 8) == ".png.swf" and src.totalBytes and src.totalBytes > 0):
-                        area = src.cont_mc._width * src.cont_mc._height
-                        if area > 0 and pixels + area <= 1048576 and compressed + src.totalBytes <= 524288:
-                            pixels = pixels + area
-                            compressed = compressed + src.totalBytes
-                            recent.push(name)
-                keep[name] = True
+                if not keep[name]:
+                    sprites.push(name)
+                    keep[name] = True
             i = i + 1
         g = g + 1
-    previous = this.__lcRecent
+    previous = this.__lcSpriteNames
+    # Reloading the same location does not spend the return trip. Recheck
+    # only already retained names under the same budgets; never merge caches.
+    if locInfo.locID != None and locInfo.locID == this.__lcLastLocID:
+        previous = this.__lcWarmNames
+    this.__lcLastLocID = locInfo.locID
+    this.__lcSpriteNames = sprites
     warm = {}
+    retained = []
+    pixels = 0
+    compressed = 0
+    count = 0
     i = 0
-    while previous and i < len(previous):
+    while previous and i < len(previous) and count < 40:
         name = previous[i]
-        if not keep[name]:
-            keep[name] = True
-            warm[name] = True
         i = i + 1
+        if keep[name]:
+            continue
+        src = this.loadedSourceList[name]
+        if not src or src.status != "loaded" or src.cont_mc._totalframes != 1:
+            continue
+        url = src.sourceURL
+        if (url and url.indexOf("/locations/libs/sprite/") >= 0
+                and url.substring(len(url) - 8) == ".png.swf" and src.totalBytes and src.totalBytes > 0):
+            area = src.cont_mc._width * src.cont_mc._height
+            if area > 0 and pixels + area <= 1048576 and compressed + src.totalBytes <= 524288:
+                pixels = pixels + area
+                compressed = compressed + src.totalBytes
+                count = count + 1
+                keep[name] = True
+                warm[name] = True
+                retained.push(name)
     this.__lcWarm = warm
-    this.__lcRecent = recent
+    this.__lcWarmNames = retained
     _global.__lcUnloadUnused(this, keep)
 '''
 
@@ -649,7 +917,8 @@ def patches(Asm, undef):
     # Limit temporary art and status context to the native call, even on errors.
     for i, (name, args, body) in enumerate(functions):
         if name == '__lcBuildOnce':
-            final = (Asm().var('src').push('__lcArt', undef).op('setmember')
+            final = (Asm().var('_global').push('__lcLastProp').var('previous').op('setmember')
+                     .var('src').push('__lcArt', undef).op('setmember')
                      .var('src').push('__lcArtBytes', 0).op('setmember').assemble())
         elif name in ('__lcKillProgress', '__lcBringProgress', '__lcDeliverProgress'):
             final = Asm().var('this').push('__lcProgress', undef).op('setmember').assemble()
@@ -666,12 +935,17 @@ def patches(Asm, undef):
     bodies = {name: (params, body) for name, params, body in functions}
     wraps = []
     for path, method, keep, helper in (
+        (('gpui', 'LocationInterface'), 'init', '__lcLocationInitOrig', '__lcLocationInit'),
+        (('gpui', 'LocationInterface'), 'kill', '__lcLocationKillOrig', '__lcLocationKill'),
         # Disable only the obsolete top-up advertisement. Do not suppress
         # generic service messages, quest notices or inventory warnings.
         (('gpui', 'LocationInterface'), 'checkTrader', '__lcTraderOrig', '__lcDisableTraderNotice'),
         (('gpui', 'LocationInterface'), 'checkPlayerAfterLoading', '__lcTraderLoadedOrig', '__lcDisableTraderNotice'),
         (('services', 'HotKeyFilter'), 'getFilter', '__lcFilterOrig', '__lcFilter'),
         (('core', 'location', 'DisplayLocScene'), 'init', '__lcSceneInitOrig', '__lcSceneInit'),
+        (('core', 'location', 'DisplayLocScene'), 'finishPart', '__lcFinishPartOrig', '__lcFinishPart'),
+        (('core', 'location', 'DisplayLocScene'), 'placeWalker', '__lcPlaceOrig', '__lcPlaceWalker'),
+        (('core', 'location', 'DisplayLocScene'), 'onEnterFrame', '__lcSceneFrameOrig', '__lcSceneFrame'),
         (('core', 'location', 'DisplayLocScene'), 'kill', '__lcSceneKillOrig', '__lcSceneKill'),
         (('core', 'location', 'CursorManager'), 'kill', '__lcCursorKillOrig', '__lcCursorKill'),
         (('gpui', 'view', 'SlideWindowContainer'), 'kill', '__lcSlideKillOrig', '__lcSlideKill'),
@@ -685,6 +959,7 @@ def patches(Asm, undef):
         (('gpui', 'MiniMapPan'), 'init', '__lcMiniInitOrig', '__lcMiniInit'),
         (('gpui', 'MiniMapPan'), 'showMM', '__lcMiniShowOrig', '__lcMiniShow'),
         (('gpui', 'MiniMapPan'), 'kill', '__lcMiniKillOrig', '__lcMiniKill'),
+        (('gpui', 'GlobalMapInterface'), 'init', '__lcGlobalInitOrig', '__lcGlobalInit'),
         (('gpui', 'GlobalMapInterface'), 'kill', '__lcGlobalKillOrig', '__lcGlobalKill'),
         (('core', 'globmap', 'DisplayGlobalMap'), 'init', '__lcMapInitOrig', '__lcMapInit'),
         (('core', 'globmap', 'DisplayGlobalMap'), 'kill', '__lcMapKillOrig', '__lcMapKill'),
@@ -696,6 +971,7 @@ def patches(Asm, undef):
         (('core', 'location', 'LDepthManager'), 'findCollisions', '__lcFindOrig', '__lcFind'),
         (('core', 'location', 'LDepthManager'), 'turned', '__lcTurnedOrig', '__lcTurned'),
         (('display', 'AnimationSprite'), 'display', '__lcDisplayOrig', '__lcDisplay'),
+        (('core', 'location', 'LocSourceLoader'), 'loadSources', '__lcLoadSourcesOrig', '__lcLoadSources'),
         (('core', 'location', 'LocSourceLoader'), 'loadSource', '__lcRequestSourceOrig', '__lcRequestSource'),
         (('core', 'location', 'LocSourceLoader'), 'onLoadError', '__lcErrorOrig', '__lcLoadError'),
         (('core', 'location', 'LocSourceLoader'), 'clearList', '__lcLoaderClearOrig', '__lcLoaderClear'),
