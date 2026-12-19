@@ -60,6 +60,7 @@ async def exercise():
     for attack in ('melee', 'ranged', 'ranged collateral'):
         for level in (1, 4):
             killer = Finisher()
+            killer.ap = 20
             killer.ch = progression.Character()
             skill = progression.MELEE if attack == 'melee' else progression.SHOOTING
             cap = progression.skill_xp_max(level)
@@ -77,6 +78,7 @@ async def exercise():
                 npcs={2: target, 3: other}, players=[killer.sess], loc=NS(id=82, title='test'))
             killer.sess.room = room
             rc = NS(room=room, store=NS(protect_event_rewards=lambda *a: None),
+                set_ws=lambda active: setattr(room, 'ws', active),
                 within_fire=lambda *a: True,
                 after_hostile=lambda *a: None, hit_landed=lambda *a: None,
                 push_vitals=lambda *a: None, quest_wants=lambda *a: frozenset(),
@@ -105,6 +107,7 @@ async def exercise():
                 else:
                     weapon = NS(num_shots=1, max_range=10, skill=skill, spec=None)
                     killer.fire_now(1, target, None, weapon, 5)
+                    check('paid shot starts combat and costs AP', (room.ws, killer.ap), (True, 15))
             label = '%s at player level %d' % (attack, level)
             check(label + ': actual damage XP raises level', killer.level > level, True)
             corpses = (target, other) if attack == 'ranged collateral' else (target,)

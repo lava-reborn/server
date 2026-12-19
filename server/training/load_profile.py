@@ -37,19 +37,37 @@ def drop_pack(rc, enemy, tag):
         deadline = time.time() + combat.LOOT_LIFETIME
         until = {r['uniq']: deadline for r in rows}
         rc.store.lay_down(until, rc.place, cell, drop_reason=tag)
-    rc.add_to_bag(cell, rows, until)
+    try:
+        rc.add_to_bag(cell, rows, until)
+    except Exception:
+        # Persistence precedes publication. Undo only this death's fresh
+        # serials, even when publication stopped halfway through a shared bag.
+        _expire_pack_rows(rc, ((uid, cell) for uid in until))
+        raise
 
 
 def clear_packs(rc, tag):
     """Expire only this match's still-unclaimed loot, including mixed bags."""
     if not isinstance(rc.store.db, storage.SqliteDB):
         return
-    cells = set()
-    for uid, cell in rc.store.db.execute('SELECT uniq,cell FROM ground WHERE drop_reason=?', (tag,)):
+    _expire_pack_rows(rc, rc.store.db.execute(
+        'SELECT uniq,cell FROM ground WHERE drop_reason=?', (tag,)))
+
+
+def _expire_pack_rows(rc, rows):
+    import combat
+    cells, unpublished = set(), []
+    while rc.heir is not None:
+        rc = rc.heir
+    for uid, cell in rows:
         bag = rc.loot.get(cell)
         if bag is not None and uid in bag.until:
             bag.until[uid] = 0
             cells.add(cell)
+        else:
+            unpublished.append(uid)
+    if unpublished:
+        rc.store.sweep_ground(unpublished, combat.LOOT_OWNER)
     for cell in cells:
         rc.expire_bag(cell)
 

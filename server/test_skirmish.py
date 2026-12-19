@@ -306,6 +306,28 @@ class NativeSkirmish(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(rc.loot)
         self.assertIsNone(self.store.db.execute('SELECT 1 FROM items WHERE char_id=0').fetchone())
 
+    async def test_failed_load_publication_preserves_previous_pack_and_cleans_orphans(self):
+        import combat, server
+        rc = self.location(128)
+        with patch.object(server, 'CHEATS', True):
+            self.s.admin_test_skirmish(1, 1, endurance=True)
+        match = self.s.local_test_skirmish
+        first, second = match.actors[0].enemy, match.actors[1].enemy
+        first.combat.die(None)
+        previous = set(rc.loot[first.pos].uniqs)
+        self.assertTrue(previous)
+        second.pos = first.pos
+        with patch.object(rc, 'add_to_bag', side_effect=RuntimeError('publish')), \
+                patch.object(skirmish.logging, 'exception') as logged:
+            second.combat.die(None)
+            logged.assert_called_once()
+        self.assertEqual(set(rc.loot[first.pos].uniqs), previous)
+        self.assertEqual({r['uniq'] for r in self.store.on_ground(combat.LOOT_OWNER)}, previous)
+        match.exit()
+        self.assertFalse(rc.loot)
+        self.assertFalse(self.store.on_ground(combat.LOOT_OWNER))
+        self.assertIsNone(self.store.db.execute('SELECT 1 FROM items WHERE char_id=0').fetchone())
+
     async def test_shared_ground_bulk_merge_is_ordered_and_deduplicated(self):
         import combat, inventory
         rc = self.location(128)
