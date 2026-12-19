@@ -704,6 +704,11 @@ class Session:
         # the money exists twice.
         if self.closed:
             return
+        # A local move has its own ACK (or breakMv). Never let a later
+        # command consume the outstanding fire handler in the client's FIFO.
+        if (getattr(self.combat, 'pending_reaim', None) is not None
+                and (cmd == 'moveTo' or expects_ack(cmd, params))):
+            combat.Fighter.cancel_reaim(self.combat)
         if cmd == 'bl':
             self.chat_blacklist.handle(params)
             return
@@ -6244,6 +6249,7 @@ async def handle_client(reader, writer):
                     # and a silence would hand every later reply to the
                     # wrong handler.
                     if bad_frame_expects_ack(raw):
+                        combat.Fighter.cancel_reaim(sess.combat)
                         sess.send("cmdAck", res=bad_frame_res(raw))
                     continue
                 sess.handle(name, params)

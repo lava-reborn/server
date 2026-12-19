@@ -1186,6 +1186,7 @@ class Fighter:
         self.hostile_action = False
         self.recovery_until = 0.0  # Committed attack; cannot be cancelled by a new command.
         self.reaim_after_move = 0.0
+        self.pending_reaim = None
         self.immobile_until = 0.0  # Camel spit restricts movement, never accepted actions.
         self.camel_spit_next_at = 0.0  # One shared spit interval for both camels.
         self.walk_ap = None     # (cells, start time, already charged steps)
@@ -1492,6 +1493,7 @@ class Fighter:
         Invalidate the callback even if the player switches back before its
         deadline. Melee swings and healing keep their existing behaviour.
         """
+        Fighter.cancel_reaim(self)
         Fighter.stop_movement(self)
         had_reload = getattr(self, "reloading", None) is not None
         if getattr(self, "aim", None) is not None or had_reload:
@@ -1505,6 +1507,7 @@ class Fighter:
 
     def cancel_pending(self, notify=False, replacing=False, moving=False):
         """Invalidate callbacks as well as removing their timer handles."""
+        Fighter.cancel_reaim(self)
         had = False
         had_heal = getattr(self, "healing", None) is not None
         had_aim = getattr(self, "aim", None) is not None
@@ -1932,10 +1935,63 @@ class Fighter:
         return True
 
     # --- ss_use 16 / 2 / 4 -------------------------------------------------
+    def cancel_reaim(self):
+        handle = getattr(self, 'pending_reaim', None)
+        if handle is not None:
+            self.pending_reaim = None
+            handle.cancel()
+            if not getattr(self.sess, 'closed', False):
+                self.sess.send("cmdAck", res=inventory.RES_NOT_READY, attack_retry=1)
+
+    def defer_reaim(self, p):
+        """Only buffer a primary firearm during the PvP step after cancelled aim."""
+        sess = self.sess
+        until = self.reaim_after_move
+        if now() + movement.TIME_EPSILON >= until:
+            self.reaim_after_move = 0.0
+            return False
+        if (self.dead or sess.on_map or sess.room is None
+                or not sess.loc.pvp or self.preparing() or Fighter.recovering(self)
+                or self.aim is not None or self.strike is not None):
+            return False
+        row = sess.inv.find(p.get('obj'))
+        if not row or row['root'] != items.FIRE_ARM or row['slot'] != inventory.PRIMARY:
+            return False
+        kind, tid = parse_target(p.get('target'))
+        if kind not in (0, 1):
+            return False
+        room = sess.room
+        target = self.rc.actor(tid) if kind == 1 else None
+        if kind == 1 and target is None:
+            return False
+        request = dict(obj=p.get('obj'), target=p.get('target'))
+        loop = asyncio.get_running_loop()
+
+        def resume():
+            nonlocal handle
+            if self.pending_reaim is not handle:
+                return
+            # call_at may run up to one clock tick early.
+            if now() + movement.TIME_EPSILON < until:
+                handle = self.pending_reaim = loop.call_at(until, resume)
+                return
+            if (getattr(sess, 'closed', False) or self.dead or sess.room is not room
+                    or (target is not None and self.rc.actor(tid) is not target)):
+                Fighter.cancel_reaim(self)
+                return
+            self.pending_reaim = None
+            # Original command, original ACK. Re-read weapon, AP and target now.
+            Fighter.use_fire(self, request)
+
+        handle = self.pending_reaim = loop.call_at(until, resume)
+        return True
+
     def ss_use(self, kind, p):
         """The combat bits of ss_use; inventory.py keeps load/unload/mode/
         delete. One cmdAck whatever happens, before any fa*/ca* frame."""
         if kind == inventory.USE_FIRE:
+            if getattr(self, 'reaim_after_move', 0) and Fighter.defer_reaim(self, p):
+                return
             self.use_fire(p)
         elif kind in (inventory.USE_IDLE, inventory.USE_TARGET):
             self.use_heal(p, kind)

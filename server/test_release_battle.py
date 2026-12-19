@@ -228,6 +228,94 @@ class BattleFixes(unittest.IsolatedAsyncioTestCase):
             stops = [p for n,p in viewer.writer.frames if n == 'actionCancel']
             self.assertEqual(stops[-1]['pos'], 2)
 
+    def queue_reaim(self, ms=50):
+        a, b, _ = self.players
+        gun = self.loaded_gun(a)
+        request = dict(type=16, obj=inventory.oid_of(gun), target='1%08x' % b.pid)
+        with self.at(99.95):
+            a.handle('ss_use', request)
+            duration = a.combat.aim.when() - 99.95
+        with self.at(100):
+            a.handle('moveTo', dict(path=[0, 1, 2, 3]))
+        for seat in self.players:
+            seat.writer.frames.clear()
+        with self.at(100 + ms / 1000):
+            a.handle('ss_use', request)
+        self.assertIsNone(a.combat.aim)
+        self.assertAlmostEqual(a.combat.pending_reaim.when(), 100.2)
+        self.assertFalse(any(k in ('faAim', 'cmdAck') for k, _ in a.writer.frames))
+        return a, gun, request, duration
+
+    async def test_reaim_single_press_waits_one_step_then_full_aim_for_all(self):
+        a, gun, _, duration = self.queue_reaim()
+        before = a.combat.ap
+        callback = a.combat.pending_reaim._callback
+        with self.at(100.2):
+            callback()
+            callback()
+            self.assertAlmostEqual(a.combat.aim.when(), 100.2 + duration)
+            self.assertEqual((a.pos, a.combat.ap), (1, before - 1))
+            self.assertIsNone(a.walk)
+            self.assertEqual(self.store.item(gun['uniq'])['ammo_count'], 8)
+            for seat in self.players:
+                frames = seat.writer.frames
+                self.assertEqual([p['pos'] for k, p in frames if k == 'faAim'], [1])
+                self.assertEqual([p['res'] for k, p in frames if k == 'cmdAck'],
+                                 [0] if seat is a else [])
+        self.finish_aim(a)
+        self.assertEqual(self.store.item(gun['uniq'])['ammo_count'], 7)
+
+    async def test_reaim_repeated_fire_then_new_route_preserves_ack_order(self):
+        a, gun, request, _ = self.queue_reaim(100)
+        callbacks = [a.combat.pending_reaim._callback]
+        with self.at(100.199):
+            a.handle('ss_use', request)
+            self.assertAlmostEqual(a.combat.pending_reaim.when(), 100.2)
+            callbacks.append(a.combat.pending_reaim._callback)
+            a.handle('moveTo', dict(path=[0, 1, 2]))
+        with self.at(100.25):
+            for callback in callbacks:
+                callback()
+        self.assertEqual([p['res'] for k, p in a.writer.frames if k == 'cmdAck'],
+                         [inventory.RES_NOT_READY, inventory.RES_NOT_READY, 0])
+        self.assertIsNone(a.combat.aim)
+        self.assertEqual(self.store.item(gun['uniq'])['ammo_count'], 8)
+
+    async def test_reaim_ap_after_step_cannot_start_false_aim(self):
+        a, gun, _, _ = self.queue_reaim(199)
+        a.combat.ap = items.params_of(gun['type_id'])['fire_costs'][0]
+        with self.at(100.2):
+            a.combat.pending_reaim._callback()
+        self.assertEqual([p['res'] for k, p in a.writer.frames if k == 'cmdAck'],
+                         [inventory.RES_NO_AP])
+        self.assertFalse(any(k == 'faAim' for s in self.players for k, _ in s.writer.frames))
+        self.assertEqual(self.store.item(gun['uniq'])['ammo_count'], 8)
+
+    async def test_reaim_target_death_invalidates_buffered_attack(self):
+        a, gun, _, _ = self.queue_reaim()
+        with self.at(100.1):
+            self.players[1].combat.die(a.combat)
+        with self.at(100.2):
+            a.combat.pending_reaim._callback()
+        self.assertEqual([p['res'] for k, p in a.writer.frames if k == 'cmdAck'],
+                         [inventory.RES_NOT_READY])
+        self.assertIsNone(a.combat.aim)
+        self.assertEqual(self.store.item(gun['uniq'])['ammo_count'], 8)
+
+    async def test_reaim_repeated_press_does_not_restart_the_step(self):
+        a, gun, request, duration = self.queue_reaim(1)
+        for ms in (49, 50, 88, 100, 150, 199):
+            with self.at(100 + ms / 1000):
+                a.handle('ss_use', request)
+                self.assertAlmostEqual(a.combat.pending_reaim.when(), 100.2)
+        with self.at(100.2):
+            a.combat.pending_reaim._callback()
+            self.assertAlmostEqual(a.combat.aim.when(), 100.2 + duration)
+        self.assertEqual([p['res'] for k, p in a.writer.frames if k == 'cmdAck'],
+                         [inventory.RES_NOT_READY] * 6 + [0])
+        self.finish_aim(a)
+        self.assertEqual(self.store.item(gun['uniq'])['ammo_count'], 7)
+
     async def test_joining_observer_sees_only_live_aim_without_restarting_it(self):
         shooter, victim, observer = self.players
         gun = self.loaded_gun(shooter)
