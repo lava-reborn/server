@@ -18,7 +18,10 @@ def __bcGet(frame):
         return this.__bcGetOrig(frame)
     entry = this.frame_arr[frame]
     if entry.bitmap:
-        this.cont_mc.gotoAndStop(frame)
+        # SpriteSource stops its hidden timeline on load. Cache hits for
+        # the same pose need no seek, but a different pivot still does.
+        if this.cont_mc._currentframe != frame:
+            this.cont_mc.gotoAndStop(frame)
         _global.__bcClock = _global.__bcClock + 1
         _global.__bcMissRun = 0
         entry.__bcUsed = _global.__bcClock

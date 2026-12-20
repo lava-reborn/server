@@ -94,6 +94,38 @@ class EmitterAccounting(unittest.IsolatedAsyncioTestCase):
                     self.finish(saved)
                     self.assertEqual(self.store.item(row['uniq'])['ammo_count'],before)
 
+    async def test_m249_first_pair_resyncs_late_observer_even_with_short_magazine(self):
+        target, observer = self.fixture.players[1:]
+        target.pos = 8
+        for mode, ammo, shots, cost in ((1, 100, 7, 32), (2, 100, 9, 39), (2, 7, 7, 39)):
+            with self.subTest(mode=mode, ammo=ammo):
+                row = self.gun(25022, mode, ammo)
+                self.store.update_item(row['uniq'], ammo_type=items.params_of(25022)['comp_array'][0])
+                target.writer.frames.clear()
+                observer.writer.frames.clear()
+                players = self.fixture.room.players
+                players.pop(observer)
+                req = dict(obj=inventory.oid_of(row), target='1%08x' % target.pid)
+                for _ in range(100):
+                    self.f.use_fire(req)
+                players[observer] = True
+                timer = self.f.aim
+                callback, args = timer._callback, timer._args
+                timer.cancel()
+                with patch.object(self.rc, 'resolve', return_value=(
+                        [(('faMiss', dict(x=1, y=1)), []) for _ in range(shots)], {})):
+                    callback(*args)
+                for seat in self.fixture.players:
+                    frames = seat.writer.frames
+                    aims = [p['num_shots'] for c, p in frames if c == 'faAim']
+                    self.assertEqual(aims, [] if seat is observer else [shots])
+                    packets = [p for c, p in frames if c == 'faShot']
+                    self.assertEqual([p['status'] for p in packets], [1, 0] * shots)
+                    self.assertEqual([p.get('num_shots') for p in packets],
+                                     [shots] + [None] * (2 * shots - 1))
+                self.assertEqual(self.f.ap, 200 - cost)
+                self.assertEqual(self.store.item(row['uniq'])['ammo_count'], ammo - shots)
+
     async def test_repeated_attack_and_cancel_do_not_double_spend_or_pay_abandoned_aim(self):
         row=self.gun(mode=2)
         saved=self.start();timer=self.f.aim

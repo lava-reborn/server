@@ -647,7 +647,41 @@ class Session:
 
     # --- plumbing --------------------------------------------------------
     def send(self, *_cmd, **params):
+        if _cmd[0] == 'cmdAck':
+            # Flash matches replies by order. While the first step is pending,
+            # unrelated commands may run, but their ACK cannot overtake fire.
+            replies = getattr(self, '_after_reaim', None)
+            if replies is not None:
+                if self.combat.pending_reaim is not None:
+                    replies.append(params)
+                    return
+                self._after_reaim = None
+                self._send('cmdAck', params)
+                for reply in replies:
+                    self._send('cmdAck', reply)
+                return
         self._send(_cmd[0], params)
+
+    def can_group_shots(self):
+        # Keep custom senders, recipient filters and congested sockets on
+        # their normal per-frame path. No queued data survives a broadcast.
+        return (type(self) is Session and type(self.writer) is asyncio.StreamWriter
+                and getattr(self.send, '__func__', None) is Session.send
+                and getattr(self._send, '__func__', None) is Session._send
+                and getattr(self, 'training_ground', None) is None
+                and self.writer.transport.get_write_buffer_size() < outbound.SOFT_LIMIT)
+
+    def send_grouped_shots(self, parts, data):
+        if self.closed or getattr(self, '_failed_fanout_writer', None) is self.writer:
+            return
+        if self.writer.transport.get_write_buffer_size() + len(data) >= outbound.SOFT_LIMIT:
+            for command, params, _ in parts:
+                self._send(command, params)
+            return
+        for command, params, chunk in parts:
+            packetlog.outgoing(command, params, chunk)
+        self.writer.write(data)
+        outbound.observe(self, len(data))
 
     def send_batched(self, command, params, batch):
         # Training clones and test/custom sinks override send; retain their
@@ -1430,14 +1464,15 @@ class Session:
             return self._pos
         return cells[max(0, step)]
 
-    def stop_walk(self):
+    def stop_walk(self, t=None):
         """Stop for an accepted action; retain only the traversed prefix.
 
         A click already in flight can still name a hex behind the figure.
         That history permits a safe replan, never the unwalked old tail.
         Teleports and room transitions continue to clear it through pos.
         """
-        t = asyncio.get_running_loop().time()
+        if t is None:
+            t = asyncio.get_running_loop().time()
         walking = self.walk
         cell = self.live_cell(t)
         origins = self._walk_origins
@@ -2244,6 +2279,7 @@ class Session:
         self.send("cmdAck", res=0)
         self.cancel_travel()
         self.gx, self.gy = dest.gx, dest.gy
+        combat.remember_exit_cell(self)
         self.loc = world.location(dest.loc_id)
         self.pos = dest.pos
         log.info("  ..    exit %s -> %s (%s) at %d, cell %d,%d", side,
@@ -2410,6 +2446,7 @@ class Session:
             if why:
                 self.say(why)
                 return
+        combat.remember_exit_cell(self)
         self.loc = world.location(loc_id)
         self.pos = self.loc.entry_cell() if pos is None else pos
         self.enter_location(reason=reason)
@@ -5612,6 +5649,7 @@ class Session:
                 STORE.set_home(self.char_id, dest.loc_id, dest.gx, dest.gy)
         self.cancel_travel()
         self.gx, self.gy = dest.gx, dest.gy
+        combat.remember_exit_cell(self)
         self.loc = world.location(dest.loc_id)
         self.pos = dest.pos
         log.info("  ..    quest %d (%s) -> %s (%s) at %d, cell %d,%d",
@@ -5968,6 +6006,7 @@ class Session:
                     self.arm_passage(1)
                 return
         # A genuinely new route replaces the pending walk-in as before.
+        combat.Fighter.cancel_reaim(self.combat)
         self.cancel_passage()
         self.send("cmdAck", res=0)
         if walk is not None:
@@ -6172,6 +6211,7 @@ class Session:
             return
         self.cancel_travel()
         self.gx, self.gy = dest.gx, dest.gy
+        combat.remember_exit_cell(self)
         self.loc = world.location(dest.loc_id)
         self.pos = dest.pos
         log.info("  ..    walk-in -> %s (%s) at %d, cell %d,%d",

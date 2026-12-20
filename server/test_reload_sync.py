@@ -143,6 +143,21 @@ class ReloadSync(unittest.IsolatedAsyncioTestCase):
         self.invoke(saved)
         self.assertEqual(self.resources(), (clip, 50 - clip, 100 - cost))
 
+    async def test_context_reload_charges_only_the_selected_inactive_weapon_once(self):
+        primary = self.gun
+        info = items.params_of(25636)
+        for slot in (inventory.SECONDARY, inventory.BAG):
+            with self.subTest(slot=slot):
+                self.gun = self.give(25636, slot=slot)
+                _, ammo, ap = self.resources()
+                saved = self.start()
+                self.invoke(saved)
+                self.invoke(saved)
+                clip = info['clip_size']
+                self.assertEqual(self.resources(), (clip, ammo - clip, ap - info['reload_cost']))
+                self.assertEqual(self.store.item(primary['uniq'])['ammo_count'], 0)
+                self.assertEqual(self.store.item(self.gun['uniq'])['slot'], slot)
+
     async def test_vityaz_loads_each_active_calibre_quality_and_keeps_saved_magazines(self):
         for ammo_type in (6092, 6104, 6116, 6128, 6140, 6152, 6164, 6189):
             for loaded in (0, 7):

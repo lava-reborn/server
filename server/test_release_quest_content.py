@@ -629,9 +629,12 @@ class ReleaseQuests(unittest.TestCase):
                 self.assertIn(source, {m.type_id for m in rc.mobs.values()})
                 self.assertFalse(bosses.keeps_hours(source, loc))
                 self.assertIsNone(event_access.denied(self.store, loc, 18, now=quiet))
-                # Only the Halfa camp still restricts entry during the boss window.
+                # Halfa and both Abri camps restrict entry during the boss window.
                 blocked = event_access.denied(self.store, loc, 18, now=protected)
-                self.assertEqual(blocked is not None, loc == 85)
+                self.assertEqual(blocked is not None, loc in (85, 88, 92))
+                if loc in (88, 92):
+                    self.assertIsNone(event_access.denied(self.store, loc, 13, now=protected))
+                    self.assertIsNotNone(event_access.denied(self.store, loc, 14, now=protected))
 
     def test_take_and_run_keeps_four_equal_random_parts_and_one_reward_per_hand_in(self):
         self.done(699)

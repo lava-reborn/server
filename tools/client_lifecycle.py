@@ -3,6 +3,7 @@
 No persistent frame loops, extra timers or network requests. Status bursts
 schedule one minimap repaint. Retired views release their own listeners.
 """
+import ast
 import struct
 
 from avm_codegen import Compiler
@@ -257,6 +258,25 @@ def __lcProject():
     y = walker.y + (target.ry - walker.y) * fraction
     this.placeWalker(figure, x, y)
 
+def __lcDetachCharacter(actor):
+    # Char.id registers its own callback in addition to the scene's.
+    # Only detach this sprite, never the replacement sharing its driver.
+    if actor and actor.driver:
+        equipment = actor.driver.equipment
+        if equipment and equipment.removeEventListener and actor.changeWeapon:
+            equipment.removeEventListener("changePrimary", actor, actor.changeWeapon)
+        item = actor.driver.primaryItem
+        if item and item.removeEventListener and actor.primItemUpdate:
+            item.removeEventListener("itemUpdate", actor, actor.primItemUpdate)
+
+def __lcRemoveCharacter(event):
+    key = event
+    if event and event.player:
+        key = event.player.id
+    if this.playerList:
+        _global.__lcDetachCharacter(this.playerList[key])
+    return this.__lcRemoveCharacterOrig(event)
+
 def __lcSceneKill():
     if this.__lcDisposed:
         return
@@ -264,6 +284,7 @@ def __lcSceneKill():
     _global.__lcStopTimer(this, "areaInterval")
     _global.__lcStopTimer(this, "spt_int")
     # Native scene kill never calls kill on the surviving name/health panels.
+    _global.__lcDetachCharacters(this.playerList)
     _global.__lcKillHelpers(this.helperObjects)
     _global.__lcUnlisten(this.currentLocation, ["addPlayer", "removePlayer", "position", "finishPart", "finishMove", "aim", "fireAck", "dead", "enemy", "addBag", "removeBag"], this)
     state = this.__lcState
@@ -582,6 +603,24 @@ def __lcFromLib(linkID):
             art[linkID] = image
     return image
 
+def __lcFocus(target):
+    # Newly created characters and bags are appended just before setColor.
+    entries = this.sf_arr
+    if entries and len(entries) > 0:
+        tail = entries[len(entries) - 1]
+        if tail and tail.target == target:
+            return tail
+    return this.__lcFocusOrig(target)
+
+def __lcDepthIndex(obj):
+    # addBag and addPlayer append before sorting. The sprite depth may
+    # still be from before the pending redraw, so verify object identity.
+    rows = this.objectList
+    last = len(rows) - 1
+    if last >= 0 and rows[last] == obj:
+        return last
+    return this.__lcDepthIndexOrig(obj)
+
 def __lcSearchTop(obj):
     # A sparse front can bracket x without a single cell at that x
     # (127, O_can.png spans 29..40 with just two endpoints). Native
@@ -878,7 +917,42 @@ def __lcUnloadSources(locInfo):
 '''
 
 
-def kill_helpers(Asm):
+def show_area(Asm, undef):
+    """Match DisplayLocScene.showArea, including the native rectangle edges."""
+    compiler = Compiler(Asm, undef)
+    a = Asm()
+    compiler.statements(a, ast.parse("""
+if this.__lcDisposed:
+    return
+if not this.viewArea or not this._parent or not this.playerList:
+    return this.__lcShowAreaOrig()
+actors = this.playerList
+labels = this.helperObjects
+rect = new(flash.geom.Rectangle, 0 - this._parent._x, 0 - this._parent._y,
+           this.viewArea.width + this.leftRightIndention,
+           this.viewArea.height + this.topBottomIndention)
+""").body)
+    # Entity IDs are sparse. Use the same enumeration order as native AS2.
+    a.var('actors').op('enumerate2').label('next')
+    a.push('key').op('stackswap').op('definelocal')
+    a.var('key').push(None).op('equals2').iftrue('done')
+    compiler.statements(a, ast.parse("""
+actor = actors[key]
+if actor:
+    visible = rect.contains(actor._x, actor._y)
+    # Char.activate also re-arms the FIRE frame handler when already active.
+    if actor.isActive != visible or actor.__behavior == "fire" or actor.__behavior == None:
+        actor.activate(visible)
+    panel = labels[key]
+    if panel and panel._visible != visible:
+        panel._visible = visible
+""").body)
+    a.push(True).iftrue('next')
+    a.label('done').push(None).op('return')
+    return a
+
+
+def kill_helpers(Asm, *, characters=False):
     """Enumerate native sparse entity IDs, never scan an array's length."""
     a = Asm()
     a.var('helpers').op('not').iftrue('done')
@@ -887,8 +961,11 @@ def kill_helpers(Asm):
     a.var('key').push(None).op('equals2').iftrue('done')
     a.push('panel').var('helpers').var('key').op('getmember').op('definelocal')
     a.var('panel').op('not').iftrue('skip')
-    a.var('panel').member('kill').op('not').iftrue('skip')
-    a.push(0).var('panel').push('kill').op('callmethod').op('pop')
+    if characters:
+        a.var('panel').push(1).var('_global').push('__lcDetachCharacter').op('callmethod').op('pop')
+    else:
+        a.var('panel').member('kill').op('not').iftrue('skip')
+        a.push(0).var('panel').push('kill').op('callmethod').op('pop')
     a.label('skip').push(True).iftrue('next')
     a.label('done').push(None).op('return')
     return a
@@ -913,7 +990,9 @@ def unload_unused(Asm):
 
 def patches(Asm, undef):
     functions = Compiler(Asm, undef).functions(SOURCE)
+    functions.append(('__lcShowArea', (), show_area(Asm, undef)))
     functions.append(('__lcKillHelpers', ('helpers',), kill_helpers(Asm)))
+    functions.append(('__lcDetachCharacters', ('helpers',), kill_helpers(Asm, characters=True)))
     # Limit temporary art and status context to the native call, even on errors.
     for i, (name, args, body) in enumerate(functions):
         if name == '__lcBuildOnce':
@@ -943,9 +1022,12 @@ def patches(Asm, undef):
         (('gpui', 'LocationInterface'), 'checkPlayerAfterLoading', '__lcTraderLoadedOrig', '__lcDisableTraderNotice'),
         (('services', 'HotKeyFilter'), 'getFilter', '__lcFilterOrig', '__lcFilter'),
         (('core', 'location', 'DisplayLocScene'), 'init', '__lcSceneInitOrig', '__lcSceneInit'),
+        (('core', 'location', 'DisplayLocScene'), 'showArea', '__lcShowAreaOrig', '__lcShowArea'),
+        (('display', 'SpriteFocusManager'), 'getFocus', '__lcFocusOrig', '__lcFocus'),
         (('core', 'location', 'DisplayLocScene'), 'finishPart', '__lcFinishPartOrig', '__lcFinishPart'),
         (('core', 'location', 'DisplayLocScene'), 'placeWalker', '__lcPlaceOrig', '__lcPlaceWalker'),
         (('core', 'location', 'DisplayLocScene'), 'onEnterFrame', '__lcSceneFrameOrig', '__lcSceneFrame'),
+        (('core', 'location', 'DisplayLocScene'), 'removePlayer', '__lcRemoveCharacterOrig', '__lcRemoveCharacter'),
         (('core', 'location', 'DisplayLocScene'), 'kill', '__lcSceneKillOrig', '__lcSceneKill'),
         (('core', 'location', 'CursorManager'), 'kill', '__lcCursorKillOrig', '__lcCursorKill'),
         (('gpui', 'view', 'SlideWindowContainer'), 'kill', '__lcSlideKillOrig', '__lcSlideKill'),
@@ -966,6 +1048,7 @@ def patches(Asm, undef):
         (('core', 'location', 'LocGen'), 'loadSources', '__lcLocationSourcesOrig', '__lcLocationSources'),
         (('core', 'location', 'LocBuilder'), 'buildScene', '__lcBuildOrig', '__lcBuild'),
         (('display', 'SpriteSource'), 'getFromLib', '__lcFromLibOrig', '__lcFromLib'),
+        (('core', 'location', 'LDepthManager'), 'getIndex', '__lcDepthIndexOrig', '__lcDepthIndex'),
         (('core', 'location', 'LDepthManager'), 'searchFromTop', '__lcSearchTopOrig', '__lcSearchTop'),
         (('core', 'location', 'LDepthManager'), 'zSort', '__lcSortOrig', '__lcSort'),
         (('core', 'location', 'LDepthManager'), 'findCollisions', '__lcFindOrig', '__lcFind'),

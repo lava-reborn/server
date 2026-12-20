@@ -29,16 +29,38 @@ class EventAccess(unittest.TestCase):
 
     def test_native_config_and_upper_limits(self):
         event_access.check()
-        for loc, limit in ((34, 4), (80, 5), (81, 7), (84, 9), (85, 10)):
+        for loc, limit in ((34, 4), (80, 5), (81, 7), (84, 9), (85, 10),
+                           (88, 13), (89, 13), (90, 13), (92, 13)):
             self.assertEqual(event_access.configured(loc).max_level, limit)
         self.assertIsNone(event_access.configured(52))  # peaceful Maghrib training
 
     def test_camp_boundary_has_no_lower_entry_limit(self):
-        for loc, cap in ((80, 5), (81, 7), (84, 9), (85, 10)):
+        for loc, cap in ((80, 5), (81, 7), (84, 9), (85, 10),
+                        (88, 13), (89, 13), (90, 13), (92, 13)):
             for level in (0, cap - 1, cap, cap + 1, 20):
                 blocked = event_access.denied(self.store, loc, level, now=at(20, 1))
                 self.assertEqual(blocked is not None, level > cap)
             self.assertIsNone(event_access.denied(self.store, loc, 20, now=at(21, 1)))
+
+    def test_abri_caps_cover_eviction_overtime_and_protected_loot(self):
+        for loc, boss_id in ((88, 327), (89, 328), (90, 361), (92, 360)):
+            with self.subTest(loc=loc):
+                allowed = NS(char_id=1, skill_level=lambda: 13, leave_restricted_event=Mock())
+                blocked = NS(char_id=2, skill_level=lambda: 14, leave_restricted_event=Mock())
+                boss = NS(type_id=boss_id, away=False, alive=True, target=object(), aim=None)
+                room = NS(loc=NS(id=loc), key=loc, players=[allowed, blocked])
+                room.combat = NS(room=room, store=self.store, mobs={1: boss})
+                with patch.object(bosses, 'clock', return_value=at(20, 1)):
+                    event_access.evict(room.combat)
+                allowed.leave_restricted_event.assert_not_called()
+                blocked.leave_restricted_event.assert_called_once_with(event_access.configured(loc))
+                self.assertIsNotNone(event_access.denied(self.store, loc, 14, room=room, now=at(21, 1)))
+                boss.alive = False
+                with patch.object(bosses, 'clock', return_value=at(21, 1)):
+                    event_access.protect_rewards(room.combat, boss, 60)
+                self.assertIsNone(event_access.denied(self.store, loc, 13, now=at(21, 1)))
+                self.assertIsNotNone(event_access.denied(self.store, loc, 14, now=at(21, 2) - 1))
+                self.assertIsNone(event_access.denied(self.store, loc, 14, now=at(21, 2)))
 
     def test_eligible_ai_candidates_do_not_query_clock_or_storage(self):
         with patch.object(event_access, 'active', side_effect=AssertionError('unnecessary policy read')):
@@ -62,7 +84,7 @@ class EventAccess(unittest.TestCase):
         self.assertIsNone(event_access.denied(self.store, 128, 21, now=at(20, 5)))
 
     def test_open_event_rooms_keep_battle_protection_without_level_eviction(self):
-        for loc in (88, 89, 90, 92, 91, 93, 98, 99, 132, 133, 168, 263, 274,
+        for loc in (91, 93, 98, 99, 132, 133, 168, 263, 274,
                     112, 113, 114, 128, 118, 609, 1442, 1443):
             with self.subTest(loc=loc), patch.object(bosses, 'clock', return_value=at(20, 5)):
                 policy = event_access.active(self.store, loc)

@@ -42,6 +42,35 @@ class ReFlashResources(unittest.TestCase):
         source['loadSource']=lambda url:self.calls.append(('sprite',url))
         return source
 
+    def test_weapon_lookup_reuses_name_but_never_retains_an_unloaded_sprite(self):
+        names = []
+        def clean(text, old, new):
+            names.append(text)
+            return text.replace(old, new)
+        self.env['lol']['utils']['ParseString']['replaceAll'] = clean
+        factory = dict(aName='A', AnimationList=dict(rifle=dict(fire=dict(action='burst'))),
+                       __rfItemOrig=lambda *args: 'native')
+        def get(name='M/60', root=4):
+            return self.call('__rfItemSource', factory, 'rifle', 'fire', name, 12, root)
+        key = 'AM60burst'
+        first = self.store[key] = dict(status='loaded')
+        for _ in range(100):
+            self.assertIs(get(), first)
+        self.assertEqual(names, ['M/60'])
+        first['__bcDead'] = True
+        self.assertEqual(get(), 'native')
+        self.store[key] = dict(status='loading')
+        self.assertEqual(get(), 'native')
+        replacement = self.store[key] = dict(status='loaded')
+        self.assertIs(get(), replacement)
+        self.assertEqual(get('different'), 'native')
+        del self.store[key]
+        self.assertEqual(get(), 'native')
+        factory['AnimationList']['rifle']['fire']['action'] = 'pistol_in-out'
+        knife = self.store['AM60knife_in-out'] = dict(status='loaded')
+        self.assertIs(get(root=5), knife)
+        self.assertEqual(get(), 'native')
+
     def test_mob_actions_share_only_a_loaded_model_until_refresh(self):
         self.env['lol']['services']['SSEmulator']['getMobInfoURL']=lambda name:'/mobs/shared.xml'
         def factory(name):

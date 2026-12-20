@@ -154,6 +154,18 @@ class Motion:
                 due_ids = {id(state.actor) for state in due}
                 for state in due:
                     state.index += 1
+                    actor = state.actor
+                    if getattr(getattr(actor, 'combat', None), 'pending_reaim', None) is not None:
+                        # The accepted fire intent ends this walk on the first
+                        # completed edge, even if several ticks are overdue.
+                        actor.combat.settle_walk(stop=True, completed_steps=state.index)
+                        prefix = state.cells[:state.index + 1]
+                        actor.pos = prefix[-1]
+                        actor._completed_walk = (prefix, state.began)
+                        actor.cancel_passage()
+                        self.room.broadcast(('actionCancel', dict(id=actor.pid, pos=actor.pos)))
+                        actor.combat.c_ap()
+                        continue
                     if state.index == len(state.cells) - 1:
                         actor = state.actor
                         if not isinstance(actor, mobs.Mob):

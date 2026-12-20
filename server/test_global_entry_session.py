@@ -116,8 +116,25 @@ class CampMapEntry(unittest.TestCase):
         self.assertEqual(self.frames, [('cmdAck', dict(res=0))])
         self.s.enter_location.assert_called_once()
 
+    def test_abri_camps_check_level_before_leaving_the_map(self):
+        for loc in (88, 89, 90, 92):
+            with self.subTest(loc=loc):
+                self.target.return_value = loc
+                self.frames.clear()
+                self.s.cmd_chWorld({})
+                self.assertEqual(self.frames[0], ('cmdAck', dict(res=server.RES_NO_WAY)))
+                self.assertIn('до 13-го уровня', self.frames[1][1]['entry'])
+                self.assertTrue(self.s.on_map)
+                self.map.leave.assert_not_called()
+                self.s.enter_location.assert_not_called()
+        self.s.skill_level.return_value = 13
+        self.frames.clear()
+        self.s.cmd_chWorld({})
+        self.assertEqual(self.frames, [('cmdAck', dict(res=0))])
+        self.s.enter_location.assert_called_once()
+
     def test_uncapped_camp_does_not_query_level_or_schedule_before_entry(self):
-        self.target.return_value = 88
+        self.target.return_value = 91  # DSR remains open at all levels.
         self.s.cmd_chWorld({})
         self.s.skill_level.assert_not_called()
         self.slot.assert_not_called()

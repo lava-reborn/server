@@ -108,7 +108,20 @@ def __rfItemSource(kind, action, name, tid, root):
     pose = this.AnimationList[kind][action].action
     if not pose or pose.indexOf("fist_") == 0:
         return None
-    if root == 5 and pose == "pistol_in-out":
+    knife = root == 5 and pose == "pistol_in-out"
+    # Retain only the most recent normalized name. Resolve the live library
+    # entry every time so unloading or ReFlash cannot revive an old sprite.
+    if name and this.aName:
+        if this.__rfRawWeapon != name:
+            this.__rfRawWeapon = name
+            this.__rfCleanWeapon = lol.utils.ParseString.replaceAll(name, "/", "")
+        layer = pose
+        if knife:
+            layer = "knife_in-out"
+        src = lol.display.SourceLibrary._lib.store_arr[this.aName + this.__rfCleanWeapon + layer]
+        if src and src.status == "loaded" and not src.__bcDead:
+            return src
+    if knife:
         # The body uses the shared sequence but the item has its own layer.
         # Keep the original animation table intact for the body and peers.
         records = {}

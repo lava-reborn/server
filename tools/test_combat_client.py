@@ -703,7 +703,7 @@ class CombatClient(unittest.TestCase):
         self.assertEqual((figure['__direction'], logical['direction']), (6, 6))
         self.assertEqual([event['seq'] for event in figure['burstArr']], [2])
 
-    def test_accepted_firearm_aim_waits_for_native_visual_for_owner_and_observer(self):
+    def test_followup_aim_prioritizes_remote_pose_and_preserves_owner_playback(self):
         for actor in (0, 17):
             with self.subTest(actor=actor):
                 self.calls.clear()
@@ -713,6 +713,12 @@ class CombatClient(unittest.TestCase):
                 self.call('__bfFire', scene, dict(gunnerID=actor, access=True, shot=True, seq=1))
                 figure['behavior'] = 'fire'
                 self.call('__bfAim', scene, dict(aim=actor, ang=6, num_shots=1, seq=2))
+                if actor:
+                    self.assertEqual((figure['__direction'], logical['direction']), (6, 6))
+                    self.assertEqual(figure['behavior'], 'fire_in')
+                    self.assertEqual([x['aim']['seq'] for x in figure['__bfBursts']], [2])
+                    self.assertEqual(self.reported, [1])
+                    continue
                 self.assertEqual((figure['__direction'], logical['direction']), (2, 2))
                 self.assertEqual(figure['behavior'], 'fire')
                 self.assertEqual(len(figure['__bfBursts']), 2)
@@ -737,6 +743,11 @@ class CombatClient(unittest.TestCase):
             self.call('__bfAim', scene, dict(aim=actor, num_shots=3, seq=2, ang=6))
             for _ in range(2):
                 execute(w.fn_scene_cancel_aim().assemble(), dict(self.env, this=scene, obj=dict(id=actor)))
+            if actor:
+                self.assertFalse(figure['__bfBursts'])
+                self.assertEqual(figure['behavior'], 'fire_out')
+                self.assertEqual(self.reported, [1])
+                continue
             self.assertEqual([b['aim']['seq'] for b in figure['__bfBursts']], [1])
             self.assertEqual(figure['behavior'], 'fire')
             self.assertEqual(figure['burstArr'].shift()['seq'], 1)
@@ -760,7 +771,7 @@ class CombatClient(unittest.TestCase):
             self.assertEqual(len(figure['burstArr']), int(received))
             self.assertEqual(len(figure['__bfBursts']), int(received))
 
-    def test_followup_aim_skips_only_empty_fire_out_for_owner_and_observer(self):
+    def test_followup_aim_skips_remaining_remote_traces_and_empty_fire_out(self):
         for actor in (0, 17):
             for queued in (True, False):
                 self.reported.clear()
@@ -774,6 +785,11 @@ class CombatClient(unittest.TestCase):
                 if queued:
                     self.call('__bfAim', scene, aim)
                     self.call('__bfFire', scene, dict(gunnerID=actor, access=True, shot=True, seq=3))
+                    if actor:
+                        self.assertEqual(figure['behavior'], 'fire_in')
+                        self.assertEqual([e['seq'] for e in figure['burstArr']], [3])
+                        self.assertEqual(self.reported, [1, 2, 3])
+                        continue
                     self.assertEqual(figure['behavior'], 'fire')
                     self.assertEqual(self.reported, [1, 2])
                 figure['burstArr'].shift()
@@ -798,7 +814,7 @@ class CombatClient(unittest.TestCase):
                              ('fire_out', 0) if behavior == 'fire' else ('fire', 4))
         self.assertEqual((self.applied, self.reported), ([], []))
 
-    def test_followup_never_skips_pending_traces_or_a_melee_recovery(self):
+    def test_remote_followup_only_skips_confirmed_firearm_tail(self):
         for melee in (True, False):
             scene, figure, _ = self.facing_scene()
             self.call('__bfAim', scene, dict(aim=1, num_shots=1, seq=1, ang=2))
@@ -807,6 +823,10 @@ class CombatClient(unittest.TestCase):
                 figure['burstArr'].shift()
             figure['behavior'] = 'fire_out'
             self.call('__bfAim', scene, dict(aim=1, num_shots=1, seq=2, ang=6))
+            if not melee:
+                self.assertEqual(len(figure['__bfBursts']), 1)
+                self.assertEqual(figure['behavior'], 'fire_in')
+                continue
             self.assertEqual(len(figure['__bfBursts']), 2)
             self.assertEqual(figure['behavior'], 'fire_out')
 
@@ -903,6 +923,20 @@ class CombatClient(unittest.TestCase):
         # A stale callback must not replay the same projectile.
         self.call('__bfApplyFire', scene, events[0])
         self.assertEqual(len(traces), 1)
+
+    def test_retired_volley_ignores_late_callbacks_for_all_remaining_bullets(self):
+        for end in ('death', 'run', 'fire_out', 'stand'):
+            self.reported.clear()
+            scene, figure, sounds, traces, events = self.confirmed_volley(count=9)
+            if end == 'death':
+                self.call('__bfDead', scene, dict(dead=1))
+            else:
+                self.call('__bfVisualFinal', scene, dict(target=figure, data=end))
+            for event in reversed(events):
+                self.call('__bfApplyFire', scene, event)
+            self.assertEqual(len(traces), 1)
+            self.assertEqual(len(sounds), 1)
+            self.assertEqual(self.reported, list(range(9)))
 
     def test_other_action_and_final_frame_preserve_one_trace_not_entire_burst(self):
         for kind in ('Burst', 'Shotgun'):
@@ -1011,6 +1045,35 @@ class CombatClient(unittest.TestCase):
         self.call('__bfDead',scene,dict(dead=1))
         self.assertEqual(self.applied,[])
         self.assertEqual(self.reported,[1,2,3])
+
+    def test_aim_preserves_native_listener_reordering(self):
+        scene, figure = self.scene()
+        calls = []
+        figure['addEventListener'] = lambda *args: calls.append(args)
+        final = self.env['_global']['__bfVisualFinal']
+        figure['__q_finalFrame'] = Arr([Arr([scene, final]), Arr([scene, scene['shotgunFireAck']])])
+        self.call('__bfAim', scene, dict(aim=1, num_shots=1, seq=1))
+        self.assertEqual(calls, [('finalFrame', scene, final)])
+
+    def test_overlapping_bursts_share_listener_until_death_and_rearm(self):
+        scene, figure = self.scene()
+        listeners = figure['__q_finalFrame'] = Arr()
+        figure['addEventListener'] = lambda key, obj, fn: listeners.push(Arr([obj, fn]))
+        def remove(key, obj, fn):
+            for pair in listeners:
+                if pair[0] is obj and pair[1] is fn:
+                    listeners.remove(pair)
+                    break
+        figure['removeEventListener'] = remove
+        for cycle in range(2):
+            for i in range(10):
+                seq = cycle * 10 + i
+                self.call('__bfAim', scene, dict(aim=1, num_shots=1, seq=seq))
+                self.call('__bfFire', scene, dict(gunnerID=1, access=True, shot=True, seq=seq))
+                self.assertEqual(len(listeners), 1)
+            self.call('__bfDead', scene, dict(dead=1))
+            self.assertEqual(listeners, [])
+            self.assertEqual(self.reported, list(range((cycle + 1) * 10)))
 
     def test_queued_visuals_are_bounded_without_catch_up_traces_or_lost_reports(self):
         scene, figure = self.scene()

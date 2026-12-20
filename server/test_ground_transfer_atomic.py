@@ -66,6 +66,46 @@ class GroundTransfers(unittest.TestCase):
         params = dict(s_status=1, obj=inventory.oid_of(row)) if row else dict(s_status=3)
         return combat.Fighter.ss_upd(self.fighter, params)
 
+    def test_bulk_sweep_rolls_back_late_failure_and_keeps_owned_items(self):
+        owned = self.give()['uniq']
+        ids = [self.give()['uniq'] for _ in range(260)]
+        for uid in ids:
+            self.store.update_item(uid, char_id=combat.LOOT_OWNER)
+        words = dict(killer_id=1, killer_name='a', killer_lvl=3, victim_id=2,
+                     victim_name='b', victim_lvl=3, victim_clan='', killed_at=int(time.time()))
+        for registered in (False, True):
+            uid = self.store.create_trophy(combat.LOOT_OWNER, inventory.BAG, 1495,
+                                           items.TROPHY, words)['uniq']
+            ids.append(uid)
+            if registered:
+                self.store.db.execute('UPDATE trophies SET registered_at=1 WHERE uniq=?', (uid,))
+        self.store.lay_down(dict.fromkeys(ids + [owned], time.time()+60), self.rc.place, 0)
+        execute = self.store.db.execute
+        def fail_second(sql, args=()):
+            if sql.startswith('DELETE FROM ground') and ids[-1] in args:
+                raise RuntimeError('stop after first chunk')
+            return execute(sql, args)
+        with patch.object(self.store.db, 'execute', side_effect=fail_second):
+            with self.assertRaises(RuntimeError):
+                self.store.sweep_ground(ids, combat.LOOT_OWNER)
+        self.assertEqual(len(self.store.on_ground(combat.LOOT_OWNER)), len(ids))
+        self.store.sweep_ground(ids + [owned], combat.LOOT_OWNER)
+        self.assertEqual(self.store.item(owned)['char_id'], self.cid)
+        self.assertTrue(all(self.store.item(uid) is None for uid in ids))
+        self.assertIsNone(self.store.trophy(ids[-2]))
+        self.assertIsNotNone(self.store.trophy(ids[-1]))
+        self.assertFalse(execute('SELECT 1 FROM ground').fetchone())
+
+    def test_partial_expiry_keeps_original_bag_order(self):
+        self.room.loc.title = 'Test'
+        ids = [self.ground()['uniq'] for _ in range(80)]
+        bag = self.rc.loot[0]
+        for uid in ids[::2]:
+            bag.until[uid] = 0
+        self.rc.expire_bag(0)
+        self.assertEqual(bag.uniqs, ids[1::2])
+        self.assertEqual(set(bag.until), set(ids[1::2]))
+
     def test_special_ground_handlers_confirm_only_transferred_items(self):
         for pickup in (eden_ground.take, prison_armbands.pickup):
             with self.subTest(pickup=pickup.__module__):

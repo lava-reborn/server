@@ -2938,6 +2938,22 @@ class Store:
         row that is somebody's is left alone, words and all."""
         owner = int(loot_owner)
         with self.db:
+            # Large piles in the local SQLite load test can contain thousands
+            # of serials. Keep all chunks in the same transaction, below the
+            # SQLite parameter limit, with the original ownership checks.
+            if (isinstance(self.db, storage.SqliteDB) and
+                    isinstance(uniqs, (list, tuple)) and len(uniqs) >= 32):
+                for start in range(0, len(uniqs), 256):
+                    ids = tuple(map(int, uniqs[start:start + 256]))
+                    marks = ','.join('?' for _ in ids)
+                    self.db.execute(
+                        'DELETE FROM trophies WHERE registered_at IS NULL AND uniq IN '
+                        f'(SELECT uniq FROM items WHERE char_id=? AND uniq IN ({marks}))',
+                        (owner, *ids))
+                    self.db.execute(f'DELETE FROM items WHERE char_id=? AND uniq IN ({marks})',
+                                    (owner, *ids))
+                    self.db.execute(f'DELETE FROM ground WHERE uniq IN ({marks})', ids)
+                return
             for u in uniqs:
                 self.db.execute("DELETE FROM trophies WHERE uniq = ? AND registered_at IS NULL"
                                 " AND uniq IN (SELECT uniq FROM items WHERE char_id = ?)",
