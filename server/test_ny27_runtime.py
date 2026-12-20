@@ -86,7 +86,7 @@ class RuntimeTests(base.ShopFixture):
         import ny27_quests
         import storage
         with storage.atomic(self.store.db):
-            self.assertIsNone(ledger.reserve_sale(self.store.db, self.cid, 60105, 1))
+            self.assertIsNone(self.reserve_dose(self.cid, 60105))
         with patch.object(self.store.db, 'execute', wraps=self.store.db.execute) as execute:
             msg = ledger.quota(self.store.db, self.cid)
             execute.assert_called_once()

@@ -1091,8 +1091,20 @@ class TradeSession:
         self.trader_type = trader_type
         self.loc_id = loc_id
         self.sale_quote = None
-        self.certificate_quote = None
+        self.season_quote = None
         self.rates = None
+
+    def confirm_season_purchase(self, cid, tid, price):
+        """Require a second deliberate click at this stall for the same item and price."""
+        now = time.monotonic()
+        terms = (cid, tid, price)
+        if not self.season_quote or self.season_quote[0] != terms or now >= self.season_quote[1] + 60:
+            self.season_quote = terms, now
+            return False
+        if now < self.season_quote[1] + 1:
+            return False
+        self.season_quote = None
+        return True
 
 
 def refuse_loot(fighter, reason):
@@ -2878,7 +2890,9 @@ class Inventory:
                     if self.trade.trader_type not in (1013, 5215) or code != UPD_BUY_GOLD:
                         self.ack(RES_REFUSED)
                         return
-                    refusal = ny27_store.reserve_sale(self.store.db, self.char_id, type_id, n)
+                    refusal = ny27_store.reserve_sale(
+                        self.store.db, self.char_id, type_id, n,
+                        trade=self.trade, price=price, name=owner['name'])
                     if refusal:
                         self.ack(RES_REFUSED, ny_reason=refusal)
                         return

@@ -23,15 +23,9 @@ def reserve(store, owner, price, trade):
     if store.db.execute('SELECT 1 FROM ny27_rewards WHERE account_id=? AND reward=?',
                         (aid, KEY)).fetchone():
         return taken
-    # A fresh stall has no confirmation. Ignore accidental double clicks.
-    now = time.monotonic()
-    quote = trade.certificate_quote
-    if not quote or quote[:2] != (cid, price) or now >= quote[2] + 60:
-        trade.certificate_quote = (cid, price, now)
-    if now < trade.certificate_quote[2] + 1:
+    if not trade.confirm_season_purchase(cid, ny.CERTIFICATE, price):
         return (f'30 G. Только для {owner["name"]}. Передать нельзя. '
                 'Один на аккаунт. Для подтверждения повторите покупку в течение минуты.')
-    trade.certificate_quote = None
     if not ledger.grant_locked(store.db, aid, cid, KEY, 0):
         return taken
 

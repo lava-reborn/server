@@ -23,7 +23,7 @@ class Calendar(unittest.TestCase):
     def test_distinct_catalogue(self):
         self.assertEqual(len(ny.DOSES), 21)
         self.assertEqual(sum(bool(d.gold) for d in ny.DOSES.values()), 20)
-        self.assertEqual(sum({d.stat: d.quota for d in ny.DOSES.values() if d.gold}.values()), 36)
+        self.assertEqual(sum({d.stat: d.quota for d in ny.DOSES.values() if d.gold}.values()), 40)
         for i, d in ny.DOSES.items():
             self.assertEqual(items.catalogue()[i], (items.HEAL, 'NY27_' + str(i)))
             self.assertNotIn(i, items.wiki())
@@ -128,12 +128,28 @@ class ShopFixture(unittest.TestCase):
 
     def buy(self, tid, n=1):
         import inventory
-        index = items.stock_for(1013, 41).index(tid)
+        trade = self.inv.trade
+        index = items.stock_for(trade.trader_type, trade.loc_id).index(tid)
         self.frames.clear()
         self.inv.buy(dict(obj=format(index, 'x'), param=n), inventory.UPD_BUY_GOLD)
         acks = [p['res'] for cmd, p in self.frames if cmd == 'cmdAck']
         self.assertEqual(len(acks), 1)
         return acks[0]
+
+    def reserve_dose(self, cid, tid):
+        import ny27_store
+        with patch.object(self.inv.trade, 'confirm_season_purchase', return_value=True):
+            return ny27_store.reserve_sale(self.store.db, cid, tid, 1, trade=self.inv.trade,
+                                           price=ny.DOSES[tid].gold, name=self.store.character(cid)['name'])
+
+    def buy_dose(self, tid):
+        with patch('inventory.time.monotonic', return_value=10) as clock:
+            self.assertNotEqual(self.buy(tid), 0)
+            reason = next(p['ny_reason'] for c, p in self.frames if c == 'cmdAck')
+            self.assertIn('Передать нельзя', reason)
+            self.assertIn('01.03.27', reason)
+            clock.return_value = 12
+            return self.buy(tid)
 
     def buy_certificate(self):
         with patch('ny27_certificate.time.monotonic', return_value=10) as clock:
@@ -255,17 +271,41 @@ class Shop(ShopFixture):
             self.assertIsNone(remind(days))
         self.assertIsNone(remind(0))
 
+    def test_personal_items(self):
+        import barter
+        import gold_trade
+        import mail
+        import quests
+        for tid in ny.PERSONAL:
+            with self.subTest(tid=tid):
+                self.assertFalse(barter.tradable(tid))
+                self.assertFalse(mail.postable(tid))
+                self.assertFalse(gold_trade.auctionable(tid))
+                self.assertTrue(quests.kept_on_death(tid))
+                self.assertTrue(quests.not_on_ground(tid))
+
+    def test_dose_warning_bound_to_item(self):
+        with patch('inventory.time.monotonic', return_value=10) as clock:
+            for now, tid in [(10, 60119), (12, 60100), (14, 60119), (14.2, 60119), (74, 60119)]:
+                clock.return_value = now
+                self.assertNotEqual(self.buy(tid), 0)
+            self.assertFalse(self.inv.rows())
+            self.assertEqual(self.store.money(self.cid)[1], 10000)
+            self.assertIsNone(self.store.db.execute('SELECT 1 FROM ny27_sales').fetchone())
+            clock.return_value = 76
+            self.assertEqual(self.buy(60119), 0)
+
     def test_limit(self):
         self.assertNotEqual(self.buy(60100, 2), 0)
-        self.assertEqual(self.buy(60100), 0)
+        self.assertEqual(self.buy_dose(60100), 0)
         self.assertNotEqual(self.buy(60101), 0)
         self.assertIn('21.12', self.frames[-1][1]['ny_reason'])
-        self.assertEqual(self.buy(60106), 0)
-        self.assertEqual(self.buy(60119), 0)
+        self.assertEqual(self.buy_dose(60106), 0)
+        self.assertEqual(self.buy_dose(60119), 0)
         self.assertNotEqual(self.buy(60115), 0)
         self.assertEqual(self.store.money(self.cid)[1], 9930)
         self.now += 86400
-        self.assertEqual(self.buy(60115), 0)
+        self.assertEqual(self.buy_dose(60115), 0)
         self.assertEqual(len(self.inv.rows()), 4)
         self.now = ny.CLOSE
         self.assertNotIn(60115, items.stock_for(1013, 41))
@@ -273,19 +313,18 @@ class Shop(ShopFixture):
     def test_rollback(self):
         before = self.store.money(self.cid)
         with patch.object(self.inv, 'create', side_effect=ValueError):
-            self.assertNotEqual(self.buy(60119), 0)
+            self.assertNotEqual(self.buy_dose(60119), 0)
         self.assertEqual(self.store.money(self.cid), before)
-        self.assertEqual(self.buy(60119), 0)
+        self.assertEqual(self.buy_dose(60119), 0)
 
     def test_account_and_plus(self):
         import storage
-        import ny27_store as ledger
         aid = self.store.character(self.cid)['account_id']
         peer, _ = self.store.create_character(aid, 'OtherTester', 0, '1')
         self.assertTrue(peer)
         with storage.atomic(self.store.db):
             def reserve(cid, tid):
-                return ledger.reserve_sale(self.store.db, cid, tid, 1)
+                return self.reserve_dose(cid, tid)
             self.assertIsNone(reserve(self.cid, 60105))
             self.assertTrue(reserve(peer, 60100))
             self.now += 86400
@@ -308,7 +347,7 @@ class Shop(ShopFixture):
         self.assertIsNone(ledger.deliver(self.inv, 'rescue1', 60103))
         self.assertTrue(ledger.deliver(self.inv, 'rescue1', 60101))
         self.assertIsNone(ledger.deliver(self.inv, 'rescue1', 60101))
-        self.assertEqual(self.buy(60101), 0)
+        self.assertEqual(self.buy_dose(60101), 0)
 
 
 class Story(ShopFixture):

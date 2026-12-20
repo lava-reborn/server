@@ -47,7 +47,7 @@ def quota(db, cid):
     return f'НГ · сегодня {left}/3. Остаток день/сезон (+Плюс) · ' + ' · '.join(parts)
 
 
-def reserve_sale(db, cid, tid, quantity):
+def reserve_sale(db, cid, tid, quantity, *, trade, price, name):
     aid = account(db, cid)
     now = time.time()
     if not ny.enabled('sales', now):
@@ -70,6 +70,11 @@ def reserve_sale(db, cid, tid, quantity):
             return 'Лимит исчерпан. Новых продаж в этом сезоне нет.'
         reason = 'Лимит 3/3.' if len(today) >= 3 else 'Уже куплено.'
         return reason + datetime.fromtimestamp(next_day, ny.MSK).strftime(' Снова %d.%m в 00:00 МСК.')
+    if not trade.confirm_season_purchase(cid, tid, price):
+        extra = ' Плюс до 2.' if dose.plus else ''
+        return (f'{price / 100:.2f} G. Только для {name}. Передать нельзя. '
+                f'На аккаунт 1 в сутки, {dose.quota} за сезон.{extra} Всего 3 баффа в сутки. '
+                'Активировать до 01.03.27 00:00 МСК. Повторите покупку за 60 с.')
     db.execute('INSERT INTO ny27_sales(account_id,day,stat,type_id,char_id) VALUES(?,?,?,?,?)',
                (aid, day, dose.stat, tid, cid))
     return None
@@ -95,7 +100,7 @@ def choices(key, rank):
     if key in ('rescue1', 'rescue2', 'santas', 'group'):
         return pair
     if key in ('days3', 'days6', 'days9', 'days12'):
-        return pair + (60120, 60119)
+        return pair + (60118, 60119)
     return ()
 
 

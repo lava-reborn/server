@@ -70,7 +70,7 @@ DOSES = {
     60115: Dose(3897, 'Будильник · ОД', 'od', 30, 120, 12, 4),
     60116: Dose(4183, 'Хрупкий шар · крит', 'cp', 35, 60, 140, 2),
     60117: Dose(4185, 'Венок · антикрит', 'ce', 35, 60, 140, 2),
-    60118: Dose(3114, 'Орех · опыт', 'xp', 65, 30, 240, 3),
+    60118: Dose(3114, 'Орех · опыт', 'xp', 65, 30, 240, 7),
     60119: Dose(3789, 'Мешок · добыча', 'drop', 4, 40, 50, 7),
     60120: Dose(3114, 'Орешек Снегурочки · опыт', 'xp', 25, 30, 0, 0),
 }
@@ -82,4 +82,5 @@ for index, (rank, base, hp, sp, minutes, price) in enumerate((
                                 minutes, price, 6, rank == 'Плюс')
     DOSES[60106 + index] = Dose(base + 20, 'Шампанское ' + rank + ' · SP', 'sp', sp,
                                 minutes, price, 6, rank == 'Плюс')
+PERSONAL = frozenset((*DOSES, *PARCELS, CERTIFICATE))
 ONLINE = tuple(i for i, d in DOSES.items() if d.stat in ('xp', 'drop'))
