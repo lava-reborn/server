@@ -1657,7 +1657,8 @@ def kept_on_death(type_id):
     another asks for it and it is worth nothing away from them
     (STEP_REWARD_KEPT_ON_DEATH). The lab's daily part is personal too."""
     t = int(type_id)
-    if t == LABORANT_PART or t in _LENT or (START_OBJ_KEPT_ON_DEATH and t in _HANDED):
+    from new_year import CERTIFICATE
+    if t in (LABORANT_PART, CERTIFICATE) or t in _LENT or (START_OBJ_KEPT_ON_DEATH and t in _HANDED):
         return True
     return STEP_REWARD_KEPT_ON_DEATH and t in _STEPS and _worthless(t)
 
@@ -1678,7 +1679,8 @@ def not_on_ground(type_id):
     t = int(type_id)
     from maghrib_tokens import FESTIVAL
     from items import TRANSMUTATION_FIGURES
-    return (t in (LABORANT_PART, FESTIVAL, 2189) or t in TRANSMUTATION_FIGURES
+    from new_year import CERTIFICATE
+    return (t in (LABORANT_PART, FESTIVAL, 2189, CERTIFICATE) or t in TRANSMUTATION_FIGURES
             or t in ACADEMY_MEDICAL_MATERIALS
             or t in BOER_PAPERS or t in RECOVERABLE_TYPES or t in _LENT
             or (START_OBJ_NOT_ON_GROUND and t in _HANDED))

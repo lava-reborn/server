@@ -2718,14 +2718,26 @@ def fn_ny_visual():
     a.label("style")
     a.var("p").member("ny_style").op("not").iftrue("done")
     a.push(0).var("info").member("__nyIcon").push("removeMovieClip").op("callmethod").op("pop")
-    for label in ("moroz_hat", "olen_hat", "zayac_hat", "sneg_hat", "helm_Maska_NY_M_LVL_10_Q_mod10Q"):
-        a.var("p").member("ny_style").push(label).op("equals2").iftrue("icon")
+    # Centre visible artwork, ignoring the transparent left margin of each SWF.
+    # (alpha centre X, bottom Y, uniform scale in percent)
+    art = {"moroz_hat": (83.5, 42, 30), "olen_hat": (83.5, 43, 30),
+           "zayac_hat": (83.5, 42, 30), "sneg_hat": (83.5, 43, 30),
+           "helm_Maska_NY_M_LVL_10_Q_mod10Q": (102.5, 66, 24)}
+    for label, (centre, bottom, scale) in art.items():
+        a.var("p").member("ny_style").push(label).op("equals2").op("not").iftrue(label)
+        a.push("offsetX", -round(centre * scale / 100)).op("definelocal")
+        a.push("offsetY", -44 - round(bottom * scale / 100)).op("definelocal")
+        a.push("scale", scale).op("definelocal")
+        a.push(True).iftrue("icon")
+        a.label(label)
     a.push(True).iftrue("done")
     a.label("icon")
     a.push("clip", 0).var("info").push("getNextHighestDepth").op("callmethod")
     a.push("__nyIcon", 2).var("info").push("createEmptyMovieClip").op("callmethod").op("definelocal")
-    for key, value in (("_x", -12), ("_y", -56), ("_xscale", 30), ("_yscale", 30)):
-        a.var("clip").push(key, value).op("setmember")
+    for key, value in (("_x", "offsetX"), ("_y", "offsetY"), ("_xscale", "scale"), ("_yscale", "scale")):
+        a.var("clip").push(key).var(value).op("setmember")
+    # Keep transforms on the parent when loadMovie replaces the child.
+    a.push("image", 1, "content", 2).var("clip").push("createEmptyMovieClip").op("callmethod").op("definelocal")
     a.push("base").var("lol").member("services", "SSEmulator", "localPath").op("definelocal")
     a.var("lol").member("services", "SSEmulator", "PATHTYPE")
     a.var("lol").member("services", "SSEmulator", "WEB").op("equals2").op("not").iftrue("load")
@@ -2733,7 +2745,7 @@ def fn_ny_visual():
     a.member("base").push("/").op("add2").op("definelocal")
     a.label("load")
     a.var("base").push("classes/WearItem/").op("add2").var("p").member("ny_style").op("add2")
-    a.push("/ico.swf").op("add2").push(1).var("clip").push("loadMovie").op("callmethod").op("pop")
+    a.push("/ico.swf").op("add2").push(1).var("image").push("loadMovie").op("callmethod").op("pop")
     a.label("done")
     return a
 

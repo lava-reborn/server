@@ -1284,6 +1284,7 @@ class Session:
             self.room.leave(self)
             fight = getattr(self.room, 'ny_fight', None)
             if fight:
+                fight.contributors.pop(self.char_id, None)
                 self.ny_key = None
                 if not self.room.players and (fight.started or fight.done):
                     fight.finish(self.room)
@@ -1959,6 +1960,7 @@ class Session:
         # Only an explicit map arrival carries its fractional entry point.
         # Doors, quests and resurrection keep their own placement rules.
         self._global_entry = global_entry
+        self.__dict__.pop("ny_rescued", None)
         source_loc = getattr(getattr(self, 'room', None), 'loc', None)
         source_loc = getattr(source_loc, 'id', None)
         prison_armbands.enforce_entry(self, source_loc)
@@ -3981,6 +3983,10 @@ class Session:
         bars = (char.hp_max, char.sp_max)
         try:
             res, (afro, gold) = spec_access_service.apply(STORE, char, status, idx)
+        except spec_access_service.ReservedSlot:
+            self.send("cmdAck", res=progression.ERR_STATE)
+            self.answer("Последнее место уже оплачено. Используйте /нг купон.")
+            return
         except storage.CommitError:
             self.inv.close_after_uncertain_commit()
             return

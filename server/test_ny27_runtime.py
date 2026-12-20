@@ -18,11 +18,11 @@ class Player:
     writer = object()
 
     def __init__(self, cid, x=5973):
-        self.char_id = cid
+        self.pid = self.char_id = cid
         self.account = {'id': cid}
         self.x = x
         self.frames = []
-        self.combat = SimpleNamespace(dead=False, in_combat=lambda: False)
+        self.combat = SimpleNamespace(sess=self, dead=False, in_combat=lambda: False)
         self.inv = SimpleNamespace(trade=None)
 
     def skill_level(self):
@@ -161,6 +161,7 @@ class RuntimeTests(base.ShopFixture):
                 self.assertIsNone(combat.shot_wall(room.loc, mob.cell, 95*room.loc.width+22))
                 fighter = SimpleNamespace(sess=self.player, is_player=True)
                 self.assertTrue(rc.apply_damage(fighter, mob, mob.hp, mob.sp))
+                room.players[self.player] = 0
                 rc.kill(mob, fighter)
                 rc.kill(mob, fighter)
                 self.assertNotIn(mob.eid, rc.mobs)

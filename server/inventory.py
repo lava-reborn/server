@@ -1268,7 +1268,7 @@ class Inventory:
             raise ValueError(items.WEAPON_UNAVAILABLE)
         if items.ammunition_use_error(type_id):
             raise ValueError(items.AMMUNITION_UNAVAILABLE)
-        if type_id not in new_year.DOSES and items.acquisition_blocked(type_id):
+        if type_id != new_year.CERTIFICATE and type_id not in new_year.DOSES and items.acquisition_blocked(type_id):
             raise ValueError("Equipment above level %d is not released" % items.PLAYER_GEAR_MAX_LEVEL)
 
     def create(self, type_id, count=1, slot=BAG, char_id=None):
@@ -2116,7 +2116,7 @@ class Inventory:
         if not row:
             self.ack(RES_NOT_FOUND)
             return
-        if row['type_id'] == prison_armbands.TYPE:
+        if row['type_id'] in (prison_armbands.TYPE, new_year.CERTIFICATE, *new_year.PARCELS):
             self.ack(RES_REFUSED)
             return
         import eden
@@ -2817,6 +2817,9 @@ class Inventory:
             if not valid:
                 self.ack(RES_REFUSED)
                 return
+        if type_id == new_year.CERTIFICATE and (str(requested) != '1' or code != UPD_BUY_GOLD):
+            self.ack(RES_REFUSED)
+            return
         if root not in (items.AMMO, items.HEAL):
             n = 1
         limit = items.MEDICINE_STACK if root == items.HEAL else si.get("max_count", 1)
@@ -2863,6 +2866,12 @@ class Inventory:
                     ch.afro, ch.gold = afro, gold
                     self.ack(RES_NO_MONEY)
                     return
+                if type_id == new_year.CERTIFICATE:
+                    import ny27_certificate
+                    refusal = ny27_certificate.reserve(self.store, self.char_id, price)
+                    if refusal:
+                        self.ack(RES_REFUSED, ny_reason=refusal)
+                        return
                 if type_id in new_year.DOSES:
                     import ny27_store
                     if self.trade.trader_type not in (1013, 5215) or code != UPD_BUY_GOLD:

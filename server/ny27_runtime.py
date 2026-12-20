@@ -13,7 +13,7 @@ from protocol import Str
 import rooms
 
 PID = 2000000027
-GROUP = 'Нужно 3–5 аккаунтов, уровни 6–18, разброс до 2. Всем пройти спасение и подойти.'
+GROUP = 'Нужно 3–5 аккаунтов, уровни 6–18, разброс до 2. На каждом аккаунте нужно спасти Деда Мороза. Подойдите всей группой.'
 
 
 def ready(s):
@@ -96,7 +96,7 @@ class Runtime:
             if not at_oasis(s):
                 return None
             x = y = 0
-        if not self.store.quest_done(s.char_id, quests.RESCUE):
+        if not quests.rescued(self.store, s.char_id):
             return None
         return patrol.Hero(s.char_id, s.account['id'], id(party), s.skill_level(), x, y, True)
 
@@ -179,8 +179,10 @@ class Runtime:
             return 'Вход закрыт.'
         if action in ('да', 'старт'):
             return self.confirm(s, action, now)
-        if not at_oasis(s) or not self.store.quest_done(s.char_id, quests.RESCUE):
+        if not at_oasis(s) or not quests.rescued(self.store, s.char_id):
             return 'После спасения подойдите к Снегурочке в оазисе.'
+        if s.skill_level() < 6:
+            return 'Испытания доступны с 6-го уровня.'
         if action == 'страж':
             return self.invite(s, 'guard', now)
         if action == 'сдать':

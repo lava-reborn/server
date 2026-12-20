@@ -47,6 +47,23 @@ class Journey(base.ShopFixture):
         s.cmd_lenter({})
         return s
 
+    def test_certificate_chat_after_relogin(self):
+        async def exercise():
+            self.assertEqual(self.buy(ny.CERTIFICATE), 0)
+            ch = self.s.char
+            ch.spec[:4] = [[0, 0, 1250] for _ in range(4)]
+            ch.spec_slots, ch._spec_slots_dirty = 4, True
+            ch.save(self.store)
+            s = self.player(self.cid)
+            self.now = ny.EXPIRY
+            s.cmd_userMsg({'entry': '/нг купон'})
+            self.assertEqual(self.store.spec_slots(self.cid), 4)
+            s.cmd_userMsg({'entry': '/нг купон да'})
+            self.assertEqual(self.store.spec_slots(self.cid), 5, self.frames[-3:])
+            self.assertEqual(s.character().spec_cost(), (0, 0))
+            self.assertEqual(self.store.money(self.cid)[1], 7000)
+        asyncio.run(exercise())
+
     def test_solo_round_trip(self):
         async def exercise():
             s = self.player(self.cid)
@@ -119,7 +136,8 @@ class Journey(base.ShopFixture):
             fight = rc.room.ny_fight
             self.assertTrue(self.rt.bot.busy)
             mob = fight.mob
-            rc.apply_damage(team[0].combat, mob, 1, 1)
+            rc.apply_damage(team[2].combat, mob, 1, 1)
+            rc.apply_damage(team[0].combat, mob, mob.hp // 10, 0)
             rc.apply_damage(team[1].combat, mob, mob.hp, mob.sp)
             rc.kill(mob, team[1].combat)
             self.assertFalse(self.rt.bot.busy)

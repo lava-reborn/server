@@ -362,6 +362,7 @@ def stock_for(trader_type, loc_id=None):
     if trader_type in (1013, 5215) and loc_id is not None and new_year.enabled('sales'):
         # Append only. Existing indices must not shift at midnight.
         stock.extend(i for i, d in sorted(new_year.DOSES.items()) if d.gold and d.base in stock)
+        stock.append(new_year.CERTIFICATE)
     return stock
 
 
@@ -589,7 +590,8 @@ NO_NPC_BUYBACK = MAGHRIB_WEAPON_REWARDS | frozenset((5269, 25146, 25147))
 def npc_buyback_forbidden(type_id):
     """Keep a reward's NPC-sale restriction on every native modification."""
     type_id = int(type_id)
-    if type_id in new_year.DOSES or type_id in NO_NPC_BUYBACK:
+    if (type_id == new_year.CERTIFICATE or type_id in new_year.PARCELS
+            or type_id in new_year.DOSES or type_id in NO_NPC_BUYBACK):
         return True
     modified = craft.mod_of(type_id)
     return bool(modified and modified[0] in NO_NPC_BUYBACK)
@@ -637,7 +639,7 @@ def acquisition_blocked(type_id):
     Ordinary medicine, blueprints and other non-equipment are unaffected.
     Keep this separate from out_of_game: it must not trigger confiscation.
     """
-    if type_id in new_year.DOSES:
+    if type_id == new_year.CERTIFICATE or type_id in new_year.DOSES:
         return True  # dedicated seasonal issuance only, never ordinary loot or trade
     if weapon_use_error(type_id) or ammunition_use_error(type_id) or item_templates.contains(type_id):
         return True
@@ -1376,6 +1378,12 @@ def static_info(type_id):
     takes the numbers of data/sets.json last: the owner's file for the whole
     ladder of a set, which a wiki table of the old system has no say in.
     """
+    if type_id == new_year.CERTIFICATE or type_id in new_year.PARCELS:
+        certificate = type_id == new_year.CERTIFICATE
+        cmd, base = static_info(36600 if certificate else new_year.PARCELS[type_id][0])
+        return cmd, dict(base, type=type_id, name=STRING_ID_OFFSET + type_id,
+                         desc=DESC_ID_OFFSET + type_id, cost=0, g_cost=new_year.CERT_PRICE if certificate else 0,
+                         exchang=0, quest=1, max_count=1, weight=0)
     dose = new_year.DOSES.get(type_id)
     if dose:
         cmd, base = static_info(dose.base)
@@ -1979,6 +1987,8 @@ def wiki_names():
     for t, rec in {**heal_manual(), **loot_manual()}.items():
         if t in catalogue() and rec.get("name_ru"):
             out.setdefault(t, clean_text(rec["name_ru"]))
+    out[new_year.CERTIFICATE] = new_year.CERT_NAME
+    out.update({i: parcel[1] for i, parcel in new_year.PARCELS.items()})
     out.update({i: d.title for i, d in new_year.DOSES.items()})
     return out
 
@@ -2006,6 +2016,8 @@ def wiki_descs():
         text = clean_text(rec.get("desc_ru", ""))
         if text and t in catalogue():
             out.setdefault(t, text)
+    out[new_year.CERTIFICATE] = new_year.CERT_DESC
+    out.update({i: parcel[2] for i, parcel in new_year.PARCELS.items()})
     out.update({i: d.description() for i, d in new_year.DOSES.items()})
     return out
 

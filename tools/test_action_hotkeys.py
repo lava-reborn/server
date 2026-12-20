@@ -345,6 +345,24 @@ class ClientActions(unittest.TestCase):
             execute(w.fn_scene_cancel_aim().assemble(), dict(this=NS(getWalker=lambda _: walker), obj=NS(id=42)))
             self.assertEqual(walker.behavior, behavior)
 
+    def test_ny_art_centres_and_uniform_scale(self):
+        for style, centre, bottom in [('moroz_hat', 83.5, 42), ('olen_hat', 83.5, 43),
+                                      ('zayac_hat', 83.5, 42), ('sneg_hat', 83.5, 43),
+                                      ('helm_Maska_NY_M_LVL_10_Q_mod10Q', 102.5, 66)]:
+            loaded = []
+            child = NS(loadMovie=loaded.append)
+            parent = NS(createEmptyMovieClip=lambda name, depth: child)
+            info = NS(getNextHighestDepth=lambda: 7, createEmptyMovieClip=lambda name, depth: parent,
+                      **{'__nyIcon': NS(removeMovieClip=lambda: None)})
+            emulator = NS(localPath='res/', PATHTYPE=0, WEB=1)
+            execute(w.fn_ny_visual().assemble(), dict(
+                this=NS(helperObjects={1: info}), obj=NS(ny=NS(ny_actor=1, ny_style=style)),
+                lol=NS(services=NS(SSEmulator=emulator))))
+            self.assertEqual(loaded, ['res/classes/WearItem/' + style + '/ico.swf'])
+            self.assertEqual(parent._xscale, parent._yscale)
+            self.assertAlmostEqual(parent._x + centre * parent._xscale / 100, 0, delta=.5)
+            self.assertAlmostEqual(parent._y + bottom * parent._yscale / 100, -44, delta=.5)
+
     def test_scene_aim_listener_lifecycle(self):
         calls = []
         handler = lambda obj: None

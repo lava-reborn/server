@@ -102,6 +102,11 @@ def command(sess, store, args):
             or getattr(sess, 'training_effects', None) is not None):
         return 'Сейчас недоступно.'
     action = args[0] if args else ''
+    if action == 'купон':
+        import ny27_certificate
+        if sess.on_map or sess.room is None or sess.room.ws or sess.inv.trade or sess.combat.in_combat():
+            return 'Закройте торговлю и войдите в мирную локацию.'
+        return ny27_certificate.use(sess, args[1:])
     if action == 'приз':
         if sess.on_map or sess.room is None or sess.room.ws or sess.inv.trade:
             return 'Закройте торговлю и войдите в мирную локацию.'
@@ -109,13 +114,15 @@ def command(sess, store, args):
     if action == 'коллекция':
         if sess.on_map or sess.room is None or sess.room.ws:
             return 'Откройте коллекцию в мирной локации.'
-        label = args[1] if len(args) == 2 else ''
+        if args[1:] == ['шар']:
+            return 'Снежный шар — только запись в коллекции, без эффекта. 8 снежинок. /нг коллекция шар да'
+        label = 'шар' if args[1:] == ['шар', 'да'] else (args[1] if len(args) == 2 else '')
         msg = collection(store, sess.char_id, label, near(sess, 6540))
         if label:
             sess.ny_icon = style(store, sess.char_id)
             publish_style(sess)
         return msg
-    return ('У Снегурочки — /нг санты, /нг сдать, /нг страж. В бою — /нг выход. '
+    return ('/нг купон — открыть место специализации. У Снегурочки — /нг санты, /нг сдать, /нг страж. В бою — /нг выход. '
             '/нг приз — получить награду. /нг коллекция — баланс. '
             '/нг коллекция мороз — надеть шапку. У Снеговика — заяц, снеговик, олень по 2, '
             'маска 6, шар 8. /нг коллекция снять — снять оформление.')

@@ -137,6 +137,89 @@ class ShopFixture(unittest.TestCase):
 
 
 class Shop(ShopFixture):
+    def fill_slots(self, n):
+        ch = self.s.char
+        ch.afro, ch.gold = self.store.money(self.cid)
+        ch.spec[:n] = [[0, 0, 1250] for _ in range(n)]
+        ch.spec_slots = n
+        ch._spec_slots_dirty = True
+        ch.save(self.store)
+        return ch
+
+    def test_certificate(self):
+        import ny27_certificate as cert
+        import progression
+        import quests
+        import spec_access_service as teacher
+        self.assertTrue(quests.kept_on_death(ny.CERTIFICATE))
+        self.assertTrue(quests.not_on_ground(ny.CERTIFICATE))
+        self.assertNotEqual(self.buy(ny.CERTIFICATE, 2), 0)
+        self.assertEqual(self.buy(ny.CERTIFICATE), 0)
+        self.assertNotEqual(self.buy(ny.CERTIFICATE), 0)
+        self.assertEqual(self.store.money(self.cid)[1], 7000)
+        self.fill_slots(3)
+        self.assertIn('30 G', cert.use(self.s, []))
+        ch = self.fill_slots(4)
+        self.assertIn('25 G', cert.use(self.s, ['да']))
+        self.now = ny.EXPIRY
+        self.assertIn('бесплатно', cert.use(self.s, ['да']))
+        self.assertEqual(self.store.spec_slots(self.cid), 5)
+        self.assertFalse(self.inv.rows())
+        self.assertIn('уже использован', cert.use(self.s, ['да']))
+        self.assertEqual(teacher.apply(self.store, ch, progression.UPD_LEARN, 8), (0, (0, 0)))
+        self.assertEqual(self.store.money(self.cid)[1], 7000)
+
+    def test_certificate_account_and_rollback(self):
+        import ny27_certificate as cert
+        import storage
+        with patch.object(self.inv, 'create', side_effect=ValueError):
+            self.assertNotEqual(self.buy(ny.CERTIFICATE), 0)
+        self.assertEqual(self.store.money(self.cid)[1], 10000)
+        self.assertEqual(self.buy(ny.CERTIFICATE), 0)
+        aid = self.store.character(self.cid)['account_id']
+        peer, _ = self.store.create_character(aid, 'OtherTester', 0, '1')
+        with storage.atomic(self.store.db):
+            self.assertIn('уже приобретён', cert.reserve(self.store, peer, ny.CERT_PRICE))
+        self.fill_slots(4)
+        self.store.save_spec_slots(self.cid, 5)
+        self.assertIn('свободное', cert.use(self.s, ['да']))
+        self.assertTrue(cert.pending(self.store, self.cid))
+
+    def test_certificate_last_slot(self):
+        import ny27_certificate as cert
+        import progression
+        import spec_access_service as teacher
+        self.store.set_money(self.cid, 0, 20000)
+        ch = self.fill_slots(11)
+        self.assertEqual(self.buy(ny.CERTIFICATE), 0)
+        with self.assertRaises(teacher.ReservedSlot):
+            teacher.apply(self.store, ch, progression.UPD_LEARN, 11)
+        self.assertIn('45 G', cert.use(self.s, []))
+        self.assertIn('бесплатно', cert.use(self.s, ['да']))
+        self.assertEqual(self.store.spec_slots(self.cid), 12)
+        self.assertEqual(self.store.money(self.cid)[1], 17000)
+
+    def test_certificate_expired_confirmation_and_rollback(self):
+        import ny27_certificate as cert
+        self.assertEqual(self.buy(ny.CERTIFICATE), 0)
+        self.fill_slots(5)
+        with patch.object(cert.time, 'monotonic', side_effect=[10, 70, 71]):
+            self.assertIn('45 G', cert.use(self.s, []))
+            self.assertIn('Подтвердите', cert.use(self.s, ['да']))
+            with patch.object(self.store, 'delete_item', side_effect=ValueError):
+                with self.assertRaises(ValueError):
+                    cert.use(self.s, ['да'])
+        self.assertTrue(cert.pending(self.store, self.cid))
+        self.assertEqual(self.store.spec_slots(self.cid), 5)
+        self.assertEqual(self.s.char.spec_slots, 5)
+        self.assertEqual(len(self.inv.rows()), 1)
+
+    def test_full_no_purchase(self):
+        self.fill_slots(12)
+        self.assertNotEqual(self.buy(ny.CERTIFICATE), 0)
+        self.assertEqual(self.store.money(self.cid)[1], 10000)
+
+
     def test_notice(self):
         import ny27_store
         def remind(days):
@@ -239,6 +322,12 @@ class Story(ShopFixture):
         for _ in range(20):
             self.assertTrue(quests.kill_progress(self.store, self.cid, 291, mandarin=True))
         self.finish(185, 6538, 19511)
+        import ny27_quests
+        aid = self.store.character(self.cid)['account_id']
+        peer, _ = self.store.create_character(aid, 'OtherTester', 0, '1')
+        self.assertTrue(ny27_quests.rescued(self.store, peer))
+        for q in (19520, 19523):
+            self.assertTrue(quests.QUESTS[q].account_prerequisites_met(self.store, peer))
         for q in (19513, 19517):
             self.start(185, 2435, q)
             self.finish(185, 2435, q)
@@ -282,11 +371,38 @@ class Story(ShopFixture):
             self.finish(41 if b in (6540, 425) else 36, b, q)
         self.assertTrue(self.store.account_quest_claimed(self.cid, (19506, 19510)))
 
+    def test_routes_from_entry(self):
+        import ny27_quests as story
+        import progression
+        import rooms
+        import world
+        locations = rooms.Rooms(world.mob_types())
+        for loc_id, expected in ((36, {1977, 423, 426, 6547}), (41, {425, 6538, 6540, 2435}),
+                                 (185, {6538, 6540, 2435}), (1448, {6539})):
+            room = locations.get(loc_id)
+            loc = room.loc
+            positions = [(npc.type_id, npc.cell) for npc in room.npcs.values()]
+            positions.extend((t, y * loc.width + x) for x, y, t in story.SPAWNS.get(loc_id, ()))
+            blocked = set(loc.obstacles) | {cell for _, cell in positions}
+            seen = {loc.entry_cell()}
+            stack = list(seen)
+            while stack:
+                for cell in progression.hex_neighbours(stack.pop(), loc.width, loc.height):
+                    if cell not in seen and cell not in blocked:
+                        seen.add(cell)
+                        stack.append(cell)
+            reached = {t for t, pos in positions if t in expected and any(
+                n in seen for n in progression.hex_neighbours(pos, loc.width, loc.height))}
+            self.assertEqual(reached, expected, loc_id)
+
     def test_npc_lifecycle(self):
         import events
         import rooms
         import world
         import ny27_quests
+        import names
+        for tid, title in ny27_quests.NAMES.items():
+            self.assertEqual(names.text(tid), title)
         mob_types = world.mob_types()
         for loc, placements in ny27_quests.SPAWNS.items():
             room = rooms.Rooms(mob_types).get(loc)

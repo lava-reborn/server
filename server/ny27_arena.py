@@ -1,7 +1,7 @@
 """Private seasonal rooms. Combat, movement and player state stay in RoomCombat."""
 import asyncio
 import copy
-from collections import deque
+from collections import Counter, deque
 import logging
 import time
 
@@ -68,7 +68,7 @@ class Fight:
         self.levels = {s.char_id: s.skill_level() for s in players}
         self.key = (ARENA, id(self))
         self.done = False
-        self.contributors = set()
+        self.contributors = Counter()
         self.threat = deque()
         self.frost = patrol.Frost()
         self.next_choice = 0
@@ -144,7 +144,7 @@ class Fight:
     def record(self, fighter, amount, now):
         cid = fighter.sess.char_id
         if self.mob and amount > 0 and cid in self.levels and not self.done:
-            self.contributors.add(cid)
+            self.contributors[cid] += amount
             self.threat.append((now, cid, amount))
 
     def remove(self, rc):
@@ -188,12 +188,17 @@ class Fight:
                 self.next_spawn = time.monotonic() + 2
                 return
         else:
+            pool = self.mob.stats.hp_max + self.mob.stats.sp_max
+            eligible = {s.char_id for s in rc.room.players
+                        if not s.closed and 100 * self.contributors[s.char_id] >= pool}
             with storage.atomic(rc.store.db):
-                for cid in sorted(self.contributors):
+                for cid in sorted(eligible):
                     rewards.award(rc.store, cid, self.levels[cid], self.route)
             for s in rc.room.players:
-                if s.char_id in self.contributors:
+                if s.char_id in eligible:
                     s.answer('Испытание пройдено. /нг приз — проверить награды.')
+                else:
+                    s.answer('Для награды нужен вклад от 1% запаса здоровья и выносливости босса.')
         self.finish(rc.room)
 
     def step(self, rc, t):
@@ -211,6 +216,9 @@ class Fight:
                 return
             self.spawn(rc)
             self.started = True
+            if self.route != 'santas':
+                for s in rc.room.players:
+                    s.answer('Для награды наберите 1% от здоровья и выносливости босса уроном или лечением союзников.')
             if self.route == 'frost' and self.mob:
                 say(rc.room, self.mob.eid, 'Поймали! Проверим вашу команду!')
         mob = self.mob

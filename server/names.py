@@ -137,7 +137,6 @@ ALL.update(TRANSPORT_STRINGS)
 ALL.update(SET_STRINGS)
 ALL.update(effects.strings())
 import ny27_quests
-ALL.update(ny27_quests.NAMES)
 ALL.update({8200101: 'Злобный Санта', 8200102: 'Страж бункера', 8200103: 'Дед Мороз'})
 import residence_gear
 for _personal, _public in residence_gear.PERSONAL_REWARDS.items():
@@ -325,6 +324,7 @@ BASE = dict(ALL)
 # A hand-given name now fills a gap the original leaves, and the editor still
 # decides everyone the original is silent about.
 ALL.update({t: n for t, n in npcs.NAMES.items() if t not in ORIG_PERSON_NAMES})
+ALL.update(ny27_quests.NAMES)
 
 # Location-scoped captions have their own preloaded IDs. Never rename the
 # shared NPC or let an unknown string trigger a late client text request.

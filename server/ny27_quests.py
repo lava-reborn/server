@@ -13,12 +13,16 @@ RESCUE = 19511
 TREATS = range(19512, 19520)
 
 
+def rescued(store, cid):
+    return store.quest_done(cid, RESCUE) or store.account_quest_claimed(cid, (RESCUE,))
+
+
 def visible(sess, type_id):
     """The rescued NPC is personal even when the location is shared."""
     if type_id != FROST or getattr(getattr(sess, 'loc', None), 'id', None) not in (41, 185):
         return True
     if not hasattr(sess, 'ny_rescued'):
-        sess.ny_rescued = sess.inv.store.quest_done(sess.char_id, RESCUE)
+        sess.ny_rescued = rescued(sess.inv.store, sess.char_id)
     return sess.ny_rescued
 
 
