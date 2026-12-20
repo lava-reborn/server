@@ -383,6 +383,23 @@ def pickup(fighter, bag, rows, partial=False, confirmed=False, remaining=()):
             fighter.rc.mark_bag(bag)
 
 
+def _record_ground_removals(store, gone):
+    """Preserve the removal receipt if the global sweep won the race with a bag retry."""
+    removed = {r['uniq']: dict(uniq=r['uniq'], type_id=r['type_id'], root=r['root'])
+               for r in gone}
+    for rc in list(_GROUND):
+        if rc.store is not store:
+            continue
+        for bag in rc.loot.values():
+            if not getattr(bag, 'expiry_failed', False):
+                continue
+            shown = [removed[u] for u in bag.uniqs if u in removed]
+            if shown:
+                for fighter in rc.fighters():
+                    if fighter.loot == bag.cell:
+                        fighter.ran_out.extend(shown)
+
+
 def sweep(store, online=None, now=None):
     now = clock() if now is None else now
     for rc in list(_GROUND):
@@ -403,6 +420,10 @@ def sweep(store, online=None, now=None):
                 'SELECT i.* FROM prison_armbands b JOIN items i ON i.uniq=b.uniq '
                 'WHERE i.char_id=? AND i.type_id=? AND b.expires_at<=?', (owner, TYPE, now)).fetchall()]
             gone = _remove(store, rows)
+        # Only committed ground deletions count. The retry cannot reconstruct
+        # their object IDs once the item rows are gone.
+        if owner == 0 and gone:
+            _record_ground_removals(store, gone)
         removed += sum(r['count'] for r in gone)
         sess = online.by_char.get(owner) if online is not None else None
         if sess is not None and not getattr(sess, 'closed', False):

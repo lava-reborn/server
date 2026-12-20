@@ -422,6 +422,39 @@ class PrisonGround(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(self.s.pos, self.rc.loot)
         self.assertIsNone(self.store.item(row['uniq']))
 
+    async def test_global_sweep_during_retry_preserves_viewers_removal(self):
+        band = self.ground()
+        ordinary = self.ground(3156)
+        bag = self.rc.loot[self.s.pos]
+        for viewer in self.case.players[1:]:
+            viewer.pos = self.s.pos
+            viewer.combat.open_loot(dict(target=self.s.pos))
+            self.assertEqual(len(viewer.combat.session_items()), 2)
+        self.now[0] = bands.metadata(self.store, band['uniq'])['expires_at']
+        with patch.object(self.store, 'sweep_ground', side_effect=RuntimeError('busy')), \
+                patch.object(combat.log, 'exception'):
+            bands.expire_ground(self.rc)
+        retry = bag.expiry
+        self.assertTrue(bag.expiry_failed)
+        for _ in range(2):
+            bands.sweep(self.store)
+        self.assertIsNone(self.store.item(band['uniq']))
+        self.assertIs(bag.expiry, retry)
+        retry._callback(*retry._args)
+        self.assertFalse(bag.expiry_failed)
+        self.assertEqual(bag.uniqs, [ordinary['uniq']])
+        for viewer in self.case.players:
+            self.assertEqual([r['uniq'] for r in viewer.combat.ran_out], [band['uniq']])
+        self.s.writer.frames.clear()
+        self.s.combat.ss_upd(dict(s_status=3))
+        self.assertEqual(self.acks(), [0])
+        frames = self.s.writer.frames
+        removed = [i for i, (cmd, p) in enumerate(frames) if cmd == 'ss_obj_status'
+                   and p.get('obj') == inventory.oid_of(band) and p.get('status') == 0]
+        self.assertEqual(len(removed), 1)
+        self.assertLess(next(i for i, (cmd, _) in enumerate(frames) if cmd == 'cmdAck'), removed[0])
+        self.assertEqual(self.store.item(ordinary['uniq'])['char_id'], self.s.char_id)
+
     async def test_empty_prison_ground_needs_no_expiry_query(self):
         with patch.object(self.store.db,'execute',side_effect=AssertionError('Unexpected query')):
             bands.expire_ground(self.rc)
