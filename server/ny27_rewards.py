@@ -43,8 +43,9 @@ def award(store, cid, level, route, day=None):
             give('bunker_badge')
         if give('day_' + str(today)):
             days = sum(k.startswith('day_') for k in keys(store.db, aid))
-            if days in (3, 6, 9, 12):
-                give('days' + str(days))
+            key = f'days{days}'
+            if key in ledger.TREAT_KEYS or key in ledger.CHOICE_KEYS:
+                give(key)
     return True
 
 

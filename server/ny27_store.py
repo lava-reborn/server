@@ -93,13 +93,19 @@ def grant_locked(db, aid, cid, key, level):
                       (aid, key, cid, rank)).rowcount == 1
 
 
+TREAT_DAYS = (2, 5, 8, 11)
+CHOICE_DAYS = (3, 6, 9, 12)
+TREAT_KEYS = frozenset(f'days{day}' for day in TREAT_DAYS)
+CHOICE_KEYS = frozenset(f'days{day}' for day in CHOICE_DAYS)
+
+
 def choices(key, rank):
     if key in ('nut1', 'nut2', 'nut3'):
         return (60120,)
     pair = (60100 + rank, 60106 + rank)
-    if key in ('rescue1', 'rescue2', 'santas', 'group'):
+    if key in ('rescue1', 'rescue2', 'santas', 'group') or key in TREAT_KEYS:
         return pair
-    if key in ('days3', 'days6', 'days9', 'days12'):
+    if key in CHOICE_KEYS:
         return pair + (60118, 60119)
     return ()
 

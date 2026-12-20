@@ -53,7 +53,8 @@ class Rewards(base.ShopFixture):
                 self.assertTrue(rewards.award(self.store, self.cid, 13, path))
         self.assertEqual(rewards.balance(self.owned()), 20)
         self.assertEqual(set(ledger.pending(self.store, self.cid)),
-                         {'santas', 'group', 'days3', 'days6', 'days9', 'days12'})
+                         {'santas', 'group', 'days2', 'days3', 'days5', 'days6',
+                          'days8', 'days9', 'days11', 'days12'})
         self.now = ny.CLOSE
         rewards.collection(self.store, self.cid, 'заяц', False)
         self.assertEqual(rewards.balance(self.owned()), 20)
@@ -66,6 +67,19 @@ class Rewards(base.ShopFixture):
         self.now = ny.EXCHANGE_END
         rewards.collection(self.store, self.cid, 'олень', False)
         self.assertEqual(rewards.style(self.store, self.cid), 'olen_hat')
+
+    def test_extra_treats_on_nonconsecutive_days(self):
+        for day in range(1, 13):
+            self.now = ny.OPEN + (day - 1) * 2 * 86400
+            for _ in range(2):
+                rewards.award(self.store, self.cid, 13, 'santas')
+            if day in (2, 5, 8, 11):
+                key = f'days{day}'
+                self.assertIsNone(ledger.deliver(self.inv, key, 60119))
+                self.assertIsNotNone(ledger.deliver(self.inv, key, 60102))
+                self.assertIsNone(ledger.deliver(self.inv, key, 60108))
+        self.assertEqual(len(self.inv.rows()), 4)
+        self.assertEqual(rewards.balance(self.owned()), 12)
 
     def test_late_claim(self):
         with storage.atomic(self.store.db):

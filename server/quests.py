@@ -1333,8 +1333,10 @@ def acquisition_blocked(quest):
     given += [t for t, _n, _w in quest.rew_random]
     import ny27_quests
     if quest.type in (19506, 19510, ny27_quests.RESCUE):
-        expected = [60115, 60123] if quest.type == 19510 else [60115]
-        return given != expected or quest.rew_obj != [60115] or quest.num_rew_obj != [1]
+        parcel = [(60123, 1)] if quest.type == 19510 else []
+        return (quest.rew_obj != [60115] or quest.num_rew_obj != [1]
+                or quest.rew_also != [(60116, 1), (60117, 1)]
+                or quest.start_obj != parcel or bool(quest.rew_random))
     if quest.type == 19523:
         return given != [60120]
     if quest.type in ny27_quests.TREATS:

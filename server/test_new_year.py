@@ -23,7 +23,7 @@ class Calendar(unittest.TestCase):
     def test_distinct_catalogue(self):
         self.assertEqual(len(ny.DOSES), 21)
         self.assertEqual(sum(bool(d.gold) for d in ny.DOSES.values()), 20)
-        self.assertEqual(sum({d.stat: d.quota for d in ny.DOSES.values() if d.gold}.values()), 46)
+        self.assertEqual(sum({d.stat: d.quota for d in ny.DOSES.values() if d.gold}.values()), 56)
         for i, d in ny.DOSES.items():
             self.assertEqual(items.catalogue()[i], (items.HEAL, 'NY27_' + str(i)))
             self.assertNotIn(i, items.wiki())
@@ -337,6 +337,20 @@ class Shop(ShopFixture):
             clock.return_value = 76
             self.assertEqual(self.buy(60119), 0)
 
+    def test_crit_limits(self):
+        import inventory
+        self.inv.trade = inventory.TradeSession(1, 1013, 609)
+        for day in range(7):
+            self.now = ny.OPEN + day * 86400
+            for tid in (60116, 60117):
+                self.assertEqual(self.buy_dose(tid), 0)
+                self.assertNotEqual(self.buy(tid), 0)
+        self.now += 86400
+        for tid in (60116, 60117):
+            self.assertNotEqual(self.buy(tid), 0)
+            self.assertIn('7/7', self.frames[-1][1]['ny_reason'])
+        self.assertEqual(self.store.money(self.cid)[1], 8040)
+
     def test_alarm_limit(self):
         for day in range(10):
             self.now = ny.OPEN + day * 86400
@@ -445,7 +459,7 @@ class Story(ShopFixture):
         for q in (19513, 19517):
             self.start(185, 2435, q)
             self.finish(185, 2435, q)
-        self.assertEqual([r['type_id'] for r in self.inv.rows()], [60115, 60101, 60101])
+        self.assertEqual([r['type_id'] for r in self.inv.rows()], [60115, 60116, 60117, 60101, 60101])
         self.start(1448, 6539, 19523)
         self.finish(1448, 6539, 19523)
         self.assertEqual(sum(r['type_id'] == 60120 for r in self.inv.rows()), 3)
@@ -474,7 +488,7 @@ class Story(ShopFixture):
                         (19504, 423, 6547), (19505, 6547, 425), (19506, 425, 1977)]:
             self.start(41 if a in (6538, 6540, 425) else 36, a, q)
             self.finish(41 if b in (6540, 425) else 36, b, q)
-        self.assertEqual([r['type_id'] for r in self.inv.rows()], [60115])
+        self.assertEqual([r['type_id'] for r in self.inv.rows()], [60115, 60116, 60117])
         self.assertEqual(self.store.db.execute('SELECT reward FROM ny27_rewards').fetchone()['reward'],
                          'moroz_hat')
 
@@ -484,7 +498,7 @@ class Story(ShopFixture):
                         (19508, 423, 6547), (19509, 6547, 425), (19510, 425, 426)]:
             self.start(41 if a in (6538, 6540, 425) else 36, a, q)
             self.finish(41 if b in (6540, 425) else 36, b, q)
-        self.assertEqual([r['type_id'] for r in self.inv.rows()], [60115])
+        self.assertEqual([r['type_id'] for r in self.inv.rows()], [60115, 60116, 60117])
         self.assertTrue(self.store.account_quest_claimed(self.cid, (19506, 19510)))
 
     def test_routes_from_entry(self):
