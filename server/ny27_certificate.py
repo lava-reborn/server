@@ -11,15 +11,29 @@ KEY = 'specialization'
 FULL = 'Все места специализаций уже открыты.'
 
 
-def reserve(store, cid, price):
+def reserve(store, owner, price, trade):
     """Caller holds the character lock through payment and item creation."""
     if not ny.enabled('sales') or price != ny.CERT_PRICE:
         return 'Продажа сертификата недоступна.'
+    cid = owner["id"]
     aid = ledger.account(store.db, cid)
     if progression.Character.load(store, cid).spec_capacity() >= len(progression.LEARNABLE):
         return FULL
+    taken = 'Сертификат уже приобретён на этом аккаунте.'
+    if store.db.execute('SELECT 1 FROM ny27_rewards WHERE account_id=? AND reward=?',
+                        (aid, KEY)).fetchone():
+        return taken
+    # A fresh stall has no confirmation. Ignore accidental double clicks.
+    now = time.monotonic()
+    quote = trade.certificate_quote
+    if not quote or quote[:2] != (cid, price) or now >= quote[2] + 60:
+        trade.certificate_quote = (cid, price, now)
+    if now < trade.certificate_quote[2] + 1:
+        return (f'30 G. Только для {owner["name"]}. Передать нельзя. '
+                'Один на аккаунт. Для подтверждения повторите покупку в течение минуты.')
+    trade.certificate_quote = None
     if not ledger.grant_locked(store.db, aid, cid, KEY, 0):
-        return 'Сертификат уже приобретён на этом аккаунте.'
+        return taken
 
 
 def pending(store, cid):

@@ -49,7 +49,7 @@ class Journey(base.ShopFixture):
 
     def test_certificate_chat_after_relogin(self):
         async def exercise():
-            self.assertEqual(self.buy(ny.CERTIFICATE), 0)
+            self.assertEqual(self.buy_certificate(), 0)
             ch = self.s.char
             ch.spec[:4] = [[0, 0, 1250] for _ in range(4)]
             ch.spec_slots, ch._spec_slots_dirty = 4, True

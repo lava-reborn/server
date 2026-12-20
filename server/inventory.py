@@ -1091,6 +1091,7 @@ class TradeSession:
         self.trader_type = trader_type
         self.loc_id = loc_id
         self.sale_quote = None
+        self.certificate_quote = None
         self.rates = None
 
 
@@ -2868,7 +2869,7 @@ class Inventory:
                     return
                 if type_id == new_year.CERTIFICATE:
                     import ny27_certificate
-                    refusal = ny27_certificate.reserve(self.store, self.char_id, price)
+                    refusal = ny27_certificate.reserve(self.store, owner, price, self.trade)
                     if refusal:
                         self.ack(RES_REFUSED, ny_reason=refusal)
                         return

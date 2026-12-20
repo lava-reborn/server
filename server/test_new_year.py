@@ -135,8 +135,31 @@ class ShopFixture(unittest.TestCase):
         self.assertEqual(len(acks), 1)
         return acks[0]
 
+    def buy_certificate(self):
+        with patch('ny27_certificate.time.monotonic', return_value=10) as clock:
+            self.assertNotEqual(self.buy(ny.CERTIFICATE), 0)
+            self.assertIn('Только для GoldTester', next(p['ny_reason'] for c, p in self.frames if c == 'cmdAck'))
+            clock.return_value = 12
+            return self.buy(ny.CERTIFICATE)
+
 
 class Shop(ShopFixture):
+    def test_certificate_warning(self):
+        import inventory
+        with patch('ny27_certificate.time.monotonic', return_value=10) as clock:
+            for now in (10, 10.1, 70):
+                clock.return_value = now
+                self.assertNotEqual(self.buy(ny.CERTIFICATE), 0)
+            self.inv.trade = inventory.TradeSession(1, 1013, 41)
+            clock.return_value = 75
+            self.assertNotEqual(self.buy(ny.CERTIFICATE), 0)
+            self.assertEqual(self.store.money(self.cid)[1], 10000)
+            self.assertFalse(self.inv.rows())
+            self.assertIsNone(self.store.db.execute('SELECT 1 FROM ny27_rewards').fetchone())
+            clock.return_value = 77
+            self.assertEqual(self.buy(ny.CERTIFICATE), 0)
+            self.assertEqual(self.store.money(self.cid)[1], 7000)
+
     def fill_slots(self, n):
         ch = self.s.char
         ch.afro, ch.gold = self.store.money(self.cid)
@@ -154,7 +177,7 @@ class Shop(ShopFixture):
         self.assertTrue(quests.kept_on_death(ny.CERTIFICATE))
         self.assertTrue(quests.not_on_ground(ny.CERTIFICATE))
         self.assertNotEqual(self.buy(ny.CERTIFICATE, 2), 0)
-        self.assertEqual(self.buy(ny.CERTIFICATE), 0)
+        self.assertEqual(self.buy_certificate(), 0)
         self.assertNotEqual(self.buy(ny.CERTIFICATE), 0)
         self.assertEqual(self.store.money(self.cid)[1], 7000)
         self.fill_slots(3)
@@ -173,13 +196,13 @@ class Shop(ShopFixture):
         import ny27_certificate as cert
         import storage
         with patch.object(self.inv, 'create', side_effect=ValueError):
-            self.assertNotEqual(self.buy(ny.CERTIFICATE), 0)
+            self.assertNotEqual(self.buy_certificate(), 0)
         self.assertEqual(self.store.money(self.cid)[1], 10000)
-        self.assertEqual(self.buy(ny.CERTIFICATE), 0)
+        self.assertEqual(self.buy_certificate(), 0)
         aid = self.store.character(self.cid)['account_id']
         peer, _ = self.store.create_character(aid, 'OtherTester', 0, '1')
         with storage.atomic(self.store.db):
-            self.assertIn('уже приобретён', cert.reserve(self.store, peer, ny.CERT_PRICE))
+            self.assertIn('уже приобретён', cert.reserve(self.store, self.store.character(peer), ny.CERT_PRICE, self.inv.trade))
         self.fill_slots(4)
         self.store.save_spec_slots(self.cid, 5)
         self.assertIn('свободное', cert.use(self.s, ['да']))
@@ -191,7 +214,7 @@ class Shop(ShopFixture):
         import spec_access_service as teacher
         self.store.set_money(self.cid, 0, 20000)
         ch = self.fill_slots(11)
-        self.assertEqual(self.buy(ny.CERTIFICATE), 0)
+        self.assertEqual(self.buy_certificate(), 0)
         with self.assertRaises(teacher.ReservedSlot):
             teacher.apply(self.store, ch, progression.UPD_LEARN, 11)
         self.assertIn('45 G', cert.use(self.s, []))
@@ -201,7 +224,7 @@ class Shop(ShopFixture):
 
     def test_certificate_expired_confirmation_and_rollback(self):
         import ny27_certificate as cert
-        self.assertEqual(self.buy(ny.CERTIFICATE), 0)
+        self.assertEqual(self.buy_certificate(), 0)
         self.fill_slots(5)
         with patch.object(cert.time, 'monotonic', side_effect=[10, 70, 71]):
             self.assertIn('45 G', cert.use(self.s, []))
