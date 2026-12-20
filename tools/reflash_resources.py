@@ -108,7 +108,25 @@ def __rfItemSource(kind, action, name, tid, root):
     pose = this.AnimationList[kind][action].action
     if not pose or pose.indexOf("fist_") == 0:
         return None
-    if root == 5 and pose == "pistol_in-out":
+    knife = root == 5 and pose == "pistol_in-out"
+    # Retain only the most recent normalized name. Resolve the live library
+    # entry every time so unloading or ReFlash cannot revive an old sprite.
+    if name and this.aName:
+        if this.__rfRawWeapon != name:
+            this.__rfRawWeapon = name
+            this.__rfCleanWeapon = lol.utils.ParseString.replaceAll(name, "/", "")
+        layer = pose
+        if knife:
+            layer = "knife_in-out"
+        src = lol.display.SourceLibrary._lib.store_arr[this.aName + this.__rfCleanWeapon + layer]
+        if src and src.status == "loaded" and not src.__bcDead:
+            return src
+    # An uninitialised primary item has no asset folder. Do not start
+    # a request that would cache a failed layer under the weapon key.
+    # Root 0 is a valid firearm. The next frame looks up the item again.
+    if root == None:
+        return None
+    if knife:
         # The body uses the shared sequence but the item has its own layer.
         # Keep the original animation table intact for the body and peers.
         records = {}
@@ -122,7 +140,7 @@ def __rfItemSource(kind, action, name, tid, root):
 def __rfAFInit():
     # Char asks for its default frame before the mob type has arrived.
     # A resolved type gets its own factory on the next getAF lookup.
-    if this.pType == "mob" and this.persName == None:
+    if (this.pType == "mob" or this.pType == "player") and this.persName == None:
         return
     if this.pType == "mob" and len(String(this.persName)):
         # Distinct NPC types often use the same model. Match the exact XML

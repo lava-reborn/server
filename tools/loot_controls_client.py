@@ -212,6 +212,14 @@ def __ownBagsInit():
 
 def __ownBagAdded(obj):
     this.__ownBagAddedOrig(obj)
+    # DisplayLocScene.addBag appends the clip before registering its focus.
+    # Do not keep references beyond this call: cells and sprites are reused.
+    bags = this.lootBagList
+    if bags and bags.length > 0:
+        bag = bags[bags.length - 1]
+        if bag and bag.pos == obj.pos:
+            _global.__ownBagApply(this, bag)
+            return
     _global.__ownBagMark.apply(this, [obj])
 
 def __ownBagMark(obj):
@@ -219,17 +227,61 @@ def __ownBagMark(obj):
     while this.lootBagList and i < this.lootBagList.length:
         bag = this.lootBagList[i]
         if bag.pos == obj.pos:
-            own = this.currentLocation.__ownBags[obj.pos] == True
-            if bag.__ownMark != own:
-                bag.__ownMark = own
-                # The native rollover highlights cont_mc, not the outer bag.
-                # Reuse its white contour without changing mouse focus/cursor.
-                manager = this.cursorManager.sfManager
-                focus = manager.getFocus(bag)
-                if focus:
-                    focus.flare(own or manager.flared == focus)
+            _global.__ownBagApply(this, bag)
             return
         i = i + 1
+
+def __ownBagApply(scene, bag):
+    own = scene.currentLocation.__ownBags[bag.pos] == True
+    if bag.__ownMark != own:
+        bag.__ownMark = own
+        manager = scene.cursorManager.sfManager
+        focus = manager.getFocus(bag)
+        if focus:
+            focus.flare(own or manager.flared == focus)
+
+def __bagFocusActivate(active):
+    this.__bagFocusActivateOrig(active)
+    # DisplayLocScene supplies runtime=false for stationary loot only.
+    if this.runtime == False and this.target and this.target.pos != None:
+        if not active:
+            # Native deactivate disposes the mask. A truthy disposed bitmap
+            # prevents chekOver from rebuilding it on the next hover.
+            this.bitmap = None
+            this.__bagBounds = None
+        else:
+            if this.onMouseDown == this.__onMouseDown:
+                this.onMouseDown = _global.__bagFocusDown
+            clip = this.flareTarget
+            if clip and clip._totalframes == 1 and clip.getBounds and this.onMouseMove == this.__onMouseMove:
+                box = clip.getBounds(clip)
+                if box and box.xMin < box.xMax and box.yMin < box.yMax:
+                    box.xMin = box.xMin - 2
+                    box.xMax = box.xMax + 2
+                    box.yMin = box.yMin - 2
+                    box.yMax = box.yMax + 2
+                    this.__bagBounds = box
+                    this.onMouseMove = _global.__bagFocusMove
+
+def __bagFocusMove():
+    # Keep coordinates local to the same static clip across camera pans.
+    # Always deliver the native exit event, even on a large cursor jump.
+    box = this.__bagBounds
+    if box and not this.mouseOvered:
+        clip = this.flareTarget
+        x = clip._xmouse
+        if x < box.xMin or x > box.xMax:
+            return
+        y = clip._ymouse
+        if y < box.yMin or y > box.yMax:
+            return
+    this.__onMouseMove()
+
+def __bagFocusDown():
+    # The manager accepts a click only on its flared member of overArr.
+    # Preserve the native pixel check on all hovered clips, including ties.
+    if this.mouseOvered:
+        this.__onMouseDown()
 
 def __ownBagFlare(show):
     own = this.target.__ownMark == True
@@ -263,6 +315,7 @@ def patches(Asm, undef):
         (('core', 'location', 'DisplayLocScene'), 'initBags', '__ownBagsInitOrig', '__ownBagsInit'),
         (('core', 'location', 'DisplayLocScene'), 'addBag', '__ownBagAddedOrig', '__ownBagAdded'),
         (('core', 'location', 'DisplayLocScene'), 'kill', '__ownBagsKillOrig', '__ownBagsKill'),
+        (('display', 'SpriteFocus'), 'activate', '__bagFocusActivateOrig', '__bagFocusActivate'),
         (('display', 'SpriteFocus'), 'flare', '__ownBagFlareOrig', '__ownBagFlare'),
     ):
         params, body = bodies[helper]

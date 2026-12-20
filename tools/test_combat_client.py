@@ -924,6 +924,20 @@ class CombatClient(unittest.TestCase):
         self.call('__bfApplyFire', scene, events[0])
         self.assertEqual(len(traces), 1)
 
+    def test_retired_volley_ignores_late_callbacks_for_all_remaining_bullets(self):
+        for end in ('death', 'run', 'fire_out', 'stand'):
+            self.reported.clear()
+            scene, figure, sounds, traces, events = self.confirmed_volley(count=9)
+            if end == 'death':
+                self.call('__bfDead', scene, dict(dead=1))
+            else:
+                self.call('__bfVisualFinal', scene, dict(target=figure, data=end))
+            for event in reversed(events):
+                self.call('__bfApplyFire', scene, event)
+            self.assertEqual(len(traces), 1)
+            self.assertEqual(len(sounds), 1)
+            self.assertEqual(self.reported, list(range(9)))
+
     def test_other_action_and_final_frame_preserve_one_trace_not_entire_burst(self):
         for kind in ('Burst', 'Shotgun'):
             for transition in ('run', 'heal', 'change_weapon', 'fire_out'):
@@ -1031,6 +1045,35 @@ class CombatClient(unittest.TestCase):
         self.call('__bfDead',scene,dict(dead=1))
         self.assertEqual(self.applied,[])
         self.assertEqual(self.reported,[1,2,3])
+
+    def test_aim_preserves_native_listener_reordering(self):
+        scene, figure = self.scene()
+        calls = []
+        figure['addEventListener'] = lambda *args: calls.append(args)
+        final = self.env['_global']['__bfVisualFinal']
+        figure['__q_finalFrame'] = Arr([Arr([scene, final]), Arr([scene, scene['shotgunFireAck']])])
+        self.call('__bfAim', scene, dict(aim=1, num_shots=1, seq=1))
+        self.assertEqual(calls, [('finalFrame', scene, final)])
+
+    def test_overlapping_bursts_share_listener_until_death_and_rearm(self):
+        scene, figure = self.scene()
+        listeners = figure['__q_finalFrame'] = Arr()
+        figure['addEventListener'] = lambda key, obj, fn: listeners.push(Arr([obj, fn]))
+        def remove(key, obj, fn):
+            for pair in listeners:
+                if pair[0] is obj and pair[1] is fn:
+                    listeners.remove(pair)
+                    break
+        figure['removeEventListener'] = remove
+        for cycle in range(2):
+            for i in range(10):
+                seq = cycle * 10 + i
+                self.call('__bfAim', scene, dict(aim=1, num_shots=1, seq=seq))
+                self.call('__bfFire', scene, dict(gunnerID=1, access=True, shot=True, seq=seq))
+                self.assertEqual(len(listeners), 1)
+            self.call('__bfDead', scene, dict(dead=1))
+            self.assertEqual(listeners, [])
+            self.assertEqual(self.reported, list(range((cycle + 1) * 10)))
 
     def test_queued_visuals_are_bounded_without_catch_up_traces_or_lost_reports(self):
         scene, figure = self.scene()

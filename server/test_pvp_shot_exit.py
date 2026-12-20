@@ -255,6 +255,255 @@ class PvpShotExit(unittest.IsolatedAsyncioTestCase):
         self.assertIs(mob.target, self.a.combat)
         self.assertEqual(self.a.combat.last_hit, -1e9)
 
+    def aim_player(self):
+        self.b.pos = self.a.pos + 3  # inside the equipped weapon’s range
+        params = dict(obj=inventory.oid_of(self.gun), target='1%08x' % self.b.pid)
+        with self.case.at(100):
+            self.a.combat.use_fire(params)
+        self.assertIsNotNone(self.a.combat.aim)
+
+    def assert_peace(self):
+        self.assertFalse(self.room.ws)
+        self.assertFalse(self.rc.hostilities(100))
+        self.assertFalse(any(k == 'lch' and 'ws' in p
+                             for seat in self.case.players for k, p in seat.writer.frames))
+        self.assert_no_intent_lock()
+
+    def aim_ground(self):
+        params = dict(obj=inventory.oid_of(self.gun), target='0%08x' % (self.a.pos+3))
+        with self.case.at(100):
+            self.a.combat.use_fire(params)
+        self.assertIsNotNone(self.a.combat.aim)
+
+    def assert_paid_once(self):
+        cost = combat.items.params_of(self.gun['type_id'])['fire_costs'][0]
+        self.assertEqual(self.a.combat.ap, self.a.combat.ap_max - cost)
+        self.assertEqual(self.store.item(self.gun['uniq'])['ammo_count'], 7)
+
+    def assert_stopped(self):
+        for seat in self.case.players:
+            self.assertTrue(any(k == 'actionCancel' and p.get('stop_aim')
+                                for k, p in seat.writer.frames))
+            self.assertFalse(any(k in ('faHit', 'faShot') for k, p in seat.writer.frames))
+
+    async def test_cancel_ground_aim_keeps_peace_and_bystander_ap(self):
+        self.room.ws = False
+        self.viewer.combat.ap = 17
+        self.aim_ground()
+        self.a.combat.cancel_pending(notify=True)
+        self.assert_peace()
+        self.assert_stopped()
+        self.assertEqual(self.viewer.combat.ap, 17)
+        self.assertEqual(self.store.item(self.gun['uniq'])['ammo_count'], 8)
+
+    async def test_paid_ground_shot_opens_war_after_last_frame(self):
+        self.room.ws = False
+        self.aim_ground()
+        self.assert_peace()
+        self.case.finish_aim(self.a)
+        self.assert_paid_once()
+        frames = self.a.writer.frames
+        start, = [i for i,(k,p) in enumerate(frames) if k == 'lch' and p.get('ws') == 1]
+        self.assertGreater(start, max(i for i,(k,p) in enumerate(frames) if k == 'faShot'))
+
+    async def test_empty_during_war_releases_aim_without_ap_wear_or_damage(self):
+        self.room.ws = True
+        self.a.combat.ap = 50
+        self.aim_player()
+        self.store.update_item(self.gun['uniq'], ammo_count=0)
+        self.case.finish_aim(self.a)
+        self.assert_stopped()
+        self.assertEqual(self.a.combat.ap, 50)
+        self.assertEqual(self.store.item(self.gun['uniq'])['brk'], self.gun['brk'])
+
+    async def test_disabling_pvp_during_aim_cancels_the_shot(self):
+        self.room.ws = False
+        self.aim_player()
+        self.room.loc.pvp = False
+        self.case.finish_aim(self.a)
+        self.assert_stopped()
+        self.assert_peace()
+        self.assertEqual(self.store.item(self.gun['uniq'])['ammo_count'], 8)
+
+    async def test_target_death_does_not_make_the_miss_free(self):
+        self.room.ws = False
+        self.aim_player()
+        self.b.combat.dead = True
+        self.case.finish_aim(self.a)
+        self.assert_paid_once()
+        self.assert_no_intent_lock()
+
+    async def test_departed_target_never_redirects_round_into_bystander(self):
+        self.room.ws = False
+        self.a.pos, self.viewer.pos = 48, 46
+        self.aim_player()
+        self.b.pos = 52
+        self.b.combat.left()
+        self.room.leave(self.b)
+        self.b.room, self.b.pos = None, 45
+        with patch.object(combat, 'bullet_offset', return_value=0), \
+                patch.object(self.rc, 'resolve', wraps=self.rc.resolve) as resolve:
+            self.case.finish_aim(self.a)
+        self.assertEqual(resolve.call_args.args[1:3], (None, 52))
+        self.assertFalse(any(k == 'faHit' for k,p in self.viewer.writer.frames))
+        self.assert_paid_once()
+        self.assert_no_intent_lock()
+
+    async def test_destination_written_before_room_leave_cannot_redirect_a_shot(self):
+        self.room.ws = False
+        self.a.pos, self.viewer.pos = 48, 46
+        self.aim_player()
+        self.b.pos = 52
+        # The regular go_to path writes the new position before enter_location.
+        with patch.object(self.b, 'enter_location', side_effect=lambda **kw: self.b.leave_room()):
+            self.b.go_to(88, pos=45)
+        with patch.object(combat, 'bullet_offset', return_value=0), \
+                patch.object(self.rc, 'resolve', wraps=self.rc.resolve) as resolve:
+            self.case.finish_aim(self.a)
+        self.assertEqual(resolve.call_args.args[1:3], (None, 52))
+        self.assertFalse(any(k == 'faHit' for k,p in self.viewer.writer.frames))
+        self.assert_paid_once()
+
+    def aim_at_departing_clanmate(self, viewer_cell):
+        self.case.clan_pair()
+        self.a.pos, self.viewer.pos = 48, viewer_cell
+        self.viewer.combat.ap = 17
+        self.aim_player()
+        self.b.combat.left()
+        self.room.leave(self.b)
+        self.b.room = None
+
+    async def test_departed_clanmate_miss_preserves_peace_and_observer_ap(self):
+        self.aim_at_departing_clanmate(100)
+        with patch.object(combat, 'bullet_offset', return_value=100):
+            self.case.finish_aim(self.a)
+        self.assert_peace()
+        self.assertEqual(self.viewer.combat.ap, 17)
+        self.assertEqual(self.a.combat.ap, 200)
+        self.assertEqual(self.store.item(self.gun['uniq'])['ammo_count'], 7)
+
+    async def test_departed_clanmate_stray_hit_still_starts_combat(self):
+        self.aim_at_departing_clanmate(50)
+        with patch.object(combat, 'bullet_offset', return_value=0):
+            self.case.finish_aim(self.a)
+        self.assertGreater(self.viewer.combat.last_hit, -1e9)
+        self.assertTrue(self.room.ws)
+        self.assert_paid_once()
+
+    async def test_departed_target_clan_failure_stops_before_stray_damage(self):
+        self.aim_at_departing_clanmate(100)
+        mob = self.mob(cell=50)
+        mob.hp = 1
+        before = self.store.item(self.gun['uniq'])
+        with patch.object(self.store, 'same_clan', side_effect=RuntimeError('read failed')), \
+                patch.object(combat, 'bullet_offset', return_value=0), \
+                patch.object(combat.log, 'exception') as logged:
+            self.case.finish_aim(self.a)
+        logged.assert_called_once()
+        for seat in (self.a, self.viewer):
+            self.assertTrue(any(k == 'actionCancel' and p.get('stop_aim')
+                                for k, p in seat.writer.frames))
+            self.assertFalse(any(k in ('faHit', 'faShot') for k, _ in seat.writer.frames))
+        self.assert_peace()
+        self.assertTrue(mob.alive)
+        self.assertEqual(mob.hp, 1)
+        self.assertEqual(self.viewer.combat.ap, 17)
+        self.assertEqual(self.store.item(self.gun['uniq']), before)
+
+    async def test_present_target_clan_failure_releases_aim(self):
+        self.room.ws = False
+        self.aim_player()
+        with patch.object(self.store, 'same_clan', side_effect=RuntimeError('read failed')), \
+                patch.object(combat.log, 'exception') as logged:
+            self.case.finish_aim(self.a)
+        logged.assert_called_once()
+        self.assert_stopped()
+        self.assert_peace()
+        self.assertEqual(self.store.item(self.gun['uniq'])['ammo_count'], 8)
+
+    async def test_moving_target_still_tracked_in_original_room(self):
+        self.room.ws = False
+        self.aim_player()
+        self.b.pos += 1
+        with patch.object(self.rc, 'resolve', wraps=self.rc.resolve) as resolve:
+            self.case.finish_aim(self.a)
+        self.assertEqual(resolve.call_args.args[1:3], (self.b.combat, self.b.pos))
+        self.assert_paid_once()
+
+    async def test_pvp_cancel_from_peace_never_toggles_room(self):
+        self.room.ws = False
+        self.viewer.combat.ap = 17
+        self.aim_player()
+        timer = self.a.combat.aim
+        callback, args = timer._callback, timer._args
+        self.a.combat.cancel_pending()
+        callback(*args)
+        self.rc.calm(101)
+        self.assert_peace()
+        self.assertEqual(self.viewer.combat.ap, 17)
+        self.assertEqual(self.store.item(self.gun['uniq'])['ammo_count'], 8)
+
+    async def test_pvp_paid_miss_opens_war_only_after_shot(self):
+        self.room.ws = False
+        self.aim_player()
+        self.assert_peace()
+        self.assertFalse(self.a.combat.refuse_leave())
+        with patch.object(combat, 'bullet_offset', return_value=100):
+            self.case.finish_aim(self.a)
+        for seat in self.case.players:
+            frames = seat.writer.frames
+            start, = [i for i,(k,p) in enumerate(frames) if k == 'lch' and p.get('ws') == 1]
+            self.assertGreater(start, max(i for i,(k,p) in enumerate(frames) if k == 'faShot'))
+        self.assertIn(self.b.combat, self.a.combat.duels)
+        self.assertEqual(self.a.combat.last_hit, -1e9)
+        cost = combat.items.params_of(self.gun['type_id'])['fire_costs'][0]
+        self.assertEqual(self.a.combat.ap, self.a.combat.ap_max - cost)
+        self.assertEqual(self.store.item(self.gun['uniq'])['ammo_count'], 7)
+
+    async def test_pvp_empty_after_aim_never_starts_war(self):
+        self.room.ws = False
+        self.aim_player()
+        self.store.update_item(self.gun['uniq'], ammo_count=0)
+        self.case.finish_aim(self.a)
+        self.assert_peace()
+
+    async def test_pvp_hit_begins_war_after_shot_and_keeps_timer(self):
+        self.room.ws = False
+        self.aim_player()
+        self.assert_peace()
+        with patch.object(combat, 'bullet_offset', return_value=0):
+            self.case.finish_aim(self.a)
+        self.assertTrue(self.room.ws)
+        self.assertGreater(self.b.combat.last_hit, 0)
+        for seat in self.case.players:
+            frames = seat.writer.frames
+            start, = [i for i,(k,p) in enumerate(frames) if k == 'lch' and p.get('ws') == 1]
+            self.assertGreater(start, max(i for i,(k,p) in enumerate(frames) if k == 'faShot'))
+
+    async def test_pvp_existing_war_retains_ap_during_aim_and_charges_once(self):
+        self.room.ws = True
+        cost = combat.items.params_of(self.gun['type_id'])['fire_costs'][0]
+        self.a.combat.ap = cost + 7
+        self.viewer.combat.ap = 17
+        self.aim_player()
+        self.rc.calm(100)
+        self.assertTrue(self.room.ws)
+        self.assertEqual(self.a.combat.ap, cost + 7)
+        with patch.object(combat, 'bullet_offset', return_value=100):
+            self.case.finish_aim(self.a)
+        self.assertEqual(self.a.combat.ap, 7)
+        self.assertEqual(self.viewer.combat.ap, 17)
+        self.assertFalse(any(k == 'lch' and 'ws' in p
+                             for seat in self.case.players for k, p in seat.writer.frames))
+
+    async def test_pvp_joining_party_mid_aim_preserves_peace(self):
+        self.room.ws = False
+        self.aim_player()
+        self.a.party = lambda: NS(members={self.a.char_id, self.b.char_id})
+        self.case.finish_aim(self.a)
+        self.assert_peace()
+        self.assertEqual(self.store.item(self.gun['uniq'])['ammo_count'], 8)
+
     async def test_pve_aim_is_peaceful_until_paid_wall_shot(self):
         mob = self.mob(cell=self.a.pos + 4)
         self.room.ws = False

@@ -54,6 +54,29 @@ class SkirmishLifecycle(unittest.TestCase):
         self.assertIsNone(self.owner.local_test_skirmish)
         self.assertIsNone(match.timer)
 
+    def test_load_respawns_yield_without_extra_turns_or_reusing_dead_slots_twice(self):
+        match = skirmish.Skirmish(self.owner, 2, 1)
+        self.addCleanup(match.exit)
+        match.endurance = True
+        match.room._load_matches = {match}
+        match.loot_tag = 'test'
+        self.enterContext(patch('training.load_profile.clear_packs'))
+        match.room.combat = None
+        match.pending = {0:10., 1:10., 2:10.}
+        self.time = 15.1
+        for left in (2,1,0):
+            match.timer.cancel()
+            match.step()
+            self.assertEqual(len(match.pending), left)
+            self.assertEqual(self.turn.call_count, 1)
+        self.assertEqual(self.factory.call_count, 7)
+        self.time += skirmish.combat.AI_TICK + .1
+        match.timer.cancel()
+        match.step()
+        self.assertEqual(self.turn.call_count, 5)
+        match.exit()
+        self.assertIsNone(match.timer)
+
     def test_room_change_and_deadline_clean_up_all_actors(self):
         for reason in ('room','deadline'):
             match=skirmish.Skirmish(self.owner,1,1)

@@ -415,6 +415,74 @@ class Lifecycle(unittest.TestCase):
             self.call('__lcStatusDispatch', inspector, dict(param=dict(type=14)))
         self.assertIsNone(inspector['__lcReading'])
 
+    def test_scene_area_keeps_edge_rules_firing_and_labels_on_camera_return(self):
+        def rectangle(x, y, width, height):
+            return dict(contains=lambda a, b: x <= a < x + width and y <= b < y + height)
+        self.functions['__lcShowArea'].closure['flash'] = dict(geom=dict(Rectangle=rectangle))
+        scene = dict(_parent=dict(_x=-10, _y=-20), viewArea=dict(width=1000, height=700),
+                     leftRightIndention=50, topBottomIndention=100, playerList={}, helperObjects={})
+        changes = []
+        def add(key, x, y, pose):
+            actor = dict(_x=x, _y=y, isActive=True, __behavior=pose)
+            def activate(on):
+                changes.append((key, on))
+                if pose != 'fire':
+                    actor['isActive'] = on
+            actor['activate'] = activate
+            scene['playerList'][key] = actor
+            scene['helperObjects'][key] = dict(_visible=True)
+        add(0, 10, 20, 'fire_in')
+        add(800000001, 1060, 819, 'run')
+        add(2, 1059, 820, 'die')
+        add(3, 1059, 819, 'fire')
+        self.call('__lcShowArea', scene)
+        self.assertCountEqual(changes, [(800000001, False), (2, False), (3, True)])
+        changes.clear()
+        self.call('__lcShowArea', scene)
+        self.assertEqual(changes, [(3, True)])
+        scene['_parent'].update(_x=-1060, _y=-819)
+        self.call('__lcShowArea', scene)
+        self.assertTrue(scene['helperObjects'][800000001]['_visible'])
+        self.assertFalse(scene['helperObjects'][3]['_visible'])
+        self.assertIn((3, False), changes)
+        scene['_parent'].update(_x=-10, _y=-20)
+        scene['viewArea'].update(width=1920, height=1080)
+        self.call('__lcShowArea', scene)
+        self.assertTrue(all(panel['_visible'] for panel in scene['helperObjects'].values()))
+        self.assertTrue(all(actor['isActive'] for actor in scene['playerList'].values()))
+        changes.clear()
+        scene['__lcDisposed'] = True
+        self.call('__lcShowArea', scene)
+        self.assertFalse(changes)
+
+    def test_focus_fast_path_follows_replacement_and_preserves_native_fallback(self):
+        first, last = dict(id=0), dict(id=1)
+        focus = dict(target=last)
+        calls = []
+        manager = dict(sf_arr=Arr([dict(target=first), focus]),
+                       __lcFocusOrig=lambda obj: calls.append(obj) or 'native')
+        self.assertIs(self.call('__lcFocus', manager, last), focus)
+        self.assertFalse(calls)
+        self.assertEqual(self.call('__lcFocus', manager, first), 'native')
+        manager['sf_arr'].pop()
+        self.assertEqual(self.call('__lcFocus', manager, last), 'native')
+        manager['sf_arr'].clear()
+        self.assertEqual(self.call('__lcFocus', manager, first), 'native')
+        self.assertEqual(calls, [first, last, first])
+
+    def test_depth_index_only_shortcuts_the_actual_last_object(self):
+        rows = Arr([dict(i=i) for i in range(500)])
+        fallback = []
+        manager = dict(objectList=rows, __lcDepthIndexOrig=lambda obj: fallback.append(obj) or 42)
+        last = rows[-1]
+        self.assertEqual(self.call('__lcDepthIndex', manager, last), 499)
+        self.assertEqual(fallback, [])
+        rows.push(dict(i=500))
+        self.assertEqual(self.call('__lcDepthIndex', manager, last), 42)
+        rows.clear()
+        self.assertEqual(self.call('__lcDepthIndex', manager, last), 42)
+        self.assertEqual(fallback, [last, last])
+
     def test_depth_after_native_render_crossings_and_idle(self):
         for count in (2, 20, 30, 40, 50, 100):
             rows, players, swaps = Arr(), {}, []
@@ -1065,6 +1133,38 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(len(replacement.listeners), 1)
         self.assertIsNone(retired['__lcInfoParty'])
         self.assertIsNone(retired['__lcInfoPlayer'])
+
+    def test_retired_characters_release_weapon_callbacks_without_touching_live_scene(self):
+        equipment, item = Publisher(), Publisher()
+        def subscribe():
+            actor = dict(driver=dict(equipment=equipment, primaryItem=item),
+                         changeWeapon=lambda: None, primItemUpdate=lambda: None)
+            equipment.addEventListener('changePrimary', actor, actor['changeWeapon'])
+            item.addEventListener('itemUpdate', actor, actor['primItemUpdate'])
+            return actor
+        live = subscribe()
+        for i in range(100):
+            scene = self.scene()
+            self.call('__lcSceneInit', scene)
+            scene['playerList'] = {0: subscribe(), 800000001: subscribe()}
+            self.call('__lcSceneKill', scene)
+            self.call('__lcSceneKill', scene)
+            for publisher in (equipment, item):
+                self.assertEqual(len(publisher.listeners), 1)
+                self.assertIs(publisher.listeners[0][1], live)
+
+    def test_removal_detaches_equipment_before_native_fade_for_id_and_event(self):
+        for arg in (0, dict(player=dict(id=0))):
+            equipment = Publisher()
+            actor = dict(driver=dict(equipment=equipment), changeWeapon=lambda: None)
+            equipment.addEventListener('changePrimary', actor, actor['changeWeapon'])
+            calls = []
+            def fade(event):
+                self.assertFalse(equipment.listeners)
+                calls.append(event)
+            scene = dict(playerList={0: actor}, __lcRemoveCharacterOrig=fade)
+            self.call('__lcRemoveCharacter', scene, arg)
+            self.assertEqual(calls, [arg])
 
     def test_hundred_ten_player_scenes_release_sparse_name_panels(self):
         party, player = Publisher(), Publisher()

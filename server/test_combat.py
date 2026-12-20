@@ -241,7 +241,8 @@ def _pull_in_loop(type_id, mode, ammo, drop=0):
         skill[0] = 20
     for spec in char.spec:
         spec[0] = 5
-    sess = type("S", (), {"char_id": 1, "send": lambda *a, **k: None,
+    sent = []
+    sess = type("S", (), {"char_id": 1, "send": lambda _, cmd, **p: sent.append((cmd, p)),
                           "character": lambda *a: char,
                           "inv": type("I", (), {"store": mag,
                                                 "push_di": lambda *a: None})()})()
@@ -250,6 +251,11 @@ def _pull_in_loop(type_id, mode, ammo, drop=0):
     fighter.fire_now(7, None, 0, combat.Weapon(
         num_shots=shots, dmin=1, dmax=1, opt_lo=0, opt_hi=0, max_range=1, piercing=1,
         cone=0, crit=0, skill=progression.SHOOTING, spec=None), 0, rounds, mode=mode)
+    if ammo == drop:
+        check("empty magazine cancels aim without a fabricated burst",
+              (flew, [p for k, p in sent if k == "actionCancel"]),
+              ([], [dict(release=1, stop_aim=1)]))
+        return shots, 0, mag.row["ammo_count"], 500 - mag.row["brk"]
     return shots, flew[0], mag.row["ammo_count"], 500 - mag.row["brk"]
 
 
@@ -263,8 +269,7 @@ check("ordinary shotgun shells and per-projectile emitter batteries: Сайга-
 check("a burst still spends a round a bullet, and a short magazine fires what it holds",
       [_pull(25636, 1, 16), _pull(25636, 1, 1), _pull(5842, 0, 14)],
       [(2, 2, 14, 2), (1, 1, 0, 1), (6, 6, 13, 1)])
-check("a magazine emptied during the aim: the shotgun's pairs all go out empty, "
-      "the burst's spent share too",
+check("an empty shotgun cancels during aim, a partial burst fires the remaining round",
       [_pull(25899, 0, 1, drop=1), _pull(25636, 1, 2, drop=1)],
       [(6, 0, 0, 0), (2, 1, 0, 1)])
 combat.WEAR_PER_ROUND = _wear

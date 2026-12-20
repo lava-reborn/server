@@ -497,6 +497,10 @@ def __bfVisualFlush(scene, figure, draw):
                 else:
                     _global.__bfPresentInterrupted(scene, figure, event)
             j = j + 1
+        # A late native callback can still hold an unplayed projectile.
+        # Release queued events only after their reports have been copied.
+        bundle.retired = True
+        bundle.events = None
         i = i + 1
     scene.showFireAckReport()
     figure.removeEventListener("finalFrame", scene, _global.__bfVisualFinal)
@@ -525,6 +529,7 @@ def __bfLinkAim(figure):
         return
     if figure.burstArr and len(figure.burstArr) > 0:
         return
+    current.retired = True
     queue.shift()
     _global.__bfVisualStart(figure.__bfScene, figure, queue[0])
 
@@ -550,6 +555,7 @@ def __bfVisualFinal(obj):
         i = i + 1
     if len(bullets) > 0:
         this.showFireAckReport()
+    current.retired = True
     figure.__bfBursts.shift()
     if len(figure.__bfBursts) > 0:
         figure.__bfAdvanceReady = True
@@ -587,17 +593,26 @@ def __bfAim(obj):
     # all at once and cannot build a long tail after firing has stopped.
     while len(figure.__bfBursts) > 1:
         previous = figure.__bfBursts.pop()
+        previous.retired = True
         i = 0
         while i < len(previous.events):
             event = previous.events[i]
             if event.access:
                 this.addFireAckReport(event)
             i = i + 1
+        previous.events = None
         this.showFireAckReport()
     bundle = {"aim":obj, "expected":Math.max(1, obj.num_shots), "got":0, "events":[], "active":False, "shown":False, "sound":_global.__bfAimSound(this, obj.aim)}
     figure.__bfIncoming = bundle
     figure.__bfBursts.push(bundle)
-    figure.addEventListener("finalFrame", this, _global.__bfVisualFinal)
+    # LEventDispatcher removes and appends the pair. Preserve that order
+    # if another handler was added since the previous aim.
+    handlers = figure.__q_finalFrame
+    last = None
+    if handlers and len(handlers) > 0:
+        last = handlers[len(handlers) - 1]
+    if not last or last[0] != this or last[1] != _global.__bfVisualFinal:
+        figure.addEventListener("finalFrame", this, _global.__bfVisualFinal)
     if len(figure.__bfBursts) == 1:
         _global.__bfVisualStart(this, figure, bundle)
     elif figure.behavior == "fire_out":
@@ -637,7 +652,7 @@ def __bfFire(event):
 
 def __bfApplyFire(event):
     if event.shot:
-        if event.__bfPresented:
+        if event.__bfPresented or (event.__bfBundle and event.__bfBundle.retired):
             return
         event.__bfPresented = True
         if event.__bfBundle:

@@ -662,6 +662,27 @@ class Session:
                 return
         self._send(_cmd[0], params)
 
+    def can_group_shots(self):
+        # Keep custom senders, recipient filters and congested sockets on
+        # their normal per-frame path. No queued data survives a broadcast.
+        return (type(self) is Session and type(self.writer) is asyncio.StreamWriter
+                and getattr(self.send, '__func__', None) is Session.send
+                and getattr(self._send, '__func__', None) is Session._send
+                and getattr(self, 'training_ground', None) is None
+                and self.writer.transport.get_write_buffer_size() < outbound.SOFT_LIMIT)
+
+    def send_grouped_shots(self, parts, data):
+        if self.closed or getattr(self, '_failed_fanout_writer', None) is self.writer:
+            return
+        if self.writer.transport.get_write_buffer_size() + len(data) >= outbound.SOFT_LIMIT:
+            for command, params, _ in parts:
+                self._send(command, params)
+            return
+        for command, params, chunk in parts:
+            packetlog.outgoing(command, params, chunk)
+        self.writer.write(data)
+        outbound.observe(self, len(data))
+
     def send_batched(self, command, params, batch):
         # Training clones and test/custom sinks override send; retain their
         # ownership/filter policy rather than reaching their original writer.
@@ -2258,6 +2279,7 @@ class Session:
         self.send("cmdAck", res=0)
         self.cancel_travel()
         self.gx, self.gy = dest.gx, dest.gy
+        combat.remember_exit_cell(self)
         self.loc = world.location(dest.loc_id)
         self.pos = dest.pos
         log.info("  ..    exit %s -> %s (%s) at %d, cell %d,%d", side,
@@ -2424,6 +2446,7 @@ class Session:
             if why:
                 self.say(why)
                 return
+        combat.remember_exit_cell(self)
         self.loc = world.location(loc_id)
         self.pos = self.loc.entry_cell() if pos is None else pos
         self.enter_location(reason=reason)
@@ -5626,6 +5649,7 @@ class Session:
                 STORE.set_home(self.char_id, dest.loc_id, dest.gx, dest.gy)
         self.cancel_travel()
         self.gx, self.gy = dest.gx, dest.gy
+        combat.remember_exit_cell(self)
         self.loc = world.location(dest.loc_id)
         self.pos = dest.pos
         log.info("  ..    quest %d (%s) -> %s (%s) at %d, cell %d,%d",
@@ -6187,6 +6211,7 @@ class Session:
             return
         self.cancel_travel()
         self.gx, self.gy = dest.gx, dest.gy
+        combat.remember_exit_cell(self)
         self.loc = world.location(dest.loc_id)
         self.pos = dest.pos
         log.info("  ..    walk-in -> %s (%s) at %d, cell %d,%d",

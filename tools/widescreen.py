@@ -271,7 +271,8 @@ MARK = "__wideFrame"            # the injected DoAction is recognised by this
 # --- SWF container ----------------------------------------------------------
 
 def read_swf(path):
-    data = open(path, "rb").read()
+    with open(path, "rb") as source:
+        data = source.read()
     sig = data[:3]
     if sig not in (b"CWS", b"FWS"):
         raise SystemExit("%s: not an uncompressed or zlib SWF" % path)

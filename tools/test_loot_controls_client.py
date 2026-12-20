@@ -8,6 +8,7 @@ from avm_test import Arr, Function
 from testkit import run_cases
 import widescreen as w
 from loot_controls_client import patches
+from client_lifecycle import patches as lifecycle_patches
 
 
 class LootControls(unittest.TestCase):
@@ -281,6 +282,118 @@ class LootControls(unittest.TestCase):
         self.call('__lootKill', panel)
         self.assertEqual([c[0] if isinstance(c, tuple) else c for c in self.calls],
                          ['remove', 'loot', 'kill'])
+
+    def test_stationary_bag_move_keeps_edges_and_exit_after_camera_jump(self):
+        clip = dict(_totalframes=1, getBounds=lambda c: dict(xMin=-10, xMax=10, yMin=-5, yMax=5))
+        def move():
+            self.calls.append((clip['_xmouse'], clip['_ymouse']))
+            focus['mouseOvered'] = abs(clip['_xmouse']) <= 10 and abs(clip['_ymouse']) <= 5
+        focus = dict(target=dict(pos=0), runtime=False, flareTarget=clip,
+                     __onMouseMove=move, onMouseMove=move,
+                     __bagFocusActivateOrig=lambda active: None)
+        self.call('__bagFocusActivate', focus, True)
+        for x, y in ((-100, 0), (0, 100), (-12, -7), (10, 5), (600, 400), (601, 400)):
+            clip.update(_xmouse=x, _ymouse=y)
+            focus['onMouseMove'].invoke(focus, [])
+        self.assertEqual(self.calls, [(-12, -7), (10, 5), (600, 400)])
+        self.assertFalse(focus['mouseOvered'])
+        self.call('__bagFocusActivate', focus, False)
+        self.assertIsNone(focus['__bagBounds'])
+
+    def test_move_filter_skips_players_custom_handlers_and_unready_clips(self):
+        move = lambda: None
+        custom = lambda: None
+        box = dict(xMin=0, xMax=40, yMin=0, yMax=30)
+        for runtime, handler, frames, bounds in ((True, move, 1, box), (False, custom, 1, box),
+                                                 (False, move, 2, box), (False, move, 1, {})):
+            clip = dict(_totalframes=frames, getBounds=lambda c: bounds)
+            focus = dict(target=dict(pos=5), runtime=runtime, flareTarget=clip,
+                         __onMouseMove=move, onMouseMove=handler,
+                         __bagFocusActivateOrig=lambda active: None)
+            self.call('__bagFocusActivate', focus, True)
+            self.assertIs(focus['onMouseMove'], handler)
+
+    def test_static_bag_reactivation_releases_disposed_mask_and_preserves_hover(self):
+        def down():
+            self.calls.append('pixel test')
+        mask = dict(disposed=False)
+        focus = dict(target=dict(pos=0), runtime=False, bitmap=mask, __onMouseDown=down)
+        def activate(active):
+            if active:
+                focus['onMouseDown'] = down
+            else:
+                focus['bitmap']['disposed'] = True
+                focus.pop('onMouseDown', None)
+        focus['__bagFocusActivateOrig'] = activate
+        self.call('__bagFocusActivate', focus, False)
+        self.assertTrue(mask['disposed'])
+        self.assertIsNone(focus['bitmap'])
+        self.assertNotIn('onMouseDown', focus)
+        self.call('__bagFocusActivate', focus, True)
+        for hovered in (False, True, True, False):
+            focus['mouseOvered'] = hovered
+            focus['onMouseDown'].invoke(focus, [])
+        self.assertEqual(self.calls, ['pixel test', 'pixel test'])
+
+    def test_focus_activation_preserves_players_and_custom_click_handlers(self):
+        native = lambda: None
+        custom = lambda: None
+        for runtime, handler in ((True, native), (False, custom)):
+            focus = dict(target=dict(pos=12), runtime=runtime, __onMouseDown=native,
+                         onMouseDown=handler, __bagFocusActivateOrig=lambda active: None)
+            self.call('__bagFocusActivate', focus, True)
+            self.assertIs(focus['onMouseDown'], handler)
+
+    def test_bulk_add_marks_only_the_new_clip_without_rescanning(self):
+        class Counted(Arr):
+            reads = 0
+
+            def __getitem__(self, index):
+                self.reads += 1
+                return super().__getitem__(index)
+
+        bags, focuses = Counted(), Counted()
+        marks = []
+        def add(event):
+            pos = event['pos']
+            bag = dict(pos=pos)
+            bags.push(bag)
+            focuses.push(dict(target=bag, flare=lambda show: marks.append((pos, show))))
+
+        params, body = next((args, code) for name, args, code in
+                            lifecycle_patches(w.Asm, w.UNDEF)['globals'] if name == '__lcFocus')
+        manager = dict(sf_arr=focuses, getFocus=Function(params, body.assemble(), self.env),
+                       __lcFocusOrig=lambda b: self.fail('unexpected scan'))
+        scene = dict(currentLocation=dict(__ownBags={0: True, 499: True}),
+                     lootBagList=bags, cursorManager=dict(sfManager=manager),
+                     __ownBagAddedOrig=add)
+        for pos in range(500):
+            self.call('__ownBagAdded', scene, dict(pos=pos))
+        self.assertEqual(marks, [(i, i in (0, 499)) for i in range(500)])
+        self.assertEqual((bags.reads, focuses.reads), (500, 500))
+        bags.pop()
+        focuses.pop()
+        scene['currentLocation']['__ownBags'][499] = False
+        self.call('__ownBagAdded', scene, dict(pos=499))
+        self.assertEqual(marks[-1], (499, False))
+
+    def test_bag_added_falls_back_when_clip_or_focus_was_reordered(self):
+        bag, other = dict(pos=3), dict(pos=4)
+        focus = dict(target=bag, flare=self.calls.append)
+        unrelated = dict(target=other, flare=lambda show: self.fail('wrong focus'))
+        manager = dict(sf_arr=Arr([focus, unrelated]),
+                       getFocus=lambda target: focus if target is bag else None)
+        scene = dict(currentLocation=dict(__ownBags={3: True}),
+                     lootBagList=Arr([bag, other]), cursorManager=dict(sfManager=manager),
+                     __ownBagAddedOrig=lambda event: None)
+        self.call('__ownBagAdded', scene, dict(pos=3))
+        self.call('__ownBagAdded', scene, dict(pos=99))
+        self.assertEqual(self.calls, [True])
+        self.assertNotIn('__ownMark', other)
+        manager['flared'] = focus
+        scene['currentLocation']['__ownBags'][3] = False
+        self.call('__ownBagMark', scene, dict(pos=3))
+        self.assertEqual(self.calls, [True, True])
 
     def test_own_marks_are_retained_before_scene_build_and_cleared_on_removal(self):
         location = dict(dispatchEvent=lambda event: self.calls.append(event),

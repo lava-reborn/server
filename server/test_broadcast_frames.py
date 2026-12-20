@@ -92,6 +92,57 @@ class BroadcastFrames(unittest.IsolatedAsyncioTestCase):
     asyncSetUp = BattleFixes.asyncSetUp
     asyncTearDown = BattleFixes.asyncTearDown
 
+    async def test_grouped_shots_match_each_native_wire_and_handle_slow_sockets(self):
+        import asyncio
+        import rooms
+        import outbound
+        from unittest.mock import Mock
+        loop = asyncio.get_running_loop()
+        transports = []
+        for peer in self.players:
+            transport = Mock()
+            transport.is_closing.return_value = False
+            transport.get_write_buffer_size.return_value = 0
+            transports.append(transport)
+            writer = asyncio.StreamWriter(transport, None, None, loop)
+            self.enterContext(patch.object(peer, 'writer', writer))
+            self.addCleanup(transport.is_closing.configure_mock, return_value=True)
+        a, b, c = self.players
+        frames = [('faShot', dict(id=a.pid, status=1, recovery_ms=c.pid)),
+                  ('faWall', dict(hex=b.pid)), ('faMiss', dict(x=1.5, y=2.5)),
+                  ('faHit', dict(target=b.pid, dmg=17, sdmg=1, crit=0)),
+                  ('faShot', dict(id=a.pid, status=0))]
+        for message in frames:
+            self.room.broadcast(message)
+        expected = [b''.join(call.args[0] for call in t.write.call_args_list) for t in transports]
+        for t in transports:
+            t.write.reset_mock()
+        with patch.object(server.packetlog, 'outgoing') as log:
+            rooms.broadcast_shots(self.room, frames)
+            self.assertEqual(log.call_count, len(frames) * 3)
+        for t, stream in zip(transports, expected):
+            t.write.assert_called_once_with(stream)
+            t.write.reset_mock()
+        transports[0].get_write_buffer_size.return_value = outbound.SOFT_LIMIT - 1
+        transports[1].write.side_effect = OSError('closed')
+        rooms.broadcast_shots(self.room, frames)
+        self.assertEqual(transports[0].write.call_count, len(frames))
+        transports[1].close.assert_called_once()
+        transports[2].write.assert_called_once_with(expected[2])
+
+    async def test_grouped_shots_preserve_training_and_custom_receivers(self):
+        import rooms
+        from unittest.mock import Mock
+        a, b, c = self.players
+        messages = [('faShot', dict(id=a.pid, status=x)) for x in (1, 0)]
+        custom = Mock()
+        with patch.object(a, 'send', custom), patch.object(b, 'training_ground', object(), create=True), \
+                patch.object(server.training_ground, 'outgoing', return_value=None):
+            rooms.broadcast_shots(self.room, messages)
+        self.assertEqual(custom.call_count, 2)
+        self.assertFalse(b.writer.frames)
+        self.assertEqual(c.writer.frames, messages)
+
     async def test_mob_route_shared_only_after_recipient_filters(self):
         a, b, c = self.players
         a.training_ground = object()

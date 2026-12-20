@@ -130,14 +130,17 @@ class EdenInventoryClientTests(unittest.TestCase):
 
     def test_complete_doaction_opcode_counter_recognizes_the_sparse_iteration(self):
         self.assertEqual((w.OPS['enumerate2'], w.OPS['stackswap']), (0x55, 0x4D))
+        hooks = patches(w.Asm, w.UNDEF)['wraps']
+        eden_ops = Counter(op for *_, body in hooks for op in w.disassemble(body.assemble()))
+        self.assertEqual((eden_ops['enumerate2'], eden_ops['stackswap']), (1, 1))
         for enabled in (False, True):
             # Use the complete assembled DoAction, not only our helper: this
             # is the same reader/whitelist that final SWF verify() runs.
             ops = Counter(w.disassemble(w.injected(training=enabled)))
-            # Eden's quest dictionary, sparse panels, source index cleanup
-            # and the post-hand-in NPC scan each emit one sparse iteration.
-            self.assertEqual(ops['enumerate2'], 4)
-            self.assertEqual(ops['stackswap'], 4)
+            # Four original loops plus showArea (global and wrapper)
+            # and the detached-character cleanup.
+            self.assertEqual(ops['enumerate2'], 7)
+            self.assertEqual(ops['stackswap'], 7)
             self.assertFalse([op for op in ops if op.startswith('0x')])
 
 

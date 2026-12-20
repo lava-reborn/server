@@ -41,6 +41,18 @@ class BitmapCache(unittest.TestCase):
         self.assertEqual(owner['frame_arr'][1]['offset'],dict(dx=1,dy=0))
         self.assertEqual(owner['frames'][-1],1)
 
+    def test_same_stopped_frame_does_not_seek_but_external_turn_is_corrected(self):
+        owner = self.source()
+        clip = owner['cont_mc']
+        image = self.get(owner, 3)
+        clip['_currentframe'] = 3
+        for _ in range(100):
+            self.assertIs(self.get(owner, 3), image)
+        self.assertFalse(owner['frames'])
+        clip['_currentframe'] = 7
+        self.assertIs(self.get(owner, 3), image)
+        self.assertEqual(owner['frames'], [3])
+
     def test_body_and_weapon_keep_separate_offsets_on_turns_and_eviction(self):
         # AnimationFactory.renderFrame uses the body pivot as the origin of
         # copyPixels. A weapon can share the frame number but not the pivot.
