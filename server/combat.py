@@ -4842,7 +4842,7 @@ class RoomCombat:
             asyncio.get_running_loop().call_later(delay, self.respawn, mob)
 
     def add_to_bag(self, cell, rows, until=None, *, dropped_by=None,
-                   drop_owner=None, drop_reason=None):
+                   drop_owner=None, drop_reason=None, retry_at=None):
         """Put item rows into the bag on a cell, opening one where there is
         none. ss_loot;s_status=1 is what draws it (Location.ss_loot). Shared
         by a mob's loot, what a player drops where they died, a thing thrown
@@ -4860,7 +4860,7 @@ class RoomCombat:
             return
         if self.heir is not None:
             self.heir.add_to_bag(cell, rows, until, dropped_by=dropped_by,
-                                 drop_owner=drop_owner, drop_reason=drop_reason)
+                                 drop_owner=drop_owner, drop_reason=drop_reason, retry_at=retry_at)
             return
         if until is None:
             t = time.time() + LOOT_LIFETIME
@@ -4891,7 +4891,10 @@ class RoomCombat:
                 bag.killers.add(owner)
         eden_ground.remember(self, bag, rows)
         prison_armbands.register_ground(self)
-        self.arm_bag(bag)
+        if retry_at is None:
+            self.arm_bag(bag)
+        else:
+            self._retry_bag_at(bag, retry_at)
         if created or not getattr(bag, 'published', True):
             self.room.broadcast(("ss_loot", dict(s_status=1, hex=[cell])))
             bag.published = True
@@ -4911,6 +4914,15 @@ class RoomCombat:
                 # optional marks instead of creating duplicate bag sprites.
                 rooms.send_to(sess, 'ss_loot', dict(s_status=1, hex=[],
                               own_hex=[bag.cell]))
+
+    def _retry_bag_at(self, bag, deadline):
+        # A merged pile must respect both rooms' outstanding retry delays.
+        if bag.expiry is not None:
+            if bag.expiry_failed and not bag.expiry.cancelled() and bag.expiry.when() >= deadline:
+                return
+            bag.expiry.cancel()
+        bag.expiry_failed = True
+        bag.expiry = asyncio.get_running_loop().call_at(deadline, self.expire_bag, bag.cell)
 
     def arm_bag(self, bag):
         """The bag's timer, set for the first of its things to run out.
@@ -4966,10 +4978,11 @@ class RoomCombat:
         heir = room_combat(room, self.store)
         self.heir = heir
         for cell, bag in list(self.loot.items()):
+            retry_at = bag.expiry.when() if bag.expiry_failed and bag.expiry is not None else None
             if bag.expiry is not None:
                 bag.expiry.cancel()
             heir.add_to_bag(cell, [dict(uniq=u, dropped_by=bag.dropped_by.get(u))
-                                   for u in bag.uniqs], dict(bag.until))
+                                   for u in bag.uniqs], dict(bag.until), retry_at=retry_at)
         self.loot = {}
 
     def drop_loot(self, mob):
@@ -5099,8 +5112,7 @@ class RoomCombat:
             # and prevent transfers from a stale window until it succeeds.
             log.exception('Could not expire loot on cell %s', cell)
             if self.loot.get(cell) is bag:
-                bag.expiry_failed = True
-                bag.expiry = asyncio.get_running_loop().call_later(5.0, self.expire_bag, cell)
+                self._retry_bag_at(bag, asyncio.get_running_loop().time() + 5.0)
             return False
         bag.expiry_failed = False
 

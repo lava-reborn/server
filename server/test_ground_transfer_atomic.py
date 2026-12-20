@@ -71,6 +71,50 @@ class GroundTransfers(unittest.TestCase):
         params = dict(s_status=1, obj=inventory.oid_of(row)) if row else dict(s_status=3)
         return combat.Fighter.ss_upd(self.fighter, params)
 
+    def test_handover_keeps_expiry_retry(self):
+        asyncio.run(self._handover_retry(occupied=False))
+
+    def test_handover_merges_pending_retries(self):
+        asyncio.run(self._handover_retry(occupied=True))
+
+    async def _handover_retry(self, occupied):
+        self.room.loc.title = 'Test'
+        dest = NS(loc=self.room.loc, broadcast=self.frames.append)
+        heir = dest.combat = self.make_room_combat(dest)
+        del heir.arm_bag
+        expired, fresh = self.ground(), self.ground()
+        source = self.rc.loot[0]
+        source.until[expired['uniq']] = 0
+        with patch.object(self.store, 'sweep_ground', side_effect=RuntimeError('busy')) as sweep, \
+                patch.object(combat.log, 'exception'):
+            if occupied:
+                row = self.give()
+                self.store.update_item(row['uniq'], char_id=combat.LOOT_OWNER)
+                heir.add_to_bag(0, [row])
+                heir.loot[0].until[row['uniq']] = 0
+                self.assertIs(heir.expire_bag(0), False)
+            self.assertIs(self.rc.expire_bag(0), False)
+            original = source.expiry
+            deadline = original.when()
+            if occupied:
+                deadline = max(deadline, heir.loot[0].expiry.when())
+            self.rc.hand_over(dest)
+            bag = heir.loot[0]
+            self.addCleanup(lambda: bag.expiry and bag.expiry.cancel())
+            self.assertTrue(original.cancelled())
+            self.assertTrue(bag.expiry_failed)
+            self.assertEqual(bag.expiry.when(), deadline)
+            await asyncio.sleep(0)
+            self.assertEqual(sweep.call_count, 2 if occupied else 1)
+        retry = bag.expiry
+        retry._callback(*retry._args)
+        self.assertFalse(bag.expiry_failed)
+        self.assertEqual(bag.uniqs, [fresh['uniq']])
+        self.assertIsNotNone(self.store.item(fresh['uniq']))
+        self.assertIsNone(self.store.item(expired['uniq']))
+        if occupied:
+            self.assertIsNone(self.store.item(row['uniq']))
+
     def test_expiry_retry_does_not_publish_rolled_back_items(self):
         asyncio.run(self._expiry_retry())
 
