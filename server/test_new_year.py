@@ -103,6 +103,30 @@ class Doses(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(manager.active['max_health'].source, 4935 if t < 103 else 60105)
             self.assertEqual(bool(self.store.item(row['uniq'])), t < 103)
 
+    async def test_festive_crit_ratings(self):
+        import combat
+        import progression
+        from protocol import decode
+        manager = self.manager()
+        ch = self.s.char
+
+        def ratings():
+            return (*progression.crit_chance(ch, items.PISTOL),
+                    combat.melee_crit(ch, combat.SPEC_FIST), combat.melee_crit_evade(ch))
+
+        before = ratings()
+        for source, field in ((60116, 'critical_probability'), (60117, 'critical_evade')):
+            self.activate(source)
+            self.assertIn('+40 ед.', ny.DOSES[source].description())
+            manager.static(effects.FIRST + source)
+            self.assertEqual(decode(self.s.writer.frames[-1][:-1])[1][field], 40)
+            with self.assertRaises(ValueError):
+                manager.check(ny.DOSES[source].base)
+        self.assertEqual(ratings(), tuple(n + 40 for n in before))
+        self.now += 3600
+        manager.refresh(notify=False)
+        self.assertEqual(ratings(), before)
+
     async def test_overlap(self):
         manager = self.manager()
         self.activate(3561)
