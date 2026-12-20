@@ -364,6 +364,32 @@ class PvpShotExit(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(k == 'faHit' for k,p in self.viewer.writer.frames))
         self.assert_paid_once()
 
+    def aim_at_departing_clanmate(self, viewer_cell):
+        self.case.clan_pair()
+        self.a.pos, self.viewer.pos = 48, viewer_cell
+        self.viewer.combat.ap = 17
+        self.aim_player()
+        self.b.combat.left()
+        self.room.leave(self.b)
+        self.b.room = None
+
+    async def test_departed_clanmate_miss_preserves_peace_and_observer_ap(self):
+        self.aim_at_departing_clanmate(100)
+        with patch.object(combat, 'bullet_offset', return_value=100):
+            self.case.finish_aim(self.a)
+        self.assert_peace()
+        self.assertEqual(self.viewer.combat.ap, 17)
+        self.assertEqual(self.a.combat.ap, 200)
+        self.assertEqual(self.store.item(self.gun['uniq'])['ammo_count'], 7)
+
+    async def test_departed_clanmate_stray_hit_still_starts_combat(self):
+        self.aim_at_departing_clanmate(50)
+        with patch.object(combat, 'bullet_offset', return_value=0):
+            self.case.finish_aim(self.a)
+        self.assertGreater(self.viewer.combat.last_hit, -1e9)
+        self.assertTrue(self.room.ws)
+        self.assert_paid_once()
+
     async def test_moving_target_still_tracked_in_original_room(self):
         self.room.ws = False
         self.aim_player()

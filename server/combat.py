@@ -2279,6 +2279,8 @@ class Fighter:
             Fighter.action_cancelled(self, stop_aim=True)
             self.c_ap()
             return
+        # Keep the original target for clan rules even if the round goes to the exit cell.
+        intended_target = target
         if target is not None and target.is_player:
             if not self.pvp_allowed() or Fighter.allied(self, target) or (
                     target.present(rc) and not target.pvp_allowed()):
@@ -2355,7 +2357,7 @@ class Fighter:
                                      recovery_ms=recovery_ms)
         # A paid miss also costs AP, including a shot at a vacant cell.
         if not rc.room.ws and ((target is not None and not target.is_player)
-                               or (began is not None and Fighter.starts_war(self, target))):
+                               or (began is not None and Fighter.starts_war(self, intended_target))):
             rc.set_ws(True)
         if row is not None:
             # WEAR_PER_ROUND of durability per round that left the barrel. The
