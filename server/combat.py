@@ -4917,6 +4917,10 @@ class RoomCombat:
         at most. Nothing goes early whatever the clock does: expire_bag
         takes only what the wall clock says is due."""
         if bag.expiry is not None:
+            # Adding loot must not replace the scheduled DB retry with
+            # an immediate timer for the already overdue items.
+            if bag.expiry_failed and not bag.expiry.cancelled():
+                return
             bag.expiry.cancel()
         first = min(bag.until.get(u, 0.0) for u in bag.uniqs)
         left = first - time.time()

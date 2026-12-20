@@ -100,15 +100,20 @@ class GroundTransfers(unittest.TestCase):
         retry = bag.expiry
         self.assertIsNotNone(retry)
         self.assertGreater(retry.when(), asyncio.get_running_loop().time())
+        fresh = self.ground()
+        self.assertIs(bag.expiry, retry)
+        self.assertFalse(retry.cancelled())
         self.pickup(rows[0])
         self.assertEqual(self.store.item(rows[0]['uniq'])['char_id'], combat.LOOT_OWNER)
         retry._callback(*retry._args)
-        self.assertEqual(bag.uniqs, [rows[-1]['uniq']])
+        self.assertEqual(bag.uniqs, [rows[-1]['uniq'], fresh['uniq']])
         self.assertEqual([r['uniq'] for r in self.fighter.ran_out],
                          [r['uniq'] for r in rows[:-1]])
-        self.assertEqual(len(self.store.on_ground(combat.LOOT_OWNER)), 1)
+        self.assertEqual(len(self.store.on_ground(combat.LOOT_OWNER)), 2)
         self.assertIsNotNone(bag.expiry)
         self.assertIsNot(bag.expiry, retry)
+        self.assertFalse(bag.expiry_failed)
+        self.assertGreater(bag.expiry.when(), asyncio.get_running_loop().time())
         self.pickup(rows[-1])
         self.assertEqual(self.store.item(rows[-1]['uniq'])['char_id'], self.cid)
 
