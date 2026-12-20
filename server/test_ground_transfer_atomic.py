@@ -1,6 +1,9 @@
 """Voluntary ground transfers preserve items across failed persistence."""
 import asyncio
+from contextlib import closing
 import json
+import os
+import tempfile
 import sqlite3
 import unittest
 import time
@@ -14,6 +17,7 @@ import inventory
 import items
 import prison_armbands
 import progression
+import storage
 from testkit import run_cases
 
 
@@ -127,6 +131,41 @@ class GroundTransfers(unittest.TestCase):
         self.assertNotIn(0, self.rc.loot)
         self.assertEqual(len(self.fighter.ran_out), 1)
         self.assertEqual(sum(cmd == 'ss_loot' for cmd, _ in self.frames), 1)
+
+    def test_sqlite_restart_after_failed_pickup_then_replay(self):
+        # A fresh connection must agree with the receipt even after restart.
+        if not isinstance(self.store.db, storage.SqliteDB):
+            self.skipTest('SQLite file reopen')
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, 'loot.sqlite')
+            with closing(accounts.Store(path)) as first:
+                aid, _ = first.register('pickup-test', 'test-only')
+                cid, _ = first.create_character(aid, 'BagTester', 0, '1')
+                rows = [dict(first.create_item(combat.LOOT_OWNER, items.AMMO_9MM[1],
+                                               items.AMMO, slot=inventory.BAG, count=count))
+                        for count in (7, 5, 19)]
+                ids = [r['uniq'] for r in rows]
+                first.lay_down(dict.fromkeys(ids, time.time() + 600), (128, None, None), 10)
+                execute = first.db.execute
+
+                def fail(sql, args=()):
+                    if sql.startswith('DELETE FROM ground') and ids[1] in args:
+                        raise sqlite3.OperationalError('interrupted pickup')
+                    return execute(sql, args)
+
+                with patch.object(first.db, 'execute', side_effect=fail):
+                    with self.assertRaises(sqlite3.OperationalError):
+                        first.pick_up(ids, cid, inventory.BAG)
+            with closing(accounts.Store(path)) as second:
+                self.assertEqual([dict(second.item(uid)) for uid in ids], rows)
+                self.assertEqual(len(second.on_ground(combat.LOOT_OWNER)), len(ids))
+                second.pick_up(ids, cid, inventory.BAG)
+            with closing(accounts.Store(path)) as final:
+                with self.assertRaises(ValueError):
+                    final.pick_up(ids, cid, inventory.BAG)
+                self.assertEqual([dict(final.item(uid)) for uid in ids],
+                                 [dict(row, char_id=cid) for row in rows])
+                self.assertFalse(final.on_ground(combat.LOOT_OWNER))
 
     def test_bulk_sweep_rolls_back_late_failure_and_keeps_owned_items(self):
         owned = self.give()['uniq']

@@ -488,6 +488,41 @@ class BattleFixes(unittest.IsolatedAsyncioTestCase):
             stops=[p for n,p in seat.writer.frames if n=='actionCancel' and p.get('id')==mob.eid]
             self.assertEqual(stops[-1]['pos'],103)
 
+    async def test_late_loot_merges_after_death_preserve_split_and_ack_order(self):
+        owner, killer, _ = self.players
+        ammo = items.AMMO_9MM[1]
+        donor = owner.inv.create(ammo, 7)
+        other = owner.inv.create(ammo, 4)
+        with patch.object(combat, 'death_losses', return_value=[(donor, 2)]):
+            owner.combat.die(killer.combat)
+        self.assertEqual(self.store.item(donor['uniq'])['count'], 5)
+        ground = self.rc.loot[owner.pos]
+        self.assertEqual(len(ground.uniqs), 1)
+        dropped = ground.uniqs[0]
+        self.assertEqual(self.store.item(dropped)['count'], 2)
+
+        def snapshot():
+            return [dict(self.store.item(uid)) for uid in (donor['uniq'], other['uniq'], dropped)]
+
+        before = snapshot()
+        owner.writer.frames.clear()
+        for amount in (7, 5):
+            owner.handle('ss_heap_c', dict(obj=inventory.oid_of(other),
+                                           trg=inventory.oid_of(donor), num=amount))
+        self.assertEqual([p['res'] for k, p in owner.writer.frames if k == 'cmdAck'],
+                         [inventory.RES_REFUSED, inventory.RES_REFUSED])
+        self.assertEqual(snapshot(), before)
+        self.assertEqual(ground.uniqs, [dropped])
+
+        owner.combat.dead = False
+        owner.handle('ss_heap_c', dict(obj=inventory.oid_of(other),
+                                       trg=inventory.oid_of(donor), num=5))
+        self.assertEqual([p['res'] for k, p in owner.writer.frames if k == 'cmdAck'][-1],
+                         inventory.RES_OK)
+        self.assertEqual(self.store.item(other['uniq'])['count'], 9)
+        self.assertFalse(self.store.item(donor['uniq']))
+        self.assertEqual(dict(self.store.item(dropped)), before[-1])
+
     async def test_death_stops_every_observer_before_corpse_and_loot(self):
         a, b, c = self.players
         row = a.inv.create(2258, 10)

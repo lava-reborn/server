@@ -42,6 +42,29 @@ class ReFlashResources(unittest.TestCase):
         source['loadSource']=lambda url:self.calls.append(('sprite',url))
         return source
 
+    def test_missing_player_model_waits_for_real_id_without_request(self):
+        def start(model):
+            factory = dict(pType='player', persName=model, HR=None,
+                           __rfAFInitOrig=lambda: self.calls.append(model))
+            self.call('__rfAFInit', factory)
+        start(None)
+        self.assertEqual(self.calls, [])
+        start(0)
+        start(70)
+        self.assertEqual(self.calls, [0, 70])
+
+    def test_missing_weapon_root_does_not_start_a_folderless_request(self):
+        factory = dict(aName='A', AnimationList=dict(rifle=dict(draw=dict(action='rifle_in-out'))),
+                       __rfItemOrig=lambda *args: self.calls.append(args) or 'native')
+        def draw(root):
+            return self.call('__rfItemSource', factory, 'rifle', 'draw', 'M/60', 25026, root)
+        self.assertIsNone(draw(None))
+        self.assertEqual(self.calls, [])
+        self.assertEqual(draw(0), 'native')
+        loaded = self.store['AM60rifle_in-out'] = dict(status='loaded')
+        self.assertIs(draw(None), loaded)
+        self.assertEqual(len(self.calls), 1)
+
     def test_weapon_lookup_reuses_name_but_never_retains_an_unloaded_sprite(self):
         names = []
         def clean(text, old, new):
