@@ -23,7 +23,7 @@ class Calendar(unittest.TestCase):
     def test_distinct_catalogue(self):
         self.assertEqual(len(ny.DOSES), 21)
         self.assertEqual(sum(bool(d.gold) for d in ny.DOSES.values()), 20)
-        self.assertEqual(sum({d.stat: d.quota for d in ny.DOSES.values() if d.gold}.values()), 32)
+        self.assertEqual(sum({d.stat: d.quota for d in ny.DOSES.values() if d.gold}.values()), 36)
         for i, d in ny.DOSES.items():
             self.assertEqual(items.catalogue()[i], (items.HEAL, 'NY27_' + str(i)))
             self.assertNotIn(i, items.wiki())
