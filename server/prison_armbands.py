@@ -310,12 +310,14 @@ def expire_ground(rc, now=None):
         return
     import time
     now = clock() if now is None else now
-    due = {r['uniq'] for r in rc.store.db.execute(
-        'SELECT uniq FROM prison_armbands WHERE expires_at<=?', (now,)).fetchall()}
+    due = {r['uniq']: r for r in rc.store.db.execute(
+        'SELECT b.uniq, i.type_id, i.root FROM prison_armbands b '
+        'JOIN items i ON i.uniq=b.uniq WHERE b.expires_at<=? AND i.char_id=0', (now,))}
     for bag in list(rc.loot.values()):
-        gone = due.intersection(bag.uniqs)
+        gone = due.keys() & bag.uniqs
         if gone:
             for uniq in gone:
+                bag.remember_removal(due[uniq])
                 bag.until[uniq] = time.time()
             # The existing retry will include these newly due armbands.
             if not getattr(bag, 'expiry_failed', False):
@@ -383,23 +385,6 @@ def pickup(fighter, bag, rows, partial=False, confirmed=False, remaining=()):
             fighter.rc.mark_bag(bag)
 
 
-def _record_ground_removals(store, gone):
-    """Preserve the removal receipt if the global sweep won the race with a bag retry."""
-    removed = {r['uniq']: dict(uniq=r['uniq'], type_id=r['type_id'], root=r['root'])
-               for r in gone}
-    for rc in list(_GROUND):
-        if rc.store is not store:
-            continue
-        for bag in rc.loot.values():
-            if not getattr(bag, 'expiry_failed', False):
-                continue
-            shown = [removed[u] for u in bag.uniqs if u in removed]
-            if shown:
-                for fighter in rc.fighters():
-                    if fighter.loot == bag.cell:
-                        fighter.ran_out.extend(shown)
-
-
 def sweep(store, online=None, now=None):
     now = clock() if now is None else now
     for rc in list(_GROUND):
@@ -422,8 +407,6 @@ def sweep(store, online=None, now=None):
             gone = _remove(store, rows)
         # Only committed ground deletions count. The retry cannot reconstruct
         # their object IDs once the item rows are gone.
-        if owner == 0 and gone:
-            _record_ground_removals(store, gone)
         removed += sum(r['count'] for r in gone)
         sess = online.by_char.get(owner) if online is not None else None
         if sess is not None and not getattr(sess, 'closed', False):

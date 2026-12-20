@@ -8,6 +8,7 @@ from avm_test import Arr, Function
 from testkit import run_cases
 import widescreen as w
 from loot_controls_client import patches
+from client_lifecycle import patches as lifecycle_patches
 
 
 class LootControls(unittest.TestCase):
@@ -359,7 +360,10 @@ class LootControls(unittest.TestCase):
             bags.push(bag)
             focuses.push(dict(target=bag, flare=lambda show: marks.append((pos, show))))
 
-        manager = dict(sf_arr=focuses, getFocus=lambda b: self.fail('unexpected scan'))
+        params, body = next((args, code) for name, args, code in
+                            lifecycle_patches(w.Asm, w.UNDEF)['globals'] if name == '__lcFocus')
+        manager = dict(sf_arr=focuses, getFocus=Function(params, body.assemble(), self.env),
+                       __lcFocusOrig=lambda b: self.fail('unexpected scan'))
         scene = dict(currentLocation=dict(__ownBags={0: True, 499: True}),
                      lootBagList=bags, cursorManager=dict(sfManager=manager),
                      __ownBagAddedOrig=add)

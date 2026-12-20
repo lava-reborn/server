@@ -423,34 +423,55 @@ class PrisonGround(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.store.item(row['uniq']))
 
     async def test_global_sweep_during_retry_preserves_viewers_removal(self):
-        band = self.ground()
+        await self._check_retry_removal(self.ground(), global_sweep=True)
+
+    async def test_ground_commit_reply_lost_preserves_viewers_removal(self):
+        await self._check_retry_removal(self.ground(3156), global_sweep=False)
+
+    async def _check_retry_removal(self, expired, global_sweep):
         ordinary = self.ground(3156)
         bag = self.rc.loot[self.s.pos]
         for viewer in self.case.players[1:]:
             viewer.pos = self.s.pos
             viewer.combat.open_loot(dict(target=self.s.pos))
             self.assertEqual(len(viewer.combat.session_items()), 2)
-        self.now[0] = bands.metadata(self.store, band['uniq'])['expires_at']
-        with patch.object(self.store, 'sweep_ground', side_effect=RuntimeError('busy')), \
+        if global_sweep:
+            self.now[0] = bands.metadata(self.store, expired['uniq'])['expires_at']
+            failure = RuntimeError('busy')
+        else:
+            bag.until[expired['uniq']] = 0
+            sweep = self.store.sweep_ground
+
+            def failure(*args):
+                sweep(*args)
+                raise storage.CommitError('lost commit reply')
+
+        with patch.object(self.store, 'sweep_ground', side_effect=failure), \
                 patch.object(combat.log, 'exception'):
-            bands.expire_ground(self.rc)
+            if global_sweep:
+                bands.expire_ground(self.rc)
+            else:
+                self.rc.expire_bag(self.s.pos)
         retry = bag.expiry
         self.assertTrue(bag.expiry_failed)
-        for _ in range(2):
-            bands.sweep(self.store)
-        self.assertIsNone(self.store.item(band['uniq']))
+        if global_sweep:
+            for _ in range(2):
+                bands.sweep(self.store)
+        for viewer in self.case.players:
+            self.assertFalse(viewer.combat.ran_out)
+        self.assertIsNone(self.store.item(expired['uniq']))
         self.assertIs(bag.expiry, retry)
         retry._callback(*retry._args)
         self.assertFalse(bag.expiry_failed)
         self.assertEqual(bag.uniqs, [ordinary['uniq']])
         for viewer in self.case.players:
-            self.assertEqual([r['uniq'] for r in viewer.combat.ran_out], [band['uniq']])
+            self.assertEqual([r['uniq'] for r in viewer.combat.ran_out], [expired['uniq']])
         self.s.writer.frames.clear()
         self.s.combat.ss_upd(dict(s_status=3))
         self.assertEqual(self.acks(), [0])
         frames = self.s.writer.frames
         removed = [i for i, (cmd, p) in enumerate(frames) if cmd == 'ss_obj_status'
-                   and p.get('obj') == inventory.oid_of(band) and p.get('status') == 0]
+                   and p.get('obj') == inventory.oid_of(expired) and p.get('status') == 0]
         self.assertEqual(len(removed), 1)
         self.assertLess(next(i for i, (cmd, _) in enumerate(frames) if cmd == 'cmdAck'), removed[0])
         self.assertEqual(self.store.item(ordinary['uniq'])['char_id'], self.s.char_id)

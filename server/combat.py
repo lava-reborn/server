@@ -1056,6 +1056,12 @@ class LootBag:
         self.dropped_by = {}
         self.killers = set()
         self.marked_for = set()
+        self.pending_removals = {}
+
+    def remember_removal(self, row):
+        # A retry may find no row after a lost commit reply or an armband sweep.
+        self.pending_removals[row['uniq']] = dict(
+            uniq=row['uniq'], type_id=row['type_id'], root=row['root'])
 
     def owns(self, char_id):
         return bool(char_id and char_id in self.killers)
@@ -5105,10 +5111,14 @@ class RoomCombat:
         if gone:
             viewers = [f for f in self.fighters() if f.loot == cell]
             if viewers:
-                shown = [dict(uniq=r["uniq"], type_id=r["type_id"], root=r["root"])
-                         for r in (self.store.item(u) for u in gone) if r is not None]
+                for uniq in gone:
+                    if uniq not in bag.pending_removals:
+                        row = self.store.item(uniq)
+                        if row is not None:
+                            bag.remember_removal(row)
             self.store.sweep_ground(gone, LOOT_OWNER)
             # Only publish removals after persistence has succeeded.
+            shown = [bag.pending_removals.pop(u) for u in gone if u in bag.pending_removals]
             for f in viewers:
                 f.ran_out += shown
             # Keep the original display order and list identity for viewers.

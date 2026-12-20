@@ -236,12 +236,7 @@ def __ownBagApply(scene, bag):
     if bag.__ownMark != own:
         bag.__ownMark = own
         manager = scene.cursorManager.sfManager
-        entries = manager.sf_arr
-        focus = None
-        if entries and entries.length > 0:
-            focus = entries[entries.length - 1]
-        if not focus or focus.target != bag:
-            focus = manager.getFocus(bag)
+        focus = manager.getFocus(bag)
         if focus:
             focus.flare(own or manager.flared == focus)
 
