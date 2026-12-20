@@ -48,10 +48,14 @@ class Dose:
     quota: int
     plus: bool = False
 
+    @property
+    def online_only(self):
+        return self.stat in ('xp', 'drop')
+
     def description(self):
         bonus = '×4' if self.stat == 'drop' else '+%d%s' % (
             self.value, '%' if self.stat == 'xp' else '')
-        clock = 'онлайн' if self.stat in ('xp', 'drop') else 'включая офлайн'
+        clock = 'только онлайн' if self.online_only else 'время идёт и после выхода из игры'
         extra = {
             'drop': 'Только обычные трофеи и патроны. Без золота, коллекций и квестовых наград. ',
             'hp': 'Увеличивает максимум без лечения. ',
@@ -67,7 +71,7 @@ DOSES = {
     60112: Dose(3473, 'Заяц · ловкость', 'dex', 7, 60, 60, 2),
     60113: Dose(3476, 'Оливье · сила', 'str', 7, 60, 60, 2),
     60114: Dose(3470, 'Шоколад · интеллект', 'int', 7, 60, 60, 2),
-    60115: Dose(3897, 'Будильник · ОД', 'od', 30, 120, 12, 4),
+    60115: Dose(3897, 'Будильник · ОД', 'od', 30, 120, 12, 10),
     60116: Dose(4183, 'Хрупкий шар · крит', 'cp', 35, 60, 140, 2),
     60117: Dose(4185, 'Венок · антикрит', 'ce', 35, 60, 140, 2),
     60118: Dose(3114, 'Орех · опыт', 'xp', 65, 30, 240, 7),
@@ -83,4 +87,4 @@ for index, (rank, base, hp, sp, minutes, price) in enumerate((
     DOSES[60106 + index] = Dose(base + 20, 'Шампанское ' + rank + ' · SP', 'sp', sp,
                                 minutes, price, 6, rank == 'Плюс')
 PERSONAL = frozenset((*DOSES, *PARCELS, CERTIFICATE))
-ONLINE = tuple(i for i, d in DOSES.items() if d.stat in ('xp', 'drop'))
+ONLINE = tuple(i for i, d in DOSES.items() if d.online_only)
