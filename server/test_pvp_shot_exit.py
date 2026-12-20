@@ -390,6 +390,37 @@ class PvpShotExit(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.room.ws)
         self.assert_paid_once()
 
+    async def test_departed_target_clan_failure_stops_before_stray_damage(self):
+        self.aim_at_departing_clanmate(100)
+        mob = self.mob(cell=50)
+        mob.hp = 1
+        before = self.store.item(self.gun['uniq'])
+        with patch.object(self.store, 'same_clan', side_effect=RuntimeError('read failed')), \
+                patch.object(combat, 'bullet_offset', return_value=0), \
+                patch.object(combat.log, 'exception') as logged:
+            self.case.finish_aim(self.a)
+        logged.assert_called_once()
+        for seat in (self.a, self.viewer):
+            self.assertTrue(any(k == 'actionCancel' and p.get('stop_aim')
+                                for k, p in seat.writer.frames))
+            self.assertFalse(any(k in ('faHit', 'faShot') for k, _ in seat.writer.frames))
+        self.assert_peace()
+        self.assertTrue(mob.alive)
+        self.assertEqual(mob.hp, 1)
+        self.assertEqual(self.viewer.combat.ap, 17)
+        self.assertEqual(self.store.item(self.gun['uniq']), before)
+
+    async def test_present_target_clan_failure_releases_aim(self):
+        self.room.ws = False
+        self.aim_player()
+        with patch.object(self.store, 'same_clan', side_effect=RuntimeError('read failed')), \
+                patch.object(combat.log, 'exception') as logged:
+            self.case.finish_aim(self.a)
+        logged.assert_called_once()
+        self.assert_stopped()
+        self.assert_peace()
+        self.assertEqual(self.store.item(self.gun['uniq'])['ammo_count'], 8)
+
     async def test_moving_target_still_tracked_in_original_room(self):
         self.room.ws = False
         self.aim_player()

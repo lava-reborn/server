@@ -1051,6 +1051,7 @@ class LootBag:
         # was put down); expiry is the timer for the first of them.
         self.until = {}
         self.expiry = None
+        self.expiry_failed = False
         self.published = False
         self.dropped_by = {}
         self.killers = set()
@@ -2333,19 +2334,22 @@ class Fighter:
                          and target is not self and self.sess.room is rc.room
                          and self.present(rc)
                          and rc.within_fire(self, target, weapon.max_range))
-        pvp_shot = (shot_in_range and target.is_player
-                    and target.sess.room is rc.room
-                    and self.pvp_allowed() and target.pvp_allowed()
-                    and not Fighter.same_clan(self, target)
-                    and not Fighter.allied(self, target))
         pool = target.hp if target is not None and not target.is_player else 0
         others = []
         try:
+            # Decide before burst publishes frames and applies damage. A player
+            # who left still determines clan policy, never projectile geometry.
+            check_intent = not rc.room.ws and began is not None
+            pvp_target = (shot_in_range and target.is_player
+                          and target.sess.room is rc.room
+                          and self.pvp_allowed() and target.pvp_allowed())
+            hostile = (check_intent or pvp_target) and Fighter.starts_war(self, intended_target)
+            pvp_shot = pvp_target and hostile and not Fighter.allied(self, target)
             member = holdings.contribution_member(self)
         except Exception:
             # Refuse before damage, ammunition or recovery is committed: a
             # missing clan lookup must not silently erase a paid capture hit.
-            log.exception('Could not prepare warehouse contribution for %s', self.eid)
+            log.exception('Could not prepare shot for %s', self.eid)
             Fighter.action_cancelled(self, stop_aim=True)
             self.c_ap()
             return
@@ -2357,7 +2361,7 @@ class Fighter:
                                      recovery_ms=recovery_ms)
         # A paid miss also costs AP, including a shot at a vacant cell.
         if not rc.room.ws and ((target is not None and not target.is_player)
-                               or (began is not None and Fighter.starts_war(self, intended_target))):
+                               or (check_intent and hostile)):
             rc.set_ws(True)
         if row is not None:
             # WEAR_PER_ROUND of durability per round that left the barrel. The
@@ -3256,7 +3260,9 @@ class Fighter:
             for uniq in bag.uniqs:
                 if uniq in deadlines:
                     bag.until[uniq] = deadlines[uniq]
-            rc.expire_bag(cell)
+            if rc.expire_bag(cell) is False:
+                inventory.refuse_loot(self, 'Не удалось открыть добычу. Попробуйте ещё раз.')
+                return
             if cell not in rc.loot and cell != self.cell:
                 self.ack(inventory.RES_NOT_FOUND)
                 return
@@ -3300,6 +3306,9 @@ class Fighter:
         if rc is not None and prison_armbands.prison_of(getattr(loc, 'id', None)):
             prison_armbands.expire_ground(rc)
         bag = rc.loot.get(self.loot) if rc is not None else None
+        if bag is not None and getattr(bag, 'expiry_failed', False):
+            inventory.refuse_loot(self, 'Добыча обновляется. Попробуйте ещё раз.')
+            return True
         if bag is not None and eden.inside(loc):
             eden_ground.refresh_bag(rc, bag)
             bag = rc.loot.get(self.loot)
@@ -5068,6 +5077,20 @@ class RoomCombat:
         if bag.expiry is not None:
             bag.expiry.cancel()
         bag.expiry = None
+        try:
+            self._expire_bag_items(bag)
+        except Exception:
+            # An overdue item would make arm_bag spin. Keep one delayed retry
+            # and prevent transfers from a stale window until it succeeds.
+            log.exception('Could not expire loot on cell %s', cell)
+            if self.loot.get(cell) is bag:
+                bag.expiry_failed = True
+                bag.expiry = asyncio.get_running_loop().call_later(5.0, self.expire_bag, cell)
+            return False
+        bag.expiry_failed = False
+
+    def _expire_bag_items(self, bag):
+        cell = bag.cell
         t = time.time()
         gone = [u for u in bag.uniqs if bag.until.get(u, 0.0) <= t]
         if gone:
@@ -5075,11 +5098,10 @@ class RoomCombat:
             if viewers:
                 shown = [dict(uniq=r["uniq"], type_id=r["type_id"], root=r["root"])
                          for r in (self.store.item(u) for u in gone) if r is not None]
-                for f in viewers:
-                    f.ran_out += shown
             self.store.sweep_ground(gone, LOOT_OWNER)
-            if eden.inside(self.room.loc):
-                eden_ground.sweep_metadata(self.store)
+            # Only publish removals after persistence has succeeded.
+            for f in viewers:
+                f.ran_out += shown
             # Keep the original display order and list identity for viewers.
             if len(gone) == len(bag.uniqs):
                 bag.uniqs.clear()
@@ -5093,6 +5115,10 @@ class RoomCombat:
                 bag.dropped_by.pop(uniq, None)
             log.info("  ..    %s on cell %d of %s lay out its time: gone",
                      ", ".join(str(u) for u in gone), cell, self.room.loc.title)
+        # A separate Eden cleanup can fail after the ground transaction.
+        # Retry it without publishing the committed removals a second time.
+        if (gone or getattr(bag, 'expiry_failed', False)) and eden.inside(self.room.loc):
+            eden_ground.sweep_metadata(self.store)
         if bag.uniqs:
             self.mark_bag(bag)
             self.arm_bag(bag)

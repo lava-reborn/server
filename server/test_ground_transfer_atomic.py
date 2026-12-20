@@ -1,4 +1,5 @@
 """Voluntary ground transfers preserve items across failed persistence."""
+import asyncio
 import json
 import sqlite3
 import unittest
@@ -65,6 +66,67 @@ class GroundTransfers(unittest.TestCase):
     def pickup(self, row=None):
         params = dict(s_status=1, obj=inventory.oid_of(row)) if row else dict(s_status=3)
         return combat.Fighter.ss_upd(self.fighter, params)
+
+    def test_expiry_retry_does_not_publish_rolled_back_items(self):
+        asyncio.run(self._expiry_retry())
+
+    async def _expiry_retry(self):
+        rows = [self.ground() for _ in range(34)]
+        bag = self.rc.loot[0]
+        self.room.loc.title = 'Test'
+        self.rc.fighters = lambda: [self.fighter]
+        del self.rc.arm_bag
+        for row in rows[:-1]:
+            bag.until[row['uniq']] = time.time() - 1
+        self.rc.arm_bag(bag)
+        self.addCleanup(lambda: bag.expiry and bag.expiry.cancel())
+        execute = self.store.db.execute
+
+        def fail(sql, args=()):
+            if sql.startswith('DELETE FROM items'):
+                raise sqlite3.OperationalError('temporary failure')
+            return execute(sql, args)
+
+        with patch.object(self.store.db, 'execute', side_effect=fail), \
+                patch.object(combat.log, 'exception'):
+            self.assertIs(self.rc.expire_bag(0), False)
+        self.assertEqual(self.fighter.ran_out, [])
+        self.assertEqual(len(bag.uniqs), 34)
+        self.assertEqual(len(self.store.on_ground(combat.LOOT_OWNER)), 34)
+        retry = bag.expiry
+        self.assertIsNotNone(retry)
+        self.assertGreater(retry.when(), asyncio.get_running_loop().time())
+        self.pickup(rows[0])
+        self.assertEqual(self.store.item(rows[0]['uniq'])['char_id'], combat.LOOT_OWNER)
+        retry._callback(*retry._args)
+        self.assertEqual(bag.uniqs, [rows[-1]['uniq']])
+        self.assertEqual([r['uniq'] for r in self.fighter.ran_out],
+                         [r['uniq'] for r in rows[:-1]])
+        self.assertEqual(len(self.store.on_ground(combat.LOOT_OWNER)), 1)
+        self.assertIsNotNone(bag.expiry)
+        self.assertIsNot(bag.expiry, retry)
+        self.pickup(rows[-1])
+        self.assertEqual(self.store.item(rows[-1]['uniq'])['char_id'], self.cid)
+
+    def test_retry_after_committed_deletion_closes_empty_bag_once(self):
+        asyncio.run(self._retry_close())
+
+    async def _retry_close(self):
+        row = self.ground()
+        self.room.loc.title = 'Test'
+        self.rc.fighters = lambda: [self.fighter]
+        bag = self.rc.loot[0]
+        bag.until[row['uniq']] = 0
+        with patch.object(self.store, 'clear_bag_marks', side_effect=RuntimeError('busy')), \
+                patch.object(combat.log, 'exception'):
+            self.assertIs(self.rc.expire_bag(0), False)
+        self.assertIsNone(self.store.item(row['uniq']))
+        self.assertEqual(len(self.fighter.ran_out), 1)
+        retry = bag.expiry
+        retry._callback(*retry._args)
+        self.assertNotIn(0, self.rc.loot)
+        self.assertEqual(len(self.fighter.ran_out), 1)
+        self.assertEqual(sum(cmd == 'ss_loot' for cmd, _ in self.frames), 1)
 
     def test_bulk_sweep_rolls_back_late_failure_and_keeps_owned_items(self):
         owned = self.give()['uniq']
