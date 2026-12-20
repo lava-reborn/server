@@ -81,6 +81,29 @@ def viewer_frame(cmd, params):
     # Find candidate fields once per fact. Give each viewer a fresh mapping
     # because quest and training filters can change the outgoing parameters.
     fields = dict(params)
+    if (cmd == 'userMove' and tuple(fields) == ('id', 'path', 'step_ms')
+            and type(fields['id']) is int and type(fields['path']) is list):
+        # A training filter or custom transport may edit its own copy.
+        path = fields['path'].copy()
+        def move_for(viewer):
+            result = fields.copy()
+            result['path'] = path.copy()
+            if viewer.pid == fields['id']:
+                result['id'] = 0
+            return cmd, result
+        return move_for
+    # Each ranged shot has one entity reference per message. Avoid building
+    # a lookup table for status, damage and other scalar fields per bullet.
+    if cmd == 'faShot' or cmd == 'faHit':
+        key = 'id' if cmd == 'faShot' else 'target'
+        entity = fields.get(key)
+        if type(entity) is int:
+            def shot_for(viewer):
+                result = fields.copy()
+                if viewer.pid == entity:
+                    result[key] = 0
+                return cmd, result
+            return shot_for
     references = {}
     for key, value in fields.items():
         if isinstance(value, int) and not isinstance(value, bool) and key != 'recovery_ms':
@@ -95,11 +118,40 @@ def viewer_frame(cmd, params):
     return fn
 
 
+def broadcast_shots(room, messages):
+    """One synchronous TCP write per viewer, only for ordinary combat sockets."""
+    players = list(room.players) if getattr(room.broadcast, '__func__', None) is Room.broadcast else []
+    if (len(players) < 3 or len(messages) > 128 or
+            any(cmd not in ('faShot', 'faHit', 'faWall', 'faMiss') for cmd, _ in messages)
+            or not all(getattr(type(s), 'can_group_shots', None) and s.can_group_shots()
+                       for s in players)):
+        for message in messages:
+            room.broadcast(message)
+        return
+    # viewer_frame changes integer fields only for matching ids. Include
+    # every such value (also wall hexes), even if some variants are equal.
+    ids = {v for _, fields in messages for v in fields.values() if isinstance(v, int)}
+    render = [viewer_frame(*msg) for msg in messages]
+    variants = {}
+    batch = FrameBatch()
+    for sess in players:
+        pid = sess.pid
+        key = pid if pid in ids else None
+        if key not in variants:
+            parts = []
+            for fn in render:
+                cmd, fields = fn(sess)
+                parts.append((cmd, fields, batch.frame(cmd, fields)))
+            variants[key] = parts, b''.join(data for _, _, data in parts)
+        _deliver_to(sess, sess.send_grouped_shots, *variants[key])
+
+
 def send_to(sess, command, params, *, batch=None):
     """Fanout delivery: a stale recipient cannot abort another player's action."""
     shared = getattr(type(sess), 'send_batched', None) if batch is not None else None
-    return _deliver_to(sess, lambda: shared(sess, command, params, batch) if shared is not None
-                       else sess.send(command, **params))
+    if shared is not None:
+        return _deliver_to(sess, shared, sess, command, params, batch)
+    return _deliver_to(sess, lambda: sess.send(command, **params))
 
 
 def send_npc_info_to(sess, npc_id):
@@ -107,7 +159,7 @@ def send_npc_info_to(sess, npc_id):
     return _deliver_to(sess, lambda: sess.send_npc_info(npc_id))
 
 
-def _deliver_to(sess, deliver):
+def _deliver_to(sess, deliver, *args):
     writer = sess.writer
     failed = getattr(sess, '_failed_fanout_writer', None)
     if failed is writer:
@@ -119,7 +171,7 @@ def _deliver_to(sess, deliver):
         sess._failed_fanout_writer = writer
         return False
     try:
-        deliver()
+        deliver(*args)
     except OSError as exc:
         # Let the connection's finally clean up outside the current fanout.
         # Session.close here would recursively broadcast presence/departure.
@@ -259,9 +311,10 @@ class Room:
             fn, batch = frame, FrameBatch()
         else:
             fn = viewer_frame(*frame)
-            # List-valued paths cannot be reused by FrameBatch. Avoid building
-            # and rejecting their cache key separately for every recipient.
-            batch = None if any(isinstance(v, list) for v in frame[1].values()) else FrameBatch()
+            if frame[0] == 'userMove' and 'step_ms' in frame[1]:
+                batch = FrameBatch()
+            else:
+                batch = None if any(isinstance(v, list) for v in frame[1].values()) else FrameBatch()
         for sess in list(self.players):
             if sess is exclude:
                 continue
@@ -305,6 +358,12 @@ class Room:
                 else:
                     sess.send("usrUp", **player_health(other))
                 self.send_walk_snapshot(sess, other.pid, other)
+                # A late viewer missed faAim. Only replay the live pose to
+                # that viewer, without exposing AP or restarting any timer.
+                fighter = getattr(other, 'combat', None)
+                pose = getattr(fighter, 'aim_pose', None)
+                if pose and fighter.aim is not None and not fighter.dead and not fighter.aim.cancelled():
+                    sess.send("faAim", id=other.pid, pos=cell, ang=pose[0], num_shots=pose[1])
 
     def send_walk_snapshot(self, viewer, eid, actor):
         """Resume an existing edge with the same index as its placement."""

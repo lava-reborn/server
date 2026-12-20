@@ -147,7 +147,49 @@ def __inventoryProbe(url):
         stats = keys.hotKeyFilters.getFilter("persInfo")
         report.stats_cancel = _global.__probeContains(stats, lol.services.HotKeyEvent.CANCEL)
         report.stats_toggle = _global.__probeContains(stats, lol.services.HotKeyEvent.PERS_INFO)
+        # Isolate two local queues. The real Flash kill and processCommand
+        # run without sending anything to the bank or vendor.
+        s = lol.server.XMLCCallStack
+        old = s.callList
+        s.callList = []
+        conn = lol.server.XMLConnection.getInstance()
+        report.before = len(conn.__q_onClose)
+        i = 0
+        while i < 10:
+            b = new(lol.core.player.Bank,1)
+            b.kill()
+            i = i + 1
+        report.after = len(conn.__q_onClose)
+        b = new(lol.core.player.Bank,1)
+        _global.__fifoTest(b,report,"bank")
+        t = new(lol.core.player.Trade,1)
+        _global.__fifoTest(t,report,"trade")
+        s.clear()
+        s.callList = old
     report.sendAndLoad(url, report, "POST")
+
+def __fifoTest(owner,report,kindName):
+    s = lol.server.XMLCCallStack
+    fresh = {}
+    s.addCall("cmdAck",owner,owner.transferAck)
+    s.addCall("ss_ack",owner,owner.ss_ack)
+    s.addCall("cmdAck",fresh,_global.__nextCmd)
+    s.addCall("ss_ack",fresh,_global.__nextBag)
+    owner.kill()
+    cmd = s.callList.cmdAck
+    bag = s.callList.ss_ack
+    report[kindName+"N"] = len(cmd.commandList)
+    report[kindName+"S"] = len(bag.commandList)
+    cmd.processCommand({"param":{"res":17}})
+    bag.processCommand({"param":{"value":101}})
+    cmd.processCommand({"param":{"res":0}})
+    bag.processCommand({"param":{"value":202}})
+    report[kindName+"Cmd"] = fresh.res
+    report[kindName+"Bag"] = fresh.val
+def __nextCmd(obj):
+    this.res = obj.param.res
+def __nextBag(obj):
+    this.val = obj.param.value
 
 def __probeProp(name):
     return 0
@@ -240,6 +282,11 @@ def main():
           (row.get('trade_escape'), row.get('other_escape')), ('1', '0'))
     check('native complete filter chain preserves stats cancellation and toggle',
           (row.get('stats_cancel'), row.get('stats_toggle')), ('true', 'true'))
+    check('ten bank closures release all disconnect listeners',
+          int(row.get('after', -1)), int(row.get('before', -2)))
+    for kind in ('bank', 'trade'):
+        check(kind + ' late inventory and transfer replies preserve the next request',
+              tuple(row.get(kind + key) for key in ('N', 'S', 'Cmd', 'Bag')), ('2', '2', '0', '202'))
     if fails:
         print(json.dumps(row,sort_keys=True))
         print('\n'.join(fails))

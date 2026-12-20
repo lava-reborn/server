@@ -8,11 +8,13 @@ from avm_test import Arr, Function
 from testkit import run_cases
 import widescreen as w
 from loot_controls_client import patches
+from client_lifecycle import patches as lifecycle_patches
 
 
 class LootControls(unittest.TestCase):
     def setUp(self):
         self.calls = []
+        self.now = 0
         def message(code,obj):
             result=dict(code=code,obj=obj)
             result['addProp']=lambda key,value: result.update({key:value})
@@ -20,12 +22,13 @@ class LootControls(unittest.TestCase):
         self.keys = dict(enabled=True, checkFilter=lambda name: name == 'loot',
                          addEventListener=lambda *a: self.calls.append(('add', a)),
                          removeEventListener=lambda *a: self.calls.append(('remove', a)))
-        self.env = dict(_global={}, lol=dict(
+        self.env = dict(String=str, _global={}, lol=dict(
             core=dict(SceneShifter=dict(hotKeyManager=self.keys), player=dict(Loot=dict(UPD_GET_ALL=3))),
             data=dict(BigUINT=lambda v: v, BigUINTCluster=lambda v: v),
             server=dict(mess=dict(CSM_SSUpdate=message),
                         XMLCCallStack=dict(addCall=lambda *a: self.calls.append(('ack', a))))))
         self.env['flash'] = dict(filters=dict(GlowFilter=lambda *args: args))
+        self.env['getTimer'] = lambda: self.now
         self.functions = {}
         for name, params, body in patches(w.Asm, w.UNDEF)['globals']:
             fn = Function(params, body.assemble(), self.env)
@@ -33,6 +36,74 @@ class LootControls(unittest.TestCase):
 
     def call(self, name, owner, *args):
         return self.functions[name].invoke(owner, args)
+
+    def loot_panel(self, count, cost=0):
+        drawn = []
+        ground = dict(itemStack=Arr(range(count)))
+        def step():
+            drawn.append(ground['itemStack'].shift())
+            self.now += cost
+            if not ground['itemStack']:
+                ground['onEnterFrame'] = None
+        ground['_addItem'] = step
+        def init():
+            ground['onEnterFrame'] = ground['_addItem']
+        panel = dict(lootBag_mc=ground, bag_mc=dict(_addItem=step),
+                     __lootInitOrig=init, __lootKillOrig=lambda: None)
+        self.call('__lootInit', panel)
+        self.assertIs(panel['bag_mc']['_addItem'], step)
+        self.assertIs(ground['onEnterFrame'], self.functions['__lootFrame'])
+        return panel, ground, drawn
+
+    def test_loot_starts_several_cards_in_order_and_keeps_native_completion(self):
+        panel, ground, drawn = self.loot_panel(14)
+        for expected in (6, 12, 14):
+            ground['onEnterFrame'].invoke(ground, [])
+            self.assertEqual(drawn, list(range(expected)))
+        self.assertIsNone(ground['onEnterFrame'])
+        self.assertEqual(ground['itemStack'], [])
+
+    def test_slow_frames_and_metadata_batches_yield_without_dropping_rows(self):
+        for cost, count in ((2, 2), (7, 1)):
+            _, ground, drawn = self.loot_panel(10, cost)
+            ground['onEnterFrame'].invoke(ground, [])
+            self.assertEqual(drawn, list(range(count)))
+            self.assertEqual(ground['itemStack'], list(range(count, 10)))
+        _, ground, _ = self.loot_panel(90)
+        ground['__lootStep'] = lambda: ground['itemStack'].splice(0, 64)
+        ground['onEnterFrame'].invoke(ground, [])
+        self.assertEqual(ground['itemStack'], list(range(64, 90)))
+
+    def test_loot_does_not_spin_on_retry_or_process_replacement_queue(self):
+        _, ground, _ = self.loot_panel(4)
+        def retry():
+            ground['itemStack'].push(ground['itemStack'].shift())
+        ground['__lootStep'] = retry
+        ground['onEnterFrame'].invoke(ground, [])
+        self.assertEqual(ground['itemStack'], [1, 2, 3, 0])
+        def replace():
+            self.calls.append('replace')
+            ground['itemStack'] = Arr([7, 8])
+        ground['__lootStep'] = replace
+        ground['onEnterFrame'].invoke(ground, [])
+        self.assertEqual(self.calls.count('replace'), 1)
+
+    def test_loot_close_stops_batch_and_preserves_unrelated_handlers(self):
+        panel, ground, drawn = self.loot_panel(8)
+        native = ground['__lootStep']
+        self.call('__lootInit', panel)
+        self.assertIs(ground['__lootStep'], native)
+        frame = ground['onEnterFrame']
+        self.call('__lootKill', panel)
+        frame.invoke(ground, [])
+        self.assertEqual(drawn, [])
+        self.assertIs(ground['_addItem'], native)
+        self.assertIsNone(ground['onEnterFrame'])
+        self.call('__lootInit', panel)
+        other = lambda: None
+        ground['onEnterFrame'] = other
+        self.call('__lootKill', panel)
+        self.assertIs(ground['onEnterFrame'], other)
 
     def test_default_is_a_native_configurable_setting(self):
         owner = dict(hotKeyArr={}, __lootDefaultsOrig=lambda: self.calls.append('native'))
@@ -66,6 +137,7 @@ class LootControls(unittest.TestCase):
         self.call('__lootTransferAll', owner)
         self.assertEqual(len(self.calls), 2)  # one message, one registered ack
         self.assertEqual(self.calls[0]['partial'],1)
+        self.assertEqual(self.calls[0]['confirm_loot'],1)
         self.call('__lootTransferAck', owner, dict(param=dict(res=1)))
         self.call('__lootTransferAll', owner)
         self.assertEqual(len(self.calls), 4)
@@ -76,6 +148,67 @@ class LootControls(unittest.TestCase):
         self.assertFalse(owner.get('__lootTakePending'))
         self.assertEqual(self.calls, [])
 
+    def test_confirmed_pickup_handles_changed_bag_early_close_and_new_character(self):
+        for state in ('open', 'closed', 'relogin'):
+            owner, bag, rows, healing = self.inventory()
+            old = dict(oID='gone')
+            med = dict(oID='med', medicine=True)
+            ammo = dict(oID='ammo', heapable=True)
+            ground = [old, med]
+            self.env['lol']['core']['objects'] = dict(Heapable=dict(prototype=dict(
+                isPrototypeOf=lambda item: item.get('heapable', False))))
+            owner.update(status=True, bag=bag, heapStack=Arr(),
+                         lootBag=dict(getItems=lambda: ground, getItem=lambda oid: next((i for i in ground if i['oID']==oid), None)),
+                         createItem=lambda oid: {'ammo': ammo}[oid],
+                         removeItem=lambda slot,item: ground.remove(item),
+                         addItem=lambda slot,item: self.call('__lootAddItem',owner,slot,item,None),
+                         joinHeapStack=lambda: None, XMC=dict(Send=lambda msg: True),
+                         allTranferAck=self.functions['__lootTransferAck'],
+                         __lootTransferAckOrig=lambda obj: self.fail('stale full bag'))
+            self.calls.clear()
+            self.call('__lootTransferAll', owner)
+            channel, target, callback = self.calls.pop()[1]
+            self.assertEqual(channel, 'cmdAck')
+            self.assertIsNot(callback, owner['allTranferAck'])
+            owner['status'] = state == 'open'
+            if state == 'relogin':
+                self.env['lol']['core']['Master'] = dict(getInstance=lambda: dict(
+                    gamer=dict(equipment=dict(bag=dict(other=True)))))
+            callback.invoke(target, [dict(param=dict(res=0, loot_partial=0,
+                                                     loot_taken=Arr(['med','ammo'])))])
+            self.assertEqual(rows, [] if state == 'relogin' else [med, ammo])
+            self.assertEqual(healing, [] if state == 'relogin' else [med])
+            self.assertEqual(('loot-event','transferAll') in self.calls, state == 'open')
+            self.assertIn(old, ground)
+
+    def test_late_partial_receipt_after_reconnect_cannot_repopulate_either_bag(self):
+        old, bag, old_rows, old_heals = self.inventory()
+        old.update(status=True, bag=bag, XMC=dict(Send=lambda msg: True),
+                   allTranferAck=lambda obj: self.fail('receipt belongs to retired equipment'))
+        self.call('__lootTransferAll', old)
+        channel, target, callback = self.calls.pop()[1]
+        self.assertEqual(channel, 'cmdAck')
+        _, _, rows, heals = self.inventory()
+        callback.invoke(target, [dict(param=dict(res=0, loot_partial=1,
+            loot_taken=Arr(['med']), loot_remaining=Arr(['trophy'])))])
+        self.assertFalse(old_rows or old_heals or rows or heals)
+
+    def test_refused_bulk_request_releases_pending_and_leaves_bag_unchanged(self):
+        owner, bag, rows, heals = self.inventory()
+        failures = []
+        owner.update(bag=bag, __lootTakePending=True, __lootTransferAckOrig=failures.append)
+        refusal = dict(param=dict(res=1))
+        self.call('__lootTransferAck', owner, refusal)
+        self.assertFalse(owner['__lootTakePending'])
+        self.assertEqual(failures, [refusal])
+        self.assertFalse(rows or heals)
+
+    def test_success_without_receipt_uses_legacy_handler(self):
+        owner = dict(__lootTransferAckOrig=self.calls.append)
+        event = dict(param=dict(res=0))
+        self.call('__lootTransferAck', owner, event)
+        self.assertEqual(self.calls, [event])
+
     def test_partial_ack_moves_only_confirmed_items_and_keeps_window_open(self):
         owner,bag,rows,healing=self.inventory()
         med=dict(oID='med',medicine=True)
@@ -83,7 +216,7 @@ class LootControls(unittest.TestCase):
         trophy=dict(oID='trophy')
         expired=dict(oID='expired',medicine=True)
         ground=[med,ammo,trophy,expired]
-        loot=dict(getItem=lambda oid: next((r for r in ground if r['oID']==oid),None))
+        loot=dict(getItems=lambda: ground, getItem=lambda oid: next((r for r in ground if r['oID']==oid),None))
         self.env['lol']['core']['objects']=dict(Heapable=dict(prototype=dict(
             isPrototypeOf=lambda item: item.get('heapable',False))))
         heap=Arr()
@@ -106,12 +239,161 @@ class LootControls(unittest.TestCase):
         self.call('__lootTransferAck',owner,dict(param=dict(res=0,loot_partial=1,loot_taken=Arr())))
         self.assertEqual(rows,[med,ammo]);self.assertEqual(ground,[trophy])
 
+    def test_partial_receipt_reconciles_old_and_new_trophies_without_moving_them(self):
+        owner, bag, rows, healing = self.inventory()
+        ground = [dict(oID='gone'), dict(oID='kept'), dict(oID='gone2')]
+        loot = dict(getItems=lambda: ground)
+        owner.update(status=True, lootBag=loot, bag=bag, joinHeapStack=lambda: None,
+                     removeItem=lambda slot, item: ground.remove(item),
+                     addItem=lambda slot, item: ground.append(item),
+                     createItem=lambda oid: dict(oID=oid))
+        ack = dict(param=dict(res=0, loot_partial=1, loot_taken=Arr(),
+                              loot_remaining=Arr(['kept', 'new'])))
+        for _ in range(2):
+            self.call('__lootTransferAck', owner, ack)
+            self.assertEqual([r['oID'] for r in ground], ['kept', 'new'])
+            self.assertFalse(rows)
+        self.call('__lootTransferAck', owner, dict(param=dict(res=0, loot_partial=1)))
+        self.assertEqual(len(ground), 2)
+
+    def test_bulk_receipt_indexes_each_bag_once_and_ignores_duplicate_ids(self):
+        owner, bag, rows, healing = self.inventory()
+        rows.extend(dict(oID=str(i)) for i in range(500))
+        ground = [dict(oID=str(i)) for i in range(500, 600)]
+        reads = []
+        bag.update(getItems=lambda: reads.append('bag') or rows,
+                   getItem=lambda oid: self.fail('per-item inventory scan'))
+        self.env['lol']['core']['objects'] = dict(Heapable=dict(prototype=dict(
+            isPrototypeOf=lambda item: False)))
+        owner.update(status=True, bag=bag, joinHeapStack=lambda: None,
+                     lootBag=dict(getItems=lambda: reads.append('ground') or ground),
+                     removeItem=lambda slot, item: ground.remove(item),
+                     createItem=lambda oid: dict(oID=oid, medicine=True))
+        ids = Arr([str(i) for i in range(499, 601)] + ['500', '600'])
+        self.call('__lootTransferAck', owner, dict(param=dict(res=0, loot_partial=0, loot_taken=ids)))
+        self.assertEqual(reads, ['bag', 'ground'])
+        self.assertEqual(len(rows), 601)
+        self.assertEqual(healing, [dict(oID='600', medicine=True)])
+        self.assertFalse(ground)
+
     def test_close_removes_keyboard_and_transfer_listeners(self):
         panel = dict(loot=dict(removeEventListener=lambda *a: self.calls.append(('loot', a))),
                      transferAllOk=lambda: None, __lootKillOrig=lambda: self.calls.append('kill'))
         self.call('__lootKill', panel)
         self.assertEqual([c[0] if isinstance(c, tuple) else c for c in self.calls],
                          ['remove', 'loot', 'kill'])
+
+    def test_stationary_bag_move_keeps_edges_and_exit_after_camera_jump(self):
+        clip = dict(_totalframes=1, getBounds=lambda c: dict(xMin=-10, xMax=10, yMin=-5, yMax=5))
+        def move():
+            self.calls.append((clip['_xmouse'], clip['_ymouse']))
+            focus['mouseOvered'] = abs(clip['_xmouse']) <= 10 and abs(clip['_ymouse']) <= 5
+        focus = dict(target=dict(pos=0), runtime=False, flareTarget=clip,
+                     __onMouseMove=move, onMouseMove=move,
+                     __bagFocusActivateOrig=lambda active: None)
+        self.call('__bagFocusActivate', focus, True)
+        for x, y in ((-100, 0), (0, 100), (-12, -7), (10, 5), (600, 400), (601, 400)):
+            clip.update(_xmouse=x, _ymouse=y)
+            focus['onMouseMove'].invoke(focus, [])
+        self.assertEqual(self.calls, [(-12, -7), (10, 5), (600, 400)])
+        self.assertFalse(focus['mouseOvered'])
+        self.call('__bagFocusActivate', focus, False)
+        self.assertIsNone(focus['__bagBounds'])
+
+    def test_move_filter_skips_players_custom_handlers_and_unready_clips(self):
+        move = lambda: None
+        custom = lambda: None
+        box = dict(xMin=0, xMax=40, yMin=0, yMax=30)
+        for runtime, handler, frames, bounds in ((True, move, 1, box), (False, custom, 1, box),
+                                                 (False, move, 2, box), (False, move, 1, {})):
+            clip = dict(_totalframes=frames, getBounds=lambda c: bounds)
+            focus = dict(target=dict(pos=5), runtime=runtime, flareTarget=clip,
+                         __onMouseMove=move, onMouseMove=handler,
+                         __bagFocusActivateOrig=lambda active: None)
+            self.call('__bagFocusActivate', focus, True)
+            self.assertIs(focus['onMouseMove'], handler)
+
+    def test_static_bag_reactivation_releases_disposed_mask_and_preserves_hover(self):
+        def down():
+            self.calls.append('pixel test')
+        mask = dict(disposed=False)
+        focus = dict(target=dict(pos=0), runtime=False, bitmap=mask, __onMouseDown=down)
+        def activate(active):
+            if active:
+                focus['onMouseDown'] = down
+            else:
+                focus['bitmap']['disposed'] = True
+                focus.pop('onMouseDown', None)
+        focus['__bagFocusActivateOrig'] = activate
+        self.call('__bagFocusActivate', focus, False)
+        self.assertTrue(mask['disposed'])
+        self.assertIsNone(focus['bitmap'])
+        self.assertNotIn('onMouseDown', focus)
+        self.call('__bagFocusActivate', focus, True)
+        for hovered in (False, True, True, False):
+            focus['mouseOvered'] = hovered
+            focus['onMouseDown'].invoke(focus, [])
+        self.assertEqual(self.calls, ['pixel test', 'pixel test'])
+
+    def test_focus_activation_preserves_players_and_custom_click_handlers(self):
+        native = lambda: None
+        custom = lambda: None
+        for runtime, handler in ((True, native), (False, custom)):
+            focus = dict(target=dict(pos=12), runtime=runtime, __onMouseDown=native,
+                         onMouseDown=handler, __bagFocusActivateOrig=lambda active: None)
+            self.call('__bagFocusActivate', focus, True)
+            self.assertIs(focus['onMouseDown'], handler)
+
+    def test_bulk_add_marks_only_the_new_clip_without_rescanning(self):
+        class Counted(Arr):
+            reads = 0
+
+            def __getitem__(self, index):
+                self.reads += 1
+                return super().__getitem__(index)
+
+        bags, focuses = Counted(), Counted()
+        marks = []
+        def add(event):
+            pos = event['pos']
+            bag = dict(pos=pos)
+            bags.push(bag)
+            focuses.push(dict(target=bag, flare=lambda show: marks.append((pos, show))))
+
+        params, body = next((args, code) for name, args, code in
+                            lifecycle_patches(w.Asm, w.UNDEF)['globals'] if name == '__lcFocus')
+        manager = dict(sf_arr=focuses, getFocus=Function(params, body.assemble(), self.env),
+                       __lcFocusOrig=lambda b: self.fail('unexpected scan'))
+        scene = dict(currentLocation=dict(__ownBags={0: True, 499: True}),
+                     lootBagList=bags, cursorManager=dict(sfManager=manager),
+                     __ownBagAddedOrig=add)
+        for pos in range(500):
+            self.call('__ownBagAdded', scene, dict(pos=pos))
+        self.assertEqual(marks, [(i, i in (0, 499)) for i in range(500)])
+        self.assertEqual((bags.reads, focuses.reads), (500, 500))
+        bags.pop()
+        focuses.pop()
+        scene['currentLocation']['__ownBags'][499] = False
+        self.call('__ownBagAdded', scene, dict(pos=499))
+        self.assertEqual(marks[-1], (499, False))
+
+    def test_bag_added_falls_back_when_clip_or_focus_was_reordered(self):
+        bag, other = dict(pos=3), dict(pos=4)
+        focus = dict(target=bag, flare=self.calls.append)
+        unrelated = dict(target=other, flare=lambda show: self.fail('wrong focus'))
+        manager = dict(sf_arr=Arr([focus, unrelated]),
+                       getFocus=lambda target: focus if target is bag else None)
+        scene = dict(currentLocation=dict(__ownBags={3: True}),
+                     lootBagList=Arr([bag, other]), cursorManager=dict(sfManager=manager),
+                     __ownBagAddedOrig=lambda event: None)
+        self.call('__ownBagAdded', scene, dict(pos=3))
+        self.call('__ownBagAdded', scene, dict(pos=99))
+        self.assertEqual(self.calls, [True])
+        self.assertNotIn('__ownMark', other)
+        manager['flared'] = focus
+        scene['currentLocation']['__ownBags'][3] = False
+        self.call('__ownBagMark', scene, dict(pos=3))
+        self.assertEqual(self.calls, [True, True])
 
     def test_own_marks_are_retained_before_scene_build_and_cleared_on_removal(self):
         location = dict(dispatchEvent=lambda event: self.calls.append(event),
@@ -166,7 +448,7 @@ class LootControls(unittest.TestCase):
 
     def inventory(self):
         rows, healing = [], []
-        bag = dict(getItem=lambda oid: next((r for r in rows if r['oID'] == oid), None))
+        bag = dict(getItems=lambda: rows, getItem=lambda oid: next((r for r in rows if r['oID'] == oid), None))
 
         def add(slot, item, pos):
             self.assertIs(slot, bag)

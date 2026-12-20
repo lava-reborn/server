@@ -17,8 +17,9 @@ class Arr(list):
     def slice(self):
         return Arr(self)
 
-    def sortOn(self, field):
-        self.sort(key=lambda row: str(row.get(field)))
+    def sortOn(self, field, flags=0):
+        convert = float if flags & 16 else str
+        self.sort(key=lambda row: convert(row.get(field)), reverse=bool(flags & 2))
 
     def join(self, separator=","):
         return separator.join("" if value is None else str(value) for value in self)
@@ -30,10 +31,10 @@ class Arr(list):
         self.insert(0, value)
         return len(self)
 
-    def splice(self, start, count):
+    def splice(self, start, count, *items):
         start, count = int(start), int(count)
         removed = self[start:start + count]
-        del self[start:start + count]
+        self[start:start + count] = items
         return Arr(removed)
 
 

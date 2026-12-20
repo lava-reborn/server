@@ -404,6 +404,38 @@ def fallback(type_value):
     return dict(type=type_value, res=0, name=quests.EMPTY_STRING_ID, desc="")
 
 
+# Extra capacity in kg for five intact pieces. Residence gear follows
+# the A/G midpoint. Only shipped sets participate, not private extensions.
+_CARRY_KG = {
+    # level: (A, G)
+    8: (2, 4), 10: (5, 9), 12: (10, 16), 13: (13, 21), 14: (17, 27),
+    16: (27, 41), 17: (33, 51), 18: (40, 60),
+}
+
+
+def carry_kg(set_type):
+    record = SETS.get(set_type)
+    if not record or record["level"] not in _CARRY_KG:
+        return 0
+    afro, gold = _CARRY_KG[record["level"]]
+    # The shipped Zuberi quest outfit mirrors G Pustynnik (data/sets.json).
+    # Its pieces still belong to a separate set and cannot be mixed with G.
+    if set_type == 11111:
+        return gold
+    return {"A": afro, "P": (afro + gold) // 2, "G": gold}.get(record["variant"], 0)
+
+
+def outfit_capacity(worn):
+    """Grams for all five distinct intact pieces of a single retail set."""
+    if len(worn) != len(SLOTS):
+        return 0
+    set_type = set_of(worn[0])
+    capacity = carry_kg(set_type)
+    if capacity and set(worn) == set(SETS[set_type]["members"].values()):
+        return 1000 * capacity
+    return 0
+
+
 def frame(set_type):
     """The ss_si_set parameters for one set, the keys SetObject.initSet reads."""
     s = record_of(set_type)
@@ -411,6 +443,9 @@ def frame(set_type):
         return fallback(set_type)
     p = dict(type=set_type, res=s["res"], name=NAME_ID_OFFSET + set_type,
              desc=DESC_ID_OFFSET + set_type if s["desc"] else "")
+    capacity = carry_kg(set_type)
+    if capacity:
+        p["bonus_5_carry_kg"] = capacity
     for k in PIECES:
         b = s["bonus"].get(k)
         if not b:

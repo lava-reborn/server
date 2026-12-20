@@ -74,6 +74,7 @@ import os
 import random
 import secrets
 import time
+from functools import lru_cache
 
 import bank_storage
 import craft
@@ -97,6 +98,12 @@ import world
 from protocol import BigUInt, Str
 
 log = logging.getLogger("lava")
+
+@lru_cache(maxsize=4096)
+def _bank_quest_type(type_id):
+    """Cache only the static filter flag, never ownership or transfer eligibility."""
+    return bool((items.params_of(type_id) or {}).get('quest'))
+
 
 # --- the oid ----------------------------------------------------------------
 
@@ -649,7 +656,7 @@ def _counted(on):
 
 
 def gear_bonus(rows, character=None):
-    """Everything the things on the body add, as sets.zero(): the character's
+    """Equipment stats and optional carry_grams: the character's
     bonus_* (Character.set_gear) for these item rows.
 
     An item's own bonus_* counts in any of the eight slots, whole or broken:
@@ -680,7 +687,11 @@ def gear_bonus(rows, character=None):
                     if value and attr is not None and character.spec[spec][0] >= 0:
                         bonus["attribs"][attr] += value
             _add(total, bonus)
-    _add(total, sets.bonuses(_counted(on)))
+    worn = _counted(on)
+    _add(total, sets.bonuses(worn))
+    capacity = sets.outfit_capacity(worn)
+    if capacity:
+        total["carry_grams"] = capacity
     return total
 
 
@@ -1088,15 +1099,18 @@ def refuse_loot(fighter, reason):
     fighter.sess.send("cmdAck", res=RES_REFUSED, loot_error=Str(reason))
 
 
-def pickup_ack(fighter, rows, partial=False):
+def pickup_ack(fighter, rows, partial=False, confirmed=False, remaining=()):
     """Selective take-all must never make the client move a reserved trophy."""
-    if partial:
-        removed = {}
+    if partial or confirmed:
+        extra = {}
+        if confirmed and partial:
+            # Only the reserved items visible to this player in session_items.
+            extra['loot_remaining'] = [BigUInt(oid_of(row)) for row in remaining]
         if fighter.ran_out:
-            removed['loot_removed'] = [BigUInt(oid_of(row)) for row in fighter.ran_out]
-        fighter.sess.send('cmdAck', res=RES_OK, loot_partial=1,
+            extra['loot_removed'] = [BigUInt(oid_of(row)) for row in fighter.ran_out]
+        fighter.sess.send('cmdAck', res=RES_OK, loot_partial=int(partial),
                           loot_taken=[BigUInt(oid_of(row)) for row in rows],
-                          **removed)
+                          **extra)
     else:
         fighter.ack(RES_OK)
 
@@ -1712,6 +1726,7 @@ class Inventory:
             return
         before = ch.vitals()
         rows = self.rows(slots=BODY_SLOTS)
+        previous_capacity = ch.bonus_carry_grams
         changed = ch.set_gear(gear_bonus(rows, ch), card_repeat(rows, ch))
         fighter = self.sess.combat
         if push and getattr(fighter, 'amax_sent', None) is not None:
@@ -1723,7 +1738,7 @@ class Inventory:
         self.look = look
         if not push:
             return
-        if any(changed.values()):
+        if any(changed.values()) or ch.bonus_carry_grams != previous_capacity:
             self.sess.push_stats(**changed)
         after = ch.vitals()
         if after != before:
@@ -1831,7 +1846,8 @@ class Inventory:
     def equipment_list(self, char_id, mask, rows=None):
         """The o_list for one character and one mask, in the client's order."""
         rows = self.rows(char_id) if rows is None else rows
-        by_slot = {r["slot"]: r for r in rows if r["slot"] not in (BAG, BANK)}
+        if mask & (MASK_WEAR | MASK_HANDS):
+            by_slot = {r["slot"]: r for r in rows if r["slot"] not in (BAG, BANK)}
         out = []
         if mask & MASK_WEAR:
             out += [BigUInt(oid_of(by_slot[s])) if s in by_slot else EMPTY
@@ -1902,10 +1918,17 @@ class Inventory:
                 o_list += [EMPTY] * len(HAND_SLOTS)
             if mask & MASK_SESSION:
                 o_list.append(EMPTY)
+        extra = {}
         if look:
-            self.send("ss_ack", o_list=o_list, set_res=look)
-        else:
-            self.send("ss_ack", o_list=o_list)
+            extra['set_res'] = look
+        if mask & MASK_SESSION and self.bank is not None and char_id == self.char_id:
+            # The OID encodes the root, but quest items use a separate filter.
+            # Send only type IDs, reusing this snapshot without another read.
+            types = {r['type_id'] for r in rows if r['slot'] in (BANK, BAG)}
+            quests = sorted(t for t in types if _bank_quest_type(t))
+            if quests:
+                extra['bank_quests'] = Str(','.join(map(str, quests)))
+        self.send("ss_ack", o_list=o_list, **extra)
         if target and rows is not None and mask & MASK_WEAR:
             # A figure may linger from the frames last shown, or from the
             # wear list of the ss_ack before this one: an inspect window
@@ -2337,6 +2360,12 @@ class Inventory:
             return
         self.ack(RES_OK)
         self.eject(gun)
+        # An accepted unload of the active slot retires its outstanding
+        # aim. Otherwise the saved callback plays a dry burst and bills AP.
+        fighter = getattr(self.sess, "combat", None)
+        if gun["slot"] == PRIMARY and getattr(fighter, "aim", None) is not None:
+            import combat
+            combat.Fighter.cancel_pending(fighter, notify=True)
         self.push_di(self.store.item(gun["uniq"]))
 
     def use_mode(self, p):

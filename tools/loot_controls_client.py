@@ -1,4 +1,4 @@
-"""Configurable loot shortcut using the native settings and modal filters."""
+"""Loot window controls and bounded drawing of the ground items."""
 from avm_codegen import Compiler
 
 SOURCE = '''
@@ -11,8 +11,30 @@ def __lootFilters():
     this.lootArr.push("LOOT_TAKE_ALL")
 
 def __lootInit():
+    # Native addItem copies _addItem to onEnterFrame. Capture the complete
+    # handler (including grouping, if installed) before init queues items.
+    bag = this.lootBag_mc
+    if bag and bag._addItem and not bag.__lootStep:
+        bag.__lootStep = bag._addItem
+        bag._addItem = _global.__lootFrame
     this.__lootInitOrig()
     lol.core.SceneShifter.hotKeyManager.addEventListener("LOOT_TAKE_ALL", this, _global.__lootTakeKey)
+
+def __lootFrame():
+    queue = this.itemStack
+    started = getTimer()
+    steps = 0
+    # One native step normally starts one icon. Allow a small burst, leaving
+    # slow frames, retries, deduplication and completion to the native handler.
+    while steps < 6 and this.__lootStep:
+        before = len(queue)
+        this.__lootStep()
+        steps = steps + 1
+        if this.onEnterFrame != _global.__lootFrame or this.itemStack != queue:
+            return
+        # A step that already drained a full metadata batch has done enough.
+        if len(queue) == 0 or len(queue) >= before or before - len(queue) >= 64 or getTimer() - started >= 4:
+            return
 
 def __lootTakeKey():
     keys = lol.core.SceneShifter.hotKeyManager
@@ -20,6 +42,13 @@ def __lootTakeKey():
         this.transferAll()
 
 def __lootKill():
+    bag = this.lootBag_mc
+    if bag and bag.__lootStep:
+        if bag.onEnterFrame == _global.__lootFrame:
+            bag.onEnterFrame = None
+        if bag._addItem == _global.__lootFrame:
+            bag._addItem = bag.__lootStep
+        bag.__lootStep = None
     lol.core.SceneShifter.hotKeyManager.removeEventListener("LOOT_TAKE_ALL", this, _global.__lootTakeKey)
     if this.loot:
         this.loot.removeEventListener("transferAll", this, this.transferAllOk)
@@ -30,13 +59,22 @@ def __lootTransferAll():
         return
     message = new(lol.server.mess.CSM_SSUpdate, lol.core.player.Loot.UPD_GET_ALL, new(lol.data.BigUINT, new(lol.data.BigUINTCluster, 0)))
     message.addProp("partial", 1)
+    message.addProp("confirm_loot", 1)
     if this.XMC.Send(message):
         this.__lootTakePending = True
-        lol.server.XMLCCallStack.addCall("cmdAck", this, this.allTranferAck)
+        # Loot.kill skips allTranferAck, shifting every following reply if
+        # the player closes early. Keep this request in its own FIFO slot.
+        lol.server.XMLCCallStack.addCall("cmdAck", this, _global.__lootReceipt)
+
+def __lootReceipt(obj):
+    if this.bag and this.bag == lol.core.Master.getInstance().gamer.equipment.bag:
+        this.allTranferAck(obj)
 
 def __lootTransferAck(obj):
     this.__lootTakePending = False
-    if obj.param.res == 0 and obj.param.loot_partial == 1:
+    if obj.param.res == 0 and obj.param.loot_partial != None:
+        # A full confirmed pickup can differ from the displayed snapshot.
+        # Missing marker = old server, retain its native full-transfer path.
         ids = obj.param.loot_removed
         i = 0
         while ids and i < ids.length:
@@ -45,20 +83,73 @@ def __lootTransferAck(obj):
                 this.removeItem(this.lootBag, item)
             i = i + 1
         ids = obj.param.loot_taken
-        i = 0
-        while ids and i < ids.length:
-            item = this.lootBag.getItem(ids[i])
-            if item:
-                if lol.core.objects.Heapable.prototype.isPrototypeOf(item):
-                    this.heapStack.push(item)
-                this.removeItem(this.lootBag, item)
-                this.addItem(this.bag, item)
-            i = i + 1
-        # Keep the protected trophy visible; do not emit transferAll, which
-        # closes the native loot window. Successful stacks still auto-merge.
+        if ids and len(ids):
+            # One snapshot per receipt, never keep inventory references across calls.
+            owned = _global.__lootIndex(this.bag)
+            ground = _global.__lootIndex(this.lootBag)
+            equipment = lol.core.Master.getInstance().gamer.equipment
+            i = 0
+            while i < len(ids):
+                key = "i" + String(ids[i])
+                item = ground[key]
+                if item:
+                    this.removeItem(this.lootBag, item)
+                    ground[key] = None
+                if not owned[key]:
+                    if not item:
+                        item = this.createItem(ids[i])
+                    if item:
+                        owned[key] = item
+                        if lol.core.objects.Heapable.prototype.isPrototypeOf(item):
+                            this.heapStack.push(item)
+                        _global.__lootEquip(this, equipment, this.bag, item, None)
+                i = i + 1
+        if obj.param.loot_partial == 1 and obj.param.loot_remaining != None and this.status:
+            _global.__lootSyncRemaining(this, obj.param.loot_remaining)
+        if obj.param.loot_partial == 0 and this.status:
+            this.dispatchEvent({"type":"transferAll"})
         this.joinHeapStack()
         return
     this.__lootTransferAckOrig(obj)
+
+def __lootIndex(bag):
+    rows = bag.getItems()
+    index = {}
+    i = 0
+    while i < len(rows):
+        index["i" + String(rows[i].oID)] = rows[i]
+        i = i + 1
+    return index
+
+def __lootSyncRemaining(owner, ids):
+    keep = {}
+    i = 0
+    while i < len(ids):
+        keep["i" + String(ids[i])] = True
+        i = i + 1
+    rows = owner.lootBag.getItems()
+    i = len(rows)
+    while i > 0:
+        i = i - 1
+        item = rows[i]
+        key = "i" + String(item.oID)
+        if keep[key]:
+            keep[key] = False
+        else:
+            owner.removeItem(owner.lootBag, item)
+    i = 0
+    while i < len(ids):
+        key = "i" + String(ids[i])
+        if keep[key]:
+            keep[key] = False
+            item = owner.createItem(ids[i])
+            if item:
+                owner.addItem(owner.lootBag, item)
+        i = i + 1
+
+def __lootEquip(owner, equipment, dest, item, pos):
+    equipment.addItem(dest, item, pos)
+    owner.dispatchEvent({"type":"addItem", "item":item, "slot":dest, "i":pos})
 
 def __lootAddItem(slot, item, pos):
     dest = this.getSlot(slot)
@@ -67,8 +158,7 @@ def __lootAddItem(slot, item, pos):
         # Loot shares the bag, but its inherited mutator bypasses PersEquip's
         # healing index and the weapon panel's inventory notifications.
         if not dest.getItem(item.oID):
-            equipment.addItem(dest, item, pos)
-            this.dispatchEvent({"type":"addItem", "item":item, "slot":dest, "i":pos})
+            _global.__lootEquip(this, equipment, dest, item, pos)
         return
     return this.__lootAddItemOrig(slot, item, pos)
 
@@ -122,6 +212,14 @@ def __ownBagsInit():
 
 def __ownBagAdded(obj):
     this.__ownBagAddedOrig(obj)
+    # DisplayLocScene.addBag appends the clip before registering its focus.
+    # Do not keep references beyond this call: cells and sprites are reused.
+    bags = this.lootBagList
+    if bags and bags.length > 0:
+        bag = bags[bags.length - 1]
+        if bag and bag.pos == obj.pos:
+            _global.__ownBagApply(this, bag)
+            return
     _global.__ownBagMark.apply(this, [obj])
 
 def __ownBagMark(obj):
@@ -129,17 +227,61 @@ def __ownBagMark(obj):
     while this.lootBagList and i < this.lootBagList.length:
         bag = this.lootBagList[i]
         if bag.pos == obj.pos:
-            own = this.currentLocation.__ownBags[obj.pos] == True
-            if bag.__ownMark != own:
-                bag.__ownMark = own
-                # The native rollover highlights cont_mc, not the outer bag.
-                # Reuse its white contour without changing mouse focus/cursor.
-                manager = this.cursorManager.sfManager
-                focus = manager.getFocus(bag)
-                if focus:
-                    focus.flare(own or manager.flared == focus)
+            _global.__ownBagApply(this, bag)
             return
         i = i + 1
+
+def __ownBagApply(scene, bag):
+    own = scene.currentLocation.__ownBags[bag.pos] == True
+    if bag.__ownMark != own:
+        bag.__ownMark = own
+        manager = scene.cursorManager.sfManager
+        focus = manager.getFocus(bag)
+        if focus:
+            focus.flare(own or manager.flared == focus)
+
+def __bagFocusActivate(active):
+    this.__bagFocusActivateOrig(active)
+    # DisplayLocScene supplies runtime=false for stationary loot only.
+    if this.runtime == False and this.target and this.target.pos != None:
+        if not active:
+            # Native deactivate disposes the mask. A truthy disposed bitmap
+            # prevents chekOver from rebuilding it on the next hover.
+            this.bitmap = None
+            this.__bagBounds = None
+        else:
+            if this.onMouseDown == this.__onMouseDown:
+                this.onMouseDown = _global.__bagFocusDown
+            clip = this.flareTarget
+            if clip and clip._totalframes == 1 and clip.getBounds and this.onMouseMove == this.__onMouseMove:
+                box = clip.getBounds(clip)
+                if box and box.xMin < box.xMax and box.yMin < box.yMax:
+                    box.xMin = box.xMin - 2
+                    box.xMax = box.xMax + 2
+                    box.yMin = box.yMin - 2
+                    box.yMax = box.yMax + 2
+                    this.__bagBounds = box
+                    this.onMouseMove = _global.__bagFocusMove
+
+def __bagFocusMove():
+    # Keep coordinates local to the same static clip across camera pans.
+    # Always deliver the native exit event, even on a large cursor jump.
+    box = this.__bagBounds
+    if box and not this.mouseOvered:
+        clip = this.flareTarget
+        x = clip._xmouse
+        if x < box.xMin or x > box.xMax:
+            return
+        y = clip._ymouse
+        if y < box.yMin or y > box.yMax:
+            return
+    this.__onMouseMove()
+
+def __bagFocusDown():
+    # The manager accepts a click only on its flared member of overArr.
+    # Preserve the native pixel check on all hovered clips, including ties.
+    if this.mouseOvered:
+        this.__onMouseDown()
 
 def __ownBagFlare(show):
     own = this.target.__ownMark == True
@@ -173,6 +315,7 @@ def patches(Asm, undef):
         (('core', 'location', 'DisplayLocScene'), 'initBags', '__ownBagsInitOrig', '__ownBagsInit'),
         (('core', 'location', 'DisplayLocScene'), 'addBag', '__ownBagAddedOrig', '__ownBagAdded'),
         (('core', 'location', 'DisplayLocScene'), 'kill', '__ownBagsKillOrig', '__ownBagsKill'),
+        (('display', 'SpriteFocus'), 'activate', '__bagFocusActivateOrig', '__bagFocusActivate'),
         (('display', 'SpriteFocus'), 'flare', '__ownBagFlareOrig', '__ownBagFlare'),
     ):
         params, body = bodies[helper]

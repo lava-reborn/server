@@ -418,17 +418,21 @@ try:
     # A leg of travel reaches the other side at once, with the velocity.
     # Bob's heartbeat (every 2 s) may land in Alice's socket during the
     # window just before, and so ahead of her moveAck: it is not hers.
-    a.send("moveTo;dy=0;dx=-100;")
+    # The western neighbour is blocked on some terrain maps. East of
+    # the market is open desert, where the countdown below requires PvP.
+    a.send("moveTo;dy=0;dx=100;")
     got = [f for f in a.frames() if not f.startswith("userMove;id=%d;" % pid_b)]
     check("travel acknowledged", got[0].split(";")[0], "moveAck")
+    destination = (round(float(alice_map[0]) + 1, 2), float(alice_map[1]))
+    check("the full eastward leg is accepted",
+          (float(param(got[0], "end_x")), float(param(got[0], "end_y"))), destination)
     got = [f for f in b.frames() if f.startswith("userMove;id=%d;" % pid_a)]
     check("Bob sees her set off", len(got) >= 1, True)
-    check("westward", any("vx=-0.35;vy=0;" in f for f in got), True)
-    got = [f for f in b.frames(4) if f.startswith("userMove;id=%d;" % pid_a)]
-    check("and arrive one cell west",
+    check("eastward", any("vx=0.35;vy=0;" in f for f in got), True)
+    got += [f for f in b.frames(4) if f.startswith("userMove;id=%d;" % pid_a)]
+    check("and arrive one cell east",
           any((float(param(f, "dx")), float(param(f, "dy")), param(f, "vx"), param(f, "vy"))
-              == (round(float(alice_map[0]) - 1, 2), float(alice_map[1]), "0", "0")
-              for f in got), True)
+              == (*destination, "0", "0") for f in got), True)
     a.frames(0.2)
 
     # --- перехват: the map's shift-click menu -------------------------------
@@ -441,22 +445,25 @@ try:
     check("the pursuit sets off",
           [f.split(";")[0] for f in got if not f.startswith("userMove;id=%d;" % pid_a)][:1],
           ["moveAck"])
-    check("westward, towards her", any("vx=-0.35" in f for f in got), True)
-    # She is standing still one cell away, so he is on her inside a few
-    # seconds; the chase re-aims once a second until then.
-    got = b.frames(6)
+    check("eastward, towards her", any("vx=0.35" in f for f in got), True)
+    # A short leg can finish during the first read. Keep both windows
+    # so a missing or duplicate transfer still fails the test.
+    got += b.frames(6)
     check("he runs her down",
           any("настигли" in f for f in got if f.startswith("userMsg")), True)
     # Catching somebody and then standing beside them on the map would be an
     # escort, not an interception: the ground decides instead, and takes both.
     check("and both are taken into the cell",
           [f.split(";")[0] for f in got if f.startswith("lcall")], ["lcall"])
-    caught_loc = world.location(int(param(next(f for f in got if f.startswith("lcall;")), "id")))
+    calls = [f for f in got if f.startswith("lcall;")]
+    if len(calls) != 1:
+        raise AssertionError(("expected one pursuit transfer", calls, got))
+    caught_loc = world.location(int(param(calls[0], "id")))
     got = a.frames(0.5)
     check("she is told who by",
           any("настиг вас" in f for f in got if f.startswith("userMsg")), True)
-    check("and pulled in after him, without being asked",
-          [f.split(";")[0] for f in got if f.startswith("lcall")], ["lcall"])
+    check("and pulled into the same location without being asked",
+          [param(f, "id") for f in got if f.startswith("lcall;")], [str(caught_loc.id)])
     b.send("lenter;accept=1;")
     entered_b = b.frames(wait=2)
     check("the intercepted pair gets a visible preparation countdown",

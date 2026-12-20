@@ -254,13 +254,14 @@ class Character:
         self.max_specs = 1        # free specialisations; wiki: the first is free
         self.spec_slots = 0     # bought capacity, independent of chosen specs
         self._spec_slots_dirty = False
-        # skill -> the fraction of a point hits on mobs left over
+        # skill or spec -> the fraction left from combat or reduced XP
         # (carry_xp); a session's worth at most, never saved
         self.xp_carry = {}
         self.bonus_attribs = [0] * ATTRIBS
         self.bonus_skills = [0] * SKILLS
         self.bonus_specs = [0] * SPECS
         # health, stamina, action points, crit and anti-crit from the gear
+        self.bonus_carry_grams = 0
         self.bonus_hp = 0
         self.bonus_st = 0
         self.bonus_od = 0
@@ -392,6 +393,7 @@ class Character:
             b = dict(b)
             for key in ('hp', 'st', 'od', 'cp', 'ce'):
                 b[key] += effects['sp' if key == 'st' else key]
+        self.bonus_carry_grams = b.get("carry_grams", 0)
         self.card_cp, self.card_ce = repeat
         changed = {"attribs": set(), "skills": set(), "specs": set()}
         for kind, have in (("attribs", self.bonus_attribs), ("skills", self.bonus_skills),
@@ -417,10 +419,10 @@ class Character:
         return self.premium or 0
 
     def max_weight(self):
-        """Authoritative grams: effective strength plus the fixed status bonus."""
+        """Authoritative grams: effective strength, residence and full outfit."""
         base = (30 + 2 * self.attr(STRENGTH)) * 1000
         import residence
-        return int(round(base)) + residence.WEIGHT[self.premium_level()]
+        return int(round(base)) + residence.WEIGHT[self.premium_level()] + self.bonus_carry_grams
 
     def vitals(self):
         """usrUp payload. Entity.userUpdate assigns hmax before hcur, so a
@@ -613,7 +615,8 @@ class Character:
             return 0
         return self.carry_xp(("spec", spec_idx), xp)
 
-    def gain_xp(self, skill_idx, base, spec_idx=None, spec_on_top=False, skill_cap=None, *, premium=True):
+    def gain_xp(self, skill_idx, base, spec_idx=None, spec_on_top=False, skill_cap=None, *,
+                premium=True, xp_factor=1):
         """Award experience for an action. Returns the indexes changed, as
         {"skills": set, "specs": set, "attribs": set}, ready for a push.
 
@@ -643,6 +646,12 @@ class Character:
         else:
             to_spec = total // 2 if spec_on else 0
             to_skill = total - to_spec
+        # Reduce each share after the usual split. Rounding the combined
+        # award first would starve the specialisation on small heals.
+        if xp_factor != 1:
+            to_skill = self.carry_xp(skill_idx, to_skill * xp_factor)
+            if to_spec:
+                to_spec = self.carry_spec_xp(spec_idx, to_spec * xp_factor)
         old_level = self.level
         cap = SKILL_XP_CAP if skill_cap is None else min(SKILL_XP_CAP, skill_cap)
         s = self.skill[skill_idx]

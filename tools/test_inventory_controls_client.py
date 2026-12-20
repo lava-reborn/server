@@ -51,6 +51,56 @@ class InventoryControls(unittest.TestCase):
         panel['doubleClick'] = lambda event: self.call(cls, 'doubleClick', panel, event)
         return panel, bag
 
+    def test_delete_uses_native_confirmation_without_queuing_inventory_moves(self):
+        panel, bag = self.owner()
+        owned = {}
+        gamer = dict(equipment=dict(findItem=lambda oid: dict(item=owned.get(oid))),
+                     deleteItem=lambda item: self.calls.append(item['oID']))
+        self.env['lol']['core']['Master'] = dict(getInstance=lambda: dict(gamer=gamer))
+        panel['__icDeleteAskOrig'] = lambda: self.calls.append('confirm')
+        panel['__icDeleteAckOrig'] = lambda obj: self.assertFalse(obj['success'])
+        for i in range(10):
+            card = self.card()
+            card['item'].update(oID=str(i), getProp=lambda name: 0)
+            owned[str(i)] = card['item']
+            panel['deleteItemArr'] = Arr([card])
+            self.call('EquipInterface', 'askDeleteItem', panel)
+            for _ in range(2):
+                self.call('EquipInterface', 'askDeleteItemAck', panel, dict(success=True))
+            self.assertEqual(self.calls[-3:], ['confirm', 'clear-selection', str(i)])
+            self.assertEqual(len(self.calls), 3 * (i + 1))
+            self.assertEqual(panel['ddOperation_arr'], [])
+
+    def test_delete_rejects_cancel_closed_panel_and_changed_group_before_any_send(self):
+        for reason in ('cancel', 'closed', 'replaced', 'removed', 'loading', 'size', 'gold'):
+            with self.subTest(reason=reason):
+                panel, _ = self.owner()
+                a, b = self.card(), self.card()
+                a['item'].update(oID='a', getProp=lambda name: 0)
+                b['item'].update(oID='b', getProp=lambda name: 0, inited=reason != 'loading')
+                owned = dict(a=a['item'], b=b['item'])
+                gamer = dict(equipment=dict(findItem=lambda oid: dict(item=owned.get(oid))),
+                             deleteItem=self.calls.append)
+                self.env['lol']['core']['Master'] = dict(getInstance=lambda: dict(gamer=gamer))
+                panel['deleteItemArr'] = Arr([a, b])
+                panel['__icDeleteAskOrig'] = lambda: None
+                panel['__icDeleteAckOrig'] = lambda obj: self.assertFalse(obj['success'])
+                self.call('EquipInterface', 'askDeleteItem', panel)
+                if reason == 'closed':
+                    panel['__icDead'] = True
+                elif reason == 'replaced':
+                    a['item'] = dict(oID='new', inited=True)
+                elif reason == 'removed':
+                    del owned['a']
+                elif reason == 'loading':
+                    b['item']['inited'] = True
+                elif reason == 'size':
+                    b['item']['heapSize'] = 3
+                elif reason == 'gold':
+                    b['item']['getProp'] = lambda name: 1
+                self.call('EquipInterface', 'askDeleteItemAck', panel, dict(success=reason != 'cancel'))
+                self.assertEqual(self.calls, [])
+
     def test_shift_routes_own_bag_to_native_equip_or_sale_without_drag(self):
         for cls in ('EquipInterface', 'TradeInterface'):
             with self.subTest(cls=cls):
@@ -126,6 +176,11 @@ class InventoryControls(unittest.TestCase):
         panel, bag = self.owner()
         card = self.card()
         slot = dict(item_mc=card)
+        removed = []
+        gamer = dict(loot=dict(removeEventListener=lambda *args: removed.append(args)))
+        self.env['lol']['core']['Master'] = dict(getInstance=lambda: dict(gamer=gamer))
+        self.env['lol']['gpui']['DDEvents'] = dict(TRANSFER_ERROR='error', TRANSFER_SUCCESS='success')
+        panel.update(moveItemError=object(), moveItemSuccess=object())
         panel.update(outfitInterface=dict(head_mc=slot),
                      __icEquipInitOrig=lambda: self.calls.append('init'),
                      __icEquipKillOrig=lambda: self.calls.append('kill'))
@@ -139,7 +194,11 @@ class InventoryControls(unittest.TestCase):
         slot['__icSlotAddOrig'] = lambda item: slot.update(item_mc=replacement)
         self.call('SlotPan', 'addItem', slot, replacement['item'])
         self.assertIs(replacement['__icSlot'], slot)
+        gamer['loot'] = dict(removeEventListener=lambda *args: self.fail('new character'))
         self.call('EquipInterface', 'kill', panel)
+        self.assertEqual(removed, [('error', panel, panel['moveItemError']),
+                                   ('success', panel, panel['moveItemSuccess'])])
+        self.assertIsNone(panel['__icLoot'])
         self.assertIsNone(slot['__icEquipOwner'])
         self.assertIsNone(replacement['__icSlot'])
         self.assertIsNone(bag['__icOwner'])
@@ -376,6 +435,17 @@ class InventoryControls(unittest.TestCase):
                 self.assertEqual(len(self.calls),1)
                 self.assertIs(self.calls[0]['item_mc'],card)
                 self.assertNotIn('currDDOperation',panel)
+
+    def test_paged_bank_removes_only_the_withdrawn_card_from_selection(self):
+        old, keep = self.card(), self.card()
+        keep['item']['id'] = 'two'
+        bag = dict(__bp=dict(showAll=False), itemList=Arr([dict(item_mc=old)]),
+                   currSelectItem=keep, selectItem_arr=Arr([old, keep]),
+                   clearSelectList=lambda: self.fail('cleared surviving selection'),
+                   __icRemoveItemOrig=lambda i: None)
+        self.call('BagInterface', '__removeItem', bag, 0)
+        self.assertEqual(bag['selectItem_arr'], [keep])
+        self.assertIs(bag['currSelectItem'], keep)
 
     def test_consumed_card_is_not_dragged_instead_of_next_stack_member(self):
         old, fresh = self.card(), self.card()

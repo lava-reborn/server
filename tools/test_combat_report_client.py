@@ -70,8 +70,11 @@ class CombatReports(unittest.TestCase):
     def aim(self, id, shots=1):
         self.call('__reportAim', dict(param=dict(id=id, num_shots=shots)))
 
-    def bullet(self, id, hits=()):
-        self.call('__reportShot', dict(param=dict(id=id, status=1)))
+    def bullet(self, id, hits=(), count=None):
+        start = dict(id=id, status=1)
+        if count is not None:
+            start['num_shots'] = count
+        self.call('__reportShot', dict(param=start))
         for target, hp, sp, critical in hits:
             self.call('__reportHit', dict(param=dict(target=target, dmg=hp, sdmg=sp, crit=critical)))
         self.call('__reportShot', dict(param=dict(id=id, status=0)))
@@ -112,8 +115,22 @@ class CombatReports(unittest.TestCase):
         self.bullet(1, [(3, 100, 80, True)])
         self.bullet(1, [(3, 90, 70, False)])
         self.bullet(1)
-        self.assertEqual(self.reports[0][:5], (1, 3, 190, 150, 3))
+        self.assertEqual(self.reports[0], (1, 3, 190, 150, 3, True))
         self.assertEqual(len(self.events[-1]['hits']), 0)
+
+    def test_critical_is_per_victim_and_independent_of_bullet_order(self):
+        for first, last in ((True, False), (False, True), (False, False)):
+            self.aim(1, 2)
+            self.bullet(1, [(4, 0, 0, True), (3, 100, 50, first)])
+            self.bullet(1, [(3, 70, 30, last)])
+            self.assertEqual(self.reports[-1], (1, 3, 170, 80, 2, first or last))
+
+    def test_penetration_uses_displayed_targets_crit_without_mutating_traces(self):
+        for first, last in ((True, False), (False, True)):
+            self.aim(1)
+            self.bullet(1, [(4, 0, 0, first), (3, 250, 150, last)])
+            self.assertEqual(self.reports[-1], (1, 3, 250, 150, 1, last))
+            self.assertEqual([h['critical'] for h in self.events[-1]['hits']], [first, last])
 
     def test_collateral_buffer_does_not_leak_into_later_weapon(self):
         self.aim(1)
@@ -122,7 +139,33 @@ class CombatReports(unittest.TestCase):
         self.bullet(2, [(4, 40, 20, False)])
         self.assertEqual([r[:4] for r in self.reports], [(1, 3, 250, 150), (2, 4, 40, 20)])
 
-    def test_late_observer_without_aim_starts_fresh_report(self):
+    def test_first_pair_recovers_missing_aim_and_ignores_stale_damage(self):
+        for shots in (1, 4, 7, 9):
+            for state in ('late', 'normal', 'interrupted'):
+                with self.subTest(shots=shots, state=state):
+                    self.reports.clear()
+                    if state == 'normal':
+                        self.aim(2, shots)
+                    if state == 'interrupted':
+                        self.aim(2, 9)
+                        self.bullet(2, [(0, 500, 300, True)])
+                    hits = min(7, shots)
+                    for i in range(shots):
+                        self.assertFalse(self.reports)
+                        self.bullet(2, [(0, 10, 5, False)] if i < hits else (),
+                                    count=shots if i == 0 else None)
+                    self.assertEqual(self.reports, [(2, 1, hits*10, hits*5, shots, False)])
+
+    def test_interleaved_first_pairs_and_complete_miss(self):
+        self.bullet(0, [(3, 10, 5, False)], count=2)
+        self.bullet(2, [(3, 30, 0, False)], count=2)
+        self.bullet(0)
+        self.bullet(2, [(3, 40, 0, False)])
+        self.bullet(2, count=2)
+        self.bullet(2)
+        self.assertEqual(self.reports, [(1, 3, 10, 5, 2, False), (2, 3, 70, 0, 2, False)])
+
+    def test_legacy_server_without_aim_or_count_starts_fresh_report(self):
         self.bullet(2, [(3, 200, 100, True)])
         self.bullet(2, [(3, 150, 50, False)])
         self.assertEqual([r[:5] for r in self.reports], [(2, 3, 200, 100, 1), (2, 3, 150, 50, 1)])

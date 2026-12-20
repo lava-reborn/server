@@ -47,7 +47,9 @@ def probe(url):
         for method in ('doLater', 'attachAmmoMode'):
             a.var('panel').push(method).function(('arg',), noop).op('setmember')
         a.var('panel').push('attachBack').var('lol').member('gpui', cls, 'prototype', 'attachBack').op('setmember')
-        for method in ('itemUpdate', '__itemFrameUpdateOrig'):
+        # The probe uses an empty clip, so copy the complete update chain:
+        # inventory grouping wraps the late item-frame refresh.
+        for method in ('itemUpdate', '__igCardUpdateOrig', '__itemFrameUpdateOrig'):
             a.var('panel').push(method).var('lol').member('gpui', 'ItemContainer', 'prototype', method).op('setmember')
         a.push(0, 1).var('panel').push('attachBack').op('callmethod').op('pop')
         if cls.startswith('Ext'):

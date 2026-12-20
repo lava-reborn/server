@@ -69,12 +69,14 @@ def prison_wording(text, cell):
 def warehouse_wording(text, cell):
     text = text.replace("Дележ добычи с 19:00 до 20:00", "Дележ добычи с 19:00 до 19:15")
     low = WAREHOUSE_LEVELS[cell]
-    high = 16 if cell in DONGOLA_WAREHOUSES else 20 if cell == (6183, 1976) else 12
+    high = None if cell in DONGOLA_WAREHOUSES or cell == (6183, 1976) else 12
     band = '%d+' % low if high is None else '%d–%d' % (low, high)
     participants = 'от %d-го уровня' % low if high is None else 'уровня ' + band
     text = re.sub(r'Захват возможен.*?(?=<[bB][rR])',
                   'Захват: два участника клана '+participants+'. Побеждает клан, нанёсший больше урона.', text)
     text = re.sub(r'<br>Внимание!!!.*$', '', text, flags=re.I)
+    if cell in DONGOLA_WAREHOUSES or cell == (6183, 1976):
+        return text
     return text + ('<br>Вход во время захвата — без ограничения уровня.' if high is None else
                    '<br>Вход во время захвата: до %d-го уровня.' % high) + \
                    ' Во время дележа — только клан-владелец, любого уровня.'
@@ -443,6 +445,10 @@ def one_each(cells):
     return {c: [True] for c in cells}
 
 
+OPEN_CAMPS = GOLD_CAMPS[4:] + GOLD_CHIEFS[4:]
+check("open camps and their chiefs keep one caption and no obsolete entry cap",
+      {c: [(t.count("перехват невозможен"), "вход до" in t) for t in texts_at(out, *c)]
+       for c in OPEN_CAMPS}, {c: [(1, False)] for c in OPEN_CAMPS})
 check("the four camps of Вади-Хальфа, Абри's two, Донгола's two, Абу-Хамед's three and the valley's"
       " Лагерь бандитов, whose bosses leave gold, name the gold and the owner's hours",
       say(GOLD_CAMPS + [VALLEY_CAMP], "Сражение за золото в 00:00, 02:00, 04:00, 06:00, 08:00, 10:00, 12:00, 14:00, 16:00, 18:00, 20:00 и 22:00"),
@@ -490,7 +496,7 @@ check("  ..(the helper says the old three windows as they were written)",
       windows_said([840, 1080, 1320], 60), "с 14:00 до 15:00, с 18:00 до 19:00 и с 22:00 до 23:00")
 check("the seven warehouses' names say the master's one window, the default's",
       say(WAREHOUSES, MASTER_SAYS), one_each(WAREHOUSES))
-check("warehouse labels change only minimum-level wording and Dongola reward cutoff",
+check("warehouse labels distinguish capture eligibility from public access",
       ({c: texts_at(out, *c) for c in WAREHOUSES},
        sorted((e["x"], e["y"]) for e in LABELS
               if (e["x"], e["y"]) in WAREHOUSES
@@ -549,7 +555,7 @@ check("other timed names are the retained original places plus the three restore
       sorted({(x, y) for x, y, t in rows_of(out, EVERYWHERE) if TIMED.search(t)}
              - set(CLOCK_CELLS) - set(WAREHOUSES)),
       sorted(set(ORIGINAL) | set(PRISONS) | {(5926, 2068), (6083, 1957), (6041, 1764)}))
-check("  ..warehouse bytes change only agreed levels and Dongola reward cutoff",
+check("  ..warehouse bytes change only agreed entry, capture and reward wording",
       [rows_bytes(out, c) for c in WAREHOUSES],
       [[row.replace(M.escape(text).encode('utf-8'),
                     M.escape(warehouse_wording(text,c)).encode('utf-8'),1)

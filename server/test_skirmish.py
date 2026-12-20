@@ -54,6 +54,29 @@ class SkirmishLifecycle(unittest.TestCase):
         self.assertIsNone(self.owner.local_test_skirmish)
         self.assertIsNone(match.timer)
 
+    def test_load_respawns_yield_without_extra_turns_or_reusing_dead_slots_twice(self):
+        match = skirmish.Skirmish(self.owner, 2, 1)
+        self.addCleanup(match.exit)
+        match.endurance = True
+        match.room._load_matches = {match}
+        match.loot_tag = 'test'
+        self.enterContext(patch('training.load_profile.clear_packs'))
+        match.room.combat = None
+        match.pending = {0:10., 1:10., 2:10.}
+        self.time = 15.1
+        for left in (2,1,0):
+            match.timer.cancel()
+            match.step()
+            self.assertEqual(len(match.pending), left)
+            self.assertEqual(self.turn.call_count, 1)
+        self.assertEqual(self.factory.call_count, 7)
+        self.time += skirmish.combat.AI_TICK + .1
+        match.timer.cancel()
+        match.step()
+        self.assertEqual(self.turn.call_count, 5)
+        match.exit()
+        self.assertIsNone(match.timer)
+
     def test_room_change_and_deadline_clean_up_all_actors(self):
         for reason in ('room','deadline'):
             match=skirmish.Skirmish(self.owner,1,1)
@@ -181,17 +204,38 @@ class NativeSkirmish(unittest.IsolatedAsyncioTestCase):
             self.s.admin_test_skirmish(2, 1)
             match = self.s.local_test_skirmish
             self.addCleanup(match.exit)
-            # The other owner has 12 slots, even if none are alive right now.
+            # The other owner has 46 slots, even if none are alive right now.
             class Visitor: pass
             visitor = Visitor()
-            visitor.local_test_skirmish = NS(actors=dict.fromkeys(range(12)), closed=False)
+            visitor.local_test_skirmish = NS(actors=dict.fromkeys(range(46)), closed=False)
             self.s.room.players[visitor] = True
             try:
-                self.assertIn('16', self.s.admin_test_skirmish(3, 1))
+                self.assertIn('50', self.s.admin_test_skirmish(3, 1))
                 self.assertIs(self.s.local_test_skirmish, match)
                 self.assertFalse(match.closed)
             finally:
                 self.s.room.players.pop(visitor)
+
+    async def test_local_abu_fifty_slots_reject_overflow_and_stop_cleanly(self):
+        import server
+        self.location(128)
+        before = list(self.store.db._db.iterdump())
+        with patch.object(server, 'CHEATS', False):
+            self.assertIn('локальном', self.s.admin_test_skirmish(25, 1))
+        with patch.object(server, 'CHEATS', True):
+            self.s.cmd_userMsg(dict(group=0, entry='/test-skirmish 25 1 16 18'))
+            match = self.s.local_test_skirmish
+            self.addCleanup(match.exit)
+            self.assertEqual(len(match.actors), 50)
+            self.assertEqual(len({a.enemy.pid for a in match.actors.values()}), 50)
+            self.assertEqual(len({a.enemy.pos for a in match.actors.values()}), 50)
+            self.s.cmd_userMsg(dict(group=0, entry='/test-load 26 1'))
+            self.assertIs(self.s.local_test_skirmish, match)
+            self.assertFalse(match.closed)
+            self.s.cmd_userMsg(dict(group=0, entry='/test-skirmish-stop'))
+            self.assertTrue(match.closed)
+            self.assertFalse(match.actors)
+            self.assertEqual(list(self.store.db._db.iterdump()), before)
 
     async def test_load_retaliation_death_travel_and_private_data(self):
         import combat
@@ -203,7 +247,11 @@ class NativeSkirmish(unittest.IsolatedAsyncioTestCase):
         gun = self.s.inv.create(25026, slot=inventory.PRIMARY)
         self.store.update_item(gun['uniq'], ammo_type=6097, ammo_count=100)
         self.s.inv.create(6097, 1000)
-        before = list(self.store.db._db.iterdump())
+        # Native ground items advance the monotonic serial even after expiry.
+        def contents():
+            return [line for line in self.store.db._db.iterdump()
+                    if not line.startswith("""INSERT INTO "sqlite_sequence" VALUES('items',""")]
+        before = contents()
         self.enterContext(patch.object(server, 'CHEATS', True))
         self.s.cmd_userMsg(dict(group=0, entry='/test-load 2 5'))
         match = self.s.local_test_skirmish
@@ -231,7 +279,89 @@ class NativeSkirmish(unittest.IsolatedAsyncioTestCase):
         self.s.cmd_userMsg(dict(group=0, entry='/test-load-stop'))
         self.assertFalse(room._load_matches)
         self.assertFalse(room.players)
-        self.assertEqual(list(self.store.db._db.iterdump()), before)
+        self.assertFalse(rc.loot)
+        self.assertEqual(contents(), before)
+
+    async def test_load_pack_is_exact_once_and_preserves_pickup_and_shared_loot(self):
+        import combat, inventory, server
+        from collections import Counter
+        rc = self.location(128)
+        self.s.inv.create(6097, 41)
+        with patch.object(server, 'CHEATS', True):
+            self.s.admin_test_skirmish(1, 1, endurance=True)
+        match = self.s.local_test_skirmish
+        actor = match.actors[0]
+        cell = actor.enemy.live_cell()
+        pack = actor.enemy.inv.rows(slots=(inventory.BAG,))
+        self.assertGreaterEqual(len(pack), 120)
+        other = self.s.inv.create(7100)
+        self.store.update_item(other['uniq'], char_id=combat.LOOT_OWNER)
+        rc.add_to_bag(cell, [self.store.item(other['uniq'])])
+        actor.enemy.combat.die(None)
+        match.died(actor)
+        bag = rc.loot[cell]
+        self.s.pos = cell
+        self.s.combat.open_loot({'target':cell})
+        rows = [r for r in self.s.combat.session_items() if r['uniq'] != other['uniq']]
+        def snapshot(data):
+            return Counter((r['type_id'], r['count'], r['brk'], r['use_count']) for r in data)
+        self.assertEqual(snapshot(rows), snapshot(pack))
+        self.assertTrue({r['uniq'] for r in rows}.isdisjoint(r['uniq'] for r in pack))
+        picked = next(r for r in rows if r['type_id']==6097)
+        self.s.combat.take(bag, [picked])
+        match.exit()
+        self.assertEqual(self.store.item(picked['uniq'])['char_id'], self.s.char_id)
+        self.assertEqual(rc.loot[cell].uniqs, [other['uniq']])
+        self.assertEqual(len(list(self.store.on_ground(combat.LOOT_OWNER))), 1)
+        rc.loot[cell].expiry.cancel()
+
+    async def test_load_drop_transaction_rolls_back_and_respawn_remains_scheduled(self):
+        import server
+        rc = self.location(128)
+        with patch.object(server, 'CHEATS', True):
+            self.s.admin_test_skirmish(1, 1, endurance=True)
+        match = self.s.local_test_skirmish
+        with patch.object(self.store, 'lay_down', side_effect=ValueError), \
+                patch.object(skirmish.logging, 'exception') as logged:
+            match.actors[0].enemy.combat.die(None)
+            logged.assert_called_once()
+        self.assertIn(0, match.pending)
+        self.assertFalse(rc.loot)
+        self.assertIsNone(self.store.db.execute('SELECT 1 FROM items WHERE char_id=0').fetchone())
+
+    async def test_failed_load_publication_preserves_previous_pack_and_cleans_orphans(self):
+        import combat, server
+        rc = self.location(128)
+        with patch.object(server, 'CHEATS', True):
+            self.s.admin_test_skirmish(1, 1, endurance=True)
+        match = self.s.local_test_skirmish
+        first, second = match.actors[0].enemy, match.actors[1].enemy
+        first.combat.die(None)
+        previous = set(rc.loot[first.pos].uniqs)
+        self.assertTrue(previous)
+        second.pos = first.pos
+        with patch.object(rc, 'add_to_bag', side_effect=RuntimeError('publish')), \
+                patch.object(skirmish.logging, 'exception') as logged:
+            second.combat.die(None)
+            logged.assert_called_once()
+        self.assertEqual(set(rc.loot[first.pos].uniqs), previous)
+        self.assertEqual({r['uniq'] for r in self.store.on_ground(combat.LOOT_OWNER)}, previous)
+        match.exit()
+        self.assertFalse(rc.loot)
+        self.assertFalse(self.store.on_ground(combat.LOOT_OWNER))
+        self.assertIsNone(self.store.db.execute('SELECT 1 FROM items WHERE char_id=0').fetchone())
+
+    async def test_shared_ground_bulk_merge_is_ordered_and_deduplicated(self):
+        import combat, inventory
+        rc = self.location(128)
+        cell = self.s.pos
+        rows = [self.s.inv.create(7100, slot=inventory.BAG) for _ in range(34)]
+        for r in rows:
+            self.store.update_item(r['uniq'], char_id=combat.LOOT_OWNER)
+        rc.add_to_bag(cell, rows[:2])
+        rc.add_to_bag(cell, rows + rows[::-1])
+        self.assertEqual(rc.loot[cell].uniqs, [r['uniq'] for r in rows])
+        rc.loot[cell].expiry.cancel()
 
     async def test_disconnect_while_away_releases_pending_load_respawns(self):
         import server
@@ -251,6 +381,52 @@ class NativeSkirmish(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(match.pending)
         self.assertIsNone(match.timer)
         self.assertIsNone(self.s.local_test_skirmish)
+
+    async def test_load_chat_retries_blocked_edge_and_reports_setup_failure(self):
+        import movement
+        import server
+        from training import load_profile
+        self.location(128)
+        self.enterContext(patch.object(server, 'CHEATS', True))
+        motion = movement.get(self.s.room)
+        native = motion.free_cell
+        calls = []
+        def blocked(origin):
+            calls.append(origin)
+            if len(calls) == 1:
+                raise ValueError('blocked')
+            return native(origin)
+        with patch.object(motion, 'free_cell', side_effect=blocked):
+            self.s.cmd_userMsg(dict(group=0, entry='/test-load 25 5'))
+        match = self.s.local_test_skirmish
+        self.addCleanup(match.exit)
+        self.assertEqual(len(match.actors), 50)
+        self.assertEqual(calls[1], self.s.live_cell())
+        self.assertEqual(len({a.enemy.pos for a in match.actors.values()}), 50)
+        self.s.cmd_userMsg(dict(group=0, entry='/test-load-stop'))
+        self.assertFalse(self.s.room._load_matches)
+        with patch.object(load_profile, 'contents', side_effect=ValueError('bad catalogue')), \
+                patch.object(self.s, 'answer') as reply, patch.object(server.log, 'exception') as logged:
+            self.s.cmd_userMsg(dict(group=0, entry='/test-load 25 5'))
+            self.assertIn('bad catalogue', reply.call_args.args[0])
+            logged.assert_called_once()
+        self.assertFalse(self.s.room._load_matches)
+        self.assertIsNone(self.s.local_test_skirmish)
+        self.assertEqual(list(self.s.room.players), [self.s])
+
+    async def test_small_catalogue_reuses_only_eligible_types(self):
+        from training import load_profile as profile
+        import items
+        import inventory
+        with patch.object(items, 'catalogue', return_value={1:(items.TRASH,), 2:(items.TRASH,)}), \
+                patch.object(items, 'out_of_game', return_value=False), \
+                patch.object(items, 'acquisition_blocked', return_value=False), \
+                patch.object(items, 'params_of', side_effect=lambda i: dict(weight=1, quest=i==2)), \
+                patch.object(inventory, 'new_fields', return_value=dict(root=items.TRASH)):
+            rows, _ = profile.contents.__wrapped__()
+            self.assertEqual(len(rows), 720)
+            self.assertEqual({row[0] for row in rows}, {1})
+            self.assertEqual(sum(row[2] == inventory.BANK for row in rows), 600)
 
     async def test_native_teams_reuse_identities_and_never_change_owner_items(self):
         import combat

@@ -22,10 +22,11 @@ def __reportShot(obj):
     if not id:
         id = lol.core.player.Gamer.ID
     walker = this.getWalker(id)
-    if obj.param.status and walker and not walker.__reportBurst:
+    if obj.param.status and walker and (obj.param.num_shots or not walker.__reportBurst):
+        count = obj.param.num_shots or 1
         walker.__reportBurst = {"active":True}
-        walker.numOfShot = 1
-        walker.currNumOfShot = 1
+        walker.numOfShot = count
+        walker.currNumOfShot = count
     this.__reportShotOrig(obj)
 
 def __reportHit(obj):
@@ -49,7 +50,8 @@ def __reportHit(obj):
             row.hp = row.hp + obj.param.dmg
         if obj.param.sdmg:
             row.sp = row.sp + obj.param.sdmg
-        row.critical = obj.param.crit
+        if obj.param.crit:
+            row.critical = True
         victim.damage = 0
         victim.sdamage = 0
 
@@ -68,8 +70,9 @@ def __reportEnd(id):
     victim.damage = row.hp
     victim.sdamage = row.sp
     hits = this.curFireEvent.hits
-    if not hits or not hits.length:
-        this.curFireEvent.hits = [{"critical":row.critical}]
+    # Native endOfShot reads hits[0] even when a bullet first crossed a
+    # different body or a wall. Pair the displayed damage with its target.
+    this.curFireEvent.hits = [{"critical":row.critical}]
     this.__reportEndOrig(id)
     this.curFireEvent.hits = hits
 '''

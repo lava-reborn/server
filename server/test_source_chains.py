@@ -4,9 +4,10 @@ Victories, elapsed respawn/day time and travel between audited places are
 fixtures. Native mobs, loot, ground pickup and quest transactions are real;
 letters, pages, materials and completed history are never fixture grants.
 """
+import random
 import time
 import unittest
-import boundary_world,inventory,quests,travel,world
+import boundary_world,inventory,natty_pages,quests,travel,world
 import test_manual_source_playthrough as manuals
 from testkit import run_cases
 from unittest.mock import patch
@@ -66,21 +67,22 @@ class SourceChains(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([p['res'] for c,p in self.s.writer.frames if c=='cmdAck'],[0])
         self.fail(('bounded acquisition exhausted',loc,desired))
 
-    def magazine_sources(self, first):
-        routes = {
-            420: (((5969,1723), {259,260,261,262,263,266,267}),
-                  ((5977,1726), {271,272,273,274,276,277,278,280})),
-            424: (((5993,1720), {301,302,304,306,308}),
-                  ((5879,1843), {315,316,317,318,319,321,322})),
-            428: (((5867,1853), set(range(348,356))),
-                  ((5882,2034), {362,363,364,365,366,367})),
-            432: (((5921,2010), {395,396,397,398}),
-                  ((5921,2010), {399,401,403,405})),
-        }
-        for i, (cell, types) in enumerate(routes[first]):
-            self.source(world.pack(*cell), types, {first+i*2, first+i*2+1})
+    def magazine_sources(self, qt):
+        # Any patrol by the chapter marker can supply all four pages.
+        quest = quests.get(qt)
+        patrol = {r['type'] for r in world.placed_in(quest.loc) if r.get('patrol')}
+        desired = {t for t, _ in quest.wants()}
+        self.assertEqual(len(desired), 4)
+        self.source(quest.loc, patrol, desired)
 
     async def test_magazine_all_sixteen_pages_and_four_parts_then_one_final_reward(self):
+        # Keep the real page roll independent of draws for ammo, gear and junk.
+        page_rng = random.Random(620122)
+        roll = natty_pages.loot
+        def page_roll(kind, rng, wanted=None, *, loc_id=None):
+            return roll(kind, page_rng, wanted, loc_id=loc_id)
+        self.enterContext(patch.object(natty_pages, 'loot', page_roll))
+
         self.level(2);self.visit(37)
         qid=self.take(231,106);self.finish(qid,106)
         final=self.take(232,106)
@@ -93,11 +95,10 @@ class SourceChains(unittest.IsolatedAsyncioTestCase):
             for later in range(qt+1,237):
                 self.assertEqual(status(later),0,('future chapter must wait',later))
             qid=self.take(qt,106)
-            wanted={t for t,n in quests.get(qt).wants()}
-            self.magazine_sources(min(wanted))
+            self.magazine_sources(qt)
             self.visit(37);self.finish(qid,106)
         # Old players who lost a chapter can use the repeatable assembly;
-        # a missing input cannot pay the once-only final or consume its peers.
+        # a missing input cannot pay the final or consume its peers.
         third=next(r for r in self.s.inv.rows() if r['type_id']==418)
         self.store.delete_item(third['uniq']);self.s.count_bag()
         purse=self.store.money(self.s.char_id)
@@ -109,7 +110,7 @@ class SourceChains(unittest.IsolatedAsyncioTestCase):
                          {416:1,417:1,419:1})
         self.assertEqual(status(235),1)
         replacement=self.take(235,106)
-        self.magazine_sources(428)
+        self.magazine_sources(235)
         self.visit(37);self.finish(replacement,106)
         # Selection/login reload uses persisted quest history and the current
         # inventory, not a cached chapter entitlement or a display flag.
@@ -122,7 +123,7 @@ class SourceChains(unittest.IsolatedAsyncioTestCase):
         self.finish(final,106)
         self.assertEqual(self.store.money(self.s.char_id),(purse[0]+75000,purse[1]))
         self.assertFalse(set(range(416,420))&self.s.inv.bag_pieces().keys())
-        self.assertEqual(status(232),0)
+        self.assertEqual(status(232),1)
         self.s.writer.frames.clear();self.s.cmd_q_co(dict(mob=self.npc(106),q_id=final,obj_idx=0))
         self.assertNotEqual([p['res'] for c,p in self.s.writer.frames if c=='cmdAck'],[0])
 

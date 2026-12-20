@@ -37,6 +37,10 @@ KINDS = {
     'special_18': (1952, (1945, 1946, 1947, 1948), 1944),
 }
 
+# The Abri chief fires five rounds per burst alongside three guards. Apply
+# the reduction once to the encounter's own profile, never to shared stats.
+SLAVER_DAMAGE = {1934: .75, 1935: .9, 1936: .9, 1938: .9}
+
 
 def _key(cell):
     return '%d,%d' % cell
@@ -634,6 +638,17 @@ class Caravans:
                 members.append(candidate)
         return tuple(sorted(members, key=lambda actor: actor.caravan_slot))
 
+    def entry_guards(self, combat, fighter):
+        candidates = [m for m in combat.mobs.values()
+                      if self.is_guard(m) and m.alive and m.stats.can_attack]
+        nearest = combat.nearest_guards(fighter, candidates, 2)
+        if not nearest or nearest[0].type_id not in SLAVER_DAMAGE:
+            return nearest
+        # A first shot at either sentry should not wake a second escort.
+        # An intentional attack on another group still provokes its members.
+        group = self.group_members(combat, nearest[0])
+        return combat.nearest_guards(fighter, [m for m in candidates if m in group], 2)
+
     def provoke_group(self, combat, mob, attacker, t):
         """A paid hostile action wakes only this camel's own escort."""
         import holdings                 # late: preserve native friendly-guard rules
@@ -652,6 +667,7 @@ class Caravans:
         return provoked
 
     def bind_combat(self, combat):
+        import battle_balance
         room = combat.room
         for eid, index in getattr(room, 'caravan_slots', {}).items():
             slot = room.caravan_state['slots'][index]
@@ -662,6 +678,10 @@ class Caravans:
                 mob = combat.mobs[eid] = mobs.Mob(eid, slot['type_id'], slot['cell'])
             if self.is_actor(mob):
                 continue
+            if mob.type_id in SLAVER_DAMAGE:
+                profile = mobs.MobStats(mob.type_id, balanced=False)
+                battle_balance.configure_mob(profile, damage_scale=SLAVER_DAMAGE[mob.type_id])
+                mob.stats = profile
             mob.caravan_slot = index
             mob.caravan_generation = room.caravan_generation
             mob.caravan_cell = room.caravan_cell
@@ -718,6 +738,8 @@ class Caravans:
             slot = state['slots'][index]
         slot.update(dead=True, hp=0, cell=mob.cell, sp=mob.sp, ap=mob.ap,
                     loot_level=max(slot.get('loot_level', 0), mob.loot_level))
+        # A stale room may not have seen an earlier high-level contributor.
+        mob.loot_level = slot['loot_level']
         site = state.get('astroblema')
         if site and mob.type_id in placement.BASHI_TYPES and self._astroblema_unlocked(state):
             # Commit the strongest-contributor decision with this sole chief's

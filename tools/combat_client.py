@@ -29,7 +29,14 @@ def __bfLevelRead(arr, titleArr):
             return
     return this.__bfLevelReadOrig(arr, titleArr)
 
+def __bfSetInit(obj):
+    this.bonus_5_carry_kg = obj.bonus_5_carry_kg
+    return this.__bfSetInitOrig(obj)
+
 def __bfAnnotationRow(title, value):
+    if this.item and this.item.bonus_5_carry_kg and title and title.indexOf("<B>Комплект из 5 предметов</B>") >= 0:
+        title = title + "<BR> Переносимый вес"
+        value = value + "<BR>+" + String(this.item.bonus_5_carry_kg) + " кг"
     if title == "Необходимые\\rнавыки" or title == "Необходимые навыки":
         item = this.item
         level = None
@@ -462,6 +469,12 @@ def __bfVisualFlush(scene, figure, draw):
     figure.burstArr = []
     figure.__bfIncoming = None
     figure.__bfAdvanceReady = False
+    # Native Char.fire schedules another FIRE even if its event buffer has
+    # just been retired. End the current cycle without phantom repeats.
+    if figure.behavior == "fire" and figure.next == "fire":
+        figure.__fireCount = 0
+        figure.fireCount = 1
+        figure.next = "fire_out"
     figure.removeEventListener("finalFrame", scene, scene.shotgunFireAck)
     figure.removeEventListener("finalFrame", scene, scene.busrtFireAck)
     i = 0
@@ -484,9 +497,41 @@ def __bfVisualFlush(scene, figure, draw):
                 else:
                     _global.__bfPresentInterrupted(scene, figure, event)
             j = j + 1
+        # A late native callback can still hold an unplayed projectile.
+        # Release queued events only after their reports have been copied.
+        bundle.retired = True
+        bundle.events = None
         i = i + 1
     scene.showFireAckReport()
     figure.removeEventListener("finalFrame", scene, _global.__bfVisualFinal)
+
+def __bfCancelVisualAim(figure):
+    pending = figure.__bfIncoming
+    queue = figure.__bfBursts
+    if not pending or pending.got > 0 or not queue or len(queue) == 0:
+        return
+    if queue[len(queue) - 1] != pending:
+        return
+    queue.pop()
+    figure.__bfIncoming = None
+    if len(queue) == 0:
+        figure.__bfAdvanceReady = False
+        figure.removeEventListener("finalFrame", figure.__bfScene, _global.__bfVisualFinal)
+
+def __bfLinkAim(figure):
+    # The last native fire callback already emitted its trace, sound and
+    # report. A newly accepted aim need not wait for the lowering frames.
+    queue = figure.__bfBursts
+    if figure.behavior != "fire_out" or not queue or len(queue) < 2:
+        return
+    current = queue[0]
+    if not current.active or current.melee or current.got < current.expected:
+        return
+    if figure.burstArr and len(figure.burstArr) > 0:
+        return
+    current.retired = True
+    queue.shift()
+    _global.__bfVisualStart(figure.__bfScene, figure, queue[0])
 
 def __bfVisualFinal(obj):
     figure = obj.target
@@ -510,6 +555,7 @@ def __bfVisualFinal(obj):
         i = i + 1
     if len(bullets) > 0:
         this.showFireAckReport()
+    current.retired = True
     figure.__bfBursts.shift()
     if len(figure.__bfBursts) > 0:
         figure.__bfAdvanceReady = True
@@ -536,33 +582,51 @@ def __bfAim(obj):
         figure.__bfBursts = []
     if len(figure.__bfBursts) > 0 and figure.__bfBursts[0].got == 0:
         figure.__bfBursts.shift()
+    # Remote preparation is visible information. Once all results arrived,
+    # an old cosmetic burst must not hide the next accepted aim.
+    if obj.aim and len(figure.__bfBursts) == 1:
+        prior = figure.__bfBursts[0]
+        if not prior.melee and prior.got >= prior.expected and (figure.behavior == "fire" or figure.behavior == "fire_out"):
+            _global.__bfVisualFlush(this, figure, False)
     # Keep the active native animation and only the latest pending one.
     # Confirmed reports survive coalescing; cosmetic shots are not replayed
     # all at once and cannot build a long tail after firing has stopped.
     while len(figure.__bfBursts) > 1:
         previous = figure.__bfBursts.pop()
+        previous.retired = True
         i = 0
         while i < len(previous.events):
             event = previous.events[i]
             if event.access:
                 this.addFireAckReport(event)
             i = i + 1
+        previous.events = None
         this.showFireAckReport()
     bundle = {"aim":obj, "expected":Math.max(1, obj.num_shots), "got":0, "events":[], "active":False, "shown":False, "sound":_global.__bfAimSound(this, obj.aim)}
     figure.__bfIncoming = bundle
     figure.__bfBursts.push(bundle)
-    figure.addEventListener("finalFrame", this, _global.__bfVisualFinal)
+    # LEventDispatcher removes and appends the pair. Preserve that order
+    # if another handler was added since the previous aim.
+    handlers = figure.__q_finalFrame
+    last = None
+    if handlers and len(handlers) > 0:
+        last = handlers[len(handlers) - 1]
+    if not last or last[0] != this or last[1] != _global.__bfVisualFinal:
+        figure.addEventListener("finalFrame", this, _global.__bfVisualFinal)
     if len(figure.__bfBursts) == 1:
         _global.__bfVisualStart(this, figure, bundle)
+    elif figure.behavior == "fire_out":
+        _global.__bfLinkAim(figure)
 
 def __bfFire(event):
     figure = this.getWalker(event.gunnerID)
     if figure and event.shot and event.access:
         # Delayed cosmetic playback must not follow figures to new cells.
         event.__bfOrigin = {"x":figure._x, "y":figure._y - 50}
+        hits = event.hits
         i = 0
-        while event.hits and i < len(event.hits):
-            hit = event.hits[i]
+        while hits and i < len(hits):
+            hit = hits[i]
             if hit.type == "target":
                 target = this.getWalker(hit.targetID)
                 if target:
@@ -588,26 +652,36 @@ def __bfFire(event):
 
 def __bfApplyFire(event):
     if event.shot:
-        if event.__bfPresented:
+        if event.__bfPresented or (event.__bfBundle and event.__bfBundle.retired):
             return
         event.__bfPresented = True
         if event.__bfBundle:
             event.__bfBundle.shown = True
     if not event.__bfOrigin:
         return this.__bfApplyFireOrig(event)
+    # Empty the shared array before any effect callback. A lone impact
+    # needs no splice result; keep the ordered snapshot for penetrations.
+    hits = event.hits
+    count = len(hits)
+    if not count:
+        return
+    if count == 1:
+        hit = hits.pop()
+    else:
+        hits = hits.splice(0, count)
+        hit = hits[0]
     point = None
-    # Consume the shared array once, retaining impact order without shifting
-    # every remaining element for each wall/target of a penetrating shot.
-    hits = event.hits.splice(0, len(event.hits))
-    i = 0
-    while i < len(hits):
-        hit = hits[i]
+    i = 1
+    while True:
         if hit.type == "point":
             point = this.hitPoint(hit)
         elif hit.type == "wall":
             point = this.hitWall(hit)
         elif hit.type == "target":
             point = this.hitTarget(hit)
+        if i == count:
+            break
+        hit = hits[i]
         i = i + 1
     if event.shot and point:
         this.traceShot(event.gunnerID, point, event.__bfOrigin)
@@ -649,6 +723,7 @@ def patches(Asm, undef, *, training=False):
     wraps = []
     for path, method, keep, helper in (
         (('core','objects','Item'), 'parseNeedBonus', '__bfLevelNeedsOrig', '__bfLevelNeeds'),
+        (('core','sets','SetObject'), 'initSet', '__bfSetInitOrig', '__bfSetInit'),
         (('gpui','Annotation'), 'readArray', '__bfLevelReadOrig', '__bfLevelRead'),
         (('gpui','Annotation'), 'addItem', '__bfAnnotationRowOrig', '__bfAnnotationRow'),
         (('gpui','Annotation'), 'effectAnnotation', '__bfEffectAnnotationOrig', '__bfEffectAnnotation'),

@@ -126,13 +126,28 @@ class CaravanLoot(unittest.TestCase):
             with patch.object(equipment, 'roll', wraps=native_roll) as rolled:
                 loot = mobs.loot_for(stats, FixedRandom(), loc_id=100,
                                      killer_level=stats.level + 5)
-            self.assertFalse(any(t == 4964 or t in caravan_loot.PACKS
-                                 or equipment.kind_of(t) for t, _n in loot))
+            pack = caravan_loot.CAMEL_CARGO.get(mob_type)
+            self.assertEqual(loot, [(pack, 1)] if pack else [])
             rolled.assert_not_called()
         # Exercise the actual existing coast rule, not a mock of the new helper.
         (place, mob_type), _level = next(iter(coasts.profiles().items()))
         self.assertEqual(mobs.loot_for(mobs.stats(mob_type), FixedRandom(),
                                       loc_id=place, scanner_multiplier=3, multiplier=3), [])
+
+    def test_pack_boundary_uses_strongest_contributor_and_excludes_grey_hide(self):
+        for kind, pack in caravan_loot.CAMEL_CARGO.items():
+            st = mobs.stats(kind)
+            for gap in (-4, 0, 3, 4, 5, 10):
+                for draw in (.499999, .5):
+                    loot = mobs.loot_for(st, FixedRandom(draw), killer_level=st.level - 4,
+                                         contributor_level=st.level + gap, scanner_multiplier=3,
+                                         multiplier=0 if gap >= 5 else 3)
+                    cargo = [(t, n) for t, n in loot if t in caravan_loot.PACKS]
+                    self.assertEqual(cargo, [(pack, 1)] if gap <= 3 or draw < .5 else [])
+                    self.assertEqual(loot.count((caravan_loot.CAMEL_HIDE, 1)), int(gap < 5))
+                    if gap >= 5:
+                        self.assertEqual(loot, cargo)
+            self.assertEqual(mobs.loot_for(st, FixedRandom(0), multiplier=0), [])
 
     def test_camel_deduplication_after_scanner_and_ordinary_mobs_unchanged(self):
         for mob_type, pack in ((1949, 4881), (1950, 4882), (1951, 4883), (1952, 4884)):

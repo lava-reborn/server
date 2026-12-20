@@ -58,6 +58,55 @@ class QuestQueue(unittest.TestCase):
         inspector.sendCall()
         self.assertEqual((cls.callCount, list(cls.callStack)), (0, []))
 
+    def test_long_npc_status_scan_is_bounded_and_preserves_every_read_in_order(self):
+        names = ('q_status',) * 86 + ('q_si', 'q_di') + ('q_status',) * 116
+        cls, inspector, conn, sent, _ = self.setup_queue(names)
+        expected = list(cls.callStack)
+        groups = []
+        def send(message):
+            inspector.sendCall()  # A synchronous notification cannot resend the head.
+            sent.append(message)
+            return True
+        conn.Send = send
+        inspector.sendCall()
+        while cls.callCount:
+            groups.append(cls.callCount)
+            self.assertLessEqual(cls.callCount, 4)
+            if cls.callCount > 1:
+                self.assertTrue(all(m.name == 'q_status' for m in sent[-cls.callCount:]))
+            for left in reversed(range(cls.callCount)):
+                cls.callCount -= 1
+                if cls.callCount <= cls.packageLength:
+                    inspector.sendCall()
+                if left:
+                    self.assertEqual(cls.callCount, left)
+        self.assertEqual([id(m) for m in sent], [id(m) for m in expected])
+        self.assertFalse(cls.callStack)
+        self.assertIn(4, groups)
+        self.assertLess(len(groups), 60)
+
+    def test_filter_stops_mid_group_and_resumes_with_the_same_message(self):
+        cls, inspector, conn, sent, _ = self.setup_queue(('q_status',) * 8)
+        expected = list(cls.callStack)
+        def send(message):
+            if len(sent) >= 2 and not conn.allowed:
+                return False
+            sent.append(message)
+            return True
+        conn.Send = send
+        inspector.sendCall()
+        self.assertEqual((len(sent), cls.callCount), (2, 2))
+        self.assertIs(cls.callStack[0], expected[2])
+        for remaining in (1, 0):
+            cls.callCount -= 1
+            inspector.sendCall()
+            self.assertEqual(cls.callCount, remaining)
+        conn.allowed = True
+        inspector.sendCall()
+        self.assertEqual((len(sent), cls.callCount), (6, 4))
+        self.assertIs(sent[2], expected[2])
+        self.assertIs(cls.callStack[0], expected[6])
+
     def test_state_change_resumes_only_after_the_original_filter_update(self):
         cls, inspector, conn, sent, env = self.setup_queue()
         inspector.sendCall()

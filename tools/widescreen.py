@@ -271,7 +271,8 @@ MARK = "__wideFrame"            # the injected DoAction is recognised by this
 # --- SWF container ----------------------------------------------------------
 
 def read_swf(path):
-    data = open(path, "rb").read()
+    with open(path, "rb") as source:
+        data = source.read()
     sig = data[:3]
     if sig not in (b"CWS", b"FWS"):
         raise SystemExit("%s: not an uncompressed or zlib SWF" % path)
@@ -885,20 +886,24 @@ def fn_location_bound(axis):
     a.push(True).iftrue("apply")
     a.label("clamp")
     # A previous zero scroll span makes ViewFrame.x/yPosition return NaN.
-    a.var("pos").push(1, "isNaN").op("callfunc").op("not").iftrue("finite")
+    a.var("pos").push(1, "isNaN").op("callfunc").iftrue("upper")
+    a.var("pos").var("lo").op("less2").iftrue("lower")
+    a.var("hi").var("pos").op("less2").op("not").iftrue("done")
+    a.label("upper")
     a.push("pos").var("hi").op("definelocal")
-    a.label("finite")
-    a.push("pos").var("pos").var("hi").push(2).var("Math").push("min").op("callmethod")
-    a.var("lo").push(2).var("Math").push("max").op("callmethod").op("definelocal")
+    a.push(True).iftrue("apply")
+    a.label("lower")
+    a.push("pos").var("lo").op("definelocal")
     a.label("apply")
     # A slide targeting a point outside the camera range never reaches its
     # endpoint. Stop it when clamping, or it pulls every manual scroll back
     # to the boundary on the next frame (ViewFrame.slideContX/slideContY).
-    a.var("this").member("cont_mc", prop).var("pos").op("equals2").iftrue("position")
+    # Avoid writing a MovieClip transform when already centered.
+    a.var("this").member("cont_mc", prop).var("pos").op("equals2").iftrue("done")
     a.push("slideCont" + axis)
     call_method(a, "this", "deleteEnterFrame", 1)
-    a.label("position")
     a.var("this").member("cont_mc").push(prop).var("pos").op("setmember")
+    a.label("done")
     a.push(UNDEF).op("return")
     a.label("original")
     call_method(a, "this", "__wideBound" + axis + "Orig", 0)
@@ -1126,6 +1131,18 @@ def refresh_weight_panels(a):
     a.push(0).var('_global').push('__igScheduleWeight').op('callmethod').op('pop')
 
 
+def fn_item_complete():
+    """An unsolicited update can leave the last SI or DI reply with no debt."""
+    a = Asm()
+    # Keep native dispatch, even if a bank withdrawal arrived while the
+    # queue was busy. A negative count would enlarge every subsequent window.
+    a.push(0).var("this").push("__itemCompleteOrig").op("callmethod").op("pop")
+    a.var("this").member("callCount").push(0).op("less2").op("not").iftrue("done")
+    a.var("this").push("callCount", 0).op("setmember")
+    a.label("done")
+    return a
+
+
 def fn_weight_item_info(dynamic=False):
     """Size/static weight arrive after addItem; no new requests or listeners."""
     a = Asm()
@@ -1158,6 +1175,14 @@ def fn_mail_scene(location):
     a = Asm()
     if location:
         a.var("obj").member("param", "mail_locked").iftrue("locked")
+    else:
+        # Master.gmap replaces the map without the GlobalMap.kill used by
+        # lenter. Unsubscribe before addGamer installs a new shared walker.
+        # Never clear a local walker's state during a normal location exit.
+        a.var("this").member("currentLocation").iftrue("mail")
+        a.var("this").member("globalMap").op("not").iftrue("mail")
+        a.push(0).var("this").member("globalMap").push("kill").op("callmethod").op("pop")
+        a.label("mail")
     a.var("_global").member("__bunkerMail").op("not").iftrue("native")
     a.var("_global").push("__bunkerMail", False).op("setmember")
     a.push("box").var("lol").member("core", "mail", "MailInspector", "sInstance").op("definelocal")
@@ -2121,68 +2146,73 @@ def fn_sublocation_global():
 
 
 def fn_quick_med_pick():
-    """Prefer ordinary medicine in peace; only battle medicine in room war.
-
-    Compare numeric restoration for the requested resource explicitly:
-    PersEquip.addHealItem sorts stamina entries lexically. Keep existing
-    medicine/bag priorities. Manual inventory use is untouched.
-    """
-    a = Asm()
-    a.push("master").push(0).var("_global").member("lol", "core", "Master")
-    a.push("getInstance").op("callmethod").op("definelocal")
-    a.push("location").var("master").member("currentLocation").op("definelocal")
-    a.push("gamer").var("master").member("gamer").op("definelocal")
-    a.push("medicine").var("gamer").member("attributes", "skillArray").push(2).op("getmember").member("level").op("definelocal")
-    a.push("war").var("location").member("warStatus").op("definelocal")
-    a.push("best", None).op("definelocal")
-    a.push("bestRank", -1).op("definelocal")
-    a.push("bestAmount", 0).op("definelocal")
-    a.push("i").var("entries").member("length").push(1).op("subtract").op("definelocal")
-    a.label("loop")
-    a.var("i").push(0).op("less2").iftrue("out")
-    a.push("entry").var("entries").var("i").op("getmember").op("definelocal")
-    a.push("item").var("entry").member("item").op("definelocal")
-    a.push("amount").var("resource").push(1).var("item").push("getProp").op("callmethod").push(1).op("multiply").op("definelocal")
-    a.push(0).var("amount").op("less2").op("not").iftrue("next")
-    for field in ("bonus_act_time", "str_bonus", "dex_bonus", "sta_bonus", "per_bonus", "int_bonus"):
-        a.push(field, 1).var("item").push("getProp").op("callmethod").iftrue("next")
-    a.push("_effects", 1).var("item").push("getProp").op("callmethod").member("length").iftrue("next")
-    a.push("use_count", 1).var("item").push("getProp").op("callmethod").op("not").iftrue("next")
-    a.push("cost").push("heal_cost", 1).var("item").push("getProp").op("callmethod").op("definelocal")
-    a.push("rank", 0).op("definelocal")
-    a.var("war").op("not").iftrue("peace")
-    a.var("cost").op("not").iftrue("next")
-    a.var("gamer").member("apManager", "maxAP").var("cost").op("less2").iftrue("next")
-    a.push(True).iftrue("compare")
-    a.label("peace")
-    a.var("cost").iftrue("bag")
-    a.push("rank", 2).op("definelocal")
-    a.label("bag")
-    a.var("item").push(1).var("equip").member("bag").push("chekExist").op("callmethod").op("not").iftrue("compare")
-    a.push("rank").var("rank").push(1).op("add2").op("definelocal")
-    a.label("compare")
-    # Residence is P-only. All medicines can require a skill level.
-    a.push("premium", 1).var("item").push("getProp").op("callmethod").op("not").iftrue("skill")
-    a.var("gamer").member("premium").op("not").iftrue("next")
-    a.label("skill")
-    a.push("required", "need_skills", 1).var("item").push("getProp").op("callmethod")
-    a.push(2).op("getmember").op("definelocal")
-    a.var("required").op("not").iftrue("eligible")
-    a.var("medicine").var("required").op("less2").iftrue("next")
-    a.label("eligible")
-    a.var("bestRank").var("rank").op("less2").iftrue("select")
-    a.var("rank").var("bestRank").op("less2").iftrue("next")
-    a.var("bestAmount").var("amount").op("less2").op("not").iftrue("next")
-    a.label("select")
-    a.push("best").var("entry").op("definelocal")
-    a.push("bestRank").var("rank").op("definelocal")
-    a.push("bestAmount").var("amount").op("definelocal")
-    a.label("next")
-    a.push("i").var("i").push(1).op("subtract").op("definelocal")
-    a.push(True).iftrue("loop")
-    a.label("out")
-    a.var("best").op("return")
-    return a
+    """Resolve the requested vital once per key press, using live ownership."""
+    from avm_codegen import Compiler
+    source = """
+def pick(equip, resource):
+    master = _global.lol.core.Master.getInstance()
+    gamer = master.gamer
+    war = master.currentLocation.warStatus
+    skill = gamer.attributes.skillArray[2].level
+    other = "max_st_rest"
+    if resource == other:
+        other = "max_h_rest"
+    # Both UI lists may lag a loot transfer. This is a fresh array, not
+    # Bag.itemList. Never append held items to the actual backpack.
+    root = _global.lol.core.objects.Item.HEAL_ITEM
+    candidates = equip.bag.getItemsByRoot(root)
+    carried = len(candidates)
+    if equip.primary.item.rootID == root:
+        candidates.push(equip.primary.item)
+    if equip.secondary.item.rootID == root:
+        candidates.push(equip.secondary.item)
+    best = None
+    bestRank = 0
+    bestAmount = 0
+    i = len(candidates)
+    while i > 0:
+        i = i - 1
+        item = candidates[i]
+        if not item.inited or not item.getProp("use_count"):
+            continue
+        amount = Number(item.getProp(resource) or 0)
+        if not amount or amount <= 0:
+            continue
+        if (item.getProp("bonus_act_time") or item.getProp("str_bonus") or item.getProp("dex_bonus")
+                or item.getProp("sta_bonus") or item.getProp("per_bonus") or item.getProp("int_bonus")
+                or len(item.getProp("_effects"))):
+            continue
+        required = item.getProp("need_skills")[2]
+        premium = item.getProp("premium")
+        if (premium and not gamer.premium) or (required and skill < required):
+            continue
+        gold = Number(item.getProp("g_cost") or 0) > 0 and not premium
+        # The secondary +10 on food/drinks is incidental. Combined G/P
+        # medicines deliberately restore both vitals in unequal amounts.
+        if not gold and not premium and amount < Number(item.getProp(other) or 0):
+            continue
+        cost = Number(item.getProp("heal_cost") or 0)
+        rank = 0
+        if war:
+            if not cost or gamer.apManager.maxAP < cost:
+                continue
+        else:
+            if cost and gold:
+                continue
+            if not cost:
+                rank = 4
+            if i < carried:
+                rank = rank + 1
+        if not gold:
+            rank = rank + 2
+        if not best or rank > bestRank or (rank == bestRank and amount > bestAmount):
+            best = item
+            bestRank = rank
+            bestAmount = amount
+    if best:
+        return {"item":best}
+"""
+    return Compiler(Asm, UNDEF).functions(source)[0][2]
 
 
 def fn_quick_med_use(array, original):
@@ -2190,7 +2220,7 @@ def fn_quick_med_use(array, original):
     a = Asm()
     a.push("saved").var("this").member(array).op("definelocal")
     resource = "max_h_rest" if array == "healArr" else "max_st_rest"
-    a.push("picked").push(resource).var("saved").var("this").push(3, "__quickMedPick").op("callfunc").op("definelocal")
+    a.push("picked").push(resource).var("this").push(2, "__quickMedPick").op("callfunc").op("definelocal")
     a.var("picked").op("not").iftrue("out")
     a.var("this").push(array).var("picked").push(1).op("initarray").op("setmember")
     a.push(0).var("this").push(original).op("callmethod").op("pop")
@@ -2445,21 +2475,33 @@ def fn_upgrade_description():
 
 
 def fn_quest_send_call():
-    """Do not lose a read request when a scene filter temporarily rejects it."""
-    a = Asm()
-    a.push("cls").var("lol").member("core", "quests", "QuestInspector").op("definelocal")
-    a.var("cls").member("callCount").var("cls").member("packageLength").op("less2").op("not").iftrue("out")
-    a.push("queue").var("cls").member("callStack").op("definelocal")
-    a.var("queue").member("length").op("not").iftrue("out")
-    # Reserve the slot during Send's synchronous onSend dispatch as well.
-    a.var("cls").push("callCount").var("cls").member("callCount").push(1).op("add2").op("setmember")
-    a.var("queue").push(0).op("getmember").push(1).var("this").member("XMC").push("Send").op("callmethod").iftrue("sent")
-    a.var("cls").push("callCount").var("cls").member("callCount").push(1).op("subtract").op("setmember")
-    a.push(True).iftrue("out")
-    a.label("sent")
-    a.push(0).var("queue").push("shift").op("callmethod").op("pop")
-    a.label("out")
-    return a
+    """Group only consecutive availability reads. Actions keep their own FIFO."""
+    from avm_codegen import Compiler
+    # Native updateCall decrements callCount and calls sendCall at <= 1.
+    # Wait for the whole group to drain. Send dispatches listeners before
+    # returning, so reserve each slot first and roll back a filtered read.
+    source = """
+def sendCall():
+    cls = lol.core.quests.QuestInspector
+    if cls.callCount != 0 or cls.packageLength < 1:
+        return
+    queue = cls.callStack
+    limit = 1
+    if len(queue) >= 4 and queue[0].name == "q_status":
+        limit = 4
+    while len(queue) > 0 and cls.callCount < limit:
+        message = queue[0]
+        if cls.callCount > 0 and message.name != "q_status":
+            break
+        cls.callCount = cls.callCount + 1
+        if not this.XMC.Send(message):
+            cls.callCount = cls.callCount - 1
+            break
+        if message.name == "q_di":
+            this.__lcWaitingID = message.propList.q_id
+        queue.shift()
+"""
+    return Compiler(Asm, UNDEF).functions(source)[0][2]
 
 
 def fn_quest_refresh_npcs():
@@ -2644,6 +2686,11 @@ def fn_scene_cancel_aim():
     a.push("walker").var("obj").member("id").push(1)
     a.var("this").push("getWalker").op("callmethod").op("definelocal")
     a.var("walker").op("not").iftrue("out")
+    # The currently animated burst may still own the sprite while a later
+    # accepted aim is queued. Retire only that unconfirmed visual request.
+    a.var("walker").member("__bfIncoming").op("not").iftrue("pose")
+    a.var("walker").push(1).var("_global").push("__bfCancelVisualAim").op("callmethod").op("pop")
+    a.label("pose")
     a.var("walker").member("behavior").push("fire_in").op("equals2").op("not").iftrue("out")
     a.var("walker").push("burstArr", 0).op("initarray").op("setmember")
     for field in ("fireCount", "__fireCount"):
@@ -2838,7 +2885,7 @@ def injected(training=None):
             ("__actionStart", fn_action_start, ("obj",)),
             ("__nyVisual", fn_ny_visual, ("obj",)),
             ("__sceneCancelAim", fn_scene_cancel_aim, ("obj",)),
-            ("__quickMedPick", fn_quick_med_pick, ("equip", "entries", "resource")),
+            ("__quickMedPick", fn_quick_med_pick, ("equip", "resource")),
             ("__applyGameVolume", fn_apply_game_volume, ()),
             ("__wideDraw", fn_draw, ("bd", "host", "a", "d", "tx", "ty",
                                      "cx", "cy", "cw", "ch")),
@@ -3257,6 +3304,13 @@ def injected(training=None):
         a.var(pvar).push(keep).var(pvar).push(method).op("getmember").op("setmember")
         a.var(pvar).push(method).function(params, body).op("setmember")
         a.label(skip)
+    # Both static and dynamic replies use this one static completion hook.
+    a.push("__wideFactory").var("lol").member("core", "objects", "ItemFactory").op("definelocal")
+    a.var("__wideFactory").member("updateCall").op("not").iftrue("factory_done")
+    a.var("__wideFactory").member("__itemCompleteOrig").iftrue("factory_done")
+    a.var("__wideFactory").push("__itemCompleteOrig").var("__wideFactory").member("updateCall").op("setmember")
+    a.var("__wideFactory").push("updateCall").function((), fn_item_complete()).op("setmember")
+    a.label("factory_done")
     # SourceLibrary.create is static, unlike the prototype methods above.
     a.push("__wideLibrary").var("lol").member("display", "SourceLibrary").op("definelocal")
     a.var("__wideLibrary").push(UNDEF).op("equals2").iftrue("library_done")

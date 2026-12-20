@@ -310,17 +310,21 @@ def expire_ground(rc, now=None):
         return
     import time
     now = clock() if now is None else now
-    due = {r['uniq'] for r in rc.store.db.execute(
-        'SELECT uniq FROM prison_armbands WHERE expires_at<=?', (now,)).fetchall()}
+    due = {r['uniq']: r for r in rc.store.db.execute(
+        'SELECT b.uniq, i.type_id, i.root FROM prison_armbands b '
+        'JOIN items i ON i.uniq=b.uniq WHERE b.expires_at<=? AND i.char_id=0', (now,))}
     for bag in list(rc.loot.values()):
-        gone = due.intersection(bag.uniqs)
+        gone = due.keys() & bag.uniqs
         if gone:
             for uniq in gone:
+                bag.remember_removal(due[uniq])
                 bag.until[uniq] = time.time()
-            rc.expire_bag(bag.cell)
+            # The existing retry will include these newly due armbands.
+            if not getattr(bag, 'expiry_failed', False):
+                rc.expire_bag(bag.cell)
 
 
-def pickup(fighter, bag, rows, partial=False):
+def pickup(fighter, bag, rows, partial=False, confirmed=False, remaining=()):
     """Validate and COMMIT before the successful native transfer acknowledgement."""
     import inventory
     store, sess = fighter.store, fighter.sess
@@ -369,7 +373,7 @@ def pickup(fighter, bag, rows, partial=False):
         bag.until.pop(row['uniq'], None)
         bag.dropped_by.pop(row['uniq'], None)
     try:
-        inventory.pickup_ack(fighter, rows, partial)
+        inventory.pickup_ack(fighter, rows, partial, confirmed, remaining)
         for row in fighter.ran_out:
             sess.inv.push_status(row, 0)
         fighter.ran_out = []
@@ -401,6 +405,8 @@ def sweep(store, online=None, now=None):
                 'SELECT i.* FROM prison_armbands b JOIN items i ON i.uniq=b.uniq '
                 'WHERE i.char_id=? AND i.type_id=? AND b.expires_at<=?', (owner, TYPE, now)).fetchall()]
             gone = _remove(store, rows)
+        # Only committed ground deletions count. The retry cannot reconstruct
+        # their object IDs once the item rows are gone.
         removed += sum(r['count'] for r in gone)
         sess = online.by_char.get(owner) if online is not None else None
         if sess is not None and not getattr(sess, 'closed', False):

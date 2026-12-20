@@ -40,7 +40,8 @@ def probe(url):
         for key in ('checkedQuests', 'checkedNPC'):
             a.var('ins').push(key, 0).op('initarray').op('setmember')
         a.var('ins').push('statusCount', 0).op('setmember')
-        for name in ('addCall', 'sendCall', 'checkQStatus', 'updateCall', 'questStatus'):
+        for name in ('addCall', 'sendCall', 'checkQStatus', 'updateCall', 'questStatus',
+                     '__lcStatusOrig', '__lcUpdateOrig', 'requestDI', 'q_di_kill_mobs', '__lcKillOrig'):
             source = '__questSendOrig' if mode == 'before' and name == 'sendCall' else name
             a.var('ins').push(name).var('cls').member('prototype', source).op('setmember')
         # Only stand-ins for quest display; queue/filter/response methods are real.
@@ -52,6 +53,13 @@ def probe(url):
         a.var('ins').push('createQuest').function(('type',), make).op('setmember')
         for name in ('questUpdate', 'checkStatusChanged'):
             a.var('ins').push(name).function((), w.Asm()).op('setmember')
+        # Native progress pushes also call updateCall(), including unsolicited
+        # updates after taking a quest or picking up a quest item.
+        a.var('quest').push('missionStatus').var('quest').op('setmember')
+        a.var('quest').push('getDIFlag').function((), w.Asm().push(False).op('return')).op('setmember')
+        a.var('quest').push('update').function(('event',), w.Asm()).op('setmember')
+        task = w.Asm().push('quest').var('this').member('quest').push(1).op('initobject').op('return')
+        a.var('ins').push('createQuestTask').function(('id', 'type'), task).op('setmember')
         a.var('cls').push('sInstance').var('ins').op('setmember')
         for quest, npc in ((273, 123), (274, 124)):
             a.push(npc, quest, 2).var('ins').push('checkQStatus').op('callmethod').op('pop')
@@ -68,12 +76,23 @@ def probe(url):
         if mode == 'after':
             a.push(0).var('filters').push('changeState').op('callmethod').op('pop')
             record('repeat')
+            def progress(qid):
+                a.push('param', 'q_id', qid, 'q_type', 273, 'kill_num', 1, 'complete', 0, 4).op('initobject')
+                a.push(1).op('initobject').push(1).var('ins').push('q_di_kill_mobs').op('callmethod').op('pop')
+            progress(45)
+            record('during')
             for quest in (273, 274):
                 a.push('response'); w.new(a, ['_global'], 'Object', 0).op('definelocal')
                 a.var('response').push('param')
                 a.push('type', quest, 'status', 1, 'name', 0, 'q_type', 0, 4).op('initobject').op('setmember')
                 a.var('response').push(1).var('ins').push('questStatus').op('callmethod').op('pop')
+            progress(45)
             record('complete')
+            a.push(46, 1).var('ins').push('requestDI').op('callmethod').op('pop')
+            progress(45)
+            record('unrelated')
+            progress(46)
+            record('matched')
             a.var('r').push('after_locked').var('ins').member('lockUpdate').op('setmember')
     for key in ('callStack', 'callCount', 'sInstance'):
         a.var('cls').push(key).var('old' + key).op('setmember')
@@ -103,6 +122,9 @@ def main():
     check('another filter update does not duplicate the inflight read', values('after', 'repeat'), ('1', '1', '1'))
     check('real q_status handlers drain the queue and unlock updates',
           (values('after', 'complete'), result.get('after_locked')), (('0', '0', '2'), 'false'))
+    check('a progress push cannot retire a pending status', values('after', 'during'), ('1', '1', '1'))
+    check('progress for a different instance keeps the read pending', values('after', 'unrelated'), ('1', '0', '3'))
+    check('the matching instance releases the read', values('after', 'matched'), ('0', '0', '3'))
     if fails:
         print(result)
         print('\n'.join(fails))

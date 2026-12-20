@@ -33,6 +33,40 @@ class Publisher(dict):
 
 
 class Lifecycle(unittest.TestCase):
+    def test_camera_only_writes_corrections_and_stops_the_affected_slide(self):
+        import math
+        from avm_test import execute
+
+        class Clip(dict):
+            def __setitem__(self, key, value):
+                writes.append((key, value))
+                super().__setitem__(key, value)
+
+        for axis, lo, hi, prop in (('X', 'left', 'right', '_x'), ('Y', 'top', 'bottom', '_y')):
+            body = w.fn_location_bound(axis).assemble()
+            for low, high in ((-1280, 0), (0, 0), (652, 0), (-24.4, 1.2)):
+                mid = (low + high) / 2
+                for pos in (low, high, mid, low - 1, high + 1, math.nan):
+                    writes, stops = [], []
+                    clip = Clip({prop: pos})
+                    frame = {lo: low, hi: high, 'setArea': True, 'cont_mc': clip,
+                             'deleteEnterFrame': stops.append}
+                    frame['_parent'] = dict(locationFrame=frame)
+                    env = dict(this=frame, isNaN=math.isnan)
+                    execute(body, env)
+                    target = mid if low >= high else high if math.isnan(pos) else max(low, min(pos, high))
+                    self.assertEqual(clip[prop], target)
+                    # The next tick must leave the corrected position alone.
+                    execute(body, env)
+                    self.assertEqual(writes, [] if pos == target else [(prop, target)])
+                    self.assertEqual(stops, [] if pos == target else ['slideCont' + axis])
+            for own, ready in ((False, True), (True, False)):
+                calls = []
+                frame = {'setArea': ready, '__wideBound' + axis + 'Orig': lambda: calls.append(axis)}
+                frame['_parent'] = dict(locationFrame=frame if own else None)
+                execute(body, dict(this=frame))
+                self.assertEqual(calls, [axis])
+
     def test_slide_retirement_ignores_other_groups_and_calls_native_once(self):
         windows = [dict(resizeStage=lambda: None) for _ in range(3)]
         for panel in windows:
@@ -87,6 +121,61 @@ class Lifecycle(unittest.TestCase):
                 self.assertFalse(source.listeners)
         self.assertEqual(calls, ['stop', 'kill', 'remove', 'timeout', 'world'] * 50)
 
+    def test_dense_load_deduplicates_only_external_sprite_requests(self):
+        def row(name, kind='ext'):
+            return dict(resType=kind, resID=name)
+        sprites = Arr([row('a.png'), row('b.png', 'lib'), row('c.png')] * 50)
+        decorations = Arr([row('a.png'), row('d.png'), row('c.png')])
+        loc = dict(libraryID='town', back=dict(resType='ext', id='a.png'),
+                   sprites=sprites, bgDecorations=decorations)
+        calls = []
+        def load(plan):
+            # A synchronous locLoaded callback must still see the full scene.
+            self.assertIs(loc['sprites'], sprites)
+            self.assertIs(loc['bgDecorations'], decorations)
+            self.assertEqual((len(sprites), len(decorations)), (150, 3))
+            self.assertEqual(plan['libraryID'], 'town')
+            self.assertIs(plan['back'], loc['back'])
+            calls.append([r['resID'] for r in plan['sprites'] + plan['bgDecorations']])
+        loader = dict(__lcLoadSourcesOrig=load)
+        for _ in range(2):
+            self.call('__lcLoadSources', loader, loc)
+        self.assertEqual(calls, [['a.png', 'c.png', 'd.png']] * 2)
+
+    def test_small_and_deferred_loads_use_original_description(self):
+        loader = dict(__lcLoadSourcesOrig=lambda value: value)
+        loc = dict(sprites=Arr(), bgDecorations=Arr())
+        self.assertIs(self.call('__lcLoadSources', loader, loc), loc)
+        loader['libSrc'] = dict(status='loading')
+        loc['sprites'] = Arr([dict(resType='ext', resID='a.png')] * 100)
+        self.assertIs(self.call('__lcLoadSources', loader, loc), loc)
+
+    def test_same_location_reload_preserves_one_return_trip_only(self):
+        def source(name):
+            return dict(status='loaded', totalBytes=4096,
+                        sourceURL='/res/locations/libs/sprite/' + name + '.swf',
+                        cont_mc=dict(_totalframes=1, _width=96, _height=96))
+        released, cache = [], {}
+        loader = dict(loadedSourceList=cache, unloadSource=released.append)
+        def enter(number, name):
+            cache.setdefault(name, source(name))
+            self.call('__lcUnloadSources', loader, dict(locID=number, libraryID='town',
+                      back=dict(resType='lib'), bgDecorations=Arr(),
+                      sprites=Arr([dict(resType='ext', resID=name)])))
+        enter(1, 'a.png')
+        original = cache['a.png']
+        for _ in range(100):
+            enter(2, 'b.png')
+            self.assertEqual(loader['__lcWarmNames'], ['a.png'])
+        enter(1, 'a.png')
+        self.assertIs(cache['a.png'], original)
+        self.assertFalse(released)
+        enter(3, 'c.png')
+        self.assertEqual(released, ['b.png'])
+        cache['a.png']['cont_mc']['_totalframes'] = 2
+        enter(3, 'c.png')
+        self.assertEqual(released, ['b.png', 'a.png'])
+
     def test_asset_unload_keeps_current_scenery_and_prunes_old_null_names(self):
         released = []
         sources = {'lib': object(), 'background': object(), 'palm': object(),
@@ -104,6 +193,343 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(len(released), 26)
         self.assertEqual(len(sources), 4)
 
+    def test_return_trip_only_reuses_small_static_sprites_for_one_transition(self):
+        def source(name, frames=1, width=100, size=8192):
+            return dict(status='loaded', totalBytes=size,
+                        sourceURL='/res/locations/libs/sprite/' + name + '.swf',
+                        cont_mc=dict(_totalframes=frames, _width=width, _height=100))
+        images = {'can.png': source('can.png'), 'big.png': source('big.png', width=12000),
+                  'fx.png': source('fx.png', frames=4), 'huge.png': source('huge.png', size=524289),
+                  'actor': source('actor'), 'pending.png': dict(status='loading')}
+        released = []
+        loader = dict(loadedSourceList=images, unloadSource=released.append)
+        def enter(name, ids):
+            loc = dict(libraryID=name, back=dict(resType='lib'),
+                       sprites=Arr(dict(resType='ext', resID=i) for i in ids), bgDecorations=Arr())
+            self.call('__lcUnloadSources', loader, loc)
+        enter('town', list(images) + ['can.png'])
+        self.assertEqual(loader['__lcSpriteNames'], list(images))
+        self.assertFalse(released)
+        enter('school', [])
+        self.assertEqual(list(images), ['can.png'])
+        enter('town', ['can.png'])
+        self.assertNotIn('can.png', released)
+        enter('school', [])
+        enter('station', [])
+        self.assertFalse(images)
+        self.assertEqual(released.count('can.png'), 1)
+
+    def test_return_trip_cache_limits_and_changed_url_reload(self):
+        images = {}
+        for i in range(54):
+            name = 'prop%d.png' % i
+            images[name] = dict(status='loaded', totalBytes=2048,
+                                sourceURL='/res/locations/libs/sprite/' + name + '.swf',
+                                cont_mc=dict(_totalframes=1, _width=40, _height=40))
+        loc = dict(libraryID='town', back=dict(resType='lib'), bgDecorations=Arr(),
+                   sprites=Arr(dict(resType='ext', resID=i) for i in images))
+        calls = []
+        loader = dict(loadedSourceList=images, unloadSource=calls.append,
+                      __lcRequestSourceOrig=lambda *args: calls.append(args))
+        self.call('__lcUnloadSources', loader, loc)
+        self.assertEqual(len(loader['__lcSpriteNames']), 54)
+        loc['sprites'] = Arr()
+        self.call('__lcUnloadSources', loader, loc)
+        self.assertEqual(len(images), 40)
+        calls.clear()
+        name = 'prop0.png'
+        url = images[name]['sourceURL']
+        self.call('__lcRequestSource', loader, name, url)
+        self.call('__lcRequestSource', loader, name, url + '?new')
+        self.assertEqual(calls, [(name, url), name, (name, url + '?new')])
+        self.assertIsNone(images[name])
+
+    def test_amazon_removes_only_the_orphan_exit_before_native_loading(self):
+        for lid in (192, 193):
+            cells = Arr(dict(num=n, zone=True, unreachable=False) for n in (8067, 4991, 8253))
+            east = cells[1]
+            info = dict(locID=lid, zones=Arr(['south1', 'east', 'south2']))
+            calls = []
+            owner = dict(generatedLoc=dict(locationGrid=dict(zone_arr=cells)),
+                         __lcLocationSourcesOrig=lambda loc: calls.append(list(loc['zones'])))
+            for _ in range(2):
+                self.call('__lcLocationSources', owner, info)
+            expected = ['south1', 'south2'] if lid == 192 else ['south1', 'east', 'south2']
+            self.assertEqual(calls, [expected, expected])
+            self.assertEqual([c['num'] for c in cells], [8067, 8253] if lid == 192 else [8067, 4991, 8253])
+            self.assertEqual(east['zone'], lid != 192)
+            self.assertFalse(east['unreachable'])
+            self.assertTrue(all(c['zone'] for c in cells))
+
+    def test_shared_scenery_does_not_spend_return_budget(self):
+        def source(name):
+            return dict(status='loaded', totalBytes=262144,
+                        sourceURL='/res/locations/libs/sprite/' + name + '.swf',
+                        cont_mc=dict(_totalframes=1, _width=64, _height=64))
+        images = {name: source(name) for name in ('shared.png', 'one.png', 'two.png', 'three.png')}
+        loader = dict(loadedSourceList=images, unloadSource=lambda name: None)
+        def enter(ids):
+            rows = Arr(dict(resType='ext', resID=i) for i in ids)
+            self.call('__lcUnloadSources', loader, dict(libraryID='town', back=dict(resType='lib'),
+                                                        sprites=rows, bgDecorations=rows))
+        enter(list(images))
+        enter(['shared.png'])
+        self.assertEqual(set(images), {'shared.png', 'one.png', 'two.png'})
+        self.assertEqual(loader['__lcWarm'], {'one.png': True, 'two.png': True})
+        enter([])
+        self.assertEqual(set(images), {'shared.png'})
+
+    def test_duplicate_static_art_shares_pixels_only_during_one_build(self):
+        def draw(name):
+            return dict(width=32 if name != 'big.png' else 50000, height=48)
+        src = dict(status='loaded', cont_mc=dict(_totalframes=1), __lcFromLibOrig=draw)
+        self.env['lol']['display'] = dict(SourceLibrary=dict(_lib=dict(store_arr=dict(town=src))))
+        def art(name):
+            return self.call('__lcFromLib', src, name)
+        held = []
+        def build():
+            held.append(art('house.png'))
+            self.assertIs(art('house.png'), held[-1])
+            for name in ('big.png', 'movie', 'background.jpg'):
+                self.assertIsNot(art(name), art(name))
+        builder = dict(currentLocation=dict(locInfo=dict(libraryID='town')), __lcBuildOrig=build)
+        for _ in range(2):
+            self.call('__lcBuild', builder)
+            self.assertIsNone(src['__lcArt'])
+            self.assertEqual(src['__lcArtBytes'], 0)
+        self.assertIsNot(held[0], held[1])
+        def fail():
+            art('house.png')
+            raise ValueError('bad library')
+        builder['__lcBuildOrig'] = fail
+        with self.assertRaises(ValueError):
+            self.call('__lcBuild', builder)
+        self.assertIsNone(src['__lcArt'])
+        self.assertEqual(held[0]['width'], 32)
+
+    def test_walker_skips_missing_front_columns_but_keeps_real_edges_and_ties(self):
+        # Residential quarter 127. O_can has a gap across the market.
+        def prop(*points):
+            pts = [dict(x=x, y=y) for x, y in points]
+            return dict(type='static', left=pts[0], right=pts[-1],
+                        getFrontHex=lambda key, x: next((p for p in pts if p[key] == x), None))
+        def collision(actor, row):
+            x = actor['point']['x']
+            if x < row['left']['x'] or x > row['right']['x']:
+                return 0
+            front = row['getFrontHex']('x', x)
+            return 1 if front and actor['point']['y'] > front['y'] else -1
+        actor = dict(type='dynamic')
+        rows = Arr([prop((29, 21), (40, 26)), actor, prop((35, 40), (39, 43)),
+                    prop((37, 78), (38, 78), (39, 78)), prop((38, 99))])
+        def native(obj):
+            return next((i for i, row in enumerate(rows)
+                         if row is not obj and collision(obj, row) < 0), len(rows))
+        dm = dict(objectList=rows, __lcSearchTopOrig=native, getSimpleCollision=collision)
+        for x, y, expected in [(38, 79, 4), (38, 78, 3), (38, 77, 3), (38, 100, 5),
+                               (29, 21, 0), (40, 25, 0), (35, 38, 2), (45, 50, 5)]:
+            actor['point'] = dict(x=x, y=y)
+            self.assertEqual(self.call('__lcSearchTop', dm, actor), expected)
+
+    def test_kills_pickups_and_deliveries_update_without_consuming_other_reads(self):
+        cls = dict(callCount=4)
+        self.env['lol']['core']['quests'] = dict(QuestInspector=cls)
+        updates = []
+        def ack():
+            cls['callCount'] -= 1
+        ins = dict(__lcUpdateOrig=ack)
+        def native(event):
+            updates.append(event['param']['q_id'])
+            self.call('__lcQuestAck', ins)
+        def fail(event):
+            raise ValueError('bad progress')
+        for action in ('Kill', 'Bring', 'Deliver'):
+            fn = '__lc' + action + 'Progress'
+            original = '__lc' + action + 'Orig'
+            ins[original] = native
+            cls['callCount'] = 4
+            self.call(fn, ins, dict(param=dict(q_id=1)))
+            self.assertEqual(cls['callCount'], 4)
+            self.call('__lcQuestAck', ins)
+            self.assertEqual(cls['callCount'], 3)
+            cls['callCount'] = 1
+            ins['__lcWaitingID'] = 2
+            for qid, pending in ((1, 1), (2, 0), (2, 0)):
+                self.call(fn, ins, dict(param=dict(q_id=qid)))
+                self.assertEqual(cls['callCount'], pending)
+            self.assertIsNone(ins['__lcWaitingID'])
+            ins[original] = fail
+            with self.assertRaises(ValueError):
+                self.call(fn, ins, dict(param=dict(q_id=1)))
+            self.assertIsNone(ins['__lcProgress'])
+        self.assertEqual(updates, [1, 1, 2, 2] * 3)
+
+    def test_retired_minimap_and_npc_markers_leave_the_quest_dispatcher(self):
+        inspector, location = Publisher(), Publisher()
+        self.env['lol']['core']['quests'] = dict(QuestInspector=dict(sInstance=inspector))
+        view = dict(currentLocation=location, questUpdate='map', __lcMiniUpdateOrig=lambda: None)
+        panel = dict(content=view, __lcMiniShowOrig=lambda _: None)
+        info = dict(setNPCMark='mark', __lcInfoKillOrig=lambda: None)
+        for event in ('addPlayer', 'removePlayer', 'dead', 'finishPart', 'enemy'):
+            view[event] = event
+            location.addEventListener(event, view)
+        inspector.addEventListener('update', view, 'map')
+        inspector.addEventListener('update', info, 'mark')
+        inspector.addEventListener('update', self.chat, 'live')
+        self.call('__lcMiniUpdate', view, dict(target=dict(__lcReading=97)))
+        self.call('__lcMiniShow', panel, False)
+        self.call('__lcInfoKill', info)
+        self.call('__lcInfoKill', info)
+        self.assertIsNone(view['onEnterFrame'])
+        self.assertFalse(location.listeners)
+        self.assertEqual(inspector.listeners, [('update', self.chat, 'live')])
+
+    def test_quest_status_scope_only_skips_unrelated_markers_and_coalesces_map_redraws(self):
+        marks, paints = [], []
+        inspector = {}
+        npc = dict(hasQuest=lambda q, kind: (q, kind) in ((10, 'get'), (11, 'take')))
+        info = dict(player=npc, __lcNPCMarkOrig=lambda event=None: marks.append(inspector.get('__lcReading')))
+        view = dict(__lcMiniUpdateOrig=lambda: paints.append('map'))
+        def status(event):
+            self.call('__lcNPCMark', info, dict(target=inspector))
+            self.call('__lcMiniUpdate', view, dict(target=inspector))
+        inspector['__lcStatusOrig'] = status
+        for q in (10, 11, 12, 13):
+            self.call('__lcStatusDispatch', inspector, dict(param=dict(type=q)))
+            self.assertIsNone(inspector['__lcReading'])
+        self.assertFalse(paints)
+        view['onEnterFrame'].invoke(view, [])
+        self.assertIsNone(view['onEnterFrame'])
+        self.assertEqual(paints, ['map'])
+        self.call('__lcNPCMark', info, dict(target=inspector))
+        self.shifter['locationScreen'] = dict(miniMapPan=dict(content=view))
+        self.call('__lcNPCMark', info)
+        self.assertIs(view['onEnterFrame'], self.functions['__lcMiniPaint'])
+        self.assertEqual(marks, [10, 11, None, None])
+        self.call('__lcMiniUpdate', view, dict(target=inspector))
+        self.assertEqual(paints, ['map', 'map'])
+        def fail(event):
+            raise ValueError('bad status')
+        inspector['__lcStatusOrig'] = fail
+        with self.assertRaises(ValueError):
+            self.call('__lcStatusDispatch', inspector, dict(param=dict(type=14)))
+        self.assertIsNone(inspector['__lcReading'])
+
+    def test_scene_area_keeps_edge_rules_firing_and_labels_on_camera_return(self):
+        def rectangle(x, y, width, height):
+            return dict(contains=lambda a, b: x <= a < x + width and y <= b < y + height)
+        self.functions['__lcShowArea'].closure['flash'] = dict(geom=dict(Rectangle=rectangle))
+        scene = dict(_parent=dict(_x=-10, _y=-20), viewArea=dict(width=1000, height=700),
+                     leftRightIndention=50, topBottomIndention=100, playerList={}, helperObjects={})
+        changes = []
+        def add(key, x, y, pose):
+            actor = dict(_x=x, _y=y, isActive=True, __behavior=pose)
+            def activate(on):
+                changes.append((key, on))
+                if pose != 'fire':
+                    actor['isActive'] = on
+            actor['activate'] = activate
+            scene['playerList'][key] = actor
+            scene['helperObjects'][key] = dict(_visible=True)
+        add(0, 10, 20, 'fire_in')
+        add(800000001, 1060, 819, 'run')
+        add(2, 1059, 820, 'die')
+        add(3, 1059, 819, 'fire')
+        self.call('__lcShowArea', scene)
+        self.assertCountEqual(changes, [(800000001, False), (2, False), (3, True)])
+        changes.clear()
+        self.call('__lcShowArea', scene)
+        self.assertEqual(changes, [(3, True)])
+        scene['_parent'].update(_x=-1060, _y=-819)
+        self.call('__lcShowArea', scene)
+        self.assertTrue(scene['helperObjects'][800000001]['_visible'])
+        self.assertFalse(scene['helperObjects'][3]['_visible'])
+        self.assertIn((3, False), changes)
+        scene['_parent'].update(_x=-10, _y=-20)
+        scene['viewArea'].update(width=1920, height=1080)
+        self.call('__lcShowArea', scene)
+        self.assertTrue(all(panel['_visible'] for panel in scene['helperObjects'].values()))
+        self.assertTrue(all(actor['isActive'] for actor in scene['playerList'].values()))
+        changes.clear()
+        scene['__lcDisposed'] = True
+        self.call('__lcShowArea', scene)
+        self.assertFalse(changes)
+
+    def test_focus_fast_path_follows_replacement_and_preserves_native_fallback(self):
+        first, last = dict(id=0), dict(id=1)
+        focus = dict(target=last)
+        calls = []
+        manager = dict(sf_arr=Arr([dict(target=first), focus]),
+                       __lcFocusOrig=lambda obj: calls.append(obj) or 'native')
+        self.assertIs(self.call('__lcFocus', manager, last), focus)
+        self.assertFalse(calls)
+        self.assertEqual(self.call('__lcFocus', manager, first), 'native')
+        manager['sf_arr'].pop()
+        self.assertEqual(self.call('__lcFocus', manager, last), 'native')
+        manager['sf_arr'].clear()
+        self.assertEqual(self.call('__lcFocus', manager, first), 'native')
+        self.assertEqual(calls, [first, last, first])
+
+    def test_depth_index_only_shortcuts_the_actual_last_object(self):
+        rows = Arr([dict(i=i) for i in range(500)])
+        fallback = []
+        manager = dict(objectList=rows, __lcDepthIndexOrig=lambda obj: fallback.append(obj) or 42)
+        last = rows[-1]
+        self.assertEqual(self.call('__lcDepthIndex', manager, last), 499)
+        self.assertEqual(fallback, [])
+        rows.push(dict(i=500))
+        self.assertEqual(self.call('__lcDepthIndex', manager, last), 42)
+        rows.clear()
+        self.assertEqual(self.call('__lcDepthIndex', manager, last), 42)
+        self.assertEqual(fallback, [last, last])
+
+    def test_depth_after_native_render_crossings_and_idle(self):
+        for count in (2, 20, 30, 40, 50, 100):
+            rows, players, swaps = Arr(), {}, []
+            scene = dict(playerList=players, depthManager=dict(objectList=rows),
+                         __lcSceneFrameOrig=lambda: None,
+                         __lcPlaceOrig=lambda f, x, y: f.update(_x=x, _y=y))
+            slots = {}
+            def swap(f, d):
+                old = f['d']
+                other = slots[d]
+                other['d'], f['d'] = old, d
+                slots[old], slots[d] = other, f
+                swaps.append(d)
+            for i in range(count):
+                d = 10 + 3*i
+                f = slots[d] = players[i*997] = dict(id=i*997, d=d)
+                f.update(getDepth=lambda f=f: f['d'], swapDepths=lambda d, f=f: swap(f, d))
+                rows.append(dict(type='dynamic', sprite=f))
+                self.call('__lcPlaceWalker', scene, f, 140, 180-i*50)
+            for tick in range(10):
+                if tick:
+                    for j, f in enumerate(players.values()):
+                        self.call('__lcPlaceWalker', scene, f, 140+j%2, ((j*tick)%7)*0.05)
+                expected = sorted(rows, key=lambda r: r['sprite']['_y'])
+                self.call('__lcSceneFrame', scene)
+                for r, e, d in zip(rows, expected, sorted(slots)):
+                    self.assertIs(r, e)
+                    self.assertIs(r['sprite'], slots[d])
+                swaps.clear()
+                self.call('__lcSceneFrame', scene)
+                self.assertFalse(swaps)
+            a, b = rows[0]['sprite'], rows[-1]['sprite']
+            swap(a, b['d'])
+            scene['depthManager']['redrawSceneFlag'] = True
+            self.call('__lcSceneFrame', scene)
+            self.assertIs(slots[10], a)
+
+    def test_depth_preserves_scenery_bags_and_retired_players(self):
+        for barrier in (dict(type='static'), dict(type='dynamic', sprite=dict(id=0)),
+                        dict(type='dynamic', sprite=dict(bag=True))):
+            a = dict(id=0, _y=190, getDepth=lambda: 10)
+            b = dict(id=5, _y=120, getDepth=lambda: 12)
+            rows = Arr([dict(type='dynamic', sprite=a), barrier, dict(type='dynamic', sprite=b)])
+            self.call('__lcActors', {}, rows, {0:a, 5:b})
+            self.assertIs(rows[1], barrier)
+            self.assertIs(rows[0]['sprite'], a)
+
     def setUp(self):
         self.timers, self.cleared = {}, []
         self.next_timer = 0
@@ -114,7 +540,7 @@ class Lifecycle(unittest.TestCase):
         self.shifter = dict(_ref=self.state)
         self.global_ = dict(untouched='chat, input and asset cache')
         self.keys, self.mouse = [], []
-        self.env = dict(_global=self.global_, clearInterval=self.clear,
+        self.env = dict(_global=self.global_, Math=dict(round=round), clearInterval=self.clear,
                         Key=dict(removeListener=self.keys.append), Mouse=dict(removeListener=self.mouse.append),
                         lol=dict(core=dict(SceneShifter=self.shifter),
                                  events=dict(PlayerEvent=dict(UPDATE_STATE='userUpdate', UPDATE_PARAMS='rp_info'))))
@@ -165,6 +591,238 @@ class Lifecycle(unittest.TestCase):
 
     def buses(self):
         return (self.state, self.master, self.gamer, self.attrs, self.equipment, self.chat)
+
+    def running_scene(self):
+        walker = dict(id=0, __walkActive=True, x=10.2, y=5, moveTime=40, finishTime=200,
+                      startTime=1000, path=Arr([dict(rx=11, ry=5), dict(rx=12, ry=5)]))
+        figure = dict(behavior='run', currentFrameNumber=7, isActive=True)
+        self.gamer['walker'] = walker
+        scene = self.scene()
+        self.master['currentLocation'] = scene['currentLocation']
+        self.call('__lcSceneInit', scene)
+        frames, points = [], []
+        scene.update(playerList={0: figure}, __lcSceneFrameOrig=lambda: frames.append(True),
+                     placeWalker=lambda who, x, y: points.append((who, x, y)))
+        clock = [1060]
+        self.functions['__lcProject'].closure['getTimer'] = lambda: clock[0]
+        return scene, walker, figure, clock, frames, points
+
+    def test_running_frame_only_places_owner_without_changing_walk_or_animation(self):
+        from copy import deepcopy
+        scene, walker, figure, clock, frames, points = self.running_scene()
+        original = deepcopy((walker, figure))
+        for tick in (1040, 1060, 1080, 1200, 1500):
+            clock[0] = tick
+            self.call('__lcSceneFrame', scene)
+        self.assertEqual(len(frames), 5)
+        self.assertEqual(len(points), 5)
+        for (who, x, y), expected in zip(points, (10.2, 10.3, 10.4, 10.4, 10.4)):
+            self.assertIs(who, figure)
+            self.assertAlmostEqual(x, expected)
+            self.assertEqual(y, 5)
+        self.assertEqual((walker, figure), original)
+        self.assertEqual(len(self.timers), 1)
+        self.assertEqual(walker['path'][0]['rx'], 11)
+
+    def test_running_frame_replays_steady_and_delayed_movement_ticks(self):
+        import random
+        from avm_test import execute
+        increment = w.fn_walk_increment().assemble()
+        start = w.fn_walk_start().assemble()
+        for jitter in (0, 20):
+            rng = random.Random(83)
+            scene, walker, figure, clock, frames, points = self.running_scene()
+            walker.update(x=0, y=0, vx=0.005, vy=0, startTime=0, moveTime=0,
+                          path=Arr([dict(rx=1, ry=0)]), __walkNextAt=200)
+            def place(x, y):
+                walker.update(x=x, y=y)
+                points.append((figure, x, y))
+            def advance():
+                execute(increment, dict(this=walker, getTimer=lambda: clock[0]))
+            def begin():
+                walker.update(startTime=clock[0], moveTime=0)
+            walker.update(setPosition=place, moveDirectionInc=advance, __walkStartOrig=begin)
+            native, rendered = [0], [0]
+            for i in range(1, 5001):
+                now = i * 40
+                clock[0] = now - rng.randrange(jitter + 1)
+                if jitter and i % 17 == 0:
+                    native.append(native[-1])
+                else:
+                    advance()
+                    if walker['moveTime'] >= 200:
+                        # LocWalker starts the next edge before DisplayLocScene
+                        # places the sprite at the cell reached by finishPart.
+                        cell = walker['path'][0]['rx']
+                        place(cell, 0)
+                        walker['path'] = Arr([dict(rx=cell + 1, ry=0)])
+                        execute(start, dict(this=walker))
+                        points.append((figure, cell, 0))
+                    native.append(points[-1][1])
+                clock[0] = now
+                self.call('__lcSceneFrame', scene)
+                rendered.append(points[-1][1])
+                self.assertLessEqual(rendered[-1], walker['path'][0]['rx'] + 1e-8)
+            def steps(track):
+                return [round(40 * (b - a), 4) for a, b in zip(track, track[1:])]
+            before, after = steps(native), steps(rendered)
+            if jitter:
+                self.assertLess(after.count(0), before.count(0))
+                self.assertLess(max(after), max(before))
+                self.assertGreaterEqual(min(after), 0)
+            else:
+                self.assertEqual(before, after)
+                self.assertEqual(set(after), {8})
+            self.assertEqual(len(frames), 5000)
+
+    def test_boundary_after_scene_frame_keeps_next_step_phase_even_on_turns(self):
+        from avm_test import execute
+        from copy import deepcopy
+        start = w.fn_walk_start().assemble()
+        increment = w.fn_walk_increment().assemble()
+        scene, walker, figure, clock, frames, points = self.running_scene()
+        def place(x, y):
+            walker.update(x=x, y=y)
+            scene['placeWalker'](figure, x, y)
+        def begin():
+            walker.update(startTime=clock[0], moveTime=0)
+        def advance():
+            execute(increment, dict(this=walker, getTimer=lambda: clock[0]))
+        def finish(event):
+            self.assertIs(event['walker'], walker)
+            scene['placeWalker'](figure, 11, 5)
+        walker.update(setPosition=place, moveDirectionInc=advance, __walkStartOrig=begin)
+        scene['__lcFinishPartOrig'] = finish
+        for dx, dy in ((1, 0), (-1, 0), (.5, .8660254), (-.5, -.8660254)):
+            for delay in (0, 1, 20, 39, 80, 200):
+                clock[0] = 1200 + delay
+                walker.update(x=10.8, y=5, moveTime=160, startTime=1000,
+                              path=Arr([dict(rx=11, ry=5)]), __walkNextAt=1200)
+                self.call('__lcSceneFrame', scene)
+                place(11, 5)
+                walker.update(vx=dx/200, vy=dy/200, path=Arr([dict(rx=11+dx, ry=5+dy)]))
+                execute(start, dict(this=walker))
+                before = deepcopy((walker, figure))
+                points.clear()
+                self.call('__lcFinishPart', scene, dict(walker=walker))
+                self.assertEqual(points[0][1:], (11, 5))
+                self.assertEqual(len(points), 2 if delay else 1)
+                self.assertAlmostEqual(points[-1][1], 11 + dx * delay/200)
+                self.assertAlmostEqual(points[-1][2], 5 + dy * delay/200)
+                self.assertEqual((walker, figure), before)
+
+    def test_finish_part_never_overrides_native_stops_or_combat_poses(self):
+        scene, walker, figure, clock, frames, points = self.running_scene()
+        calls = []
+        scene['__lcFinishPartOrig'] = calls.append
+        for pose in ('stand', 'fire_in', 'fire', 'fire_out', 'arm_in', 'arm_out', 'die'):
+            figure['behavior'] = pose
+            self.call('__lcFinishPart', scene, dict(walker=walker))
+        figure['behavior'] = 'run'
+        for owner, key, value in ((figure, 'locked', True), (figure, 'isActive', False),
+                                  (walker, '__bfStoppingMove', True), (walker, '__walkActive', False),
+                                  (walker, 'path', Arr()), (walker, 'id', 7),
+                                  (scene, '__lcDisposed', True), (scene, 'currentLocation', None)):
+            old = owner.get(key)
+            owner[key] = value
+            self.call('__lcFinishPart', scene, dict(walker=walker))
+            owner[key] = old
+        self.call('__lcFinishPart', scene, dict(walker=dict(walker, startTime=500)))
+        self.assertEqual(len(calls), 16)
+        self.assertFalse(points)
+
+    def test_running_frame_corrects_late_boundary_and_stops_at_diagonal_destination(self):
+        scene, walker, figure, clock, frames, points = self.running_scene()
+        # The next edge has already advanced when finishPart places the
+        # sprite at the previous endpoint. A render must restore that phase.
+        walker.update(startTime=1200, moveTime=20, x=10.95, y=5.0866,
+                      path=Arr([dict(rx=10.5, ry=5.866)]))
+        clock[0] = 1220
+        self.call('__lcSceneFrame', scene)
+        self.assertEqual(points[-1][1:], (10.95, 5.0866))
+        clock[0] = 1240
+        self.call('__lcSceneFrame', scene)
+        self.assertAlmostEqual(points[-1][1], 10.9)
+        self.assertAlmostEqual(points[-1][2], 5.1732)
+        walker.update(moveTime=180, x=10.55, y=5.7794)
+        clock[0] = 1800
+        self.call('__lcSceneFrame', scene)
+        self.assertEqual(points[-1][1:], (10.5, 5.866))
+
+    def test_render_ignores_interruptions_other_players_and_replaced_scenes(self):
+        scene, walker, figure, clock, frames, points = self.running_scene()
+        for pose in ('stand', 'fire_in', 'fire', 'fire_out', 'arm_in', 'arm_out', 'die'):
+            figure['behavior'] = pose
+            self.call('__lcSceneFrame', scene)
+        figure['behavior'] = 'run'
+        for owner, key, value in ((figure,'locked',True), (figure,'isActive',False),
+                                  (walker,'__walkActive',False), (walker,'__bfStoppingMove',True),
+                                  (walker,'id',7), (walker,'path',Arr()), (walker,'moveTime',200),
+                                  (walker,'startTime',1200), (scene,'__lcDisposed',True),
+                                  (scene,'currentLocation',dict(replaced=True))):
+            before = owner.get(key)
+            owner[key] = value
+            self.call('__lcSceneFrame', scene)
+            owner[key] = before
+        # A stop during native frame dispatch takes precedence, too.
+        scene['__lcSceneFrameOrig'] = lambda: walker.update(__walkActive=False)
+        self.call('__lcSceneFrame', scene)
+        self.assertEqual(len(frames), 17)
+        self.assertFalse(points)
+
+    def test_retired_cursor_releases_original_space_step_and_menu_handlers(self):
+        keys, walker, menu = Publisher(), Publisher(), Publisher()
+        self.shifter.update(hotKeyManager=keys, contextMenuManager=menu)
+        self.gamer['walker'] = walker
+        self.env['lol']['services'] = dict(HotKeyEvent=dict(SPACE='SPACE'))
+        calls = []
+        def cursor(name):
+            focus = dict(clickContext=lambda: calls.append(name))
+            obj = dict(spacePress=lambda: calls.append(name), calcDistance=lambda: calls.append(name),
+                       sfManager=focus, __lcCursorKillOrig=lambda: None)
+            keys.addEventListener('SPACE', obj, obj['spacePress'])
+            walker.addEventListener('finishPart', obj, obj['calcDistance'])
+            menu.addEventListener('selectItem', focus, focus['clickContext'])
+            return obj
+        old = self.scene()
+        old['cursorManager'] = cursor('old')
+        self.call('__lcSceneInit', old)
+        cursor('live')
+        self.gamer['walker'] = Publisher()
+        self.shifter.update(hotKeyManager=Publisher(), contextMenuManager=Publisher())
+        self.call('__lcCursorKill', old['cursorManager'])
+        self.call('__lcSceneKill', old)
+        for bus, event in ((keys, 'SPACE'), (walker, 'finishPart'), (menu, 'selectItem')):
+            bus.dispatch(event)
+        self.assertEqual(calls, ['live'] * 3)
+
+    def test_location_panel_releases_original_sources_and_ignores_late_init(self):
+        generator, effects, location, bg = [Publisher() for _ in range(4)]
+        self.master['locGen'] = generator
+        self.gamer['effects'] = effects
+        self.env['lol']['events']['PlayerEvent']['NEED_OPEN_FXPAN'] = 'fx'
+        self.env['lol']['core']['battlegrounds'] = dict(BattleGroundManager=dict(BG_EVENT_PREPARE_TIME='bg'))
+        calls = []
+        panel = dict(master=self.master, currentLocation=location, BG_Manager=bg,
+                     timer_mc=dict(onEnterFrame=lambda: None), __lcLocationKillOrig=lambda: calls.append('kill'))
+        events = [(generator, 'locLoaded', 'locLoaded'), (effects, 'fx', 'effectsUpdate'),
+                  (location, 'warState', 'warState'), (location, 'startExitTimer', 'startExitTimer'),
+                  (location, 'addPlayer', 'addPlayer'), (bg, 'bg', 'startBGPrepareTimer')]
+        def init():
+            calls.append('init')
+            for source, event, handler in events:
+                panel[handler] = lambda: self.fail('retired callback')
+                source.addEventListener(event, panel, panel[handler])
+        panel['__lcLocationInitOrig'] = init
+        self.call('__lcLocationInit', panel)
+        self.master['locGen'], self.gamer['effects'], panel['currentLocation'] = [Publisher() for _ in range(3)]
+        self.call('__lcLocationKill', panel)
+        self.call('__lcLocationKill', panel)
+        self.call('__lcLocationInit', panel)
+        self.assertEqual(calls, ['init', 'kill'])
+        self.assertIsNone(panel['timer_mc']['onEnterFrame'])
+        for source, event, handler in events:
+            self.assertFalse(source.listeners)
 
     def test_cursor_kill_clears_its_exit_timer_including_handle_zero(self):
         native_calls = []
@@ -268,10 +926,61 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(len(attrs.listeners), 1)
         self.assertEqual(len(equipment.listeners), 1)
 
+    def test_global_panel_drops_old_money_and_movement_callbacks_on_switch(self):
+        gamer, walker = self.gamer, Publisher()
+        gamer['walker'] = walker
+        model = self.master['globalMap'] = dict(gamer=gamer)
+        calls = []
+        live = dict(gamerUiUpd=lambda: calls.append('live'))
+        gamer.addEventListener('uiUpd', live, live['gamerUiUpd'])
+        for i in range(1000):
+            panel = dict(master=self.master, globalMap=model, gamerUiUpd=lambda: calls.append('old'),
+                         stopMoveGamer=lambda: None, startMoveGamer=lambda: None)
+            def init():
+                gamer.addEventListener('uiUpd', panel, panel['gamerUiUpd'])
+                for event in ('stopMove', 'startMove'):
+                    walker.addEventListener(event, panel, panel[event + 'Gamer'])
+            # Native kill omits the explicit function passed to addEventListener.
+            def kill():
+                self.master['gamer'].removeEventListener('uiUpd', panel)
+                calls.append('kill')
+            panel.update(__lcGlobalInitOrig=init, __lcGlobalKillOrig=kill)
+            self.call('__lcGlobalInit', panel)
+            self.master['gamer'] = model['gamer'] = Publisher()
+            self.call('__lcGlobalKill', panel)
+            self.call('__lcGlobalKill', panel)
+            self.call('__lcGlobalInit', panel)
+            self.master['gamer'] = model['gamer'] = gamer
+            self.assertFalse(walker.listeners)
+            self.assertEqual(len(gamer.listeners), 1)
+        gamer.dispatch('uiUpd')
+        self.assertEqual(calls, ['kill'] * 1000 + ['live'])
+
+    def test_map_killed_before_first_frame_ignores_queued_init(self):
+        view = dict(onEnterFrame=True, __lcMapKillOrig=lambda: None,
+                    __lcMapInitOrig=lambda: self.fail('retired map init'))
+        self.call('__lcMapKill', view)
+        self.call('__lcMapInit', view)
+        self.assertIsNone(view['onEnterFrame'])
+        panel = dict(master=self.master, __lcGlobalKillOrig=lambda: None,
+                     __lcGlobalInitOrig=lambda: self.fail('retired interface init'))
+        self.call('__lcGlobalKill', panel)
+        self.call('__lcGlobalInit', panel)
+
     def test_global_map_removes_add_player_from_original_model_only(self):
         model, replacement = Publisher(), Publisher()
-        scene = dict(globalMap=model, addPlayer=lambda: None, killed=0)
-        scene['__lcMapInitOrig'] = lambda: model.addEventListener('addPlayer', scene)
+        menu = Publisher()
+        self.shifter['contextMenuManager'] = menu
+        scene = dict(globalMap=model, addPlayer=lambda: None, killed=0, clickContext=lambda: None)
+        menu.addEventListener('selectItem', scene, scene['clickContext'])
+        walker = Publisher()
+        model['gamer'] = dict(walker=walker)
+        scene['observePlayer'] = lambda: None
+        def init():
+            for event in ('addPlayer', 'near', 'faraway', 'lost', 'position'):
+                model.addEventListener(event, scene)
+            walker.addEventListener('position', scene, scene['observePlayer'])
+        scene['__lcMapInitOrig'] = init
         def kill():
             scene['killed'] += 1
         scene['__lcMapKillOrig'] = kill
@@ -281,6 +990,8 @@ class Lifecycle(unittest.TestCase):
         self.call('__lcMapKill', scene)
         self.call('__lcMapKill', scene)
         self.assertEqual(model.listeners, [])
+        self.assertFalse(walker.listeners)
+        self.assertFalse(menu.listeners)
         self.assertEqual(len(replacement.listeners), 1)
         self.assertEqual(scene['killed'], 1)
 
@@ -423,6 +1134,38 @@ class Lifecycle(unittest.TestCase):
         self.assertIsNone(retired['__lcInfoParty'])
         self.assertIsNone(retired['__lcInfoPlayer'])
 
+    def test_retired_characters_release_weapon_callbacks_without_touching_live_scene(self):
+        equipment, item = Publisher(), Publisher()
+        def subscribe():
+            actor = dict(driver=dict(equipment=equipment, primaryItem=item),
+                         changeWeapon=lambda: None, primItemUpdate=lambda: None)
+            equipment.addEventListener('changePrimary', actor, actor['changeWeapon'])
+            item.addEventListener('itemUpdate', actor, actor['primItemUpdate'])
+            return actor
+        live = subscribe()
+        for i in range(100):
+            scene = self.scene()
+            self.call('__lcSceneInit', scene)
+            scene['playerList'] = {0: subscribe(), 800000001: subscribe()}
+            self.call('__lcSceneKill', scene)
+            self.call('__lcSceneKill', scene)
+            for publisher in (equipment, item):
+                self.assertEqual(len(publisher.listeners), 1)
+                self.assertIs(publisher.listeners[0][1], live)
+
+    def test_removal_detaches_equipment_before_native_fade_for_id_and_event(self):
+        for arg in (0, dict(player=dict(id=0))):
+            equipment = Publisher()
+            actor = dict(driver=dict(equipment=equipment), changeWeapon=lambda: None)
+            equipment.addEventListener('changePrimary', actor, actor['changeWeapon'])
+            calls = []
+            def fade(event):
+                self.assertFalse(equipment.listeners)
+                calls.append(event)
+            scene = dict(playerList={0: actor}, __lcRemoveCharacterOrig=fade)
+            self.call('__lcRemoveCharacter', scene, arg)
+            self.assertEqual(calls, [arg])
+
     def test_hundred_ten_player_scenes_release_sparse_name_panels(self):
         party, player = Publisher(), Publisher()
         for _ in range(100):
@@ -550,6 +1293,74 @@ class Lifecycle(unittest.TestCase):
         self.assertIs(manager['objectList'], rows)
         self.assertIsNone(manager['__lcBins'])
 
+    def test_dense_depth_queries_keep_overlaps_and_order_across_column_boundaries(self):
+        import math
+        for name in ('__lcSort', '__lcFind'):
+            self.functions[name].closure['Math'] = math
+        rows = Arr(dict(left=dict(x=i-8), right=dict(x=i-8), minD=1) for i in range(256))
+        rows[9]['right']['x'] = 5
+        rows[10]['right']['x'] = 14
+        owner = dict(objectList=rows)
+        def visit(obj):
+            def overlap(row):
+                return row['right']['x'] >= obj['left']['x'] and row['left']['x'] <= obj['right']['x']
+            candidates = owner['objectList']
+            self.assertEqual(list(filter(overlap, rows)), list(filter(overlap, candidates)))
+            if obj is rows[8]:
+                self.assertEqual(len(candidates), 4)
+            if obj is rows[10]:
+                self.assertIs(candidates, rows)
+        def sort():
+            for row in rows:
+                self.call('__lcFind', owner, row)
+        owner.update(__lcSortOrig=sort, __lcFindOrig=visit)
+        self.call('__lcSort', owner)
+        self.assertIs(owner['objectList'], rows)
+        self.assertIsNone(owner['__lcSingle'])
+
+    def test_build_reuses_last_static_image_only_with_same_clip_and_url(self):
+        images, clips = [], []
+        url = '/res/locations/libs/sprite/palm.png.swf'
+        def draw(frame):
+            image = dict(width=16, height=32, serial=len(images))
+            images.append(image)
+            return image
+        def content(offset):
+            return dict(_totalframes=1, getRect=lambda _: dict(xMin=offset, yMin=-2))
+        src = dict(status='loaded', cont_mc=content(1), sourceURL=url, getBitmap=draw)
+        lib = dict(status='loaded', cont_mc=dict(_totalframes=1))
+        self.env['lol']['display'] = dict(SourceLibrary=dict(_lib=dict(store_arr=dict(lib=lib, palm=src))))
+        def create(name, depth):
+            clip = {}
+            clip['attachBitmap'] = lambda bitmap, d: clip.update(bitmap=bitmap)
+            return clip
+        owner = dict(createEmptyMovieClip=create, onLoadSource=clips.append)
+        def display():
+            self.call('__lcDisplay', owner, 'palm', src['sourceURL'])
+        def build():
+            display()
+            display()
+            src['cont_mc'] = content(9)
+            display()
+            src['sourceURL'] = url + '?new'
+            display()
+        builder = dict(currentLocation=dict(locInfo=dict(libraryID='lib')), __lcBuildOrig=build)
+        self.call('__lcBuild', builder)
+        self.assertEqual(len(images), 3)
+        self.assertIsNot(clips[0], clips[1])
+        self.assertIs(clips[0]['bitmap'], clips[1]['bitmap'])
+        self.assertEqual([c['_x'] for c in clips], [1, 1, 9, 9])
+        self.assertIsNone(self.global_['__lcLastProp'])
+        def fail():
+            display()
+            raise ValueError('scene aborted')
+        builder['__lcBuildOrig'] = fail
+        with self.assertRaises(ValueError):
+            self.call('__lcBuild', builder)
+        self.assertIsNone(self.global_['__lcLastProp'])
+        display()
+        self.assertEqual(len(images), 5)
+
     def test_scenery_fast_path_reuses_only_the_ready_single_frame_bitmap(self):
         calls = []
         bitmap = dict(width=32, height=64)
@@ -602,6 +1413,22 @@ class Lifecycle(unittest.TestCase):
             self.assertIs(owner['objectList'], rows)
             self.assertNotIn('__lcBins', owner)
 
+    def test_four_narrow_roots_still_need_a_disjoint_extent(self):
+        import math
+        self.functions['__lcSort'].closure['Math'] = math
+        rows = Arr(dict(minD=2, left=dict(x=0), right=dict(x=1)) for _ in range(96))
+        for row in rows[:4]:
+            row['minD'] = 1
+        calls = []
+        owner = dict(objectList=rows)
+        owner['__lcSortOrig'] = lambda: calls.append(bool(owner.get('__lcBins')))
+        self.call('__lcSort', owner)
+        rows[-1] = dict(minD=2, left=dict(x=8), right=dict(x=9))
+        self.call('__lcSort', owner)
+        rows[3]['minD'] = 2
+        self.call('__lcSort', owner)
+        self.assertEqual(calls, [False, True, False])
+
     def test_fully_overlapping_extents_keep_native_sort_without_a_useless_index(self):
         calls = []
         rows = Arr(dict(minD=1, left=dict(x=i), right=dict(x=200+i)) for i in range(100))
@@ -620,6 +1447,46 @@ class Lifecycle(unittest.TestCase):
             self.call('__lcSort', owner)
             self.assertEqual(calls, ['native'])
             self.assertNotIn('__lcBins', owner)
+
+    def test_failed_nested_depth_query_restores_parent_and_allows_retry(self):
+        import math
+        for name in ('__lcSort', '__lcFind'):
+            self.functions[name].closure['Math'] = math
+        for count in (96, 300):
+            rows = Arr(dict(left=dict(x=i), right=dict(x=i+1), minD=1) for i in range(count))
+            owner = dict(objectList=rows)
+            def visit(obj):
+                if obj is rows[-1]:
+                    raise RuntimeError('nested collision')
+                parent = owner['objectList']
+                self.assertLess(len(parent), count)
+                try:
+                    self.call('__lcFind', owner, rows[-1])
+                finally:
+                    self.assertIs(owner['objectList'], parent)
+            owner.update(__lcFindOrig=visit, __lcSortOrig=lambda: self.call('__lcFind', owner, rows[0]))
+            with self.assertRaisesRegex(RuntimeError, 'nested collision'):
+                self.call('__lcSort', owner)
+            self.assertIs(owner['objectList'], rows)
+            for key in ('__lcPass', '__lcSingle', '__lcBins', '__lcRows'):
+                self.assertIsNone(owner[key])
+            visited = []
+            owner['__lcFindOrig'] = visited.append
+            self.call('__lcSort', owner)
+            self.assertEqual(visited, [rows[0]])
+            self.assertIs(owner['objectList'], rows)
+
+    def test_native_sort_error_restores_both_wrappers(self):
+        find, turned = object(), object()
+        owner = dict(objectList=Arr(), findCollisions=find, turned=turned,
+                     __lcFindOrig=object(), __lcTurnedOrig=object())
+        def fail():
+            raise RuntimeError('native sort')
+        owner['__lcSortOrig'] = fail
+        with self.assertRaisesRegex(RuntimeError, 'native sort'):
+            self.call('__lcSort', owner)
+        self.assertIs(owner['findCollisions'], find)
+        self.assertIs(owner['turned'], turned)
 
     def test_native_fallback_bypasses_recursive_wrappers_and_restores_them(self):
         native_find, native_turned = object(), object()

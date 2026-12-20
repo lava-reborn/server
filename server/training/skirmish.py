@@ -6,6 +6,7 @@ the teams visually; they confer no ownership or rewards in the live store.
 import asyncio
 import copy
 import logging
+import uuid
 
 import combat
 import mobs
@@ -18,6 +19,7 @@ class Skirmish:
         self.endurance = endurance
         self.owner_id = owner.char_id
         if endurance:
+            self.loot_tag = 'test-load-' + uuid.uuid4().hex
             self.character = copy.deepcopy(owner.character())
             self.equipment = copied_equipment(owner)
             if not hasattr(self.room, '_load_matches'):
@@ -55,9 +57,10 @@ class Skirmish:
         return (900000000 + self.owner.char_id % 1000000 * 2 + team,
                 'Испытатели %s' % ('А' if team == 0 else 'Б'))
 
-    def arm(self):
+    def arm(self, delay=None):
         if not self.closed:
-            self.timer = asyncio.get_running_loop().call_later(combat.AI_TICK, self.step)
+            self.timer = asyncio.get_running_loop().call_later(
+                combat.AI_TICK if delay is None else delay, self.step)
 
     def target(self, source):
         if self.endurance and self.owner.room is self.room and not self.owner.combat.dead:
@@ -74,8 +77,15 @@ class Skirmish:
             default=None)
 
     def died(self, actor):
-        if not self.closed and self.actors.get(actor.index) is actor:
-            self.pending.setdefault(actor.index, combat.now())
+        if self.closed or self.actors.get(actor.index) is not actor or actor.index in self.pending:
+            return
+        self.pending[actor.index] = combat.now()
+        if self.endurance and actor.enemy.combat.dead:
+            from training import load_profile
+            try:
+                load_profile.drop_pack(self.room.combat, actor.enemy, self.loot_tag)
+            except Exception:
+                logging.exception('Local load bot backpack drop failed')
 
     def step(self):
         self.timer = None
@@ -86,19 +96,34 @@ class Skirmish:
             return
         try:
             now = combat.now()
+            # A load bot owns a full private SQLite profile. Rebuild only one
+            # per callback; extra wakeups must not accelerate surviving bots.
+            can_turn = not self.endurance or now >= getattr(self, '_turn_due', now)
+            rebuilt = more = False
             for index, actor in tuple(self.actors.items()):
                 died = self.pending.get(index)
                 if died is not None:
                     if now - died >= 2.5 and not actor.closed:
                         actor.exit()
                     if now - died >= 5:
+                        if self.endurance and rebuilt:
+                            more = True
+                            continue
+                        rebuilt = True
                         # Reuse this slot's reserved player/item identities.
                         # Closing its private store bounds every repeated life.
                         self.actors[index] = LocalOpponent(self.owner, index=index, controller=self)
                         del self.pending[index]
-                elif not actor.closed:
+                elif can_turn and not actor.closed:
                     turn(actor)
-            self.arm()
+            if self.endurance and (more or not can_turn):
+                if can_turn:
+                    self._turn_due = combat.now() + combat.AI_TICK
+                # A zero-delay timer yields to the next loop iteration without
+                # paying the platform's minimum sleep once per player.
+                self.arm(0 if more else max(0, self._turn_due - combat.now()))
+            else:
+                self.arm()
         except Exception:
             self.exit()
             raise
@@ -110,6 +135,11 @@ class Skirmish:
         if self.endurance:
             self.room._load_matches.discard(self)
             self.equipment = self.character = None
+            from training import load_profile
+            try:
+                load_profile.clear_packs(self.room.combat, self.loot_tag)
+            except Exception:
+                logging.exception('Local load bot loot cleanup failed')
         if self.timer is not None:
             self.timer.cancel()
             self.timer = None

@@ -573,6 +573,8 @@ class StatPipeline(unittest.IsolatedAsyncioTestCase):
                                 expected[key] += bonus[key]
                             for key, _ in sets.LISTS:
                                 expected[key] = [a + b for a, b in zip(expected[key], bonus[key])]
+                    if len(rows) == 5 and sets.carry_kg(set_id):
+                        expected['carry_grams'] = 1000 * sets.carry_kg(set_id)
                     # Catalogue arithmetic includes declared P sets, including
                     # archived models a live character cannot currently use.
                     self.assertEqual(inventory.gear_bonus(rows), expected)

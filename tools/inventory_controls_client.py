@@ -33,7 +33,10 @@ def __icRemoveItem(index):
         i = 0
         while i < len(this.selectItem_arr):
             if this.selectItem_arr[i] == card:
-                this.clearSelectList()
+                if this.__bp and not this.__bp.showAll and len(this.selectItem_arr) > 1:
+                    this.selectItem_arr.splice(i, 1)
+                else:
+                    this.clearSelectList()
                 break
             i = i + 1
     card.__icBag = None
@@ -120,12 +123,63 @@ def __icEquipInit():
     if this.__icDead:
         return
     this.__icDead = False
+    this.__icLoot = lol.core.Master.getInstance().gamer.loot
     this.__icEquipInitOrig()
     this.bag_mc.__icOwner = this
     _global.__icBindEquipSlots(this, True)
 
+def __icDeleteAsk():
+    # A grouped card can acquire a different representative while the
+    # confirmation is open. Remember exactly what the player saw.
+    if this.__icDead or this.__icDeleteSelection or not this.deleteItemArr or not len(this.deleteItemArr):
+        return
+    selected = []
+    i = 0
+    while i < len(this.deleteItemArr):
+        card = this.deleteItemArr[i]
+        item = card.item
+        selected.push({"card":card, "item":item, "id":item.oID, "ready":item.inited,
+                       "size":item.heapSize, "gold":item.getProp("g_cost")})
+        i = i + 1
+    this.__icDeleteSelection = selected
+    return this.__icDeleteAskOrig()
+
+def __icDeleteAck(obj):
+    selected = this.__icDeleteSelection
+    if not selected or this.__icDead:
+        return
+    this.__icDeleteSelection = None
+    # Use the native cancellation path for dialog/drag cleanup only. Its
+    # success path queues two moves per deletion and waits for useAck,
+    # whereas ItemActivator.deleteObject receives its own deleteAck.
+    this.__icDeleteAckOrig({"target":obj.target, "success":False})
+    if not obj.success:
+        return
+    gamer = lol.core.Master.getInstance().gamer
+    i = 0
+    while i < len(selected):
+        row = selected[i]
+        if (not row.ready or not row.item.inited or row.card.item != row.item
+                or row.item.oID != row.id or row.item.heapSize != row.size
+                or row.item.getProp("g_cost") != row.gold
+                or gamer.equipment.findItem(row.id).item != row.item):
+            return
+        i = i + 1
+    this.bag_mc.clearSelectList()
+    # Removal still comes exclusively from the server's ss_obj_status.
+    while i > 0:
+        i = i - 1
+        gamer.deleteItem(selected[i].item)
+
 def __icEquipKill():
     this.__icDead = True
+    # Native kill detaches these handlers from equipment only. The loot
+    # model also publishes transfers and outlives the inventory window.
+    if this.__icLoot:
+        this.__icLoot.removeEventListener(lol.gpui.DDEvents.TRANSFER_ERROR, this, this.moveItemError)
+        this.__icLoot.removeEventListener(lol.gpui.DDEvents.TRANSFER_SUCCESS, this, this.moveItemSuccess)
+        this.__icLoot = None
+    this.__icDeleteSelection = None
     this.bag_mc.__icOwner = None
     _global.__icBindEquipSlots(this, False)
     return this.__icEquipKillOrig()
@@ -338,6 +392,8 @@ def patches(Asm, undef):
         ('BagInterface', 'itemPressShift', '__icRange'),
         ('EquipInterface', 'init', '__icEquipInit'),
         ('EquipInterface', 'kill', '__icEquipKill'),
+        ('EquipInterface', 'askDeleteItem', '__icDeleteAsk'),
+        ('EquipInterface', 'askDeleteItemAck', '__icDeleteAck'),
         ('EquipInterface', 'pressEscKey', '__icEquipEsc'),
         ('EquipInterface', 'doubleClick', '__icEquipDouble'),
         ('EquipInterface', 'sendTransferToServer', '__icEquipSend'),

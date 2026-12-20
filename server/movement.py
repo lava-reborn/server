@@ -52,14 +52,18 @@ class Motion:
     def occupied(self, exclude=None):
         self.advance()
         out = {n.cell for n in self.room.npcs.values() if n.root != world.MOB}
+        pass_players = self.passes_players(exclude)
         for actor in self.actors():
             if actor is exclude:
                 continue
-            if self.passes_players(exclude) and actor in self.room.players:
+            if pass_players and actor in self.room.players:
                 continue
-            out.add(self.cell(actor))
             state = self.walks.get(id(actor))
-            if state and state.index + 1 < len(state.cells):
+            if state is None:
+                out.add(self.cell(actor))
+                continue
+            out.add(state.cells[state.index])
+            if state.index + 1 < len(state.cells):
                 out.add(state.cells[state.index + 1])
         return out
 
@@ -123,6 +127,12 @@ class Motion:
         if self.advancing or not self.walks:
             return
         t = asyncio.get_running_loop().time() if t is None else t
+        # accept/forget reschedule the earliest edge. A synchronous advance
+        # can leave an earlier wake-up pending, never a later one. Only skip
+        # the scan strictly before that lower bound, with the same tolerance.
+        timer = self.timer
+        if timer is not None and not timer.cancelled() and timer.when() > t + TIME_EPSILON:
+            return
         # Most position reads happen inside a step. No actor scan is needed
         # until an edge can finish; departures explicitly forget their walk.
         deadline = min(s.began + (s.index + 1) * self.step for s in self.walks.values())
@@ -144,6 +154,18 @@ class Motion:
                 due_ids = {id(state.actor) for state in due}
                 for state in due:
                     state.index += 1
+                    actor = state.actor
+                    if getattr(getattr(actor, 'combat', None), 'pending_reaim', None) is not None:
+                        # The accepted fire intent ends this walk on the first
+                        # completed edge, even if several ticks are overdue.
+                        actor.combat.settle_walk(stop=True, completed_steps=state.index)
+                        prefix = state.cells[:state.index + 1]
+                        actor.pos = prefix[-1]
+                        actor._completed_walk = (prefix, state.began)
+                        actor.cancel_passage()
+                        self.room.broadcast(('actionCancel', dict(id=actor.pid, pos=actor.pos)))
+                        actor.combat.c_ap()
+                        continue
                     if state.index == len(state.cells) - 1:
                         actor = state.actor
                         if not isinstance(actor, mobs.Mob):

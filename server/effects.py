@@ -129,6 +129,17 @@ def multiplier(session, name, *, bonus=0):
     return math.prod(values)
 
 
+def skill_xp_factor(session):
+    """Only reductions apply outside combat. Combat already prices them at damage time."""
+    manager = getattr(session, 'effects', None)
+    if manager is None or not manager.active:
+        return 1
+    clock = manager.clock()
+    return math.prod(definition(a.source)['modifiers']['mob_exp']
+                     for a in manager.active.values()
+                     if a.deadline > clock and a.source in EXPERIENCE_DOWN)
+
+
 REUSE_SECONDS = 2
 
 

@@ -105,6 +105,17 @@ class Compiler:
                 self.expression(a,n.test);a.op('not').iftrue(other)
                 self.statements(a,n.body);a.push(True).iftrue(end).label(other)
                 self.statements(a,n.orelse);a.label(end)
+            elif isinstance(n, ast.Try):
+                # AVM1 ActionTry with a finally block. Branches cannot cross
+                # the boundary between separately assembled action lists.
+                if (n.handlers or n.orelse or not n.finalbody or
+                        any(isinstance(x, (ast.Return, ast.Break, ast.Continue))
+                            for x in ast.walk(n))):
+                    raise ValueError('only try/finally without control transfers is supported')
+                body_code = self.statements(self.Asm(), n.body).assemble()
+                cleanup = self.statements(self.Asm(), n.finalbody).assemble()
+                header = struct.pack('<BHHH', 2, len(body_code), 0, len(cleanup)) + b'\0'
+                a.parts.append(b'\x8f' + struct.pack('<H', len(header)) + header + body_code + cleanup)
             elif isinstance(n,ast.While):
                 start,end=self.label(),self.label();a.label(start)
                 self.expression(a,n.test);a.op('not').iftrue(end)

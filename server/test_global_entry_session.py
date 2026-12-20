@@ -19,6 +19,129 @@ import test_release_battle as fixtures
 from testkit import run_cases
 
 
+class CampMapEntry(unittest.TestCase):
+    def setUp(self):
+        import boundary_world
+        self.s = s = server.Session.__new__(server.Session)
+        s.on_map, s.char_id, s.loc, s.pos = True, 1, NS(id=103), 12
+        s.gx, s.gy, s.leg = 10.25, 20.75, None
+        s.combat = NS(refuse_leave=lambda: False)
+        s.skill_level = Mock(return_value=14)
+        s.cancel_travel, s.enter_location = Mock(), Mock()
+        s.entry_occupancy = lambda room: set()
+        self.frames = []
+        s.send = lambda cmd, **p: self.frames.append((cmd, p))
+        self.target = self.enterContext(patch.object(world, 'location_at', return_value=81))
+        self.enterContext(patch.object(world, 'location', side_effect=lambda i: NS(id=i)))
+        self.enterContext(patch.object(boundary_world, 'cell_row', return_value=None))
+        self.enterContext(patch.object(boundary_world, 'manifest', return_value={}))
+        self.slot = self.enterContext(patch.object(server.bosses, 'slot_of', return_value=1))
+        self.enterContext(patch.object(server.bosses, 'keeps_hours', return_value=True))
+        self.enterContext(patch.object(server, 'STORE', NS(event_reward_deadline=lambda i: 0)))
+        self.map = self.enterContext(patch.object(server, 'GMAP', Mock()))
+        self.rooms = self.enterContext(patch.object(server, 'ROOMS', NS(rooms={}, get=Mock())))
+        self.enterContext(patch.object(combat, 'room_combat', return_value=Mock()))
+        self.enterContext(patch.object(location_entry, 'has_combat_mobs', return_value=True))
+        self.enterContext(patch.object(location_entry, 'choose', return_value=55))
+
+    def test_denials_keep_map_and_fractional_position_then_allow_neighbour(self):
+        s = self.s
+        for i in range(100):
+            self.target.return_value = (81, 83)[i % 2]
+            s.cmd_chWorld({})
+            self.assertEqual(len(self.frames), (i + 1) * 2)
+            self.assertEqual(self.frames[-2], ('cmdAck', dict(res=server.RES_NO_WAY)))
+            self.assertEqual(self.frames[-1][0], 'userMsg')
+            self.assertIn('до 7-го уровня', str(self.frames[-1][1]['entry']))
+        self.assertEqual(len(self.frames), 200)
+        self.assertTrue(s.on_map)
+        self.assertEqual((s.gx, s.gy, s.loc.id, s.pos), (10.25, 20.75, 103, 12))
+        self.map.leave.assert_not_called()
+        self.rooms.get.assert_not_called()
+        s.cancel_travel.assert_not_called()
+        s.enter_location.assert_not_called()
+        self.target.return_value = 103
+        s.gx = 11.25
+        s.cmd_chWorld({})
+        self.assertEqual(self.frames[200:], [('cmdAck', dict(res=0))])
+        self.map.leave.assert_called_once_with(s)
+        s.enter_location.assert_called_once_with(global_entry=(103, 11, 20, 11.25, 20.75))
+
+    def test_lusher_overtime_and_reward_lock_end_without_reloading_map(self):
+        self.s.skill_level.return_value = 16
+        self.slot.return_value = None
+        boss = NS(type_id=283, away=False, alive=True, target=1, aim=None)
+        self.rooms.rooms[81] = NS(loc=NS(id=81), combat=NS(mobs={1: boss}))
+        now = self.enterContext(patch.object(server.bosses, 'clock', return_value=100))
+        deadline = server.STORE.event_reward_deadline = Mock(return_value=0)
+
+        def denied():
+            self.frames.clear()
+            self.s.cmd_chWorld({})
+            self.assertEqual([cmd for cmd, _ in self.frames], ['cmdAck', 'userMsg'])
+            self.assertEqual(self.frames[0][1]['res'], server.RES_NO_WAY)
+            self.assertTrue(self.s.on_map)
+            self.assertEqual((self.s.gx, self.s.gy), (10.25, 20.75))
+            self.s.cancel_travel.assert_not_called()
+            self.map.leave.assert_not_called()
+            self.s.enter_location.assert_not_called()
+
+        denied()
+        boss.alive, boss._corpse_done = False, False
+        denied()
+        deadline.assert_not_called()
+        boss._corpse_done = True
+        deadline.return_value = 101
+        denied()
+        deadline.assert_called_once_with(81)
+        now.return_value = 101
+        self.frames.clear()
+        self.s.cmd_chWorld({})
+        self.assertEqual(self.frames, [('cmdAck', dict(res=0))])
+        self.map.leave.assert_called_once_with(self.s)
+        self.s.enter_location.assert_called_once_with(global_entry=(81, 10, 20, 10.25, 20.75))
+
+    def test_level_cap_is_inclusive(self):
+        self.s.skill_level.return_value = 7
+        self.s.cmd_chWorld({})
+        self.assertEqual(self.frames, [('cmdAck', dict(res=0))])
+        self.s.enter_location.assert_called_once()
+
+    def test_camp_reopens_outside_event(self):
+        self.s.cmd_chWorld({})
+        self.assertTrue(self.s.on_map)
+        self.frames.clear()
+        self.slot.return_value = None
+        self.s.cmd_chWorld({})
+        self.assertEqual(self.frames, [('cmdAck', dict(res=0))])
+        self.s.enter_location.assert_called_once()
+
+    def test_abri_camps_check_level_before_leaving_the_map(self):
+        for loc in (88, 89, 90, 92):
+            with self.subTest(loc=loc):
+                self.target.return_value = loc
+                self.frames.clear()
+                self.s.cmd_chWorld({})
+                self.assertEqual(self.frames[0], ('cmdAck', dict(res=server.RES_NO_WAY)))
+                self.assertIn('до 13-го уровня', self.frames[1][1]['entry'])
+                self.assertTrue(self.s.on_map)
+                self.map.leave.assert_not_called()
+                self.s.enter_location.assert_not_called()
+        self.s.skill_level.return_value = 13
+        self.frames.clear()
+        self.s.cmd_chWorld({})
+        self.assertEqual(self.frames, [('cmdAck', dict(res=0))])
+        self.s.enter_location.assert_called_once()
+
+    def test_uncapped_camp_does_not_query_level_or_schedule_before_entry(self):
+        self.target.return_value = 91  # DSR remains open at all levels.
+        self.s.cmd_chWorld({})
+        self.s.skill_level.assert_not_called()
+        self.slot.assert_not_called()
+        self.assertEqual(self.frames, [('cmdAck', dict(res=0))])
+        self.s.enter_location.assert_called_once()
+
+
 class GlobalEntrySessionTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.case = fixtures.BattleFixes()
@@ -659,4 +782,4 @@ class GlobalEntrySessionTests(unittest.IsolatedAsyncioTestCase):
 
 
 if __name__ == '__main__':
-    run_cases(GlobalEntrySessionTests)
+    run_cases(CampMapEntry, GlobalEntrySessionTests)

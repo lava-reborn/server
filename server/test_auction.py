@@ -673,7 +673,7 @@ try:
     check("a stack listed", got[0], ("cmdAck", {"res": 0}))
     check("its commission counts all 200 rounds, as the window shows it",
           named(got, "userInfo_Player")[0]["afro"],
-          afro1 - auction.afro_fee(items.params_of(ROUNDS)["cost"], 200, 168))
+          afro1 - 18)  # Ten 20-A boxes at 9%.
     got = op(b, auction.TAKEOFF, stack)
     check("only the seller takes a lot off: 40 for anyone else",
           got, [("cmdAck", {"res": 40})])
@@ -747,7 +747,7 @@ try:
           [{"obj": stack, "status": 0}])
     check("the commission is for the 50 alone",
           named(got, "userInfo_Player")[0]["afro"],
-          afro2 - auction.afro_fee(items.params_of(ROUNDS)["cost"], 50, 168))
+          afro2 - 5)
     check("the 150 stay in the bag", (rest in bag(a), stack in bag(a)), (True, False))
     got = search(b, cat=items.AMMO, subcat=5)
     check("the lot shows its 50 rounds by its DI",
