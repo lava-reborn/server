@@ -3248,6 +3248,11 @@ class Fighter:
             return
         Fighter.stop_movement(self)
         if bag is not None:
+            # Reopening must not refresh deadlines or cancel the pending
+            # cleanup retry while the persisted state is uncertain.
+            if getattr(bag, 'expiry_failed', False):
+                inventory.refuse_loot(self, 'Добыча обновляется. Попробуйте ещё раз.')
+                return
             try:
                 deadlines = self.store.extend_ground(rc.place, cell, time.time(), LOOT_LIFETIME)
             except storage.CommitError:
@@ -3278,7 +3283,7 @@ class Fighter:
             self.loot = None
             return []
         bag = rc.loot.get(self.loot) if rc is not None and self.loot is not None else None
-        if bag is None:
+        if bag is None or getattr(bag, 'expiry_failed', False):
             return []
         rows = _ground_items(self.store, bag.uniqs)
         return [r for r in rows if r is not None

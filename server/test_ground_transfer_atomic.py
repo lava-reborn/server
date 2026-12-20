@@ -117,6 +117,39 @@ class GroundTransfers(unittest.TestCase):
         self.pickup(rows[-1])
         self.assertEqual(self.store.item(rows[-1]['uniq'])['char_id'], self.cid)
 
+    def test_reopening_failed_bag_keeps_retry_and_hides_stale_rows(self):
+        asyncio.run(self._reopen_failed_bag())
+
+    async def _reopen_failed_bag(self):
+        row = self.ground()
+        fresh = self.ground()
+        bag = self.rc.loot[0]
+        self.room.loc.title = 'Test'
+        del self.rc.arm_bag
+        self.addCleanup(lambda: bag.expiry and bag.expiry.cancel())
+        bag.until[row['uniq']] = time.time() - 1
+        self.store.db.execute('UPDATE ground SET expires_at=? WHERE uniq=?',
+                              (bag.until[row['uniq']], row['uniq']))
+        with patch.object(self.store, 'sweep_ground', side_effect=RuntimeError('busy')) as sweep, \
+                patch.object(combat.log, 'exception'), \
+                patch.object(self.store, 'extend_ground', wraps=self.store.extend_ground) as extend:
+            self.assertIs(self.rc.expire_bag(0), False)
+            retry = bag.expiry
+            for _ in range(10):
+                combat.Fighter.open_loot(self.fighter, {'target': 0})
+            self.assertEqual(sweep.call_count, 1)
+            extend.assert_not_called()
+            self.assertEqual(self.fighter.session_items(), [])
+            self.assertEqual([(cmd, p['res']) for cmd, p in self.frames],
+                             [('cmdAck', inventory.RES_REFUSED)] * 10)
+            self.assertIs(bag.expiry, retry)
+            self.assertFalse(retry.cancelled())
+        retry._callback(*retry._args)
+        self.assertFalse(bag.expiry_failed)
+        combat.Fighter.open_loot(self.fighter, {'target': 0})
+        self.assertEqual([r['uniq'] for r in self.fighter.session_items()], [fresh['uniq']])
+        self.assertIsNone(self.store.item(row['uniq']))
+
     def test_retry_after_committed_deletion_closes_empty_bag_once(self):
         asyncio.run(self._retry_close())
 

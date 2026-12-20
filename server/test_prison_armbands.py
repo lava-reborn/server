@@ -406,6 +406,22 @@ class PrisonGround(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.db.execute('SELECT COUNT(*) AS n FROM items WHERE type_id=?',
                                                (bands.TYPE,)).fetchone()['n'],0)
 
+    async def test_armband_expiry_respects_pending_bag_retry(self):
+        row = self.ground()
+        bag = self.rc.loot[self.s.pos]
+        self.now[0] = bands.metadata(self.store, row['uniq'])['expires_at']
+        with patch.object(self.store, 'sweep_ground', side_effect=RuntimeError('busy')) as sweep, \
+                patch.object(combat.log, 'exception'):
+            bands.expire_ground(self.rc)
+            retry = bag.expiry
+            bands.expire_ground(self.rc)
+            self.assertEqual(sweep.call_count, 1)
+            self.assertIs(bag.expiry, retry)
+            self.assertFalse(retry.cancelled())
+        retry._callback(*retry._args)
+        self.assertNotIn(self.s.pos, self.rc.loot)
+        self.assertIsNone(self.store.item(row['uniq']))
+
     async def test_empty_prison_ground_needs_no_expiry_query(self):
         with patch.object(self.store.db,'execute',side_effect=AssertionError('Unexpected query')):
             bands.expire_ground(self.rc)

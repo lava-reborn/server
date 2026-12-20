@@ -317,7 +317,9 @@ def expire_ground(rc, now=None):
         if gone:
             for uniq in gone:
                 bag.until[uniq] = time.time()
-            rc.expire_bag(bag.cell)
+            # The existing retry will include these newly due armbands.
+            if not getattr(bag, 'expiry_failed', False):
+                rc.expire_bag(bag.cell)
 
 
 def pickup(fighter, bag, rows, partial=False, confirmed=False, remaining=()):
