@@ -469,11 +469,14 @@ def _entries(room):
         import holdings                 # reward boxes share the native timed-NPC lifecycle
         import names                    # late: see the imports
         import quests                   # the lab uses the warehouse ownership cycle
+        import ny27_quests
         got = []
         sched = table()
         mt = _mob_types()
         for cell, t in room.loc.spawns:
             w = sched.owned.get((room.loc.id, t))
+            if t == ny27_quests.OUTFIT_SELLERS.get(room.loc.id):
+                w = ny27_quests.SouvenirWindow
             box = holdings.box_site(room.loc.id, t)
             if box is not None:
                 w = sched.gates[box.gold_quest][0]
@@ -483,13 +486,19 @@ def _entries(room):
             if (w is None and not daily_lab) or t not in mt or not names.known(t):
                 continue
             got.append(_Entry(w, cell, t, world.entity_root(t, mt[t][0]), _new_id()))
-        import ny27_quests
-        for x, y, t in ny27_quests.SPAWNS.get(room.loc.id, ()):
+        placements = ny27_quests.SPAWNS.get(room.loc.id, ())
+        yaga = ny27_quests.YAGA_SPAWNS.get(room.loc.id, ())
+        placements += yaga
+        for x, y, t in placements:
             if (t in mt and names.known(t) and x < room.loc.width and y < room.loc.height
                     and y * room.loc.width + x not in room.loc.obstacles):
                 window = ny27_quests.ExchangeWindow if t == ny27_quests.SNOWMAN else ny27_quests.Window
+                if t == ny27_quests.MASK_BOY:
+                    window = ny27_quests.MasqueradeWindow
+                if (x, y, t) in yaga:
+                    window = ny27_quests.YagaWindow
                 got.append(_Entry(window, y * room.loc.width + x,
-                                  t, world.COMMONER, _new_id()))
+                                  t, world.TRADER if t in (ny27_quests.TREE, ny27_quests.SNOWMAN) else world.COMMONER, _new_id()))
         _ROOMS[room] = got
     return got
 

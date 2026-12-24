@@ -24,59 +24,65 @@ def day_of(now):
 
 def usage(rows, stat, day):
     same = [r for r in rows if r['stat'] == stat]
-    return (len(same), any(r['day'] == day for r in same),
-            sum(ny.DOSES[r['type_id']].plus for r in same))
+    return (sum(r['quantity'] for r in same),
+            sum(r['quantity'] for r in same if r['day'] == day))
 
 
 def quota(db, cid):
     day = day_of(time.time())
-    rows = db.execute('SELECT day,stat,type_id FROM ny27_sales s JOIN characters c'
+    rows = db.execute('SELECT day,stat,type_id,quantity FROM ny27_sales s JOIN characters c'
                       ' ON c.account_id=s.account_id WHERE c.id=?', (cid,)).fetchall()
-    left = 3 - sum(r['day'] == day for r in rows)
     parts = []
-    labels = {'hp': 'HP', 'sp': 'SP', 'dex': 'Лов', 'str': 'Сил', 'int': 'Инт',
-              'od': 'ОД', 'cp': 'Крит', 'ce': 'Антикрит', 'xp': 'Опыт', 'drop': 'Мешок'}
-    limits = {d.stat: d.quota for d in ny.DOSES.values() if d.gold}
+    labels = {'hp': 'HP', 'sp': 'SP', 'ice': 'Мороженое', 'dex': 'Лов', 'str': 'Сил', 'int': 'Инт',
+              'per': 'Воспр', 'sta': 'Тел', 'od': 'ОД', 'xp': 'Опыт', 'anti_xp': 'Сосулька', 'drop': 'Мешок',
+              'cp_afro': 'Шар', 'ce_afro': 'Венок'}
+    limits = {d.sale_key: d for d in ny.DOSES.values() if d.gold or d.afro}
     for stat, label in labels.items():
-        used, today, plus = usage(rows, stat, day)
-        remaining = limits[stat] - used
-        entry = f'{label} {int(bool(left and remaining and not today))}/{remaining}'
-        if stat in ('hp', 'sp'):
-            entry += f' (+{min(remaining, 2-plus)})'
+        used, today = usage(rows, stat, day)
+        dose = limits[stat]
+        if not ny.enabled(ny.sale_channel(dose)):
+            continue
+        daily = max(0, dose.daily - today)
+        if dose.quota is None:
+            parts.append(f'{label} {daily} на сегодня')
+            continue
+        remaining = max(0, dose.quota - used)
+        entry = f'{label} {min(daily, remaining)}/{remaining}'
         parts.append(entry)
-    return f'НГ · сегодня {left}/3. Остаток день/сезон (+Плюс) · ' + ' · '.join(parts)
+    return 'НГ · остаток день/сезон · ' + ' · '.join(parts)
 
 
 def reserve_sale(db, cid, tid, quantity, *, trade, price, name):
     aid = account(db, cid)
     now = time.time()
-    if not ny.enabled('sales', now):
-        return 'Продажи закрыты.'
     dose = ny.DOSES[tid]
-    if not dose.gold or quantity != 1:
-        return 'Доступна одна доза каждого вида в сутки.'
+    channel = ny.sale_channel(dose)
+    if not ny.enabled(channel, now):
+        return 'Продажи закрыты.'
+    if not (dose.gold or dose.afro) or quantity != 1:
+        return 'Покупайте по одной дозе.'
     day = day_of(now)
-    rows = db.execute('SELECT day,stat,type_id FROM ny27_sales WHERE account_id=?',
+    rows = db.execute('SELECT day,stat,type_id,quantity FROM ny27_sales WHERE account_id=?',
                       (aid,)).fetchall()
-    used, bought_today, plus = usage(rows, dose.stat, day)
-    today = [r for r in rows if r['day'] == day]
-    if used >= dose.quota:
+    used, bought_today = usage(rows, dose.sale_key, day)
+    if dose.quota is not None and used >= dose.quota:
         return f'Лимит сезона {dose.quota}/{dose.quota}.'
-    if dose.plus and plus >= 2:
-        return '«Плюс» 2/2 за сезон.'
-    if len(today) >= 3 or bought_today:
+    if bought_today >= dose.daily:
         next_day = ny.OPEN + (day + 1) * 86400
-        if next_day >= ny.CLOSE:
+        if not ny.enabled(channel, next_day):
             return 'Лимит исчерпан. Новых продаж в этом сезоне нет.'
-        reason = 'Лимит 3/3.' if len(today) >= 3 else 'Уже куплено.'
+        reason = f'Лимит {dose.daily}/{dose.daily}.'
         return reason + datetime.fromtimestamp(next_day, ny.MSK).strftime(' Снова %d.%m в 00:00 МСК.')
     if not trade.confirm_season_purchase(cid, tid, price):
-        extra = ' Плюс до 2.' if dose.plus else ''
-        return (f'{price / 100:.2f} G. Только для {name}. Передать нельзя. '
-                f'На аккаунт 1 в сутки, {dose.quota} за сезон.{extra} Всего 3 баффа в сутки. '
-                'Активировать до 01.03.27 00:00 МСК. Повторите покупку за 60 с.')
-    db.execute('INSERT INTO ny27_sales(account_id,day,stat,type_id,char_id) VALUES(?,?,?,?,?)',
-               (aid, day, dose.stat, tid, cid))
+        extra = f', {dose.quota} за сезон' if dose.quota is not None else ''
+        amount = f'{price} афро' if dose.afro else f'{price / 100:.2f} G'
+        limit = f'На аккаунт {dose.daily} в сутки{extra}. '
+        return (f'{amount}. Только для {name}. Передать нельзя. '
+                f'{limit}'
+                'Действует до 01.03.27 00:00 МСК. Повторите покупку за 60 с.')
+    db.execute('INSERT INTO ny27_sales(account_id,day,stat,type_id,char_id) VALUES(?,?,?,?,?)'
+               ' ON CONFLICT(account_id,day,stat) DO UPDATE SET quantity=ny27_sales.quantity+1',
+               (aid, day, dose.sale_key, tid, cid))
     return None
 
 
@@ -85,14 +91,93 @@ def grant(db, cid, key, level):
     return grant_locked(db, account(db, cid), cid, key, level)
 
 
-def grant_locked(db, aid, cid, key, level):
+def reward_key(db, aid, cid, key):
+    """Old rescue rows belong to their original hero. New claims are personal."""
+    if key not in ('rescue1', 'rescue2'):
+        return key
+    if db.execute('SELECT 1 FROM ny27_rewards WHERE account_id=? AND char_id=? AND reward=?',
+                  (aid, cid, key)).fetchone():
+        return key
+    return f'{key}:{cid}'
+
+
+CALENDAR_LIMIT = 25
+YAGA_LIMIT = 25
+YAGA_BONUSES = {'yaga_bonus_15': 10, 'yaga_bonus_20': 15, 'yaga_bonus_25': 20}
+
+
+def yaga_next(db, aid, now):
+    if not ny.enabled('quests', now):
+        return None
+    day = day_of(now)
+    rows = {r['reward'] for r in db.execute(
+        "SELECT reward FROM ny27_rewards WHERE account_id=? AND substr(reward,1,5)='yaga_'", (aid,))}
+    if f'yaga_day_{day}' in rows or f'yaga_extra_{day}' in rows:
+        return None
+    return 1 + sum(k.startswith(('yaga_day_', 'yaga_extra_')) for k in rows)
+
+
+def yaga_turn_in_locked(store, cid, level):
+    """Call only from a completed quest inside the character transaction."""
+    aid = account(store.db, cid)
+    now = time.time()
+    slot = yaga_next(store.db, aid, now)
+    if slot is None:
+        raise ValueError('Yaga daily already claimed or season closed')
+    key = 'yaga_day_' if slot <= YAGA_LIMIT else 'yaga_extra_'
+    if not grant_locked(store.db, aid, cid, key + str(day_of(now)), level, slot=slot):
+        raise ValueError('Duplicate Yaga day')
+    return slot
+
+
+def book_day_key(binding, now):
+    return ('book_bind:' if binding else 'book_sale:') + str(day_of(now))
+
+
+def claimed(db, aid, key):
+    return db.execute('SELECT 1 FROM ny27_rewards WHERE account_id=? AND reward=?',
+                      (aid, key)).fetchone() is not None
+
+
+def calendar_days(db, aid):
+    # Opening boxes and spending snowflakes never remove a credited day.
+    return {row['reward'] for row in db.execute(
+        "SELECT reward FROM ny27_rewards WHERE account_id=? AND substr(reward,1,4)='day_'",
+        (aid,))}
+
+
+def santa_days(db, aid):
+    # A repeat after the calendar ends grants snow only, never another box.
+    return {int(row['reward'].split('_')[-1]) for row in db.execute(
+        "SELECT reward FROM ny27_rewards WHERE account_id=? AND "
+        "(substr(reward,1,4)='day_' OR substr(reward,1,11)='santa_snow_')", (aid,))
+        if row['reward'].split('_')[-1].isdigit()}
+
+
+def calendar_block(db, aid, day):
+    if day in santa_days(db, aid):
+        return 'Подарки уже сданы на аккаунте. Сброс в 00:00 МСК.'
+    return None
+
+
+def reward_rank(level):
+    return int(level >= 9) + int(level >= 13) + int(level >= 17)
+
+
+def grant_locked(db, aid, cid, key, level, *, slot=None):
     """Use the account already locked by account(db, cid) in this transaction."""
-    rank = int(level >= 9) + int(level >= 13) + int(level >= 17)
-    return db.execute('INSERT INTO ny27_rewards(account_id,reward,char_id,rank) VALUES(?,?,?,?)'
+    rank = reward_rank(level)
+    granted = db.execute('INSERT INTO ny27_rewards(account_id,reward,char_id,rank,calendar_slot) VALUES(?,?,?,?,?)'
                       ' ON CONFLICT(account_id,reward) DO NOTHING',
-                      (aid, key, cid, rank)).rowcount == 1
+                      (aid, reward_key(db, aid, cid, key), cid, rank, slot)).rowcount == 1
+    if granted:
+        import ny27_rewards
+        if ny27_rewards.snow_delta(key):
+            ny27_rewards.sync_snow_locked(db, aid, cid)
+    return granted
 
 
+# Previously earned choices remain redeemable. New rewards are in the box.
 TREAT_DAYS = (2, 5, 8, 11)
 CHOICE_DAYS = (3, 6, 9, 12)
 TREAT_KEYS = frozenset(f'days{day}' for day in TREAT_DAYS)
@@ -101,7 +186,7 @@ CHOICE_KEYS = frozenset(f'days{day}' for day in CHOICE_DAYS)
 
 def choices(key, rank):
     if key in ('nut1', 'nut2', 'nut3'):
-        return (60120,)
+        return (60118,)
     pair = (60100 + rank, 60106 + rank)
     if key in ('rescue1', 'rescue2', 'santas', 'group') or key in TREAT_KEYS:
         return pair
@@ -111,45 +196,57 @@ def choices(key, rank):
 
 
 def deliver(inv, key, tid):
-    import items
     store, cid = inv.store, inv.char_id
     with storage.atomic(store.db):
         if not store.lock_quest_character(cid):
             return None
         aid = account(store.db, cid)
+        stored = reward_key(store.db, aid, cid, key)
         row = store.db.execute('SELECT rank FROM ny27_rewards WHERE account_id=? AND reward=?'
-                               ' AND char_id=? AND delivered=0', (aid, key, cid)).fetchone()
-        if (not row or tid not in choices(key, row['rank']) or time.time() >= ny.EXPIRY
-                or inv.total_weight() + items.params_of(tid)['weight'] > inv.carry_limit()):
+                               ' AND char_id=? AND delivered=0', (aid, stored, cid)).fetchone()
+        if not row or tid not in choices(key, row['rank']) or time.time() >= ny.EXPIRY:
+            return None
+        changed = store.db.execute(
+            'UPDATE ny27_rewards SET delivered=? WHERE account_id=? AND reward=?'
+            ' AND char_id=? AND delivered=0', (tid, aid, stored, cid))
+        if changed.rowcount != 1:
             return None
         item = inv.create(tid)
-        store.db.execute('UPDATE ny27_rewards SET delivered=? WHERE account_id=? AND reward=?',
-                         (tid, aid, key))
     return item
 
 
-def reminder(store, cid, now):
-    left = ny.EXPIRY - now
-    if not 0 < left <= 7 * 86400:
-        return None
-    key = 'notice1' if left <= 86400 else 'notice7'
-    marks = ','.join('?' for _ in ny.DOSES)
-    # Only the current hero should receive a notice about their personal items.
-    if not store.db.execute('SELECT 1 FROM items WHERE char_id=? AND type_id IN ('
-                            + marks + ') LIMIT 1', (cid, *ny.DOSES)).fetchone():
-        return None
-    with storage.atomic(store.db):
-        if not store.lock_quest_character(cid) or not grant(store.db, cid, key, 0):
-            return None
-    return 'Новогодние баффы можно активировать до 01.03.2027 00:00 МСК.'
+def overdue_days(store, cid, now):
+    if not ny.OPEN <= now < ny.EXPIRY:
+        return []
+    owner = store.db.execute('SELECT account_id FROM characters WHERE id=?', (cid,)).fetchone()
+    if not owner:
+        return []
+    days = santa_days(store.db, owner['account_id'])
+    return [r['day'] for r in store.db.execute(
+        'SELECT day FROM ny27_gifts WHERE char_id=? AND amount=10 AND day>=0 AND day<? ORDER BY day',
+        (cid, min(day_of(now), day_of(ny.CLOSE)))) if r['day'] not in days]
+
+
+def boxes(store, cid):
+    rows = store.db.execute(
+        'SELECT reward,rank,delivered,calendar_slot FROM ny27_rewards r JOIN characters c'
+        ' ON c.id=r.char_id AND c.account_id=r.account_id'
+        " WHERE r.char_id=? AND r.delivered IN (0,?) AND substr(reward,1,4)='day_'"
+        ' ORDER BY delivered DESC, length(reward), reward', (cid, ny.DAILY_GIFT))
+    return rows.fetchall()
 
 
 def pending(store, cid):
     rows = store.db.execute(
         'SELECT reward,rank FROM ny27_rewards r JOIN characters c ON c.account_id=r.account_id'
         ' AND c.id=r.char_id WHERE r.char_id=? AND delivered=0 ORDER BY reward', (cid,))
-    return {r['reward']: choices(r['reward'], r['rank']) for r in rows
-            if choices(r['reward'], r['rank'])}
+    pending_rewards = {}
+    for row in rows:
+        key = row['reward'].removesuffix(f':{cid}')
+        options = choices(key, row['rank'])
+        if options:
+            pending_rewards[key] = options
+    return pending_rewards
 
 
 def claim(session, args):
@@ -159,18 +256,18 @@ def claim(session, args):
     available = pending(inv.store, inv.char_id)
     if not available:
         return 'Нет ожидающих угощений.'
-    if ny.enabled('quests'):
-        available = {k: v for k, v in available.items() if not k.startswith('rescue')}
-        if not available:
-            return 'Заберите угощение у Деда Мороза рядом с ёлкой.'
-    key = next(iter(available))
+    available = {k: v for k, v in available.items() if not k.startswith('rescue')}
+    if not available or (args and args[0] in ('rescue1', 'rescue2')):
+        return 'Заберите угощение у Деда Мороза рядом с ёлкой.'
+    key = args[0] if args and args[0] in available else next(iter(available))
     labels = {'hp': 'курочка', 'sp': 'шампанское', 'xp': 'орех', 'drop': 'мешок'}
     menu = {labels[ny.DOSES[tid].stat]: tid for tid in available[key]}
     if len(args) != 2 or args[0] != key or args[1] not in menu:
-        return f'Осталось {len(available)}. /нг приз {key} ' + ' или '.join(menu)
+        keys = ', '.join(available)
+        return f'Доступно — {keys}. /нг приз {key} ' + ' или '.join(menu)
     item = deliver(inv, key, menu[args[1]])
     if item is None:
-        return 'Проверьте место в рюкзаке и доступность награды.'
+        return 'Награда недоступна или уже получена.'
     inv.push_status(item, 1)
     inv.push_di(item)
     session._quest_status_snapshot = None

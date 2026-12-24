@@ -1799,18 +1799,43 @@ RULE = ("type_id -> original texts.xml rows (html-unescaped, otherwise verbatim)
         "and an exact wiki name for the rest. See data/build_orig_items.py.")
 
 
-# One ambiguous wiki match was checked against a later original snapshot.
-# Keep that exact correction reproducible without rebuilding all old names
+# Exact matches from a later original snapshot.
+# Keep these records reproducible without rebuilding all old names
 # against a different texts.xml; its per-record digest identifies the source.
+# New Year 2015/16. The objects and labels agree on all six parts.
+# No recipe or drop probabilities are encoded by these rows.
+ICE_PARTS = (
+    (31558, 6813, "Ледяной Ствол"),
+    (31559, 6815, "Ледяная Ствольная Коробка"),
+    (31560, 6817, "Ледяная Затворная Рама"),
+    (31561, 6819, "Ледяной приклад"),
+    (31562, 6821, "Ледяной Охладитель"),
+    (31563, 6823, "Ледяной Компрессор"),
+)
+
+
 EXACT_ITEM_TEXTS = {
+    **{tid: {
+        "name": title, "desc": title + " в подарочной упаковке.",
+        "name_id": nid, "desc_id": nid + 1, "confidence": "high", "root": "SimpleObject",
+        "source_md5": "5753339771815bd83a2cfcbd261db945",
+        "why": "craft_machgun_*_2016 in objects.xml matches the six ice parts at 6813-6824.",
+    } for tid, nid, title in ICE_PARTS},
     3737: {
         "name": "Подсумки спецназовца (G). МОД. А1.",
         "desc": "Удобные подсумки для магазинов ПП. Установлена модификация уровня А1.",
         "name_id": 47170, "desc_id": 47171, "confidence": "high", "root": "WearItem",
         "source_md5": "5753339771815bd83a2cfcbd261db945",
         "why": "Exact original belt_sub_machineguns_g_mod correction against canonical texts47170/47171; "
-               "previous medium match was a different rifle M2 row. Only this record uses this later original snapshot.",
+               "previous medium match was a different rifle M2 row.",
     },
+    **{tid: {
+        "name": f"Книга сказок[{tier}]$Коллекционное",
+        "desc": "Старые добрые зимние сказки.<Br><B>Новогодняя коллекция.",
+        "name_id": nid, "desc_id": 1455, "confidence": "high", "root": "ColdArm",
+        "source_md5": "5753339771815bd83a2cfcbd261db945",
+        "why": f"NG_book_{tier} in objects.xml matches the New Year collectible pair at 1454-1456.",
+    } for tid, nid, tier in ((40397, 1454, "A"), (40398, 1456, "G"))},
 }
 
 

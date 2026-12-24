@@ -661,6 +661,9 @@ class Handler(BaseHTTPRequestHandler):
         ours = world.overlay_path(loc_id) if loc_id is not None else None
         if ours is not None:
             full = ours
+        # Match client/build.py for the standalone background used by map 1450.
+        if posix == "locations/libs/background/NY_yaga.swf" and not os.path.isfile(full):
+            full = os.path.join(RES_ROOT, "locations", "libs", "NY_yaga.swf")
         # The owner's objects (client/objects): their sprite files are made
         # by every release build, never kept in a res/.
         made = OBJECT_SPRITES.get(posix)

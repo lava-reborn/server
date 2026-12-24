@@ -76,6 +76,12 @@ def item_line(type_id):
 def item_catalogue():
     eligible, rewards = obtainable_sources()
     excluded = set(map(int, content.data().get('excluded_sources', {})))
+    # Cosmetic shop stock has no training copies or combat stats.
+    excluded.update(items.HEAD_SOUVENIRS)
+    excluded.update(items.COSTUME_SLOTS)
+    # These use the medicine command for opening, but have no training effect.
+    import new_year
+    excluded.update(new_year.BAG_USE_ITEMS)
     extra = {t for info in sets.SETS.values() if info['level'] <= MAX_LEVEL
              for t in info['members'].values()}
     extra.update(t for info in training_sets.records().values() if info['level'] <= MAX_LEVEL

@@ -693,7 +693,8 @@ def _at_war(ws):
 
 pacific = sorted(t for t, (r, n) in items.catalogue().items()
                  if r == items.HEAL and items.no_combat(t))
-check("every seasonal dose is peace-only", set(pacific) & set(new_year.DOSES), set(range(60100, 60121)))
+check("every seasonal dose is peace-only", set(pacific) & set(new_year.DOSES),
+      set(range(60100, 60121)) | set(range(60124, 60129)) | set(range(60130, 60134)))
 pacific = [t for t in pacific if t not in new_year.DOSES]
 check("ordinary peace-only medicines: the 24 of the Med_Pacific_ series and nothing else",
       (len(pacific), all(items.catalogue()[t][1].startswith("Med_Pacific_") for t in pacific),

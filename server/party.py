@@ -54,6 +54,7 @@ PARTY_MAX = 10
 
 class Party:
     def __init__(self, leader):
+        self.roster_revision = 0
         self.members = [leader]      # character ids, the leader first
         self.present = {leader}      # members with a live socket
 
@@ -102,6 +103,7 @@ class Parties:
             if self.by_char.get(char_id) is party:
                 del self.by_char[char_id]
         self.tell(party, RECV_DISBAND)
+        party.roster_revision += 1
         party.members = []
         party.present = set()
 
@@ -111,6 +113,7 @@ class Parties:
         roster. Down to one member the party is over: the client itself
         clears a list of one (PartyManager.leaveParty)."""
         was_leader = party.leader == char_id
+        party.roster_revision += 1
         party.members.remove(char_id)
         party.present.discard(char_id)
         if self.by_char.get(char_id) is party:
@@ -187,6 +190,7 @@ class Parties:
             return
         if party is None:
             party = self.by_char[inviter_char] = Party(inviter_char)
+        party.roster_revision += 1
         party.members.append(sess.char_id)
         party.present.add(sess.char_id)
         self.by_char[sess.char_id] = party
@@ -234,6 +238,7 @@ class Parties:
                 or new_char == sess.char_id or new_char not in party.members):
             sess.send("cmdAck", res=RES_REFUSED)
             return
+        party.roster_revision += 1
         party.members.remove(new_char)
         party.members.insert(0, new_char)
         sess.send("cmdAck", res=RES_OK)

@@ -117,7 +117,8 @@ CREATE TABLE IF NOT EXISTS items (
     ammo_count    INTEGER NOT NULL DEFAULT 0,
     ammo_type     INTEGER NOT NULL DEFAULT 0,
     cur_mode      INTEGER NOT NULL DEFAULT 0,
-    use_count     INTEGER NOT NULL DEFAULT 0
+    use_count     INTEGER NOT NULL DEFAULT 0,
+    use_by        INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS items_by_char ON items (char_id);
 CREATE INDEX IF NOT EXISTS items_by_char_slot ON items (char_id, slot, uniq);
@@ -155,6 +156,17 @@ CREATE TABLE IF NOT EXISTS char_quests_done (
 CREATE INDEX IF NOT EXISTS quests_by_char_type ON char_quests (char_id, type);
 CREATE INDEX IF NOT EXISTS quests_done_by_char_type_time
     ON char_quests_done (char_id, type, done_at, id);
+CREATE TABLE IF NOT EXISTS ny27_mansion (
+    char_id INTEGER PRIMARY KEY,
+    cleared INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ny27_camp_santas (
+    camp INTEGER PRIMARY KEY,
+    revision INTEGER NOT NULL,
+    deadline INTEGER NOT NULL,
+    location INTEGER,
+    home_cell INTEGER
+);
 CREATE TABLE IF NOT EXISTS ny27_gifts (
     char_id INTEGER NOT NULL,
     day INTEGER NOT NULL,
@@ -172,9 +184,20 @@ CREATE TABLE IF NOT EXISTS ny27_sales (
     stat TEXT NOT NULL,
     type_id INTEGER NOT NULL,
     char_id INTEGER NOT NULL,
+    quantity INTEGER NOT NULL DEFAULT 1,
     PRIMARY KEY (account_id, day, stat)
 );
+CREATE TABLE IF NOT EXISTS ny27_bunker_claims (
+    account_id INTEGER NOT NULL,
+    char_id INTEGER NOT NULL,
+    day INTEGER NOT NULL,
+    victory INTEGER NOT NULL,
+    level INTEGER NOT NULL,
+    reward_percent INTEGER NOT NULL,
+    PRIMARY KEY (account_id, day)
+);
 CREATE TABLE IF NOT EXISTS ny27_rewards (
+    calendar_slot INTEGER,
     account_id INTEGER NOT NULL,
     reward TEXT NOT NULL,
     char_id INTEGER NOT NULL,
@@ -968,6 +991,9 @@ def migrate(db):
                                       ("drop_owner", "INTEGER"),
                                       ("drop_reason", "TEXT")]),
                           ("caravan_encounters", [("idle_until", "REAL NOT NULL DEFAULT 0")]),
+                          ("items", [("use_by", "INTEGER NOT NULL DEFAULT 0")]),
+                          ("ny27_rewards", [("calendar_slot", "INTEGER")]),
+                          ("ny27_sales", [("quantity", "INTEGER NOT NULL DEFAULT 1")]),
                           ("char_effects", [("checkpoint_at", "REAL")])):
         have = db.columns(table)
         for col, decl in wanted:
@@ -2925,6 +2951,8 @@ class Store:
                 for row in rows:
                     ground = dict(row)
                     owner = int(ground.get("drop_owner") or 0)
+                    if ground['drop_reason'] in ('ny_story', 'ny_toys') and owner != int(char_id):
+                        raise ValueError('Seasonal loot belongs to another character')
                     if owner and owner != int(char_id):
                         uid = int(ground["uniq"])
                         ground_rows[uid] = ground
@@ -3340,6 +3368,12 @@ class Store:
 
     def insert_mark(self, char_id, x, y, title, info):
         """Append a mark; returns its index."""
+        idx = self.insert_mark_locked(char_id, x, y, title, info)
+        self.db.commit()
+        return idx
+
+    def insert_mark_locked(self, char_id, x, y, title, info):
+        """Append within the caller's transaction, including quest hand-ins."""
         idx = self.db.execute(
             "SELECT COUNT(*) c FROM map_marks WHERE char_id = ?",
             (char_id,)).fetchone()["c"]
@@ -3347,7 +3381,6 @@ class Store:
             "INSERT INTO map_marks (char_id, idx, x, y, title, info)"
             " VALUES (?, ?, ?, ?, ?, ?)",
             (char_id, idx, int(x), int(y), title, info))
-        self.db.commit()
         return idx
 
     def update_mark(self, char_id, idx, title, info):

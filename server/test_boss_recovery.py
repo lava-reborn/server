@@ -12,7 +12,7 @@ import mobs
 class BossRecovery(unittest.TestCase):
     def fixture(self, type_id=269, loc_id=82):
         rc = combat.RoomCombat.__new__(combat.RoomCombat)
-        rc.room = NS(loc=NS(id=loc_id), ws=False)
+        rc.room = NS(loc=NS(id=loc_id), ws=False, broadcast=lambda frame: None)
         frames = []
         rc.push_vitals = lambda mob: frames.append(mob.vitals())
         mob = mobs.Mob(1, type_id, 0)
@@ -22,6 +22,79 @@ class BossRecovery(unittest.TestCase):
         mob.capture_harm = {123: 50}
         mob.regen_at = 160.0
         return rc, mob, frames
+
+    def test_barmaley_keeps_damage_during_disengagement_and_homecoming(self):
+        from ny27_bunker import BunkerRun, prepare_guard, try_bunker_medkit
+
+        run = BunkerRun.from_roster({1: 6, 2: 6})
+        rc, mob, frames = self.fixture(4945, run.bunker[0])
+        rc.mobs = {mob.eid: mob}
+        prepare_guard(run, mob, 'barmaley')
+        mob.ap = 30
+        rc.regen_mob(mob, 160)
+        self.assertEqual((mob.hp, mob.sp), (100, 201))
+        mob.homing = True
+        rc.mob_recover(mob)
+        self.assertFalse(mob.homing)
+        self.assertEqual((mob.hp, mob.sp), (100, mob.sp_max))
+        self.assertEqual(mob.capture_harm, {123: 50})
+        self.assertTrue(try_bunker_medkit(rc, mob, 161))
+        self.assertEqual(mob.hp, 600)
+        rc.regen_mob(mob, 3600)
+        rc.mob_recover(mob)
+        self.assertEqual(mob.hp, 600)
+        self.assertFalse(try_bunker_medkit(rc, mob, 3601))
+        self.assertEqual(len(frames), 3)
+
+    def test_barmaley_phase_survives_heal_and_only_accelerates_his_ap(self):
+        from ny27_bunker import BunkerRun, prepare_guard, try_bunker_medkit
+
+        run = BunkerRun.from_roster({1: 17, 2: 18})
+        rc, boss, _ = self.fixture(4945, run.bunker[0])
+        other = mobs.Mob(2, 4945, 0)
+        rc.mobs = {boss.eid: boss, other.eid: other}
+        lines = []
+        rc.room.broadcast = lines.append
+        prepare_guard(run, boss, 'barmaley')
+        original = vars(boss.stats).copy()
+        boss.hp, boss.ap = 1502, 30
+        with patch.object(combat.boss_switch, 'tracks_damage', return_value=False):
+            rc.apply_damage(other, boss, 1, 0)
+            self.assertFalse(boss.barmaley_phase)
+            rc.apply_damage(other, boss, 1, 0)
+            self.assertTrue(boss.barmaley_phase)
+            self.assertTrue(try_bunker_medkit(rc, boss, 10))
+            self.assertEqual(boss.hp, 2250)
+            rc.apply_damage(other, boss, 750, 0)
+            self.assertTrue(try_bunker_medkit(rc, boss, 40))
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0][1]['ny_color'], 0xff0000)
+        self.assertEqual(lines[0][1]['ny_actor'], boss.eid)
+        self.assertEqual(vars(boss.stats), original)
+        rc.room.ws = True
+        rc.keep_hours = lambda: None
+        rc.fighters = lambda: []
+        rc.calm = lambda t: None
+        rc.regen_mob = lambda m, t: None
+        rc.ap_last = 0
+        boss.ap = other.ap = 0
+        with patch.object(combat, 'now', return_value=10 * combat.AP_TICK), \
+                patch.object(mobs.Mob, 'think'), patch.object(combat.progression, 'MOB_AP_REGEN', 1.5):
+            rc._step()
+        self.assertAlmostEqual(boss.ap, 17.25)
+        self.assertEqual(other.ap, 15)
+
+    def test_bunker_guards_keep_normal_recovery(self):
+        from ny27_bunker import BunkerRun, prepare_guard
+
+        run = BunkerRun.from_roster({1: 6, 2: 6})
+        for role in ('rookie', 'wolf'):
+            rc, mob, _ = self.fixture(4945, run.bunker[0])
+            prepare_guard(run, mob, role)
+            rc.regen_mob(mob, 160)
+            self.assertGreater(mob.hp, 100)
+            rc.mob_recover(mob)
+            self.assertEqual((mob.hp, mob.sp), (mob.hp_max, mob.sp_max))
 
     def test_recovery_covers_twenty_two_carriers_without_expanding_hp_hotfix(self):
         self.assertEqual(len(bosses.CAMP_BOSSES), 20)

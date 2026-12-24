@@ -2425,12 +2425,15 @@
  },
  "walk_in": {},
  "quest": {
-  "185": [
-   {"quest": 19520, "cells": [[50,90]], "target_loc_id": 1448, "why": "DESIGNED: От Деда Мороза в оазис."}
+  "445": [
+   {"quest": 19520, "cells": [[56,58]], "target_loc_id": 1448, "why": "DESIGNED: От Деда Мороза в оазис."}
+  ],
+  "379": [
+   {"quest": 19520, "cells": [[56,64]], "target_loc_id": 1448, "why": "DESIGNED: От Деда Мороза в оазис."}
   ],
   "1448": [
    {"quest": 19521, "cells": [[28,90]], "target_loc_id": 41, "why": "DESIGNED: Обратно на причал."},
-   {"quest": 19522, "cells": [[28,90]], "target_loc_id": 185, "why": "DESIGNED: Обратно на рынок Нубии."}
+   {"quest": 19522, "cells": [[28,90]], "target_loc_id": 379, "why": "DESIGNED: Обратно на ферму Хаксли."}
   ],
   "70": [
    {
@@ -4921,6 +4924,7 @@
    }
   ],
   "255": [
+   {"quest": 19520, "cells": [[37,75]], "target_loc_id": 1448, "why": "DESIGNED: От Деда Мороза в оазис."},
    {
     "quest": 744,
     "cells": [
@@ -5363,6 +5367,7 @@
    }
   ],
   "446": [
+   {"quest": 19520, "cells": [[42,40]], "target_loc_id": 1448, "why": "DESIGNED: От Деда Мороза в оазис."},
    {
     "quest": 949,
     "cells": [

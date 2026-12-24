@@ -129,6 +129,15 @@ def transfer(inv, text, count, expected, putting, *, grouped=False):
         if (row is None or (row['type_id'], row['root']) != parsed[1:]
                 or row['slot'] != source_slot or row['uniq'] in inv.locked):
             raise Refused('Предмет уже перемещён или недоступен')
+        import new_year
+        if putting and row['type_id'] == new_year.SNOWFLAKE:
+            raise Refused('Снежинки хранятся в рюкзаке персонажа')
+        if putting and row['type_id'] == new_year.YAGA_KEY:
+            raise Refused('Ключи от сундуков Бабы Яги хранятся в рюкзаке')
+        if putting and row['type_id'] == new_year.BANANA:
+            raise Refused('Квестовый банан нельзя положить в банк')
+        if putting and row['type_id'] == new_year.DAILY_GIFT:
+            raise Refused('Новогодний подарок нельзя положить в банк')
         import prison_armbands
         if row['type_id'] == prison_armbands.TYPE:
             raise Refused('Тюремные повязки нельзя хранить в банке')

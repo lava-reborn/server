@@ -44,6 +44,95 @@ class InstantBuffs(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(success)
         self.assertTrue(all(ack < i for i in success))
 
+    async def test_vaccine_survives_season_end_and_can_be_used_later(self):
+        import new_year as ny
+        manager = self.manager()
+        self.now = ny.EXPIRY - 30
+        row = self.s.inv.create(ny.BARMALEY_VACCINE)
+        self.s.combat.rc.room.ws = True
+        self.request(row)
+        manager.close()
+        self.now = ny.EXPIRY + 1
+        manager.load()
+        self.assertEqual(manager.active['barmaley_vaccine'].deadline, ny.EXPIRY + 570)
+        self.now = ny.EXPIRY + 570
+        manager.refresh()
+        self.assertNotIn('barmaley_vaccine', manager.active)
+
+    async def test_stored_vaccine_after_season(self):
+        import new_year as ny
+        manager = self.manager()
+        self.now = ny.EXPIRY - 1
+        row = self.s.inv.create(ny.BARMALEY_VACCINE)
+        fighter = self.s.combat
+        fighter.loot = fighter.cell
+        with patch.object(inventory, 'refuse_loot', wraps=inventory.refuse_loot) as refusal:
+            self.assertTrue(fighter.ss_upd(dict(s_status=2, obj=inventory.oid_of(row))))
+            refusal.assert_called_once_with(fighter, 'Этот предмет нельзя выбросить из рюкзака.')
+        fighter.loot = None
+        fighter.drop_on_death()
+        manager.close()
+        self.now = ny.EXPIRY + 90 * 86400
+        manager.load()
+        self.assertEqual(self.store.item(row['uniq'])['char_id'], self.s.char_id)
+        self.s.combat.rc.room.ws = True
+        self.request(row)
+        self.assertIsNone(self.store.item(row['uniq']))
+        self.assertEqual(manager.active['barmaley_vaccine'].deadline, self.now + 600)
+
+    async def test_vaccine_rollback_on_write_error(self):
+        import new_year as ny
+        manager = self.manager()
+        fighter = self.s.combat
+        fighter.rc.room.ws = True
+        row = self.s.inv.create(ny.BARMALEY_VACCINE)
+        self.s.char.hp, self.s.char.sp, fighter.ap = 5, 6, 7
+        with patch.object(self.store, 'save_character_state', side_effect=sqlite3.OperationalError):
+            with self.assertRaises(sqlite3.OperationalError):
+                effects.activate(fighter, row['uniq'], fighter, 0)
+        self.assertIsNotNone(self.store.item(row['uniq']))
+        self.assertFalse(self.store.effects_for(self.s.char_id))
+        self.assertFalse(manager.active)
+        self.assertEqual((self.s.char.hp, self.s.char.sp, fighter.ap), (5, 6, 7))
+
+    async def test_barmaley_vaccine_in_combat(self):
+        import new_year as ny
+        manager = self.manager()
+        self.now = ny.OPEN + 3600
+        fighter, ch = self.s.combat, self.s.char
+        manager.add(ny.ICE_CREAM)
+        manager.add(next(i for i, d in ny.DOSES.items() if d.stat == 'str'))
+        original = copy.deepcopy(manager.bonus)
+        hp, sp = ch.hp_max, ch.sp_max
+        row = self.s.inv.create(ny.BARMALEY_VACCINE)
+        fighter.rc.room.ws = False
+        self.request(row)
+        self.assertIsNotNone(self.store.item(row['uniq']))
+        fighter.rc.room.ws = True
+        fighter.immobile_until = fighter.cryo_until = combat.now() + 3
+        ch.hp, ch.sp, fighter.ap = 1, 2, 0
+        self.request(row)
+        self.assertIsNone(self.store.item(row['uniq']))
+        self.assertEqual((ch.hp, ch.sp), (hp + 340, sp + 340))
+        saved = self.store.character(self.s.char_id)
+        self.assertEqual((saved['hp'], saved['sp']), (ch.hp, ch.sp))
+        self.assertEqual(fighter.ap, fighter.ap_max // 2)
+        self.assertFalse(fighter.immobilized())
+        self.assertEqual(manager.bonus['armor'], original['armor'] + 100)
+        self.assertEqual(manager.bonus['attribs'], [n + 10 for n in original['attribs']])
+        self.assertEqual(manager.bonus['cp'], original['cp'])
+        self.assertEqual(manager.active['barmaley_vaccine'].deadline, self.now + 600)
+        self.now += 599
+        manager.load()
+        self.assertIn('barmaley_vaccine', manager.active)
+        self.assertNotIn('ice_cream', manager.active)
+        self.now += 1
+        manager.refresh()
+        self.assertNotIn('barmaley_vaccine', manager.active)
+        self.assertEqual(manager.bonus['armor'], original['armor'])
+        self.assertLessEqual(ch.hp, ch.hp_max)
+        self.assertLessEqual(ch.sp, ch.sp_max)
+
     async def test_every_ordinary_effect_commits_before_request_returns_without_action_timer(self):
         manager = self.manager()
         fighter = self.s.combat

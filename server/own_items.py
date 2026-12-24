@@ -101,6 +101,11 @@ def parse(doc):
         out[t] = dict(name=name, like=like)
         if rec.get('own_icon'):
             out[t]['own_icon'] = True
+        if 'original_icon' in rec:
+            icon = rec['original_icon']
+            if rec.get('own_icon') or not isinstance(icon, str) or not NAME.fullmatch(icon):
+                raise Refused('%s: expected one original icon folder' % where)
+            out[t]['original_icon'] = icon
     return out
 
 
@@ -206,11 +211,11 @@ def upgrade_icons(catalogue):
 
 
 def icons(read, own=None):
-    """Our icon path -> the original's icon path it is a copy of: like's
-    (rows())."""
+    """Resolve icons for both the release and the server. Some original
+    icon folders have no corresponding object row in the catalogue."""
     own = load() if own is None else own
     original = originals(read)
-    return {icon_path(root, name): icon_path(*original[own[t]["like"]])
+    return {icon_path(root, name): icon_path(root, own[t].get("original_icon", original[own[t]["like"]][1]))
             for t, (root, name) in rows(original, own).items()}
 
 

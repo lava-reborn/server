@@ -271,6 +271,25 @@ class LotteryRelease(unittest.TestCase):
                 self.assertEqual(self.acks(), [0])
                 self.assertEqual(self.s.inv.bag_pieces(), {expected[0]:expected[1]})
 
+    def test_bunker_gold_tickets_redeemable_at_each_recipient_level(self):
+        from ny27_bunker import BunkerReward
+        for level, qtype in enumerate((309, 309, 309, 520, 520, 521, 722,
+                                       722, 722, 722, 919, 920, 921), start=6):
+            with self.subTest(level=level, quest=qtype):
+                ticket, _, gold, _, _, _ = RULES[qtype]
+                self.assertTrue(gold)
+                base = BunkerReward(4, level, 100).supplies
+                for win in (5, 10, 15):
+                    self.assertEqual(BunkerReward(win, level, 125).supplies, base + ((ticket, 1),))
+                for row in self.store.items_of(self.cid):
+                    self.store.delete_item(row['uniq'])
+                qid = self.prepare(qtype, tickets=0, player_level=level)
+                self.s.inv.give_pieces(ticket, 1)
+                expected = self.q.draw(PointRandom(0))
+                self.complete(qid)
+                self.assertEqual(self.acks(), [0])
+                self.assertEqual(self.s.inv.bag_pieces(), {expected[0]: expected[1]})
+
     def test_without_ticket_cannot_roll(self):
         qid = self.prepare(520,tickets=0)
         with patch.object(quests.Quest,'draw',side_effect=AssertionError('must not draw')):

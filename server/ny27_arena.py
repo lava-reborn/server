@@ -7,6 +7,7 @@ import time
 
 import mobs
 import new_year as ny
+from ny27_bunker import BUNKER_IDS
 import ny27_patrol as patrol
 import ny27_rewards as rewards
 import ny27_store as ledger
@@ -17,7 +18,12 @@ import world
 import travel
 
 ARENA = 1449
-OASIS = 1448
+# Review the next tier when level 19 opens. Never silently reuse the 15–18 rooms.
+TIERS = ((6, 10, 1294, 1290, 2429, 31532, 'pistol'),
+         (11, 14, 1287, 1286, 2431, 31465, 'smg'),
+         (15, 18, 1284, 1283, 2433, 31279, 'assault_rifle'))
+PRIVATE_LOCATIONS = {ARENA, *BUNKER_IDS, *(i for row in TIERS for i in row[2:4])}
+OASIS = ny.SNOW_MAIDEN_OASIS
 log = logging.getLogger('lava')
 NAMES = {'santas': 8200101, 'guard': 8200102, 'frost': 8200103}
 
@@ -28,32 +34,29 @@ def gifts(store, cid, day):
     return row['amount'] if row else 0
 
 
-def collect(store, cid, day):
+def turn_in(store, cid, level):
     with storage.atomic(store.db):
         if not store.lock_quest_character(cid):
-            return 0
-        now = time.time()
-        if day != ledger.day_of(now) or not ny.enabled('quests', now):
-            return 0
-        current = gifts(store, cid, day)
-        if current < 0 or current >= 10:
-            return 0
-        count = current + 1
-        store.db.execute('INSERT INTO ny27_gifts(char_id,day,amount) VALUES(?,?,?)'
-                         ' ON CONFLICT(char_id,day) DO UPDATE SET amount=excluded.amount',
-                         (cid, day, count))
-    return count
+            return 'Персонаж недоступен.'
+        error = turn_in_locked(store, cid, level, include_past=False)
+        return error or 'Подарки сданы. Снежинки в рюкзаке.'
 
 
-def turn_in(store, cid, level):
-    day = ledger.day_of(time.time())
-    with storage.atomic(store.db):
-        if not store.lock_quest_character(cid) or gifts(store, cid, day) != 10:
-            return 'Нужно 10 подарков за текущие сутки.'
-        if not rewards.award(store, cid, level, 'santas', day):
-            return 'Сдача закрыта.'
+def turn_in_locked(store, cid, level, *, include_past):
+    aid = ledger.account(store.db, cid)
+    now = time.time()
+    past = ledger.overdue_days(store, cid, now) if include_past else []
+    day = past[0] if past else ledger.day_of(now)
+    if gifts(store, cid, day) != 10:
+        return 'Нужно 10 подарков за текущие сутки.'
+    blocked = ledger.calendar_block(store.db, aid, day)
+    if blocked:
+        return blocked
+    if not rewards.award(store, cid, level, 'santas', day):
+        return 'Сдача закрыта.'
+    if not past:
         store.db.execute('UPDATE ny27_gifts SET amount=-1 WHERE char_id=? AND day=?', (cid, day))
-    return 'Подарки сданы. Баланс — /нг коллекция. Награды — /нг приз.'
+    return None
 
 
 def say(room, eid, line, red=False):
@@ -69,6 +72,10 @@ class Fight:
         self.key = (ARENA, id(self))
         self.done = False
         self.contributors = Counter()
+        self.fallen_members = set()
+        self.fallen_offline_until = {}
+        self.bunker_qualified = self.bunker_recipients = frozenset()
+        self.bunker_won_at = None
         self.threat = deque()
         self.frost = patrol.Frost()
         self.next_choice = 0
@@ -76,7 +83,6 @@ class Fight:
         self.mob = None
         self.started = False
         self.timeout = None
-        self.next_spawn = 0
         self.zone = None
 
     def open(self, players):
@@ -105,7 +111,6 @@ class Fight:
 
     def spawn(self, rc):
         high, low = max(self.levels.values()), min(self.levels.values())
-        solo = self.route == 'santas'
         kind = (2429 if high <= 10 else 2431 if high <= 14 else 2433)
         if self.route == 'guard':
             kind = 4907 if high <= 10 else 4921
@@ -124,11 +129,7 @@ class Fight:
         st.attack_time, st.attack_ap = .7, 8
         self.ceiling = 2 * (110 + 15 * low)
         st.dmg_min, st.dmg_max = int(self.ceiling * .07), int(self.ceiling * .14)
-        if solo:
-            pool = self.ceiling
-            st.dmg_min, st.dmg_max = max(1, low), 2 * high
-        else:
-            pool = patrol.boss_pool(patrol.FOUR_DPS[high], len(self.levels))
+        pool = patrol.boss_pool(patrol.FOUR_DPS[high], len(self.levels))
         st.hp_max = mob.hp = pool * 2 // 5
         st.sp_max = mob.sp = pool - st.hp_max
         self.mob = mob
@@ -149,16 +150,20 @@ class Fight:
 
     def remove(self, rc):
         if self.mob:
-            mob, self.mob = self.mob, None
-            if mob.aim:
-                mob.aim.cancel()
-            mob.alive = False
-            if getattr(rc.room, 'motion', None):
-                rc.room.motion.forget(mob)
-            rc.mobs.pop(mob.eid, None)
-            rc.room.npcs.pop(mob.eid, None)
-            rc.room.broadcast(('lch', dict(lostUser=mob.eid)))
-            rc.calm()
+            self.despawn(rc, self.mob)
+
+    def despawn(self, rc, mob):
+        if mob is self.mob:
+            self.mob = None
+        if mob.aim:
+            mob.aim.cancel()
+        mob.alive = False
+        if getattr(rc.room, 'motion', None):
+            rc.room.motion.forget(mob)
+        rc.mobs.pop(mob.eid, None)
+        rc.room.npcs.pop(mob.eid, None)
+        rc.room.broadcast(('lch', dict(lostUser=mob.eid)))
+        rc.calm()
 
     def finish(self, room):
         if not self.done:
@@ -170,36 +175,61 @@ class Fight:
             if room.combat:
                 self.remove(room.combat)
             for s in list(room.players):
-                s.answer('Испытание завершено. /нг выход')
+                if self.route == 'bunker':
+                    s.answer('Штурм завершён. Выход через дверь.')
+                    if s.char_id in self.bunker_recipients:
+                        s.answer('Доступные награды можно забрать у Снегурочки.')
+                elif self.route == 'santas':
+                    s.answer('Испытание завершено. Выход на карту вернёт к Снегурочке.')
+                else:
+                    s.answer('Испытание завершено. /нг выход')
 
-    def victory(self, rc):
-        if self.done or self.mob is None:
+    def reserve_bunker_reward_locked(self, store, cid):
+        """Use the character and victory snapshot, including after a death respawn."""
+        if not self.done or self.bunker_won_at is None or cid not in self.bunker_recipients:
+            return False
+        from ny27_bunker import BunkerRun
+        return BunkerRun.from_roster(self.levels).reserve_reward_locked(
+            store, cid, won_at=self.bunker_won_at)
+
+    def victory(self, rc, mob):
+        if self.done or mob is not self.mob:
             return
-        if not ny.enabled('quests'):
+        won_at = time.time()
+        if not ny.enabled('quests', won_at):
             self.finish(rc.room)
             return
-        if self.route == 'santas':
-            cid = next(iter(self.levels))
-            count = collect(rc.store, cid, self.day)
-            self.remove(rc)
-            for s in rc.room.players:
-                s.answer(f'Подарки {count}/10.' + (' Сдайте Снегурочке — /нг сдать.' if count == 10 else ''))
-            if 0 < count < 10:
-                self.next_spawn = time.monotonic() + 2
+        if self.key[0] in BUNKER_IDS or getattr(getattr(rc.room, 'loc', None), 'id', None) in BUNKER_IDS:
+            # Snapshot before despawn. Never award the legacy guard calendar day.
+            from ny27_bunker import qualified_contributors
+            if (not self.started or mob.hp > 0 or not hasattr(mob, 'barmaley_phase')
+                    or rc.room.ny_fight is not self or self.runtime.rooms.rooms.get(self.key) is not rc.room
+                    or rc.mobs.get(mob.eid) is not mob):
                 return
-        else:
-            pool = self.mob.stats.hp_max + self.mob.stats.sp_max
-            eligible = {s.char_id for s in rc.room.players
-                        if not s.closed and 100 * self.contributors[s.char_id] >= pool}
-            with storage.atomic(rc.store.db):
-                for cid in sorted(eligible):
-                    rewards.award(rc.store, cid, self.levels[cid], self.route)
-            for s in rc.room.players:
-                if s.char_id in eligible:
-                    s.answer('Испытание пройдено. /нг приз — проверить награды.')
-                else:
-                    s.answer('Для награды нужен вклад от 1% запаса здоровья и выносливости босса.')
+            self.bunker_qualified = qualified_contributors(self, mob)
+            # Defeat can move the player to the oasis before the winning hit.
+            # Do not infer death from absence or from having used the return.
+            present = {s.char_id for s in rc.room.players if not s.closed
+                       and not s.resume_loading and getattr(s, '_bunker_deadline', None) is None
+                       and s.ny_key == self.key and s.room is rc.room and not s.combat.dead}
+            fallen_online = self.fallen_members.difference(self.fallen_offline_until)
+            self.bunker_recipients = self.bunker_qualified.intersection(present | fallen_online)
+            self.bunker_won_at = won_at
+            self.finish(rc.room)
+            return True
+        pool = self.mob.stats.hp_max + self.mob.stats.sp_max
+        # A disconnect after contributing must not void earned credit.
+        eligible = {cid for cid, amount in self.contributors.items() if 100 * amount >= pool}
+        with storage.atomic(rc.store.db):
+            for cid in sorted(eligible):
+                rewards.award(rc.store, cid, self.levels[cid], self.route)
+        for s in rc.room.players:
+            if s.char_id in eligible:
+                s.answer('Испытание пройдено. Награды — /нг приз и /нг подарок.')
+            else:
+                s.answer('Для награды нужен вклад от 1% запаса здоровья и выносливости босса.')
         self.finish(rc.room)
+        return True
 
     def step(self, rc, t):
         import combat
@@ -207,8 +237,7 @@ class Fight:
         if self.done:
             return
         fighters = [f for f in rc.fighters() if f.present(rc) and not f.dead]
-        if (not ny.enabled('quests', now) or self.started and not fighters
-                or self.route == 'santas' and self.day != ledger.day_of(now)):
+        if not ny.enabled('quests', now) or self.started and not fighters:
             self.finish(rc.room)
             return
         if not self.started:
@@ -216,52 +245,46 @@ class Fight:
                 return
             self.spawn(rc)
             self.started = True
-            if self.route != 'santas':
-                for s in rc.room.players:
-                    s.answer('Для награды наберите 1% от здоровья и выносливости босса уроном или лечением союзников.')
+            for s in rc.room.players:
+                s.answer('Для награды наберите 1% от здоровья и выносливости босса уроном или лечением союзников.')
             if self.route == 'frost' and self.mob:
                 say(rc.room, self.mob.eid, 'Поймали! Проверим вашу команду!')
         mob = self.mob
-        if mob is None:
-            if time.monotonic() >= self.next_spawn:
-                self.spawn(rc)
+        if mob is None or mob.aim is not None:
             return
-        if mob.aim is not None:
+        pct = 100 * (mob.hp + mob.sp) / (mob.hp_max + mob.sp_max)
+        # A wave may finish after the target moves. Never start it through a wall.
+        if (self.frost.cast_at is None and self.frost.thresholds
+                and pct <= self.frost.thresholds[0]):
+            focus = next((f for f in [mob.target, *fighters] if f in fighters
+                          and combat.shot_wall(rc.room.loc, mob.cell, f.cell) is None), None)
+            if focus is None:
+                self.choose_target(rc, fighters, mob, t)
+                return
+            self.zone = focus.cell
+        action, payload = self.frost.action(t, pct)
+        if action == 'warn':
+            say(rc.room, mob.eid, payload[1], True)
+            for f in fighters:
+                if mobs.hex_distance(self.zone, f.cell, rc.room.loc.width) <= 2:
+                    say(rc.room, f.eid, 'Выйди из зоны! Радиус 2', True)
             return
-        if self.route != 'santas':
-            pct = 100 * (mob.hp + mob.sp) / (mob.hp_max + mob.sp_max)
-            # A wave may finish after the target moves. Never start it through a wall.
-            if (self.frost.cast_at is None and self.frost.thresholds
-                    and pct <= self.frost.thresholds[0]):
-                focus = next((f for f in [mob.target, *fighters] if f in fighters
-                              and combat.shot_wall(rc.room.loc, mob.cell, f.cell) is None), None)
-                if focus is None:
-                    self.choose_target(rc, fighters, mob, t)
-                    return
-                self.zone = focus.cell
-            action, payload = self.frost.action(t, pct)
-            if action == 'warn':
-                say(rc.room, mob.eid, payload[1], True)
-                for f in fighters:
-                    if mobs.hex_distance(self.zone, f.cell, rc.room.loc.width) <= 2:
-                        say(rc.room, f.eid, 'Выйди из зоны! Радиус 2', True)
-                return
-            if action == 'wait':
-                return
-            if action == 'wave':
-                for f in fighters:
-                    if (mobs.hex_distance(self.zone, f.cell, rc.room.loc.width) <= 2
-                            and combat.shot_wall(rc.room.loc, self.zone, f.cell) is None):
-                        damage = int(self.ceiling * payload)
-                        sp = min(f.sp_now(), damage)
-                        rc.room.broadcast(('caHit', dict(id=mob.eid, target=f.eid, dmg=damage-sp, sdmg=sp, crit=0)))
-                        rc.hit_landed(mob, f)
-                        killed = f.apply_damage(damage-sp, sp)
-                        rc.push_vitals(f)
-                        if killed:
-                            rc.kill(f, mob)
-                mob.next_attack = t + 1
-                return
+        if action == 'wait':
+            return
+        if action == 'wave':
+            for f in fighters:
+                if (mobs.hex_distance(self.zone, f.cell, rc.room.loc.width) <= 2
+                        and combat.shot_wall(rc.room.loc, self.zone, f.cell) is None):
+                    damage = int(self.ceiling * payload)
+                    sp = min(f.sp_now(), damage)
+                    rc.room.broadcast(('caHit', dict(id=mob.eid, target=f.eid, dmg=damage-sp, sdmg=sp, crit=0)))
+                    rc.hit_landed(mob, f)
+                    killed = f.apply_damage(damage-sp, sp)
+                    rc.push_vitals(f)
+                    if killed:
+                        rc.kill(f, mob)
+            mob.next_attack = t + 1
+            return
         self.choose_target(rc, fighters, mob, t)
 
     def choose_target(self, rc, fighters, mob, t):

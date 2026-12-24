@@ -6,7 +6,7 @@
     "medium": 30
    },
    "ColdArm": {
-    "high": 104,
+    "high": 106,
     "medium": 24
    },
    "FireArm": {
@@ -18,7 +18,7 @@
     "medium": 28
    },
    "SimpleObject": {
-    "high": 471,
+    "high": 477,
     "medium": 346
    },
    "Trophy": {
@@ -33763,6 +33763,66 @@
    "name_id": 5298,
    "root": "FireArm"
   },
+  "31558": {
+   "confidence": "high",
+   "desc": "Ледяной Ствол в подарочной упаковке.",
+   "desc_id": 6814,
+   "name": "Ледяной Ствол",
+   "name_id": 6813,
+   "root": "SimpleObject",
+   "source_md5": "5753339771815bd83a2cfcbd261db945",
+   "why": "craft_machgun_*_2016 in objects.xml matches the six ice parts at 6813-6824."
+  },
+  "31559": {
+   "confidence": "high",
+   "desc": "Ледяная Ствольная Коробка в подарочной упаковке.",
+   "desc_id": 6816,
+   "name": "Ледяная Ствольная Коробка",
+   "name_id": 6815,
+   "root": "SimpleObject",
+   "source_md5": "5753339771815bd83a2cfcbd261db945",
+   "why": "craft_machgun_*_2016 in objects.xml matches the six ice parts at 6813-6824."
+  },
+  "31560": {
+   "confidence": "high",
+   "desc": "Ледяная Затворная Рама в подарочной упаковке.",
+   "desc_id": 6818,
+   "name": "Ледяная Затворная Рама",
+   "name_id": 6817,
+   "root": "SimpleObject",
+   "source_md5": "5753339771815bd83a2cfcbd261db945",
+   "why": "craft_machgun_*_2016 in objects.xml matches the six ice parts at 6813-6824."
+  },
+  "31561": {
+   "confidence": "high",
+   "desc": "Ледяной приклад в подарочной упаковке.",
+   "desc_id": 6820,
+   "name": "Ледяной приклад",
+   "name_id": 6819,
+   "root": "SimpleObject",
+   "source_md5": "5753339771815bd83a2cfcbd261db945",
+   "why": "craft_machgun_*_2016 in objects.xml matches the six ice parts at 6813-6824."
+  },
+  "31562": {
+   "confidence": "high",
+   "desc": "Ледяной Охладитель в подарочной упаковке.",
+   "desc_id": 6822,
+   "name": "Ледяной Охладитель",
+   "name_id": 6821,
+   "root": "SimpleObject",
+   "source_md5": "5753339771815bd83a2cfcbd261db945",
+   "why": "craft_machgun_*_2016 in objects.xml matches the six ice parts at 6813-6824."
+  },
+  "31563": {
+   "confidence": "high",
+   "desc": "Ледяной Компрессор в подарочной упаковке.",
+   "desc_id": 6824,
+   "name": "Ледяной Компрессор",
+   "name_id": 6823,
+   "root": "SimpleObject",
+   "source_md5": "5753339771815bd83a2cfcbd261db945",
+   "why": "craft_machgun_*_2016 in objects.xml matches the six ice parts at 6813-6824."
+  },
   "3159": {
    "confidence": "high",
    "desc": "Кристаллы изумруда, очень ценятся торговцами.",
@@ -49603,7 +49663,7 @@
    "name_id": 47170,
    "root": "WearItem",
    "source_md5": "5753339771815bd83a2cfcbd261db945",
-   "why": "Exact original belt_sub_machineguns_g_mod correction against canonical texts47170/47171; previous medium match was a different rifle M2 row. Only this record uses this later original snapshot."
+   "why": "Exact original belt_sub_machineguns_g_mod correction against canonical texts47170/47171; previous medium match was a different rifle M2 row."
   },
   "3740": {
    "confidence": "high",
@@ -67148,6 +67208,26 @@
    "name": "ПКП Печенег[S][CL][20]$Пулемет",
    "name_id": 3729,
    "root": "FireArm"
+  },
+  "40397": {
+   "confidence": "high",
+   "desc": "Старые добрые зимние сказки.<Br><B>Новогодняя коллекция.",
+   "desc_id": 1455,
+   "name": "Книга сказок[A]$Коллекционное",
+   "name_id": 1454,
+   "root": "ColdArm",
+   "source_md5": "5753339771815bd83a2cfcbd261db945",
+   "why": "NG_book_A in objects.xml matches the New Year collectible pair at 1454-1456."
+  },
+  "40398": {
+   "confidence": "high",
+   "desc": "Старые добрые зимние сказки.<Br><B>Новогодняя коллекция.",
+   "desc_id": 1455,
+   "name": "Книга сказок[G]$Коллекционное",
+   "name_id": 1456,
+   "root": "ColdArm",
+   "source_md5": "5753339771815bd83a2cfcbd261db945",
+   "why": "NG_book_G in objects.xml matches the New Year collectible pair at 1454-1456."
   },
   "40506": {
    "confidence": "medium",

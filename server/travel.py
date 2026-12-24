@@ -905,6 +905,12 @@ def plan_quest_way(loc, quest_type, gx, gy, *, source_cell=None):
     rec = quest_way(loc, quest_type)
     if rec is None:
         raise Refused("Это задание никуда не ведёт")
+    if loc.id == 1448 and quest_type == 19521:
+        # The oasis retains each traveller's server-side settlement coordinates.
+        # Never change the shared passage record or use the party leader's city.
+        origin = world.settlements().get((gx, gy))
+        if origin and origin != 379 and world.path_for(origin) is not None:
+            rec = dict(rec, target_loc_id=origin)
     return _beyond(loc, rec, gx, gy, source_cell=source_cell)
 
 

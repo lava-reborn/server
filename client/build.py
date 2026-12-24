@@ -469,20 +469,20 @@ class Build:
                 out = {"database/objects.xml": own_items.objects_xml(original, rows)}
             except own_items.Refused as e:
                 raise SystemExit("data/own_items.json: %s" % e)
+            sources = own_items.icons(cat, mine)
             low = {p.lower() for p in taken}
             lines = []
             for t, (root, name) in sorted(rows.items()):
-                like = mine[t]["like"]
                 path = own_items.icon_path(root, name)
                 if path.lower() in low:
                     raise SystemExit("data/own_items.json: the icon of %d, %s, is a file of the "
                                      "original or of extra.txt already" % (t, path))
                 custom = own_items.custom_icon(mine[t], os.path.join(self.tree, 'data'))
                 out[path] = (own_items.read_icon(custom) if custom is not None
-                             else self.original(own_items.icon_path(*cat[like])))
+                             else self.original(sources[path]))
                 lines.append("own item:  %d %s, %s" % (t, name,
                              "custom icon " + custom if custom is not None else
-                             "the picture of %d %s" % (like, cat[like][1])))
+                             "the picture of " + sources[path]))
             for target, source in own_items.upgrade_icons(cat).items():
                 if target.lower() not in low:
                     out[target] = self.original(source)
@@ -581,6 +581,11 @@ class Build:
                 "the rows of our locations" if p == "xml/loc_defs.xml"
                 else "a location of ours" + ("" if before else ", new")))
         self.report.append("locations: %d of ours (data/locations)" % (max(len(ours) - 1, 0)))
+        if "locations/static/1450.xml" in ours:
+            # This standalone SWF has no exported bitmap. The ext loader
+            # resolves its ID under background/ instead of the library root.
+            self.put("locations/libs/background/NY_yaga.swf",
+                     self.original("locations/libs/NY_yaga.swf"), "generated")
         own, lines = self.gen_own_items(set(self.base) | set(extra))
         for p in sorted(own):
             before = self.files.get(p)

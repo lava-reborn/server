@@ -348,6 +348,19 @@ class ClientActions(unittest.TestCase):
     def test_ny_art_centres_and_uniform_scale(self):
         for style, centre, bottom in [('moroz_hat', 83.5, 42), ('olen_hat', 83.5, 43),
                                       ('zayac_hat', 83.5, 42), ('sneg_hat', 83.5, 43),
+                                      ('idea_hat', 83.5, 44),
+                                      ('siski_blyza', 83.5, 44),
+                                      ('nimb_hat', 83.5, 43),
+                                      ('crazy_hat', 83.5, 45),
+                                      ('chert_hat', 83.5, 50),
+                                      ('cherep_hat', 83.5, 49),
+                                      ('krok_hat', 83.5, 47),
+                                      ('plusadin_hat', 83.5, 45),
+                                      ('yroven_hat', 83.5, 46),
+                                      ('inlove_hat', 81, 45),
+                                      ('stlamantin_hat', 83, 49),
+                                      ('male_hat', 80, 46),
+                                      ('female_hat', 79.5, 48),
                                       ('helm_Maska_NY_M_LVL_10_Q_mod10Q', 102.5, 66)]:
             loaded = []
             child = NS(loadMovie=loaded.append)

@@ -136,8 +136,11 @@ ALL.update(QUEST_STRINGS)
 ALL.update(TRANSPORT_STRINGS)
 ALL.update(SET_STRINGS)
 ALL.update(effects.strings())
+import new_year
 import ny27_quests
-ALL.update({8200101: 'Злобный Санта', 8200102: 'Страж бункера', 8200103: 'Дед Мороз'})
+ALL.update({8200101: 'Злобный Санта', 8200102: 'Страж бункера', 8200103: 'Дед Мороз',
+            8200104: 'Салага', 8200105: 'Пустынный волк', 8200106: 'Бармалей',
+            new_year.FIELD_ELF_NAME_ID: 'Эльф'})
 import residence_gear
 for _personal, _public in residence_gear.PERSONAL_REWARDS.items():
     ALL[items.STRING_ID_OFFSET + _personal] = ALL[items.STRING_ID_OFFSET + _public]
@@ -279,7 +282,7 @@ for _type in range(3468, 3477):
 # Both scanner grades share the same loot policy; duration stays in the effect.
 for _type in (3789, 3826):
     ALL[items.DESC_ID_OFFSET + _type] = (
-        'Удваивает количество выпавшего мусора и утраивает количество патронов с мобов. '
+        'Утраивает количество выпавшего мусора и патронов с мобов. '
         'Для золотых ценностей, оружия, частей сетов и подсумков '
         'повышает шанс выпадения максимум в 2 раза, но не выше 100%. '
         'Количество ценностей и снаряжения не меняется. '

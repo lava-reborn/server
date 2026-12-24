@@ -158,6 +158,7 @@ RNG = (random.Random(int(os.environ["LAVA_SEED"])) if os.environ.get("LAVA_SEED"
        else random.Random())
 
 PMOD = 1
+BASE_PURCHASE = dict(pmod=0.9)
 # What the trader pays back. The owner's rule: a thing loses three tenths of
 # its worth the moment it is bought, and after that it is worth whatever is
 # left of it -- the quality factor in sell() carries the rest.
@@ -573,6 +574,8 @@ def fits(row, slot):
     """
     if slot == BAG:
         return True
+    if row['type_id'] in new_year.BAG_USE_ITEMS:
+        return False
     if row['type_id'] in items.HAND_VALENTINES:
         return slot in HAND_SLOTS and row['root'] == items.COLD_ARM
     root = row["root"]
@@ -760,6 +763,9 @@ def weapon_requirement_error(row, character):
     """
     if row["root"] not in GEAR_ROOTS:
         return None
+    if (row["type_id"] in items.HEAD_SOUVENIRS
+            and character.attr(progression.CONSTITUTION) < items.HAT_CONSTITUTION):
+        return f'Для головного убора требуется телосложение {items.HAT_CONSTITUTION}.'
     residence_error = items.residence_gear_use_error(row["type_id"], character)
     if residence_error:
         return residence_error
@@ -970,7 +976,7 @@ def trade_rates(store, loc_id, trader_type, char_id):
     """Local paid-base benefits replace, rather than stack with, other rates."""
     base = holdings.paid_base_for(store, loc_id, char_id)
     if base is not None and trader_type in base.traders:
-        return dict(pmod=0.9, smod=float(gold_trade.BASE_SALE_SHARE), rmod=RMOD * 0.5)
+        return dict(BASE_PURCHASE, smod=float(gold_trade.BASE_SALE_SHARE), rmod=RMOD * 0.5)
     return dict(pmod=PMOD, smod=SMOD, rmod=repair_rmod(loc_id, trader_type))
 
 
@@ -1178,6 +1184,9 @@ class Inventory:
     def ack(self, res, *, ny_reason=None):
         self.acks += 1
         self.send("cmdAck", res=res, **({"ny_reason": Str(ny_reason)} if ny_reason else {}))
+        if ny_reason:
+            # Clients that only read cmdAck.res still need the confirmation and limit.
+            self.sess.answer(ny_reason)
 
     def rows(self, char_id=None, *, slots=None, exclude_slot=None):
         """Fresh owned rows; hot equipment reads leave bag/bank rows in SQL."""
@@ -1751,6 +1760,19 @@ class Inventory:
         self.look = look
         if not push:
             return
+        # A hat swap can leave the set appearance unchanged.
+        if hasattr(self.sess, 'ny_icon'):
+            head = _on_body(rows).get(HEAD)
+            icon = ''
+            if head and head['type_id'] in items.HEAD_SOUVENIRS:
+                icon = items.catalogue()[head['type_id']][1]
+            if icon != self.sess.ny_icon:
+                import ny27_rewards
+                if not head:
+                    icon = ny27_rewards.style(self.store, self.char_id)
+                if icon != self.sess.ny_icon:
+                    self.sess.ny_icon = icon
+                    ny27_rewards.publish_style(self.sess)
         if any(changed.values()) or ch.bonus_carry_grams != previous_capacity:
             self.sess.push_stats(**changed)
         after = ch.vitals()
@@ -2109,6 +2131,16 @@ class Inventory:
             kind = int(p.get("type", -1))
         except (TypeError, ValueError):
             kind = -1
+        tid = (parse_oid(p.get('obj')) or (None, None))[1]
+        if tid in new_year.BAG_USE_ITEMS and kind == USE_TARGET:
+            self.ack(RES_REFUSED)
+            return
+        if kind == USE_IDLE:
+            if tid == new_year.CERTIFICATE:
+                return self.use_certificate(p)
+            if tid == new_year.FESTIVE_BUNDLE or tid in new_year.TREE_GIFTS:
+                import ny27_gift_budget
+                return self.sess.quest_write(lambda req: ny27_gift_budget.open_locked(self, req), p)
         if kind == USE_DELETE:
             self.use_delete(p)
         elif kind == USE_LOAD:
@@ -2122,6 +2154,24 @@ class Inventory:
             # answers with exactly one cmdAck as well, unknown bits included.
             self.sess.combat.ss_use(kind, p)
 
+    def use_certificate(self, p):
+        import ny27_certificate
+        s = self.sess
+        row = self.find(p.get('obj'))
+        if (not row or row['slot'] != BAG or row['type_id'] != new_year.CERTIFICATE
+                or s.closed or s.combat.dead or s.on_map or not s.room or s.room.ws
+                or self.trade or self.bank or s.combat.in_combat()
+                or getattr(s, 'training_effects', None) is not None):
+            s.__dict__.pop('ny_certificate_quote', None)
+            self.ack(RES_REFUSED, ny_reason='Нужен личный сертификат в рюкзаке и мирная локация.')
+            return
+        before = self.acks
+        message = ny27_certificate.use(s, [], serial=row['uniq'])
+        if self.acks == before:
+            self.ack(RES_REFUSED, ny_reason=message)
+        else:
+            s.answer(message)
+
     def use_delete(self, p):
         """type=0: throw the item away. The client removes nothing until
         ss_obj_status;status=0 arrives (ItemActivator.deleteAck)."""
@@ -2129,7 +2179,10 @@ class Inventory:
         if not row:
             self.ack(RES_NOT_FOUND)
             return
-        if row['type_id'] in (prison_armbands.TYPE, new_year.CERTIFICATE, *new_year.PARCELS):
+        if (row['type_id'] in new_year.TREE_GIFTS
+                or row['type_id'] in (prison_armbands.TYPE, new_year.CERTIFICATE)
+                or (row['type_id'] in new_year.PARCELS
+                    and (row['type_id'] != new_year.BANANA or row['slot'] != BAG))):
             self.ack(RES_REFUSED)
             return
         import eden
@@ -2441,6 +2494,8 @@ class Inventory:
         row = self.find(p.get("obj"))
         if not row or not items.heapable(row["type_id"]):
             return RES_NOT_FOUND, []
+        if row["type_id"] == new_year.SNOWFLAKE:
+            return RES_REFUSED, []
         if row['root'] == items.HEAL and (row['slot'] != BAG or row['use_count'] != 1):
             return RES_REFUSED, []
         try:
@@ -2502,6 +2557,9 @@ class Inventory:
             self.trade = None
             self.ack(RES_REFUSED)
             return
+        if entry[1] in (new_year.TREE, new_year.SNOWMAN) and not items.stock_for(entry[1], self.sess.room.loc.id):
+            self.ack(RES_REFUSED)
+            return
         self.trade = TradeSession(target, entry[1], self.sess.room.loc.id)
         self.trade.rates = trade_rates(self.store, self.trade.loc_id, entry[1], self.char_id)
         # Ownership or rent can change while the NPC's earlier info is cached.
@@ -2509,7 +2567,8 @@ class Inventory:
         if site is not None and entry[1] in site.traders:
             self.sess.send_npc_info(target)
         self.ack(RES_OK)
-        if entry[1] in (1013, 5215) and new_year.enabled('sales'):
+        if new_year.enabled('treats') and (entry[1] in (1013, 5215) or any(
+                tid in new_year.DOSES for tid in items.stock_for(entry[1], self.trade.loc_id))):
             self.ny_quota()
 
     def ny_quota(self):
@@ -2557,6 +2616,8 @@ class Inventory:
             self.ack(progression.ERR_TOO_FAR)
         elif code in (UPD_BUY, UPD_BUY_GOLD, UPD_BGPOINTS_BUY):
             self.buy(p, code)
+        elif self.trade.trader_type in (new_year.TREE, new_year.SNOWMAN):
+            self.ack(RES_REFUSED)
         elif code == UPD_SELL:
             if p.get("sale_stage") == "quote":
                 self.quote_gold_sale(p)
@@ -2791,7 +2852,7 @@ class Inventory:
 
         obj is the INDEX into the trader's type_list, in hex, not a type id
         (Trade.buy: tradeID.toString(16)). param is the number of rounds for
-        ammunition (up to 5000), or medicine pieces (up to 10), and 1
+        ammunition (up to 5000), medicine or tree gifts (up to 10), and 1
         otherwise. Stackable medicine arrives as one stack; buffs and
         charged packs arrive as separate instances, priced by buy_price. The client
         adds nothing on res=0: the new instance arrives by
@@ -2821,7 +2882,19 @@ class Inventory:
             return
         # Use one quantity for the quote, payment and delivered pieces.
         # Buffs/charged packs stay individual items, never a truncated stack.
-        if root == items.HEAL:
+        gift = type_id in new_year.TREE_GIFTS
+        # Native web sends just the stock index and quantity. A partial Flash
+        # confirmation must never enter the two-click flow.
+        repeat_buy = gift and not any(k in p for k in ('confirmation', 'gift_type', 'gift_total'))
+        if gift:
+            if (self.trade.trader_type != new_year.TREE or code != UPD_BUY_GOLD
+                    or not self.trade_present(self.sess.room)
+                    or (repeat_buy and n != 1)
+                    or (not repeat_buy and p.get('confirmation') != 'КУПИТЬ')):
+                self.trade.season_quote = None
+                self.ack(RES_REFUSED)
+                return
+        if gift or root == items.HEAL:
             try:
                 valid = (not isinstance(requested, bool) and 1 <= n <= 10
                          and int(str(requested)) == n)
@@ -2833,9 +2906,9 @@ class Inventory:
         if type_id == new_year.CERTIFICATE and (str(requested) != '1' or code != UPD_BUY_GOLD):
             self.ack(RES_REFUSED)
             return
-        if root not in (items.AMMO, items.HEAL):
+        if not gift and root not in (items.AMMO, items.HEAL):
             n = 1
-        limit = items.MEDICINE_STACK if root == items.HEAL else si.get("max_count", 1)
+        limit = 10 if gift else (items.MEDICINE_STACK if root == items.HEAL else si.get("max_count", 1))
         if not (1 <= n <= limit):
             self.ack(RES_REFUSED)
             return
@@ -2868,6 +2941,15 @@ class Inventory:
                     return
                 price = buy_price(si, root, n, code == UPD_BUY_GOLD,
                                   purchase_pmod(type_id, rates))
+                if ((gift or type_id in items.COSTUME_SLOTS) and
+                        type_id not in items.stock_for(self.trade.trader_type, self.trade.loc_id)):
+                    self.ack(RES_REFUSED)
+                    return
+                if gift and not repeat_buy and (str(p.get('gift_type')) != str(type_id)
+                                                or str(p.get('gift_total')) != str(price)):
+                    self.trade.season_quote = None
+                    self.ack(RES_REFUSED)
+                    return
                 # Validate the current bag under the same lock as payment.
                 if self.total_weight() + si.get("weight", 0) * n > self.carry_limit():
                     self.ack(RES_OVERLOAD)
@@ -2879,6 +2961,14 @@ class Inventory:
                     ch.afro, ch.gold = afro, gold
                     self.ack(RES_NO_MONEY)
                     return
+                if repeat_buy:
+                    if not self.trade.confirm_season_purchase(self.char_id, type_id, (index, price)):
+                        self.ack(RES_NOT_READY, ny_reason=(
+                            f'{item_title(type_id)} за {price / 100:.2f} G. Внутри случайный приз. '
+                            'Для подтверждения повторите покупку через 1–60 секунд.'))
+                        return
+                elif gift:
+                    self.trade.season_quote = None
                 if type_id == new_year.CERTIFICATE:
                     import ny27_certificate
                     refusal = ny27_certificate.reserve(self.store, owner, price, self.trade)
@@ -2887,7 +2977,8 @@ class Inventory:
                         return
                 if type_id in new_year.DOSES:
                     import ny27_store
-                    if self.trade.trader_type not in (1013, 5215) or code != UPD_BUY_GOLD:
+                    dose = new_year.DOSES[type_id]
+                    if code != (UPD_BUY if dose.afro else UPD_BUY_GOLD):
                         self.ack(RES_REFUSED)
                         return
                     refusal = ny27_store.reserve_sale(
@@ -2902,7 +2993,7 @@ class Inventory:
                     afro -= price
                 with self.booked("shop_buy", type_id):
                     self.store.set_money(self.char_id, afro, gold)
-                if items.heapable(type_id):
+                if items.heapable(type_id) and n <= si.get('max_count', 1):
                     bought = [self.create(type_id, n)]
                 else:
                     bought = [self.create(type_id) for _ in range(n)]
@@ -3532,7 +3623,8 @@ class Inventory:
             if row is None or (putting and row['slot'] != BAG):
                 self.ack(RES_NOT_FOUND)
                 return
-            if row['type_id'] == prison_armbands.TYPE:
+            if (row['type_id'] == prison_armbands.TYPE
+                    or (putting and row['type_id'] in (new_year.DAILY_GIFT, new_year.BANANA, new_year.SNOWFLAKE, new_year.YAGA_KEY))):
                 self.ack(RES_REFUSED)
                 return
             if putting and self.bank_weight() + weight_of(row) > self.bank_max():

@@ -670,7 +670,8 @@ def standard_ammunition(drops):
     return [(replacements.get(t, t), n) for t, n in drops]
 
 
-def roll_table(type_id, rng, multiplier=1, *, gold_multiplier=1, guarantee_ingots=False, scanner_multiplier=1):
+def roll_table(type_id, rng, multiplier=1, *, gold_multiplier=1, guarantee_ingots=False,
+               scanner_multiplier=1):
     """[(type_id, count)] off loot_table: every row rolled, so the dice
     spent do not depend on what came up, and the first MAX_DROPS successes
     kept. A row at SURE is certain: in the bag every time, without a die and
@@ -690,8 +691,9 @@ def roll_table(type_id, rng, multiplier=1, *, gold_multiplier=1, guarantee_ingot
         if chance >= SURE or (guarantee_ingots and t in items.GOLD_INGOTS):
             out.append((t, count_of(type_id, t)))
             continue
-        if (t in items.GOLD_INGOTS or t in mortimer.VALUABLES or t == mortimer.SAND
-                or (caravan and _valuable)):
+        if t in items.GOLD_INGOTS or t in mortimer.VALUABLES or t == mortimer.SAND:
+            factor = gold_multiplier * (2.5 if scanner_multiplier == 4 else items.scanner_rare_multiplier(scanner_multiplier))
+        elif caravan and _valuable:
             factor = gold_multiplier * items.scanner_rare_multiplier(scanner_multiplier)
         elif items.scanner_quantity_item(t):
             factor = multiplier / scanner_multiplier
@@ -895,21 +897,16 @@ def loot_for(st, rng, wanted=(), *, loc_id=None, ambush_camp=None,
         return out
     import bosses                  # late: keep module initialization separate
     blueprint = bosses.blueprint_for(loc_id, st.type_id)
-    # Trash quantity x2 and ammo x3; valuables and equipment gain
-    # probability only, with the scanner contribution capped at x2.
-    # Quests, objects, events and harvest stay separate.
-    # Seasonal bag changes ordinary quantities only. Strip its contribution
-    # before the probability cap, including for blueprints and gold.
+    # The bag retains its full x4 roll, including the normal level adjustment.
+    # Common quantities and rare rolls below remove the scanner factor first.
     bag = scanner_multiplier == 4 and st.role != 'object'
-    if bag:
-        multiplier /= 4
-        scanner_multiplier = 1
-    scanner = min(3, max(1, scanner_multiplier)) if st.role != 'object' else 1
-    multiplier = min(camp_loot.MAX_MULTIPLIER, multiplier) if st.role != 'object' else 1
+    scanner = min(4 if bag else 3, max(1, scanner_multiplier)) if st.role != 'object' else 1
+    cap = 4 * loot_level_factor(4) if bag else camp_loot.MAX_MULTIPLIER
+    multiplier = min(cap, multiplier) if st.role != 'object' else 1
     ordinary = carried(st, rng, multiplier / scanner) + roll_table(st.type_id, rng, multiplier,
                          gold_multiplier=gold_multiplier, scanner_multiplier=scanner,
                          guarantee_ingots=st.role == 'boss')
-    ordinary = [(t, math.floor(n * items.scanner_quantity_multiplier(t, 4 if bag else scanner)))
+    ordinary = [(t, math.floor(n * items.scanner_quantity_multiplier(t, scanner)))
                 for t, n in ordinary]
     packs = sum(n for t, n in ordinary if t == FALLBACK_LOOT)
     if packs:
@@ -945,7 +942,7 @@ def loot_for(st, rng, wanted=(), *, loc_id=None, ambush_camp=None,
     elif st.role == 'mob':
         out += natty_pages.loot(st.type_id, rng, loc_id=loc_id)
     import transmutation
-    out += transmutation.loot(st.type_id, rng, scanner_multiplier=scanner)
+    out += transmutation.loot(st.type_id, rng, scanner_multiplier=1 if bag else scanner)
     return caravan_cargo.with_cargo(
         maghrib_tokens.patrol_loot(out, loc_id, st.type_id, ambush_camp), st.type_id,
         rng=rng, overlevel=overlevel)

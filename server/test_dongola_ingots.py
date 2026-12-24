@@ -93,7 +93,7 @@ BOSSES = {
 FACTION_OUNCES = {"ДСР": 3, "Миротворцы": 3}
 TREASURERS = (592, 593)
 KHALIL = 374
-WINDOW_OUNCES, DONGOLA_OUNCES = 49, 12
+WINDOW_OUNCES, DONGOLA_OUNCES = 54, 12
 # Абу-Хамед's five bosses carry the ingot of ten since 2026-10-14.
 ABUHAMED_BOSSES = [777, 778, 1037, 1038, 8620]
 MT = world.mob_types()
@@ -192,7 +192,7 @@ check("every carrier of a certain ingot keeps the hours and stands in one place"
       {t: (bosses.keeps_hours(t), len(places[t])) for t in rollers},
       {t: (True, 1) for t in rollers})
 check("a window of the boss hours holds %d ounces for the whole server: Вади-Хальфа's 8, the"
-      " valley's 1, Абри's 8, Донгола's %d, Абу-Хамед's 20" % (WINDOW_OUNCES, DONGOLA_OUNCES),
+      " valley's 1, Абри's 8, Донгола's %d, Абу-Хамед's 25" % (WINDOW_OUNCES, DONGOLA_OUNCES),
       (sum(window.values()), sum(window[t] for t in BOSSES), window.get(2103)),
       (WINDOW_OUNCES, DONGOLA_OUNCES, 1))
 check("  ..Дженсен among them once: the copy 1171 of his camp is out of the game",

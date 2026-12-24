@@ -140,6 +140,245 @@ class DisconnectedPresence(unittest.IsolatedAsyncioTestCase):
         self.assertIs(fresh.resumed, body)
         return fresh
 
+    def bunker_pair(self):
+        import new_year as ny
+        import ny27_arena as arena
+        from types import SimpleNamespace
+        self.enterContext(patch.object(ny.time, 'time', return_value=ny.OPEN + 3600))
+        self.enterContext(patch.dict(os.environ, {'LAVA_NY27_QUESTS': '1'}))
+        team = [self.player(name, arena.OASIS) for name in ('BunkerHero', 'BunkerAlly')]
+        fight = arena.Fight(SimpleNamespace(rooms=self.manager), 'guard', team, ny.OPEN)
+        fight.key = (970, id(fight))
+        fight.levels = {s.char_id: 8 for s in team}
+        fight.contributors[team[0].char_id] = 100000
+        room = self.manager.get(fight.key)
+        room.ny_fight = fight
+        fight.started = True
+        fight.step = lambda rc, t: None
+        for actor in team:
+            actor.ny_origin = (arena.OASIS, actor.pos, *world.cell_of(41))
+            actor.ny_key = fight.key
+            actor.go_to(970)
+            actor.handle('lenter', dict(accept=1))
+        return team
+
+    async def test_bunker_resume_before_limit_preserves_actor(self):
+        body, ally = self.bunker_pair()
+        room, fighter = body.room, body.combat
+        room.ny_fight.contributors[body.char_id] = 125
+        body.close()
+        state = body.linger
+        self.assertEqual(state.until - state.started, 300)
+        self.clock.advance(299.9)
+        body.char.hp, body.char.sp, fighter.ap = 37, 11, 4
+        self.reconnect(body)
+        body.handle('lenter', dict(accept=1))
+        self.assertIs(body.room, room)
+        self.assertIs(body.combat, fighter)
+        self.assertEqual((body.char.hp, body.char.sp, fighter.ap), (37, 11, 4))
+        self.assertEqual(room.ny_fight.contributors[body.char_id], 125)
+        self.assertEqual(len(room.players), 2)
+        self.assertNotIn(body.char_id, getattr(room, 'bunker_returned', ()))
+        state.finish()
+        self.assertFalse(body.closed)
+        self.assertIsNone(body._bunker_deadline)
+
+    async def test_bunker_redrop_during_load_has_same_deadline(self):
+        body, ally = self.bunker_pair()
+        body.close()
+        deadline = body.linger.until
+        self.clock.advance(290)
+        self.reconnect(body)
+        body.close()
+        self.assertEqual(body.linger.until, deadline)
+        with patch.object(body, 'presence_in_combat', return_value=True):
+            self.clock.advance(10)
+        self.assertIsNone(body.linger)
+        self.assertNotIn(body, ally.room.players)
+        self.assertEqual(self.store.character(body.char_id)['loc'], 1448)
+
+    async def test_bunker_stalled_load_cannot_hold_room(self):
+        body, ally = self.bunker_pair()
+        body.close()
+        self.clock.advance(299)
+        self.reconnect(body)
+        timer = body._bunker_load_timer
+        self.clock.advance(1)
+        timer.callback(*timer.args)
+        self.assertTrue(body.closed)
+        self.assertNotIn(body, ally.room.players)
+        self.assertEqual(self.store.character(body.char_id)['loc'], 1448)
+
+    def fresh_bunker_session(self, body):
+        fresh = server.Session(Writer(), 'fresh-' + body.nick)
+        self.sessions.append(fresh)
+        fresh.handle('login', dict(hash=accounts.credential(body.nick, 'test-only')))
+        fresh.handle('selPers', dict(num=0))
+        self.assertIsNot(fresh.resumed, body)
+        self.assertEqual(fresh.loc.id, 1448)
+        fresh.handle('lenter', dict(accept=1))
+        return fresh
+
+    async def test_bunker_timeout_before_delayed_timer(self):
+        body, ally = self.bunker_pair()
+        body.close()
+        self.clock.t = body.linger.until
+        self.fresh_bunker_session(body)
+        self.assertNotIn(body, ally.room.players)
+
+    async def test_bunker_reconnect_after_last_entry(self):
+        import new_year as ny
+        body, ally = self.bunker_pair()
+        ny.time.time.return_value = ny.CLOSE - 1801
+        body.close()
+        self.clock.advance(2)
+        ny.time.time.return_value = ny.CLOSE - 1799
+        with patch.object(body, 'answer') as answer:
+            body.expire_bunker(body.ny_key)
+            answer.assert_not_called()
+            self.reconnect(body)
+            body.handle('lenter', dict(accept=1))
+            self.assertIs(body.room, ally.room)
+            answer.assert_called_once_with(server.ny27_bunker.CLOSING_NOTICE)
+        ny.time.time.return_value = ny.CLOSE
+        body.expire_bunker(body.ny_key)
+        self.assertEqual(body.loc.id, 1448)
+
+    async def test_bunker_rejoin_after_death_in_final_half_hour(self):
+        import new_year as ny
+        body, ally = self.bunker_pair()
+        ny.time.time.return_value = ny.CLOSE - 60
+        ally.room.combat.kill(body.combat, None)
+        body.cmd_resurrect({'res_type': 0})
+        body.handle('lenter', dict(accept=1))
+        body.pos = next(n.cell for n in body.room.npcs.values() if n.type_id == 6539)
+        body.rejoin_bunker()
+        body.handle('lenter', dict(accept=1))
+        self.assertIs(body.room, ally.room)
+        self.assertIn(body.char_id, ally.room.bunker_returned)
+
+    async def test_bunker_end_of_season_removes_offline_body(self):
+        import new_year as ny
+        body, ally = self.bunker_pair()
+        body.close()
+        ny.time.time.return_value = ny.CLOSE
+        body.expire_bunker(body.ny_key)
+        self.assertNotIn(body, ally.room.players)
+        self.assertIsNone(body.linger)
+        self.fresh_bunker_session(body)
+
+    def finish_bunker_with_ally(self, body, ally, *, earned):
+        import mobs
+        import ny27_bunker as bunker
+        import storage
+        room = ally.room
+        fight = room.ny_fight
+        boss = mobs.Mob(8100003, 4945, ally.pos)
+        room.combat.mobs[boss.eid] = fight.mob = boss
+        bunker.prepare_guard(bunker.BunkerRun.from_roster(fight.levels), boss, 'barmaley')
+        self.assertEqual(fight.contributors[body.char_id], 100000)
+        self.assertTrue(room.combat.apply_damage(ally.combat, boss, boss.hp, boss.sp))
+        room.combat.kill(boss, ally.combat)
+        self.assertTrue(fight.done)
+        self.assertIn(body.char_id, fight.bunker_qualified)
+        self.assertIn(ally.char_id, fight.bunker_recipients)
+        self.assertEqual(body.char_id in fight.bunker_recipients, earned)
+        with storage.atomic(self.store.db):
+            self.assertEqual(bool(fight.reserve_bunker_reward_locked(self.store, body.char_id)), earned)
+            self.assertTrue(fight.reserve_bunker_reward_locked(self.store, ally.char_id))
+        return fight
+
+    async def test_bunker_offline_at_victory_cannot_claim_later(self):
+        body, ally = self.bunker_pair()
+        body.close()
+        fight = self.finish_bunker_with_ally(body, ally, earned=False)
+        fresh = self.fresh_bunker_session(body)
+        self.assertNotIn(body.char_id, fight.bunker_recipients)
+        import ny27_bunker
+        import storage
+        repeat = ny27_bunker.BunkerRun.from_roster(fight.levels)
+        with storage.atomic(self.store.db):
+            reward = repeat.reserve_reward_locked(self.store, fresh.char_id, won_at=fight.bunker_won_at + 600)
+            self.assertEqual(reward.victory, 1)
+            self.assertFalse(repeat.reserve_reward_locked(self.store, ally.char_id, won_at=fight.bunker_won_at + 600))
+
+    async def test_bunker_loading_at_victory_is_still_absent(self):
+        body, ally = self.bunker_pair()
+        body.close()
+        self.reconnect(body)
+        fight = self.finish_bunker_with_ally(body, ally, earned=False)
+        body.handle('lenter', dict(accept=1))
+        self.assertEqual(body.loc.id, 1448)
+        self.assertNotIn(body.char_id, fight.bunker_recipients)
+
+    async def test_bunker_reconnected_before_victory_can_claim(self):
+        body, ally = self.bunker_pair()
+        body.close()
+        self.clock.advance(299.9)
+        self.reconnect(body)
+        body.handle('lenter', dict(accept=1))
+        fight = self.finish_bunker_with_ally(body, ally, earned=True)
+        body.close()
+        self.assertIn(body.char_id, fight.bunker_recipients)
+
+    async def test_bunker_disconnected_dead_body_no_reward(self):
+        body, ally = self.bunker_pair()
+        body.close()
+        ally.room.combat.kill(body.combat, None)
+        self.finish_bunker_with_ally(body, ally, earned=False)
+
+    async def test_bunker_disconnected_after_death_no_reward(self):
+        body, ally = self.bunker_pair()
+        ally.room.combat.kill(body.combat, None)
+        body.close()
+        self.finish_bunker_with_ally(body, ally, earned=False)
+
+    async def test_bunker_offline_death_does_not_restart_clock(self):
+        import ny27_bunker
+        body, ally = self.bunker_pair()
+        body.close()
+        self.clock.advance(299)
+        ally.room.combat.kill(body.combat, None)
+        self.clock.advance(1)
+        fresh = self.fresh_bunker_session(body)
+        self.assertIsNone(ny27_bunker.return_room(fresh))
+        self.finish_bunker_with_ally(body, ally, earned=False)
+
+    async def test_bunker_finished_while_disconnected(self):
+        body, ally = self.bunker_pair()
+        body.close()
+        ally.room.ny_fight.done = True
+        self.fresh_bunker_session(body)
+        self.assertNotIn(body, ally.room.players)
+
+    async def test_bunker_death_while_disconnected(self):
+        import ny27_bunker
+        body, ally = self.bunker_pair()
+        body.close()
+        ally.room.combat.kill(body.combat, None)
+        fresh = self.fresh_bunker_session(body)
+        if fresh.combat.dead:
+            fresh.cmd_resurrect({'res_type': 0})
+            fresh.handle('lenter', dict(accept=1))
+        self.assertIs(ny27_bunker.return_room(fresh), ally.room)
+        fresh.pos = next(n.cell for n in fresh.room.npcs.values() if n.type_id == 6539)
+        fresh.rejoin_bunker()
+        fresh.handle('lenter', dict(accept=1))
+        self.assertIs(fresh.room, ally.room)
+        self.assertIn(fresh.char_id, ally.room.bunker_returned)
+
+    async def test_bunker_late_load_reverts_to_oasis(self):
+        body, ally = self.bunker_pair()
+        body.close()
+        self.clock.advance(299)
+        self.reconnect(body)
+        self.clock.advance(1)
+        body.handle('lenter', dict(accept=1))
+        self.assertEqual(body.loc.id, 1448)
+        body.handle('lenter', dict(accept=1))
+        self.assertNotIn(body, ally.room.players)
+        self.assertEqual(body.room.loc.id, 1448)
+
     async def test_retained_map_target_obeys_live_visibility_and_cannot_view_others(self):
         body = self.player('VisibleBody')
         hunter = self.player('VisibleHunter')

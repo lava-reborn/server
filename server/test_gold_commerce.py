@@ -71,7 +71,9 @@ class GoldCommerce(unittest.TestCase):
         self.s.char.afro = 10000000
         house = auction.Auction(self.s, self.store, NS(by_pid=lambda pid: None))
         house.at_auctioneer = lambda p: True
-        for type_id in sorted(items.NO_NPC_BUYBACK):
+        weapons = items.MAGHRIB_WEAPON_REWARDS | {5269, 25146, 25147}
+        self.assertTrue(weapons <= items.NO_NPC_BUYBACK)
+        for type_id in sorted(weapons):
             with self.subTest(type_id=type_id):
                 self.assertTrue(barter.tradable(type_id))
                 self.assertTrue(mail.postable(type_id))
@@ -87,9 +89,20 @@ class GoldCommerce(unittest.TestCase):
                 self.assertEqual(house._op(dict(obj=inventory.oid_of(row), type=auction.TAKEOFF))[0], 0)
                 self.assertFalse(self.store.auction_active(0))
         letters = self.store.mail_inbox(self.cid)
-        self.assertEqual(len(letters), len(items.NO_NPC_BUYBACK))
+        self.assertEqual(len(letters), len(weapons))
         self.assertEqual({json.loads(letter['items_json'])[0]['type_id'] for letter in letters},
-                         set(items.NO_NPC_BUYBACK))
+                         set(weapons))
+
+    def test_personal_new_year_rewards_cannot_be_traded(self):
+        import new_year
+        for type_id in (items.FROST_HAT, new_year.BARMALEY_VACCINE):
+            with self.subTest(type_id=type_id):
+                self.assertIn(type_id, items.NO_NPC_BUYBACK)
+                self.assertFalse(barter.tradable(type_id))
+                self.assertFalse(mail.postable(type_id))
+                self.assertFalse(gold_trade.auctionable(type_id))
+                fields = gold_trade.client_fields(type_id)
+                self.assertEqual((fields['g_transfer'], fields['g_auction']), (0, 0))
 
     def test_all_eleven_manuals_allow_auction_barter_and_player_mail(self):
         for t in range(4312, 4323):

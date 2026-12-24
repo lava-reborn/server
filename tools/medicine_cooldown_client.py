@@ -15,7 +15,8 @@ def __bfMedQuantity():
     if not op:
         return this.__bfMedQuantityOrig()
     item = op.fromItem
-    if op.fromSlot == this.visavisBag_mc and op.toSlot == this.bag_mc and item.rootID == lol.core.objects.Item.HEAL_ITEM and not op.heapNum:
+    gift = item.typeID != None and item.typeID >= 60140 and item.typeID <= 60144
+    if op.fromSlot == this.visavisBag_mc and op.toSlot == this.bag_mc and (item.rootID == lol.core.objects.Item.HEAL_ITEM or gift) and not op.heapNum:
         this.separateItem = item
         pan = this.createExchangePan(item, "Сколько штук купить?", this.trader.pmod, True, False)
         pan.maxValue = 10

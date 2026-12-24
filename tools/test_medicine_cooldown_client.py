@@ -73,6 +73,16 @@ class MedicineCooldownClient(unittest.TestCase):
         self.call('__bfMedQuantity', view)
         self.assertEqual(calls, ['native'])
 
+    def test_tree_gift_quantity_window(self):
+        self.env['lol']['core']['objects'] = dict(Item=dict(HEAL_ITEM=2))
+        pan = dict(addEventListener=lambda *args: None)
+        op = dict(fromSlot='stock', toSlot='bag', fromItem=dict(rootID=6, typeID=60140))
+        view = dict(currDDOperation=op, visavisBag_mc='stock', bag_mc='bag', trader=dict(pmod=1),
+                    createExchangePan=lambda *args: pan, exchangeAck='ack', exchangeCancel='cancel',
+                    __bfMedQuantityOrig=lambda: self.fail('missing gift quantity'))
+        self.call('__bfMedQuantity', view)
+        self.assertEqual(pan['maxValue'], 10)
+
     def test_nonstackable_buff_uses_purchase_quantity_without_changing_stack_limit(self):
         self.env['lol']['core']['objects'] = dict(Item=dict(HEAL_ITEM=2))
         events = []

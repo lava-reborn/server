@@ -101,10 +101,10 @@ class DeathLootLevelGate(unittest.TestCase):
             inv = NS(rows=lambda *, slots=None: store.items_of(char_id, slots=slots), locked=set(),
                      forget_reload=Mock(), push_status=Mock(), push_di=Mock(), refresh_gear=Mock())
             room = NS(broadcast=Mock())
-            rc = NS(mobs={}, add_to_bag=Mock(), calm=Mock())
+            rc = NS(room=room, mobs={}, add_to_bag=Mock(), calm=Mock())
             seat = NS(char_id=char_id, nick='DeathGate', walk=None, room=room,
                       inv=inv, pos=123, say=Mock())
-            fighter = NS(is_player=True, dead=False, immobile_until=0.0,
+            fighter = NS(is_player=True, dead=False, immobile_until=0.0, cryo_until=0.0,
                          level=level, sess=seat, rc=rc, store=store,
                          eid='p1', cell=123, character=lambda: character,
                          end_duels=Mock(), cancel_timers=Mock())

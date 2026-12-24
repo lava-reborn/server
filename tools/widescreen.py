@@ -2722,6 +2722,19 @@ def fn_ny_visual():
     # (alpha centre X, bottom Y, uniform scale in percent)
     art = {"moroz_hat": (83.5, 42, 30), "olen_hat": (83.5, 43, 30),
            "zayac_hat": (83.5, 42, 30), "sneg_hat": (83.5, 43, 30),
+           "idea_hat": (83.5, 44, 30),
+           "siski_blyza": (83.5, 44, 30),
+           "nimb_hat": (83.5, 43, 30),
+           "crazy_hat": (83.5, 45, 30),
+           "chert_hat": (83.5, 50, 30),
+           "cherep_hat": (83.5, 49, 30),
+           "krok_hat": (83.5, 47, 30),
+           "plusadin_hat": (83.5, 45, 30),
+           "yroven_hat": (83.5, 46, 30),
+           "inlove_hat": (81, 45, 30),
+           "stlamantin_hat": (83, 49, 30),
+           "male_hat": (80, 46, 30),
+           "female_hat": (79.5, 48, 30),
            "helm_Maska_NY_M_LVL_10_Q_mod10Q": (102.5, 66, 24)}
     for label, (centre, bottom, scale) in art.items():
         a.var("p").member("ny_style").push(label).op("equals2").op("not").iftrue(label)

@@ -320,6 +320,52 @@ def tier(name):
     return int(m.group(2)) if m else 1
 
 
+# Original souvenir stalls. These are ordinary helmets, outside the seasonal schedule.
+SOUVENIR_SELLERS = {35: 431, 50: 431, 104: 431, 197: 431, 446: 724}
+FROST_HAT = 1008
+HAT_CONSTITUTION = 5
+SOUVENIR_HATS = {
+    988: 'Шапка зайца',
+    989: 'Шапка снеговика',
+    1012: 'Шапка оленя',
+    1007: 'Шапка-лампочка',
+    1009: 'Шапка с сиськами',
+    1010: 'Шапка-нимб',
+    1011: 'Шапка-крейзя',
+    1013: 'Шапка черта',
+    1014: 'Шапка-черепок',
+    1015: 'Шапка крокодила',
+    1017: 'Шапка плюс один',
+    1018: 'Шапка-уровень',
+    1062: 'Влюбленность',
+    1063: 'Святой Ламантин',
+    1064: 'Копье и щит Марса',
+    1065: 'Зеркало Венеры',
+}
+
+
+HEAD_SOUVENIRS = frozenset(SOUVENIR_HATS) | {FROST_HAT}
+
+
+COSTUME_SETS = sets.COSTUME_SETS
+COSTUME_SLOTS = {
+    tid: slot for parts in COSTUME_SETS.values()
+    for tid, slot in zip(parts, (SLOT_HEAD, SLOT_CAMO, SLOT_BOOTS, SLOT_ARMOR, SLOT_LEGS))
+}
+
+
+def costume_names():
+    result = {}
+    for animal, (mask, shirt, boots, vest, pants) in COSTUME_SETS.items():
+        result[mask] = 'Маска ' + animal
+        result[shirt] = '1-я часть костюма ' + animal
+        result[boots] = {'собаки': 'Собачьи лапы', 'антилопы': 'Копыта антилопы',
+                         'крысы': 'Крысиный хвост'}.get(animal, 'Лапы ' + animal)
+        result[vest] = '3-я часть костюма ' + animal
+        result[pants] = '2-я часть костюма ' + animal
+    return result
+
+
 def slot_of(name):
     """The slot a piece of clothing goes in, read off its internal name.
 
@@ -355,13 +401,29 @@ def stock_for(trader_type, loc_id=None):
     reads own_stock instead, the list without those copies: what it saves is
     the owner's choice, and the rule stays a rule.
     """
+    if trader_type == new_year.SNOWMAN:
+        # Mirror the local food seller's seasonal shelf, including the town's level band.
+        return [i for i in stock_for(1013, loc_id) if i in new_year.DOSES]
+    if trader_type == new_year.TREE:
+        import ny27_gift_budget
+        return ny27_gift_budget.stock(loc_id)
     # Include editor changes and gold copies in the key, in display order.
     # Callers get their own list. Prices and eligibility stay per player.
     own = tuple(with_gold_pouches(_own_list(trader_type)))
     stock = list(_stock_ids(trader_type, loc_id, own))
+    if trader_type is not None and SOUVENIR_SELLERS.get(loc_id) == trader_type:
+        stock.extend(tid for tid in SOUVENIR_HATS if tid not in stock)
+        import ny27_quests
+        if ny27_quests.costumes_open():
+            stock.extend(tid for tid in COSTUME_SLOTS if tid not in stock)
+    if trader_type in shop_bands.BUFF_SELLERS and loc_id is not None:
+        # Keep longer-lived goods first so closing a sale only removes the tail.
+        for channel in ('treats', 'ice', 'sales'):
+            if new_year.enabled(channel):
+                stock.extend(i for i, d in new_year.DOSES.items()
+                             if d.afro and new_year.sale_channel(d) == channel
+                             and (d.stock_anchor or d.base) in stock)
     if trader_type in (1013, 5215) and loc_id is not None and new_year.enabled('sales'):
-        # Append only. Existing indices must not shift at midnight.
-        stock.extend(i for i, d in sorted(new_year.DOSES.items()) if d.gold and d.base in stock)
         stock.append(new_year.CERTIFICATE)
     return stock
 
@@ -576,7 +638,7 @@ TRANSFERABLE_MANUALS = frozenset(range(4312, 4323))
 # random loot. This is not retirement or an ownership/equipping restriction.
 ZUBERI_EQUIPMENT = frozenset(range(35836, 35841))
 # Jay's Ess ICE-2X NARO and the native Zuberi quest set.
-REWARD_ONLY_EQUIPMENT = frozenset((2185,)) | ZUBERI_EQUIPMENT | frozenset(personal_loot.POUCHES)
+REWARD_ONLY_EQUIPMENT = frozenset((2185, FROST_HAT)) | ZUBERI_EQUIPMENT | frozenset(personal_loot.POUCHES)
 
 # Owner 2026-12-04: Joe's token rewards may change hands and be auctioned,
 # but no NPC buys them. Preserve catalogue and repair valuations.
@@ -584,14 +646,14 @@ MAGHRIB_WEAPON_REWARDS = frozenset((26087, 25556, 25145, 25851, 25335))
 FESTIVAL_WEAPONS = MAGHRIB_WEAPON_REWARDS | {25666}  # Joe also offers the Mauser.
 # Golden khopesh and the two original Lewis upgrades retain player trade
 # and their own repair valuation, without NPC cashout.
-NO_NPC_BUYBACK = MAGHRIB_WEAPON_REWARDS | frozenset((5269, 25146, 25147))
+NO_NPC_BUYBACK = MAGHRIB_WEAPON_REWARDS | frozenset((FROST_HAT, 5269, 25146, 25147, new_year.BARMALEY_VACCINE))
 
 
 def npc_buyback_forbidden(type_id):
     """Keep a reward's NPC-sale restriction on every native modification."""
     type_id = int(type_id)
-    if (type_id == new_year.CERTIFICATE or type_id in new_year.PARCELS
-            or type_id in new_year.DOSES or type_id in NO_NPC_BUYBACK):
+    if (type_id in new_year.TREE_GIFTS or type_id == new_year.CERTIFICATE or type_id in new_year.PARCELS
+            or type_id in new_year.DOSES or type_id in new_year.CAMP_TOYS or type_id in NO_NPC_BUYBACK):
         return True
     modified = craft.mod_of(type_id)
     return bool(modified and modified[0] in NO_NPC_BUYBACK)
@@ -1104,15 +1166,12 @@ GOLD_INGOTS = {7620: 100, 4796: 500, 4797: 1000}
 # the gold lottery's (742, the pier 446) «Лотерейный билет (G)(16)»,
 # «(G)(18)», «(G)(19)», 3 G, 3.5 G and 4.5 G (3000, 3700 and 4730 afro
 # beside them in the articles, the plain tickets' prices); the bus tickets
-# «Билет в Абу-Хамед из Донголы» 0.25 G (Нур-ад-Дин's) and «Билет в Донголу
-# из Абу-Хамеда» 0.10 G (Веласкес's), whose articles name no afro price --
-# each the fare of its ride, 276 and 277 (data/quests.json, cost_gold 25
-# and 10), so no ticket is dearer than the ride it stands for.
+# Bus ticket prices match the direct fares in quests 276 and 277.
 GOLD_LINE_BLUEPRINTS = frozenset(range(37664, 37681))
 ARTICLE_GOLD_PRICE = {2649: 200, 2650: 250,           # DnLoteryKey_g_9_10, _g_11_12
                       2651: 300,                      # DnLoteryKey_g_13_14
                       2654: 300, 2655: 350, 3575: 450,  # AhLoteryKey_g_15_16, _17_18, _19_19
-                      1567: 25, 1639: 10,             # ah_ticket, ah_dongola_ticket_g
+                      1567: 5, 1639: 1,             # ah_ticket, ah_dongola_ticket_g
                       3826: 150,                      # Owner: two-hour scanner, 1.50 G (2026-11-26).
                       # Plus is the stronger dose above MK IX. Scale its
                       # price by the bonus, rounded up to the next 0.05 G.
@@ -1161,10 +1220,8 @@ def scanner_rare_multiplier(scanner):
 
 
 def scanner_quantity_multiplier(type_id, scanner):
-    """A +200% scanner doubles trash and triples ammunition, once."""
-    if not scanner_quantity_item(type_id):
-        return 1
-    return scanner if scanner == 4 or root_of(type_id) == AMMO else 1 + (scanner - 1) / 2
+    """Apply the quantity bonus once to both trash and ammunition."""
+    return scanner if scanner_quantity_item(type_id) else 1
 
 
 def gold_round(p):
@@ -1239,8 +1296,8 @@ PERSONAL_EMITTERS = frozenset((EMITTER_KNIFE, 1569, 1570, 1571, EMITTER_HEALER))
 # All five Transmutation figures are personal quest loot after pickup.
 # The explicit overlay takes precedence over inconsistent historical wiki flags.
 TRANSMUTATION_FIGURES = frozenset((4167, 4302, 4790, 4791, 4792))
-PERSONAL_EQUIPMENT = PERSONAL_EMITTERS | frozenset((prototype.WEAPON,)) | ZUBERI_EQUIPMENT
-PERSONAL_QUEST_REWARDS = (frozenset({3941, 5736, quests.LABORANT_PART})
+PERSONAL_EQUIPMENT = PERSONAL_EMITTERS | frozenset((prototype.WEAPON, FROST_HAT)) | ZUBERI_EQUIPMENT
+PERSONAL_QUEST_REWARDS = (frozenset({3941, 5736, quests.LABORANT_PART, new_year.BARMALEY_VACCINE})
                           | PERSONAL_EQUIPMENT | frozenset(personal_loot.POUCHES))
 QUEST_GIFTS_UNSOLD = frozenset({3914, quests.LABORANT_PART})
 
@@ -1378,22 +1435,52 @@ def static_info(type_id):
     takes the numbers of data/sets.json last: the owner's file for the whole
     ladder of a set, which a wiki table of the old system has no say in.
     """
-    if type_id == new_year.CERTIFICATE or type_id in new_year.PARCELS:
-        certificate = type_id == new_year.CERTIFICATE
-        cmd, base = static_info(36600 if certificate else new_year.PARCELS[type_id][0])
+    if type_id in HEAD_SOUVENIRS:
+        fields = _common(type_id, catalogue()[type_id][1], WEAR, 1500, 10)
+        fields.update(armor_class=0, slot_type=SLOT_HEAD, max_break_abs=500, set_type=0,
+                      need_attribs_m=1 << progression.CONSTITUTION, need_attribs=[HAT_CONSTITUTION])
+        if type_id == FROST_HAT:
+            fields.update(exchang=0, sell_mod=0, desc=DESC_ID_OFFSET + type_id)
+        return SI_COMMAND[WEAR], fields
+    if type_id in new_year.BAG_USE_ITEMS:
+        # Both clients expose backpack use for HEAL. No healing or target action:
+        # inventory.ss_use consumes the exact instance in the reward transaction.
+        import ny27_gift_budget
+        gift = type_id in new_year.TREE_GIFTS
+        gold = new_year.CERT_PRICE if type_id == new_year.CERTIFICATE else ny27_gift_budget.PRICES.get(type_id, 0)
+        cmd, base = static_info(39679)
         return cmd, dict(base, type=type_id, name=STRING_ID_OFFSET + type_id,
-                         desc=DESC_ID_OFFSET + type_id, cost=0, g_cost=new_year.CERT_PRICE if certificate else 0,
-                         exchang=0, quest=1, max_count=1, weight=0)
+                         desc=DESC_ID_OFFSET + type_id, weight=0, cost=0, g_cost=gold,
+                         exchang=int(gift), quest=int(not gift), sell_mod=0,
+                         action_map=ACT_USE_IDLE, use_count=1, max_count=1,
+                         min_h_rest=0, max_h_rest=0, min_st_rest=0, max_st_rest=0,
+                         heal_time=0, heal_cost=0, effects=[], effects_prob=[])
+    if type_id in new_year.PARCELS:
+        source = new_year.PARCELS[type_id][0]
+        cmd, base = designed_info(type_id) if source == type_id else static_info(source)
+        return cmd, dict(base, type=type_id, name=STRING_ID_OFFSET + type_id,
+                         desc=DESC_ID_OFFSET + type_id, cost=0, g_cost=0,
+                         exchang=0, quest=1,
+                         max_count={new_year.BANANA: new_year.BANANA_COUNT, new_year.SNOWFLAKE: 1000,
+                                    new_year.YAGA_KEY: new_year.YAGA_KEY_COUNT}.get(type_id, 1),
+                         weight=250 if type_id == new_year.BANANA else 0,
+                         action_map=base.get("action_map", 0))
     dose = new_year.DOSES.get(type_id)
     if dose:
         cmd, base = static_info(dose.base)
         import effects
         fields = dict(base, type=type_id, name=STRING_ID_OFFSET + type_id,
-                      desc=DESC_ID_OFFSET + type_id, cost=0, g_cost=dose.gold,
+                      desc=DESC_ID_OFFSET + type_id, cost=dose.afro, g_cost=dose.gold,
                       exchang=0, quest=1, use_count=1, max_count=1,
                       bonus_act_time=dose.minutes * 60, effects=[effects.FIRST + type_id])
-        if dose.stat in ('str', 'dex', 'int'):
-            fields[dose.stat + '_bonus'] = dose.value
+        if type_id == new_year.FROZEN_TIME:
+            fields.update(weight=10)
+        if dose.stat == 'ice':
+            fields.update(bonus_hp=dose.value, bonus_st=70)
+        elif dose.stat in new_year.ATTRIBUTES:
+            for stat in new_year.ATTRIBUTES:
+                fields[stat + '_bonus'] = dose.value if stat == dose.stat else 0
+            fields['bonus_attribs_m'] = 1 << new_year.ATTRIBUTES.index(dose.stat)
             fields['bonus_attribs'] = [dose.value]
         elif dose.stat in ('hp', 'sp', 'od'):
             fields['bonus_' + ('st' if dose.stat == 'sp' else dose.stat)] = dose.value
@@ -1695,6 +1782,10 @@ def static_info(type_id):
                         if mask:
                             info[1][key + '_m'], info[1][key] = kept, dense
             name = catalogue()[type_id][1]
+            if type_id == new_year.BARMALEY_VACCINE:
+                info[1].update(cost=0, g_cost=0, heal_cost=0, use_count=1,
+                               min_h_rest=0, max_h_rest=0, min_st_rest=0, max_st_rest=0,
+                               bonus_prob=100, desc=DESC_ID_OFFSET + type_id)
             if name.startswith("Med_Battle_") and (name.endswith('_A') or '_G' in name):
                 multiplier = (BATTLE_HEAL_AFRO_AP_MULTIPLIER if name.endswith('_A')
                               else BATTLE_HEAL_AP_MULTIPLIER)
@@ -1775,6 +1866,10 @@ def designed_info(type_id):
         p = _common(type_id, name, root, 80 * t, 900 + 200 * t)
         p.update(armor_class=t, slot_type=slot_of(name),
                  max_break_abs=60 + 15 * t, set_type=sets.set_of(type_id))
+        if type_id in COSTUME_SLOTS:
+            slot = COSTUME_SLOTS[type_id]
+            p.update(slot_type=slot, armor_class=1, max_break_abs=600,
+                     cost=1500 if slot == SLOT_HEAD else 500, g_cost=0)
         return SI_COMMAND[root], p
 
     if root == AMMO:
@@ -1799,6 +1894,8 @@ def designed_info(type_id):
 
     if root == COLD_ARM:
         p = _common(type_id, name, root, 70 * t, 1200)
+        if type_id in (40397, 40398):
+            p['desc'] = DESC_ID_OFFSET + type_id
         p.update(h_damage_min=10 + 3 * t, h_damage_max=22 + 6 * t,
                  st_damage_min=4, st_damage_max=9,
                  max_range=1, can_aimed=1, strike_cost=8, strike_mod=1,
@@ -1808,6 +1905,8 @@ def designed_info(type_id):
 
     # Trash and trophies: stackable, no behaviour of their own.
     p = _common(type_id, name, root, 10 * t, 150)
+    if type_id in new_year.CAMP_TOYS:
+        p.update(weight=10, desc=DESC_ID_OFFSET + type_id, quest=1, exchang=0, cost=0, sell_mod=0)
     p.update(max_count=50, range_mod=1, st_mod=1, dam_mod=1)
     return SI_COMMAND[TRASH if root != TROPHY else TROPHY], p
 
@@ -1987,6 +2086,12 @@ def wiki_names():
     for t, rec in {**heal_manual(), **loot_manual()}.items():
         if t in catalogue() and rec.get("name_ru"):
             out.setdefault(t, clean_text(rec["name_ru"]))
+    out.update(SOUVENIR_HATS)
+    out.update(costume_names())
+    out[FROST_HAT] = 'Шапка Деда Мороза'
+    out[new_year.BARMALEY_VACCINE] = 'Вакцина W.A.L-O'
+    out.update(new_year.TREE_GIFTS)
+    out.update(new_year.CAMP_TOYS)
     out[new_year.CERTIFICATE] = new_year.CERT_NAME
     out.update({i: parcel[1] for i, parcel in new_year.PARCELS.items()})
     out.update({i: d.title for i, d in new_year.DOSES.items()})
@@ -2016,6 +2121,13 @@ def wiki_descs():
         text = clean_text(rec.get("desc_ru", ""))
         if text and t in catalogue():
             out.setdefault(t, text)
+    out[FROST_HAT] = 'Память о празднике. Личный сувенир без срока действия. Занимает место шлема, брони не даёт.'
+    out[new_year.BARMALEY_VACCINE] = new_year.VACCINE_DESC
+    out.update(dict.fromkeys(new_year.TREE_GIFTS, new_year.TREE_GIFT_DESC))
+    out.update(dict.fromkeys(new_year.CAMP_TOYS,
+        'Личный предмет. Не передаётся, не продаётся и не выпадает при смерти. '
+        'Из мешка Эльфа возле лагеря. После задания с булочками отнесите самолётик и ёлочную игрушку '
+        'первому ребёнку в Вади-Хальфе. Сдать пару можно до 1 марта 2027 г., 00:00 МСК.'))
     out[new_year.CERTIFICATE] = new_year.CERT_DESC
     out.update({i: parcel[2] for i, parcel in new_year.PARCELS.items()})
     out.update({i: d.description() for i, d in new_year.DOSES.items()})

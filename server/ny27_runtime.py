@@ -5,6 +5,8 @@ import time
 
 import new_year as ny
 import ny27_arena as arena
+import ny27_mansion as mansion
+import ny27_camps as camps
 import ny27_patrol as patrol
 import ny27_quests as quests
 import ny27_rewards as rewards
@@ -12,6 +14,8 @@ import ny27_store as ledger
 from protocol import Str
 import rooms
 
+# Only the solo encounter is part of this season.
+GROUP_ENCOUNTERS = False
 PID = 2000000027
 GROUP = 'Нужно 3–5 аккаунтов, уровни 6–18, разброс до 2. На каждом аккаунте нужно спасти Деда Мороза. Подойдите всей группой.'
 
@@ -30,9 +34,11 @@ class Runtime:
     def __init__(self, gmap, locations, online, store):
         self.map, self.rooms, self.online, self.store = gmap, locations, online, store
         self.bot = patrol.Patrol()
+        self.camp_schedule = camps.Schedule(store)
+        self.field_camps = camps.FieldCamps(self)
 
     def position(self, now):
-        if not ny.enabled('quests', now) or self.online.by_pid(PID):
+        if not GROUP_ENCOUNTERS or not ny.enabled('quests', now) or self.online.by_pid(PID):
             return None
         return self.bot.tick(now)
 
@@ -101,6 +107,8 @@ class Runtime:
         return patrol.Hero(s.char_id, s.account['id'], id(party), s.skill_level(), x, y, True)
 
     def invite(self, s, route, now):
+        if not GROUP_ENCOUNTERS:
+            return 'Групповые испытания недоступны.'
         party = s.party()
         if not party or party.leader != s.char_id or len(party.members) < 3:
             return 'Начать может лидер группы. ' + GROUP
@@ -121,6 +129,8 @@ class Runtime:
         return 'После подтверждения участников — /нг старт. Окно 30 секунд.'
 
     def confirm(self, s, action, now):
+        if not GROUP_ENCOUNTERS:
+            return 'Групповые испытания недоступны.'
         party = s.party()
         offer = getattr(party, 'ny_offer', None)
         if not offer or now >= offer[2] or party.leader != offer[1]:
@@ -147,7 +157,17 @@ class Runtime:
         return self.launch(route, players, now)
 
     def launch(self, route, players, now):
-        fight = arena.Fight(self, route, players, now)
+        if route != 'santas' and not GROUP_ENCOUNTERS:
+            return 'Групповые испытания недоступны.'
+        if route == 'santas':
+            if len(players) != 1:
+                return 'В особняк можно войти только одному.'
+            blocked = mansion.entry_error(self.store, players[0], now)
+            if blocked:
+                return blocked
+            fight = mansion.Mansion(self, players[0], now)
+        else:
+            fight = arena.Fight(self, route, players, now)
         try:
             fight.open(players)
         except Exception:
@@ -163,12 +183,23 @@ class Runtime:
 
     def command(self, s, args):
         action = args[0] if args else ''
+        if action == 'дальше':
+            fight = getattr(s.room, 'ny_fight', None)
+            now = time.time()
+            if (not isinstance(fight, mansion.Mansion) or fight.cid != s.char_id
+                    or fight.cleared != mansion.FIRST or not fight.done
+                    or not ready(s) or not ny.enabled('quests', now)):
+                return 'Сначала зачистите первый этаж особняка.'
+            return self.launch('santas', [s], now)
         if action == 'выход':
             fight = getattr(s.room, 'ny_fight', None)
             if not fight or s.combat.dead or not fight.done and s.combat.in_combat():
                 return 'Выход недоступен.'
-            loc, pos, s.gx, s.gy = s.ny_origin
-            s.go_to(loc, pos=pos)
+            if s.loc.id in arena.BUNKER_IDS:
+                s.return_from_bunker()
+            else:
+                loc, pos, s.gx, s.gy = s.ny_origin
+                s.go_to(loc, pos=pos)
             return 'Испытание покинуто.'
         if action not in ('санты', 'страж', 'да', 'старт', 'сдать'):
             return None
@@ -179,8 +210,8 @@ class Runtime:
             return 'Вход закрыт.'
         if action in ('да', 'старт'):
             return self.confirm(s, action, now)
-        if not at_oasis(s) or not quests.rescued(self.store, s.char_id):
-            return 'После спасения подойдите к Снегурочке в оазисе.'
+        if not at_oasis(s):
+            return 'Подойдите к Снегурочке в оазисе.'
         if s.skill_level() < 6:
             return 'Испытания доступны с 6-го уровня.'
         if action == 'страж':

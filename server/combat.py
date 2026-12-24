@@ -59,6 +59,7 @@ import holdings
 import inventory
 import item_templates
 import items
+import new_year
 import residence_gear
 import mobs
 import movement
@@ -544,6 +545,8 @@ def drops_on_death(type_id):
     si = items.params_of(type_id)
     import caravan_cargo
     import craft
+    if type_id in new_year.TREE_GIFTS:
+        return False
     if si is None or si.get("quest") or type_id == items.ADMIN_GUN \
             or type_id in caravan_cargo.PACKS \
             or type_id in prototype.KEPT_ON_DEATH or type_id == items.EMITTER_KNIFE \
@@ -1020,6 +1023,14 @@ def shot_wall(loc, a, b):
 
 # --- a bag on the ground --------------------------------------------------
 
+def _visible_camp_toy(fighter, row):
+    if row['type_id'] not in new_year.CAMP_TOYS:
+        return True
+    mark = fighter.store.db.execute(
+        'SELECT drop_owner, drop_reason FROM ground WHERE uniq=?', (row['uniq'],)).fetchone()
+    return bool(mark and mark['drop_reason'] == 'ny_toys' and mark['drop_owner'] == fighter.sess.char_id)
+
+
 def _ground_items(store, uniqs, *, lock=False):
     """Read an ordered bag snapshot. Lock by serial inside the pickup transaction."""
     if not uniqs:
@@ -1191,6 +1202,7 @@ class Fighter:
         self.dead = False
         self._aim_visit = None
         self.aim = None         # TimerHandle: a burst waiting for fire_times
+        self.pending_attack = None
         self.aim_pose = None
         self.aim_started_at = None
         self.strike = None      # TimerHandle: a swing waiting for strike_time
@@ -1203,7 +1215,7 @@ class Fighter:
         self.recovery_until = 0.0  # Committed attack; cannot be cancelled by a new command.
         self.reaim_after_move = 0.0
         self.pending_reaim = None
-        self.immobile_until = 0.0  # Camel spit restricts movement, never accepted actions.
+        self.immobile_until = self.cryo_until = 0.0
         self.camel_spit_next_at = 0.0  # One shared spit interval for both camels.
         self.walk_ap = None     # (cells, start time, already charged steps)
         self.damage_revision = 0  # Damage since the start of peaceful healing.
@@ -1546,6 +1558,7 @@ class Fighter:
             self.sess.inv.cancel_reloads()
         self.aim_pose = None
         self.aim_started_at = None
+        self.pending_attack = None
         self.action_revision = getattr(self, "action_revision", 0) + 1
         self.hostile_action = False
         if had and notify:
@@ -1577,7 +1590,7 @@ class Fighter:
 
     def immobilized(self):
         return (not self.dead and now() + movement.TIME_EPSILON
-                < getattr(self, 'immobile_until', 0.0))
+                < max(getattr(self, 'immobile_until', 0.0), getattr(self, 'cryo_until', 0.0)))
 
     def refuse_immobility(self):
         if not Fighter.immobilized(self):
@@ -1644,6 +1657,8 @@ class Fighter:
         if revision != getattr(self, "action_revision", 0) or self.dead:
             return
         setattr(self, kind, None)
+        if kind in ("aim", "strike"):
+            self.pending_attack = None
         # Consume the revision before execution: a duplicate callback is inert.
         self.action_revision += 1
         try:
@@ -1899,6 +1914,8 @@ class Fighter:
             shown = max(1, shown)
         # Explicit action policy, not a rule inferred from the visual model.
         info = dict(lvl=shown)
+        if getattr(mob, 'camp_santa', None) is not None:
+            info['name'] = new_year.FIELD_ELF_NAME_ID
         if mobs.is_caravan_camel(mob.type_id):
             info['free_melee'] = 1
         return info
@@ -2262,6 +2279,7 @@ class Fighter:
                 target._aim_visit = {}
             args += (target._aim_visit,)
         self.aim_started_at = now()
+        self.pending_attack = (target, aim_cell)
         Fighter.schedule_action(self, revision, "aim",
             pace.paced(si.get("fire_times", [700])[mode] / 1000.0),
             self.fire_now, *args)
@@ -2490,6 +2508,7 @@ class Fighter:
         if delay:
             # The strike bar runs strike_time from the send to caHit/caMiss
             # (WeaponPan.strike); a fist has none and lands at once.
+            self.pending_attack = (target, hexcell)
             Fighter.schedule_action(self, revision, "strike",
                 pace.paced(delay), self.strike_now, *args)
         else:
@@ -2849,7 +2868,12 @@ class Fighter:
         patient.sp = v["scur"] + max(0, rested)
         arena = getattr(getattr(self.sess, 'room', None), 'ny_fight', None)
         if arena and self is not target:
-            arena.record(self, max(0, healed) + max(0, rested), now())
+            import ny27_bunker
+            restored = max(0, healed) + max(0, rested)
+            if self.sess.room.loc.id in ny27_bunker.BUNKER_IDS:
+                ny27_bunker.record_contribution(arena, self, restored, now(), patient=target)
+            else:
+                arena.record(self, restored, now())
         if ap_cost:
             self.ap -= ap_cost
         room = self.sess.room
@@ -2997,15 +3021,26 @@ class Fighter:
         if held and any(held.values()):
             self.sess.push_stats(**held)
 
-    def count_kill(self, mob_type, *, mandarin=False):
+    def count_kill(self, mob_type, *, mandarin=False, seasonal=False):
         """A mob died by this player's hand: kill quests advance and the
         journal is told (KillMobQuest.update reads kill_num)."""
         if not self.sess.char_id:
             return
         # Commit all matching counters together; publish only committed progress.
+        changes, updates = [], []
         with storage.atomic(self.store.db):
+            if mandarin:
+                import ny27_quests
+                changes, updates = ny27_quests.collect_quest_items(self.sess, self.store, seasonal=seasonal)
             frames = quests.kill_progress(self.store, self.sess.char_id, mob_type, mandarin=mandarin)
             self.character().save(self.store)
+        Fighter.publish_collection(self, changes, frames + updates)
+
+    def publish_collection(self, changes, frames):
+        for row, created in changes:
+            if created:
+                self.sess.inv.push_status(row, 1)
+            self.sess.inv.push_di(row)
         for cmd, params in frames:
             self.sess.send(cmd, **params)
 
@@ -3058,8 +3093,8 @@ class Fighter:
                 id=self.eid, pos=self.cell, stop_aim=1, release=1)))
         self.dead = True
         self.recovery_until = 0.0
-        was_immobilized = self.immobile_until > 0
-        self.immobile_until = 0.0
+        was_immobilized = self.immobile_until > 0 or self.cryo_until > 0
+        self.immobile_until = self.cryo_until = 0.0
         if was_immobilized:
             self.sess.effects.send_list()
         self.end_duels()
@@ -3299,7 +3334,7 @@ class Fighter:
             return []
         rows = _ground_items(self.store, bag.uniqs)
         return [r for r in rows if r is not None
-                and eden_ground.visible(self, r, bag.cell)]
+                and eden_ground.visible(self, r, bag.cell) and _visible_camp_toy(self, r)]
 
     def ss_upd(self, p):
         """Loot.UPD_*: 1 to the bag, 2 back to the ground, 3 everything,
@@ -3343,6 +3378,7 @@ class Fighter:
             parsed = inventory.parse_oid(p.get("obj"))
             row = self.store.item(parsed[0]) if parsed else None
             if (row is None or row["uniq"] not in bag.uniqs
+                    or not _visible_camp_toy(self, row)
                     or tuple(parsed[1:]) != (row["type_id"], row["root"])):
                 self.ack(inventory.RES_NOT_FOUND)
                 return True
@@ -3755,7 +3791,10 @@ class RoomCombat:
                 for f in fighters:
                     f.ap = min(f.ap_max, f.ap + ticks * progression.AP_REGEN)
                 for mob in self.mobs.values():
-                    mob.ap = min(mob.ap_max, mob.ap + ticks * progression.MOB_AP_REGEN)
+                    gain = ticks * progression.MOB_AP_REGEN
+                    if getattr(mob, 'barmaley_phase', False) is True:
+                        gain *= 1.15
+                    mob.ap = min(mob.ap_max, mob.ap + gain)
                 self.ap_last += ticks * AP_TICK
         else:
             self.ap_last = t
@@ -3811,7 +3850,9 @@ class RoomCombat:
         else:
             hp_gain, sp_gain = mob.level + 1, 1
             mob.regen_at = t + REGEN_PERIOD
-        if mob.hp < mob.hp_max or mob.sp < mob.sp_max:
+        if getattr(mob, 'no_passive_hp_recovery', False):
+            hp_gain = 0
+        if (hp_gain and mob.hp < mob.hp_max) or mob.sp < mob.sp_max:
             mob.hp = min(mob.hp_max, mob.hp + hp_gain)
             mob.sp = min(mob.sp_max, mob.sp + sp_gain)
             if mob.hp >= mob.hp_max and mob.sp >= mob.sp_max:
@@ -3927,9 +3968,9 @@ class RoomCombat:
                 attacker.engage_player(target, t)
                 self.mark_foe(target, attacker)
         elif target.alive and attacker.is_player:
-            # Seasonal targets are chosen from effective damage and healing.
-            # Ordinary retaliation would reset the wind-up on every hit.
-            if getattr(self.room, 'ny_fight', None):
+            # Only group bosses use contribution-based targeting.
+            arena = getattr(self.room, 'ny_fight', None)
+            if arena and arena.route not in ('santas', 'bunker'):
                 return
             manager = getattr(self.room, 'caravans', None)
             if manager is not None and manager.is_actor(target):
@@ -4028,9 +4069,13 @@ class RoomCombat:
         if (bosses.uses_camp_recovery(self.room.loc.id, mob.type_id)
                 or holdings.keep_battle_damage(self, mob)):
             return
-        if mob.hp < mob.hp_max or mob.sp < mob.sp_max:
-            mob.hp, mob.sp = mob.hp_max, mob.sp_max
-            mob.capture_harm = {}
+        recover_hp = not getattr(mob, 'no_passive_hp_recovery', False)
+        if (recover_hp and mob.hp < mob.hp_max) or mob.sp < mob.sp_max:
+            if recover_hp:
+                mob.hp = mob.hp_max
+            mob.sp = mob.sp_max
+            if mob.hp >= mob.hp_max:
+                mob.capture_harm = {}
             self.push_vitals(mob)
 
     def mob_attack(self, mob, target, t):
@@ -4082,6 +4127,8 @@ class RoomCombat:
         h, s, hits, killed = self.burst(mob, target, target.cell, weapon,
                                         weapon.num_shots, others)
         mob.ap = max(0, mob.ap - (mob.stats.attack_ap if ap_cost is None else ap_cost))
+        if getattr(mob, 'on_burst', None):
+            mob.on_burst(self, target, hits and not killed, now())
         self.after_hostile(mob, target)
         if killed:
             self.kill(target, mob)
@@ -4422,11 +4469,19 @@ class RoomCombat:
         before = (target.hp, target.sp_now()) if tracked else None
         arena = getattr(self.room, 'ny_fight', None)
         if arena and target is arena.mob and attacker.is_player:
-            arena.record(attacker, min(target.hp, max(0, hp_damage)) + min(target.sp, max(0, sp_damage)), now())
+            import ny27_bunker
+            amount = min(target.hp, max(0, hp_damage)) + min(target.sp, max(0, sp_damage))
+            if self.room.loc.id in ny27_bunker.BUNKER_IDS:
+                ny27_bunker.record_contribution(arena, attacker, amount, now())
+            else:
+                arena.record(attacker, amount, now())
         killed = target.apply_damage(hp_damage, sp_damage)
         if before is not None:
             dealt = max(0, before[0] - target.hp) + max(0, before[1] - target.sp_now())
             boss_switch.damaged(attacker, target, dealt)
+        if not killed and getattr(target, 'barmaley_phase', None) is False:
+            import ny27_bunker
+            ny27_bunker.enter_barmaley_phase(self, target)
         return killed
 
     def hit_landed(self, attacker, target, hp_damage=0, sp_damage=0):
@@ -4459,6 +4514,10 @@ class RoomCombat:
             if victim.dead:
                 return
             victim.die(killer)
+            if getattr(self.room, 'ny_fight', None):
+                import ny27_bunker
+                ny27_bunker.note_death(self, victim.sess)
+                ny27_bunker.finish_if_defeated(self)
             if killer is not None and killer.is_player and killer is not victim:
                 killer.pvp_kill(victim)
             if getattr(victim.sess, "linger", None) is not None:
@@ -4470,8 +4529,27 @@ class RoomCombat:
         if not mob.alive:
             return
         arena = getattr(self.room, 'ny_fight', None)
-        if arena and mob is arena.mob:
-            arena.victory(self)
+        if arena:
+            # A rejected or repeated arena victory must never roll a key.
+            if not arena.victory(self, mob) or killer is None or not killer.is_player:
+                return
+            import ny27_quests
+            sess = killer.sess
+            if (not ny27_quests.YagaWindow.slot(None) or sess.char_id not in arena.levels
+                    or getattr(sess, 'training_ground', None) is not None
+                    or getattr(sess, 'training_effects', None) is not None):
+                return
+            level = arena.levels[sess.char_id] if blueprint_killer_level is None else blueprint_killer_level
+            if mob.level < level - 2:
+                return
+            try:
+                with storage.atomic(self.store.db):
+                    changes, updates = ny27_quests.collect_quest_items(
+                        sess, self.store, seasonal=True, keys_only=True)
+                if changes:
+                    killer.publish_collection(changes, updates)
+            except Exception:
+                log.exception("Seasonal quest collection failed for mob %s", mob.eid)
             return
         # Player attacks pass their level before any XP from this attack,
         # including collateral hits. The corpse materializes its loot later.
@@ -4522,11 +4600,14 @@ class RoomCombat:
             except Exception:
                 log.exception("Mining accounting failed for mob %s", mob.eid)
             try:
-                import new_year
+                # Personal last hit, using the level before kill XP. The corpse
+                # and its loot multipliers are resolved independently below.
                 if (new_year.enabled('quests') and mob.stats.role == 'mob'
                         and mob.level >= mob.blueprint_killer_level - 2
-                        and not getattr(killer.sess, 'training_effects', None)):
-                    killer.count_kill(mob.type_id, mandarin=True)
+                        and getattr(killer.sess, 'training_ground', None) is None
+                        and getattr(killer.sess, 'training_effects', None) is None):
+                    killer.count_kill(mob.type_id, mandarin=True,
+                                      seasonal=getattr(mob, 'camp_santa', None) is not None)
                 else:
                     killer.count_kill(mob.type_id)
             except Exception:
@@ -4710,6 +4791,9 @@ class RoomCombat:
                 del mob._loot_quest_killer
         if hasattr(mob, '_loot_quest_killer'):
             killer = mob._loot_quest_killer
+            if getattr(mob, 'camp_santa', None) is not None:
+                import ny27_camps
+                mob.toy_owner = ny27_camps.toy_owner(mob, killer)
             if not mob._loot_factors_ready:
                 # Freeze one level for both factors, cargo and corpse retries.
                 level = RoomCombat._loot_contributor_level(self, mob, killer)
@@ -4752,6 +4836,9 @@ class RoomCombat:
                 with storage.atomic(self.store.db):
                     eligible = (manager is None or manager.checkpoint(self, mob))
                     eligible = eligible and transmutation.checkpoint(self, mob)
+                    if eligible and getattr(mob, 'camp_santa', None) is not None:
+                        import ny27_camps
+                        eligible = ny27_camps.settle_kill(self, mob, time.time())
                     if warehouse is not None and eligible:
                         warehouse_state = holdings.warehouse_loot_state(self, mob)
                         eligible = not (warehouse_state is not None
@@ -4761,13 +4848,16 @@ class RoomCombat:
                         event_access.protect_rewards(self, mob, LOOT_LIFETIME + CORPSE_DELAY)
                     loot = self.drop_loot(mob) if eligible else []
                     until = {r['uniq']: time.time() + LOOT_LIFETIME for r in loot}
-                    if loot:
+                    if loot and getattr(mob, 'camp_santa', None) is not None:
+                        ny27_camps.lay_loot(self, mob, loot, until)
+                    elif loot:
                         self.store.lay_down(until, self.place, mob.cell)
                     if warehouse is not None and eligible:
                         holdings.checkpoint_warehouse_loot(self, mob, warehouse_state)
             except storage.CommitError:
                 durable = (manager is not None and manager.is_actor(mob)
-                           or transmutation.is_guard(self.room, mob) or warehouse is not None)
+                           or transmutation.is_guard(self.room, mob) or warehouse is not None
+                           or getattr(mob, 'camp_santa', None) is not None)
                 if eligible and transmutation.is_guard(self.room, mob):
                     mob._loot_guard_commit_uncertain = True
                 if not durable:
@@ -4847,7 +4937,11 @@ class RoomCombat:
         for sess in witnesses:
             if sess in self.room.players:
                 rooms.send_to(sess, "lch", dict(lostUser=mob.eid))
-        if transmutation.is_guard(self.room, mob):
+        if getattr(mob, 'camp_santa', None) is not None:
+            import ny27_camps
+            mob.away = True
+            ny27_camps.restore(self, mob, killed=True)
+        elif transmutation.is_guard(self.room, mob):
             # This character's native pack has no timer-based respawn.
             mob.away = True
         elif bosses.keeps_hours(mob.type_id, self.room.loc.id):
@@ -5047,26 +5141,36 @@ class RoomCombat:
         # What a timed event puts on top, by place (events.loot): a
         # prisoner's red armband in the uprising. An ore rock leaves its ore
         # beside the loot (production.yield_of).
-        native = mobs.loot_for(mob.stats, RNG, mob.quest_wants,
-                              loc_id=self.room.loc.id,
-                              ambush_camp=getattr(self.room, 'ambush', None),
-                              killer_level=killer_level, contributor_level=level,
-                              multiplier=getattr(mob, "loot_multiplier", 1),
-                              gold_multiplier=getattr(mob, "gold_loot_multiplier", 1),
-                              scanner_multiplier=getattr(mob, "scanner_multiplier", 1),
-                              box_player_kill=getattr(mob, 'box_player_kill', False),
-                              box_weapon_type=getattr(mob, 'box_weapon_type', None))
-        # The persistent private tomb pack alone can roll its G khopesh.
-        if not restricted and not loot_free:
-            native += transmutation.guard_loot(self.room, mob, RNG)
-        # The single scheduled armband is independent of every random loot multiplier.
-        native = [(t, n) for t, n in native if t != prison_armbands.TYPE]
-        band_time = prison_armbands.clock()
-        band_event = prison_armbands.event_for(self.room.loc.id, band_time)
-        extra = ([] if loot_free else
-                 events.loot(self.room.loc.id, mob.type_id, RNG, now=band_time) + production.yield_of(mob.type_id))
-        extra = [(t, n) for t, n in extra if thing or not mob_equipment_loot.kind_of(t)
-                 or (t in mob.quest_wants and mobs.personal_quest_item(t))]
+        camp_santa = getattr(mob, 'camp_santa', None)
+        if camp_santa is not None:
+            from ny27_mansion import camp_santa_loot
+            if restricted or killer_level is None:
+                return []
+            native = camp_santa_loot(mob.level, RNG)
+            if not getattr(mob, 'toy_owner', None):
+                native = tuple(pair for pair in native if pair[0] not in new_year.CAMP_TOYS)
+            extra = ()
+        else:
+            native = mobs.loot_for(mob.stats, RNG, mob.quest_wants,
+                                  loc_id=self.room.loc.id,
+                                  ambush_camp=getattr(self.room, 'ambush', None),
+                                  killer_level=killer_level, contributor_level=level,
+                                  multiplier=getattr(mob, "loot_multiplier", 1),
+                                  gold_multiplier=getattr(mob, "gold_loot_multiplier", 1),
+                                  scanner_multiplier=getattr(mob, "scanner_multiplier", 1),
+                                  box_player_kill=getattr(mob, 'box_player_kill', False),
+                                  box_weapon_type=getattr(mob, 'box_weapon_type', None))
+            # The persistent private tomb pack alone can roll its G khopesh.
+            if not restricted and not loot_free:
+                native += transmutation.guard_loot(self.room, mob, RNG)
+            # The single scheduled armband is independent of every random loot multiplier.
+            native = [(t, n) for t, n in native if t != prison_armbands.TYPE]
+            band_time = prison_armbands.clock()
+            band_event = prison_armbands.event_for(self.room.loc.id, band_time)
+            extra = ([] if loot_free else
+                     events.loot(self.room.loc.id, mob.type_id, RNG, now=band_time) + production.yield_of(mob.type_id))
+            extra = [(t, n) for t, n in extra if thing or not mob_equipment_loot.kind_of(t)
+                     or (t in mob.quest_wants and mobs.personal_quest_item(t))]
         for type_id, count in native + extra:
             if (restricted and type_id != grey_pack and type_id != prison_armbands.TYPE
                     and not (mob.stats.role == 'boss' and type_id in items.GOLD_INGOTS)
@@ -5438,8 +5542,17 @@ def restore_ground(rooms_, store, now=None):
     swept = store.clear_ground(LOOT_OWNER, now)
     eden_ground.sweep_metadata(store)
     by_place = {}
+    # Private mansion floors cease to exist on restart. Never reattach
+    # their personal quest loot to a public room with the same location ID.
+    private = []
     for row in store.on_ground(LOOT_OWNER):
+        if row.get('drop_reason') == 'ny_story':
+            private.append(row['uniq'])
+            continue
         by_place.setdefault((row["loc"], row["gx"], row["gy"]), []).append(row)
+    if private:
+        store.sweep_ground(private, LOOT_OWNER)
+        swept += len(private)
     back = 0
     for (loc, gx, gy), rows in by_place.items():
         try:

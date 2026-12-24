@@ -795,12 +795,14 @@ class ActionSync(unittest.IsolatedAsyncioTestCase):
         combat.Fighter.use_fire(f, dict(obj='weapon', target='000000001'))
         timer = f.aim
         saved = (timer._callback, timer._args)
+        self.assertEqual(f.pending_attack, (None, 1))
         before = (f.ap, row['ammo_count'], row['brk'])
         for src, dst in ((inventory.PRIMARY, inventory.SECONDARY), (inventory.SECONDARY, inventory.PRIMARY)):
             inv.ss_move(dict(obj='weapon', **{'from': src, 'to': dst}))
         saved[0](*saved[1])
         self.assertTrue(timer.cancelled())
         self.assertIsNone(f.aim)
+        self.assertIsNone(f.pending_attack)
         self.assertEqual((f.ap, row['ammo_count'], row['brk']), before)
         self.assertFalse(any((e[0] == 'resolved_fire' for e in events)))
         self.assertIn(('actionCancel', dict(release=1, stop_aim=1)), own)
@@ -921,6 +923,7 @@ class ActionSync(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(f.action_revision, revision)
         old[0](*old[1])
         old[0](*old[1])
+        self.assertIsNone(f.pending_attack)
         timer.cancel()
         resolved = [e[1] for e in events if e[0] == 'resolved_fire']
         self.assertEqual(len(resolved), 1)

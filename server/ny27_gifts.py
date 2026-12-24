@@ -1,0 +1,90 @@
+"""One personal box per credited day. The day token makes retries idempotent."""
+import time
+
+import inventory
+import new_year as ny
+import ny27_store as ledger
+import storage
+
+def contents(rank, slot):
+    prizes = [*ny.STAT_ITEMS, 60100 + rank, 60106 + rank] + [60124, 60125] * 3
+    if slot is not None and 1 <= slot <= 10:
+        prizes.extend([60118, 60118, 60119])
+        if slot in (5, 10):
+            prizes.extend([60118] + [60115] * (2 if slot == 5 else 5))
+    return prizes
+
+
+def menu(token, count, size):
+    return f'Подарков {count}. В комплекте {size} баффов. Открыть — /нг подарок {token}'
+
+
+def command(sess, args, at_tree, *, quest=False):
+    inv, cid = sess.inv, sess.char_id
+    store = inv.store
+    created = []
+    removed = None
+    try:
+        with storage.atomic(store.db):
+            if not store.lock_quest_character(cid):
+                return 'Персонаж недоступен.'
+            aid = ledger.account(store.db, cid)
+            now = time.time()
+            if now >= ny.EXPIRY:
+                return ny.EXPIRED
+            # day_N is already unique per account. Present the issued box first
+            # even if an earlier day is recovered later.
+            boxes = ledger.boxes(store, cid)
+            if not boxes:
+                return 'Нет подарков. Первый зачёт дня даёт один подарок на аккаунт.'
+            day = boxes[0]
+            key = day['reward']
+            token = str(int(key[4:]) + 1)
+            prizes = contents(day['rank'], day['calendar_slot'])
+            prompt = menu(token, len(boxes), len(prizes))
+            if quest and day['delivered']:
+                args = [token]
+            if quest and not day['delivered']:
+                created = [inv.create(t) for t in prizes]
+                state = 1
+                message = f'Получено баффов — {len(prizes)}.'
+            elif not args:
+                if day['delivered']:
+                    return prompt
+                created.append(inv.create(ny.DAILY_GIFT))
+                state = ny.DAILY_GIFT
+                message = 'Подарок в рюкзаке. ' + prompt
+            else:
+                if not day['delivered']:
+                    return 'Сначала получите коробку — /нг подарок.'
+                if args != [token]:
+                    return prompt
+                if now < ny.REMOTE_CLAIM_START and ny.enabled('quests', now) and not at_tree:
+                    return 'Подойдите к новогодней ёлке. Подарок сохранён.'
+                removed = next((r for r in inv.rows(slots=(inventory.BAG,))
+                                if r['type_id'] == ny.DAILY_GIFT and r['uniq'] not in inv.locked), None)
+                if removed is None:
+                    return 'Положите новогодний подарок в рюкзак.'
+                store.delete_item(removed['uniq'])
+                created = [inv.create(t) for t in prizes]
+                state = 1
+                message = f'Получено баффов — {len(prizes)}.'
+                if len(boxes) > 1:
+                    message += f' Ещё подарков — {len(boxes) - 1}.'
+            changed = store.db.execute(
+                'UPDATE ny27_rewards SET delivered=? WHERE account_id=? AND char_id=?'
+                ' AND reward=? AND delivered=?', (state, aid, cid, key, day['delivered']))
+            if changed.rowcount != 1:
+                raise RuntimeError('Daily gift state changed under lock')
+    except storage.CommitError:
+        inv.close_after_uncertain_commit()
+        return 'Проверьте подарок после входа.'
+    if removed is not None:
+        inv.push_status(removed, 0)
+    for row in created:
+        inv.push_status(row, 1)
+        inv.push_di(row)
+    if quest:
+        sess.answer(message)
+        return True
+    return message

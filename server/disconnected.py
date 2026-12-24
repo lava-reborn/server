@@ -21,15 +21,19 @@ def retained_on_map(sess):
 
 
 class Presence:
-    def __init__(self, sess, duration=NORMAL_DURATION, *, started=None):
+    def __init__(self, sess, duration=NORMAL_DURATION, *, started=None, fixed_until=None):
         self.sess = sess
         self.loop = asyncio.get_running_loop()
         self.started = self.loop.time() if started is None else started
         self.normal_until = self.started + min(duration, NORMAL_DURATION)
         self.until = self.started + MAX_DURATION
+        if fixed_until is not None:
+            # One deadline whether fighting or idle between waves.
+            self.normal_until = self.until = min(self.until, fixed_until)
         self._cancelled = False
         self.expiry = self.loop.call_later(max(0, self.normal_until - self.loop.time()), self.normal_expiry)
-        self.limit = self.loop.call_later(max(0, self.until - self.loop.time()), self.finish)
+        self.limit = (None if fixed_until is not None else
+                      self.loop.call_later(max(0, self.until - self.loop.time()), self.finish))
         self.map_entry = (self.loop.call_later(max(0, self.started + GLOBAL_DELAY - self.loop.time()), self.enter_local)
                           if sess.on_map else None)
 

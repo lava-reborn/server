@@ -7,7 +7,7 @@ import storage
 
 
 class ReservedSlot(Exception):
-    """The last slot is already paid for with a certificate."""
+    """A certificate already covers the next paid slot."""
 
 
 def apply(store, character, status, idx):
@@ -31,8 +31,7 @@ def apply(store, character, status, idx):
         if result != 0:
             return result, cost
         if (status == progression.UPD_LEARN and cost[1]
-                and trial.spec_slots == len(progression.LEARNABLE)
-                and ny27_certificate.pending(store, character.char_id)):
+                and trial.spec_slots >= 5 and ny27_certificate.pending(store, character.char_id)):
             raise ReservedSlot
         with store.booked_as('spec', idx):
             trial.save(store)

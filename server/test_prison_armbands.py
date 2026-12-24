@@ -426,10 +426,10 @@ class PrisonGround(unittest.IsolatedAsyncioTestCase):
         await self._check_retry_removal(self.ground(), global_sweep=True)
 
     async def test_ground_commit_reply_lost_preserves_viewers_removal(self):
-        await self._check_retry_removal(self.ground(3156), global_sweep=False)
+        await self._check_retry_removal(self.ground(3159), global_sweep=False)
 
     async def _check_retry_removal(self, expired, global_sweep):
-        ordinary = self.ground(3156)
+        ordinary = self.ground(3159)
         bag = self.rc.loot[self.s.pos]
         for viewer in self.case.players[1:]:
             viewer.pos = self.s.pos
@@ -526,7 +526,7 @@ class PrisonGround(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.store.item(row['uniq']))
 
     async def test_stale_take_all_removes_expired_band_after_ack_preserves_other_loot(self):
-        row=self.ground();ordinary=self.ground(3156)
+        row=self.ground();ordinary=self.ground(3159)
         self.now[0]=bands.metadata(self.store,row['uniq'])['expires_at']
         self.s.combat.ss_upd(dict(s_status=3))
         self.assertEqual(self.acks(),[0])

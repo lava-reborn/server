@@ -5,6 +5,56 @@
   "rule": "A new place takes the first free id from 1381 (world.FIRST_NEW_ID) and stays below 8192 (NEW_ID_LIMIT); an id of the original's here replaces the original's file for both sides. 'from' is the location it was copied from, 'created' the day, 'why' the owner's word. Its exits go into data/exits_sides.json (data/build_exits_sides.py --only <id>), its ways in and out into data/passages.json, its inhabitants into data/placements.json. 262 «Тотем» is not here: its copy in client/files is the client's alone (client/files/README.md). server/test_locations.py and server/test_location_overrides.py hold every file here to these rules."
  },
  "locations": {
+  "968": {
+   "title": "Админпытошная (Абу-Хамед)",
+   "from": 968,
+   "author": "Lava Reborn",
+   "created": "2026-12-23",
+   "why": "New Year event. Add the city to the original bunker title for the party and the location map."
+  },
+  "969": {
+   "title": "Админпытошная (Донгола)",
+   "from": 969,
+   "author": "Lava Reborn",
+   "created": "2026-12-23",
+   "why": "New Year event. Add the city to the original bunker title for the party and the location map."
+  },
+  "970": {
+   "title": "Админпытошная (Вади-Хальфа)",
+   "from": 970,
+   "author": "Lava Reborn",
+   "created": "2026-12-23",
+   "why": "New Year event. Add the city to the original bunker title for the party and the location map."
+  },
+  "971": {
+   "title": "Админпытошная (Абри)",
+   "from": 971,
+   "author": "Lava Reborn",
+   "created": "2026-12-23",
+   "why": "New Year event. Add the city to the original bunker title for the party and the location map."
+  },
+  "1283": {
+   "title": "Особняк Барона",
+   "from": 1283,
+   "author": "Lava Reborn",
+   "created": "2026-12-24",
+   "why": "Correct the archived upstairs title to match the courtyard."
+  },
+  "1286": {
+   "title": "Особняк Барона",
+   "from": 1286,
+   "author": "Lava Reborn",
+   "created": "2026-12-24",
+   "why": "Correct the archived upstairs title to match the courtyard."
+  },
+  "1290": {
+   "title": "Особняк Барона",
+   "from": 1290,
+   "author": "Lava Reborn",
+   "created": "2026-12-24",
+   "why": "Correct the archived upstairs title to match the courtyard."
+  },
+  "1450": {"title": "Избушка Бабы Яги", "from": 195, "author": "Lava Reborn", "created": "2026-12-23", "why": "Архивные фон и объекты NY_yaga. Расстановка и проходы восстановлены вручную на сетке Templates."},
   "1449": {"title": "Зимнее испытание", "from": 195, "author": "Lava Reborn", "created": "2026-12-17", "why": "Изолированный бой новогоднего события."},
   "1448": {"title": "Новогодний оазис", "from": 195, "author": "Lava Reborn", "created": "2026-12-17", "why": "Мирная копия оазиса для Снегурочки, с возвратом к исходной ёлке."},
   "264": {

@@ -27,6 +27,8 @@ import json
 import os
 import time
 
+import new_year
+
 # Numeric string ids, the only form a name travels in. The item catalogue
 # owns 1 000 000 (names) and 3 000 000 (descriptions), quests 2 000 000 and
 # the empty string 5 000 000, so transport takes 6 000 000. Both offsets are
@@ -76,6 +78,23 @@ def _lay_original():
 
 _lay_original()
 
+WINTER_MAX_DAYS = 120
+SNOW_SCOOTER, SNOWMOBILE, REINDEER = 40, 41, 14
+WINTER_RENTALS = {
+    # The client displays (speed_mod - 1) * 100 without rounding.
+    SNOW_SCOOTER: ("Снегокат", 82500, 275),
+    SNOWMOBILE: ("Снегоход", 90000, 300),
+    REINDEER: ("Северный олень", 100000, 325),
+}
+WINTER_OFFERS = tuple(WINTER_RENTALS)
+for _id, (_title, _cost, _bonus_pct) in WINTER_RENTALS.items():
+    _existing = TABLE.get(_id, {})
+    TABLE[_id] = dict(_existing, type=_id, res=_existing.get("res", _id), name=_title,
+                      desc="Зимняя аренда до 120 дней с учётом продления. Прописка не требуется.",
+                      speed_mod=1 + _bonus_pct / 100,
+                      aggro_mod=_existing.get("aggro_mod", 1.0),
+                      cost=_cost, g_cost=0, premium=0, required_status=0, max_days=WINTER_MAX_DAYS)
+
 # Preserve the original vehicle table and text archive; these are alternative
 # rental offers, with the same physical vehicle, speed and verified image.
 STATUS_RENTALS = {int(k): v for k, v in _DATA["status_rentals"].items()}
@@ -120,7 +139,7 @@ def premium(type_id):
     return bool(rec and int(rec.get("premium") or 0))
 
 
-def offered_by(npc_type_id):
+def offered_by(npc_type_id, loc_id=None, now=None):
     """What a lessor of this creature type lets out.
 
     The wiki resolved three desks by name (data/npc_wiki.json); every other
@@ -132,6 +151,8 @@ def offered_by(npc_type_id):
         out.append(vehicle)
         out.extend(offer for offer, option in STATUS_RENTALS.items()
                    if int(option["base_type"]) == vehicle)
+    if loc_id != new_year.SNOW_MAIDEN_OASIS and new_year.enabled("rentals", now):
+        out.extend(WINTER_OFFERS)
     return out
 
 

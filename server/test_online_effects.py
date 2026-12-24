@@ -9,6 +9,7 @@ import accounts
 import boss_switch
 import combat
 import effects
+import new_year
 import progression
 import server
 from protocol import decode
@@ -65,10 +66,14 @@ class OnlineEffects(unittest.IsolatedAsyncioTestCase):
                              effects.definition(active.source)['duration'] - 125)
         self.assertEqual({row['source'] for row in self.store.effects_for(self.s.char_id)}, {3561, 3789})
 
-    async def test_all_intux_and_scanners_freeze_offline_but_expire_online(self):
+    async def test_xp_anti_xp_and_loot_freeze_offline_but_expire_online(self):
         manager = self.manager()
-        for source in effects.ONLINE_ONLY:
+        sources = (effects.EXPERIENCE_UP + effects.EXPERIENCE_DOWN + effects.SCANNERS
+                   + (60118, 60119, 60120, new_year.ICICLE, new_year.FROZEN_TIME))
+        self.assertCountEqual(effects.ONLINE_ONLY, sources)
+        for source in sources:
             with self.subTest(source=source):
+                self.now = new_year.midnight(2026, 12, 23)
                 active = self.activate(source)
                 self.now += 45
                 manager.close()

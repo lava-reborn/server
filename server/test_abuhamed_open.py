@@ -13,7 +13,7 @@ in for the walking and the earning.
 
   the ride     «Поездка в Абу-Хамед» (276) at Нур-ад-Дин on Донгола's station
                (49): refused with no gold; the ticket home (1639) bought at
-               his stall for 0,10 G; with the fare of 0,25 G an lcall to
+               his stall for 0,01 G; with the fare of 0,05 G an lcall to
                Абу-Хамед's station (126), beside Веласкес's way back
   the station  everybody there by a name the client has; Веласкес with his
                four rows and the ticket home; Давид's bank: the ticket home
@@ -49,11 +49,10 @@ in for the walking and the earning.
                car back to the pier
   the gold     at six in the evening the five bosses: Коммодор Марабу (132),
                Капитан Нгоро (133) and Генерал Шерхан of the outpost (168),
-               14 ounces each, an ingot of ten and four of one; Генерал
-               Шерхан of the base (263) and Бригадир Табаки (274), 16 each,
-               an ingot of ten, one of five and one of one
+               Генерал Шерхан of the base (263) and Бригадир Табаки (274),
+               one five-ounce ingot each
   Мортимер     on the pier (446): the ingots for gold at face value, never
-               for afro; every one of the 21 ingots cashed, 0.05 less each,
+               for afro; every one of the 5 ingots cashed, 0.05 less each,
                the ledger a row a cashing
   the stalls   the station's band 16-20, afro and gold: Симона's Тёмное Эхо
                (its helmet for afro, its (G) for the ingots' gold), the
@@ -91,7 +90,7 @@ a traceback.
 In process first: the four rides, the prison's rows, the Академия and the
 jihad-taxi collection on in the shipped table, the rides' ways at both ends;
 Мортимер on the pier with his cashing; the camps filled in their bands and
-the five bosses' ingots 14 and 16; Абу-Хамед's places on their map cells and
+the five bosses' ingots of 5 ounces; Абу-Хамед's places on their map cells and
 the restored ones on theirs, the cut's cells wasteland; no trap -- from every
 place of Абу-Хамед a player can get into and everything their doors, sides
 and quest ways open (the prison, the quarry, the mines and their tiers, the
@@ -220,8 +219,8 @@ RAT, DUG_SAND, NITRE_GATE, WORKS_LINE = 1423, 1422, 1327, 1386
 WEST_GUARD, SOUTH_GUARD, SUPPLY, PRISON_HEALER, TOMAS = 1793, 1796, 880, 2112, 876
 PRISONERS = (1118, 1119, 1120, 1121, 1122)
 MARABU, NGORO, SHERKHAN_OUTPOST, SHERKHAN_BASE, TABAKI = 777, 778, 8620, 1037, 1038
-BOSSES = {MARABU: (PIRATES, 4), NGORO: (PIRATES_CHIEF, 4), SHERKHAN_OUTPOST: (OUTPOST, 4),
-          SHERKHAN_BASE: (BASE, 4), TABAKI: (BASE_CHIEF, 4)}
+BOSSES = {MARABU: (PIRATES, 5), NGORO: (PIRATES_CHIEF, 5), SHERKHAN_OUTPOST: (OUTPOST, 5),
+          SHERKHAN_BASE: (BASE, 5), TABAKI: (BASE_CHIEF, 5)}
 NAMED = (1749, 1750, 1751, 1752, 1760, 2168, 2170)
 # The things.
 TICKET_TO_AH, TICKET_TO_DN = 1567, 1639
@@ -342,9 +341,9 @@ try:
                          if not lo <= mobs.stats(t).level <= hi}))
            for lid, (lo, hi) in BANDS.items()},
           {lid: (True, []) for lid in BANDS})
-    check("the five bosses stand in their places and each carries 4 one-ounce ingots",
+    check("the five bosses stand in their places and each carries one five-ounce ingot",
           {b: (standing(lid)[b], sure_ounces(b)) for b, (lid, _o) in BOSSES.items()},
-          {b: (1, (o, {I1: 4}))
+          {b: (1, (o, {I5: 1}))
            for b, (_lid, o) in BOSSES.items()})
     check("the places of Абу-Хамед the path starts from all stand on map cells",
           [lid for lid in ABUHAMED if world.cell_of(lid) is None], [])
@@ -1032,17 +1031,17 @@ try:
     check("«Поездка в Абу-Хамед» taken; with no gold the hand-in is refused and nobody moves",
           (acks(took), acks(refused)[:1] != [0], bool(named(refused, "lcall"))),
           ([0], True, False))
-    cheat(c, "/money 0 35")
+    cheat(c, "/money 0 6")
     stall, opened = open_stall(c, here, NUR)
     check("Нур-ад-Дин's stall: the ticket to Абри, to Абу-Хамед and the one back; «Билет в Донголу"
-          " из Абу-Хамеда» bought before leaving, for its 0,10 G",
+          " из Абу-Хамеда» bought before leaving, for its 0,01 G",
           (stall, opened, buy(c, CID, stall, TICKET_TO_DN, gold=True)),
-          ([6547, TICKET_TO_AH, TICKET_TO_DN], [0], ([0], 1, 0, 10)))
+          ([6547, TICKET_TO_AH, TICKET_TO_DN], [0], ([0], 1, 0, 1)))
     close_stall(c)
     went = hand_in(c, here, NUR, q_ride)
     lid, arrival = moved(c, went)
     here = inhabitants(arrival, lid)
-    check("  ..with the gold: handed in, the fare of 0,25 G gone, and an lcall to Абу-Хамед's"
+    check("  ..with the gold: handed in, the fare of 0,05 G gone, and an lcall to Абу-Хамед's"
           " station", (acks(went)[:1], money(CID)[1], lid), ([0], 0, STATION))
 
     # --- the station of Абу-Хамед ----------------------------------------------------------
@@ -1249,11 +1248,11 @@ try:
         heal_for_combat(c, "boss %d" % boss)
         fell, bag = boss_bag(c, GUN, where, boss)
         bags[boss] = (fell, bag, ounces(bag))
-    check("at six all five bosses fall and each leaves 4 one-ounce ingots",
-          bags, {boss: (True, {I1: 4}, 4) for boss in BOSSES})
+    check("at six all five bosses fall and each leaves one five-ounce ingot",
+          bags, {boss: (True, {I5: 1}, 5) for boss in BOSSES})
     have = held(CID)
-    check("  ..20 ounces in one-ounce ingots in the bag", {t: have[t] for t in INGOTS},
-          {I1: 20, I5: 0, I10: 0})
+    check("  ..25 ounces in five-ounce ingots in the bag", {t: have[t] for t in INGOTS},
+          {I1: 0, I5: 5, I10: 0})
 
     # --- Мортимер on the pier --------------------------------------------------------------
     lid, arrival = goto(c, PORT)
@@ -1264,20 +1263,20 @@ try:
           (list(INGOTS), [0], ([inventory.RES_REFUSED], 0, 0, 0)))
     close_stall(c)
     purse0, cashed = money(CID), []
-    for t in [I1] * 20:
+    for t in [I5] * 5:
         before = money(CID)
         got, q = take(c, here, MORTIMER, CASH[t])
         done = hand_in(c, here, MORTIMER, q)
         cashed.append((CASH[t], acks(got) + acks(done)[:1], money(CID)[1] - before[1]))
-    check("every ingot cashed at his: «Обналичить 1 унцию» 20 times, 0.05 less each", cashed,
-          [(301, [0, 0], 95)] * 20)
-    check("  ..20 ounces of loot made 19.00 on the account, no afro, the ingots gone",
+    check("every ingot cashed at his: «Обналичить 5 унций» 5 times, 0.05 less each", cashed,
+          [(302, [0, 0], 495)] * 5)
+    check("  ..25 ounces of loot made 24.75 on the account, no afro, the ingots gone",
           (money(CID)[1] - purse0[1], money(CID)[0] - purse0[0],
-           [held(CID)[t] for t in INGOTS]), (1900, 0, [0, 0, 0]))
+           [held(CID)[t] for t in INGOTS]), (2475, 0, [0, 0, 0]))
     rows = [(r["source"], r["ref"], r["gold"]) for r in ledger(CID) if r["source"] == "quest"
             and r["ref"] in CASH.values()]
     check("  ..the ledger: a row for each cashing under its quest",
-          sorted(rows), [("quest", 301, 95)] * 20)
+          sorted(rows), [("quest", 302, 495)] * 5)
 
     # --- the station's stalls: the band 16-20, afro and gold ---------------------------------
     lid, arrival = goto(c, STATION)
@@ -1367,7 +1366,7 @@ try:
     check("  ..«Выход из обучающего центра» (966) at Илья: back to the quarter", (ack, lid),
           ([0, 0], QUARTER))
     check("shop funding plus boss proceeds cover purchases; disabled lessons charge nothing",
-          money(CID)[1], shopping_gold + 1900 - 350)
+          money(CID)[1], shopping_gold + 2475 - 350)
 
     # --- the Dark Mine: down two tiers and up ------------------------------------------------
     # Keep the armour from the boss section and heal before the mine route.

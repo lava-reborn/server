@@ -23,7 +23,11 @@ MAX_EFFECTS = 32
 CAMEL_SPIT_EFFECT = 200_001
 BOSS_SWITCH_EFFECT = 200_002
 BOSS_PARTICIPATION_EFFECT = 200_003
-STATUS_EFFECTS = {CAMEL_SPIT_EFFECT: dict(name=8_200_001, text='Плевок верблюда',
+CRYO_EFFECT = 200_004
+STATUS_EFFECTS = {
+    CRYO_EFFECT: dict(name=8_200_004, text='Заморозка', deadline='cryo_until',
+                      duration=3, immob=1, stun=0, res_icon=1),
+    CAMEL_SPIT_EFFECT: dict(name=8_200_001, text='Плевок верблюда',
     deadline='immobile_until', duration=5, immob=1, stun=0, res_icon=1),
     BOSS_SWITCH_EFFECT: dict(name=8_200_002, text='Смена персонажа заблокирована',
     duration=180, immob=0, stun=0, res_icon=1),
@@ -41,7 +45,7 @@ SCALARS = ('hp', 'sp', 'od', 'cp', 'ce', 'armor')
 EXPERIENCE_UP = (3112, 3113, 3114, 3561)
 EXPERIENCE_DOWN = (3201, 3202, 3203, 3205, 3206, 3207)
 SCANNERS = (3789, 3826)
-ONLINE_ONLY = EXPERIENCE_UP + SCANNERS + new_year.ONLINE
+ONLINE_ONLY = EXPERIENCE_UP + EXPERIENCE_DOWN + SCANNERS + new_year.ONLINE
 MAX_EXPERIENCE_MULTIPLIER = 1.7
 MAX_TOTAL_EXPERIENCE_MULTIPLIER = 2.5
 
@@ -80,19 +84,28 @@ def definitions():
 def live_definitions():
     """Only gameplay includes seasonal doses. Ordinary vendors and training use definitions()."""
     result = definitions().copy()
+    vaccine = zero()
+    # Direct critical percentage points are applied at the final combat gate.
+    vaccine.update(attribs=[10] * 5, hp=100, sp=100, armor=100)
+    result[new_year.BARMALEY_VACCINE] = dict(duration=new_year.VACCINE_SECONDS, interval=0,
+                                             family='barmaley_vaccine', bonuses=vaccine,
+                                             modifiers={}, self_only=True)
     for source, dose in new_year.DOSES.items():
         bonuses = zero()
         modifiers = {}
-        if dose.stat in ('str', 'dex', 'int'):
-            bonuses['attribs'][{'str': 0, 'dex': 1, 'int': 4}[dose.stat]] = dose.value
-        elif dose.stat == 'xp':
+        if dose.stat == 'ice':
+            bonuses.update(hp=dose.value, sp=70)
+        elif dose.stat in new_year.ATTRIBUTES:
+            bonuses['attribs'][new_year.ATTRIBUTES.index(dose.stat)] = dose.value
+        elif dose.stat in ('xp', 'anti_xp'):
             modifiers = dict(mob_exp=1 + dose.value / 100, pl_exp=1 + dose.value / 100)
         elif dose.stat == 'drop':
             modifiers = dict(mob_drop=dose.value)
         else:
             bonuses[dose.stat] = dose.value
         result[source] = dict(duration=dose.minutes * 60, interval=0, bonuses=bonuses,
-                              family=result[dose.base]['family'], modifiers=modifiers, self_only=True)
+                              family={'ice': 'ice_cream', 'per': 'perception', 'sta': 'constitution'}.get(
+                                  dose.stat, result[dose.base]['family']), modifiers=modifiers, self_only=True)
     return result
 
 
@@ -137,7 +150,7 @@ def skill_xp_factor(session):
     clock = manager.clock()
     return math.prod(definition(a.source)['modifiers']['mob_exp']
                      for a in manager.active.values()
-                     if a.deadline > clock and a.source in EXPERIENCE_DOWN)
+                     if a.deadline > clock and a.source in EXPERIENCE_DOWN + (new_year.ICICLE,))
 
 
 REUSE_SECONDS = 2
@@ -150,7 +163,8 @@ def reuse_status(target, value):
     if not current:
         return None
     old = live_definitions()[current.source]
-    elapsed = manager.active_clock(current.source) - (current.deadline - old['duration'])
+    applied = (current.started if current.source in new_year.DOSES else current.deadline - old['duration'])
+    elapsed = manager.active_clock(current.source) - applied
     if elapsed < REUSE_SECONDS:
         ms = round((REUSE_SECONDS - max(0, elapsed)) * 1000)
         return dict(source=current.source, time_ms=max(1, ms))
@@ -158,8 +172,17 @@ def reuse_status(target, value):
 
 
 def use_error(fighter, target, type_id):
+    if item_templates.source_type(type_id) == new_year.BARMALEY_VACCINE:
+        if (type_id != new_year.BARMALEY_VACCINE or fighter is not target
+                or getattr(fighter.sess, 'training_effects', None) is not None):
+            return 'Вакцина доступна только для себя вне тренировки.'
+        if fighter.rc is None or not fighter.rc.room.ws:
+            return 'Вакцина применяется только в бою.'
     if type_id in new_year.DOSES:
-        if time.time() >= new_year.EXPIRY:
+        now = time.time()
+        if now < new_year.OPEN:
+            return 'Новогодние баффы доступны с 20 декабря.'
+        if now >= new_year.EXPIRY:
             return new_year.EXPIRED
         if getattr(fighter.sess, 'training_effects', None) is not None:
             return 'Праздничные дозы недоступны на тренировке.'
@@ -226,11 +249,12 @@ class Effects:
                     value = live_definitions().get(row['source'])
                     anchor = (row['checkpoint_at'] if row['source'] in ONLINE_ONLY
                               and row['checkpoint_at'] is not None else clock)
-                    if value and row['deadline'] > anchor:
-                        shift = max(0, clock - anchor)
-                        current = Active(row['source'], row['started'] + shift, row['deadline'] + shift)
+                    shift = max(0, clock - anchor)
+                    deadline = new_year.effect_end(row['source'], row['deadline'] + shift)
+                    if value and deadline > clock and row['deadline'] > anchor:
+                        current = Active(row['source'], row['started'] + shift, deadline)
                         active[value['family']] = current
-                        if shift:
+                        if shift or deadline != row['deadline']:
                             store.put_effect(char_id, value['family'], current.source,
                                              current.started, current.deadline, checkpoint_at=clock)
                     else:
@@ -264,7 +288,8 @@ class Effects:
             return
         clock = self.clock()
         shift = max(0, clock - self._paused_at)
-        active = {family: Active(row.source, row.started + shift, row.deadline + shift)
+        active = {family: Active(row.source, row.started + shift,
+                                 new_year.effect_end(row.source, row.deadline + shift))
                   if row.source in ONLINE_ONLY else row for family, row in self.active.items()}
         store = self.session.combat.store
         with storage.atomic(store.db):
@@ -291,12 +316,22 @@ class Effects:
         value = live_definitions()[source]
         self.active = {key: active for key, active in self.active.items()
                        if active.deadline > self.active_clock(active.source)}
+        xp_families = ('experience_up', 'experience_down')
+        if value['family'] in xp_families:
+            for family, active in self.active.items():
+                if (family in xp_families and source != active.source
+                        and new_year.ICICLE in (source, active.source)):
+                    raise ValueError('Сосулька несовместима с другими эффектами опыта.')
         current = self.active.get(value['family'])
         if current:
+            if source == new_year.BARMALEY_VACCINE:
+                raise ValueError('Вакцина уже действует.')
             old = live_definitions()[current.source]
             if source in new_year.DOSES or current.source in new_year.DOSES:
                 remaining = current.deadline - self.active_clock(current.source)
-                if strength(old) == strength(value) and remaining >= value['duration']:
+                clock = self.active_clock(source)
+                end = new_year.effect_end(source, clock + value['duration'])
+                if strength(old) == strength(value) and remaining >= end - clock:
                     raise ValueError('Этот эффект уже действует.')
             if strength(old) > strength(value):
                 raise ValueError('Уже действует более сильный эффект этого типа')
@@ -309,7 +344,8 @@ class Effects:
         clock = self.clock()
         old = self.active.get(value['family'])
         started = old.started if old and old.source == source and value['interval'] else clock
-        self.active[value['family']] = Active(source, started, clock + value['duration'])
+        self.active[value['family']] = Active(
+            source, started, new_year.effect_end(source, clock + value['duration']))
         self.refresh()
 
     def refresh(self, notify=True):
@@ -333,6 +369,8 @@ class Effects:
         self.active = {key: active for key, active in self.active.items()
                        if active.deadline > self.active_clock(active.source)}
         total = zero()
+        additive = {}
+        vaccine = None
         next_event = None
         for active in self.active.values():
             value = live_definitions()[active.source]
@@ -340,14 +378,30 @@ class Effects:
                 continue
             interval = value['interval']
             pulses = min(value['duration'] // interval, int((clock - active.started) // interval)) if interval else 1
+            if active.source == new_year.BARMALEY_VACCINE:
+                vaccine = value['bonuses']
+                next_event = active.deadline if next_event is None else min(next_event, active.deadline)
+                continue
             for key in ARRAYS:
                 total[key] = [max(old, delta * pulses) for old, delta in zip(total[key], value['bonuses'][key])]
+            # Apply the ice cream supplement after the strongest regular bonus,
+            # independent of activation order and database row order on login.
             for key in SCALARS:
-                total[key] = max(total[key], value['bonuses'][key] * pulses)
+                amount = value['bonuses'][key] * pulses
+                if active.source == new_year.ICE_CREAM and key in ('hp', 'sp'):
+                    additive[key] = amount
+                else:
+                    total[key] = max(total[key], amount)
             event = active.deadline
             if interval and pulses < value['duration'] // interval:
                 event = min(event, active.started + (pulses + 1) * interval)
             next_event = event if next_event is None else min(next_event, event)
+        for key, amount in additive.items():
+            total[key] += amount
+        if vaccine:
+            total['attribs'] = [a + b for a, b in zip(total['attribs'], vaccine['attribs'])]
+            for key in ('hp', 'sp', 'armor'):
+                total[key] += vaccine[key]
         self.bonus = total
         # Quest transactions copy character state; never attach the live session/timer.
         setattr(character, self.attribute, self.bonus if self.persistent else self)
@@ -424,6 +478,9 @@ class Effects:
                       max_hp=bonus['hp'], max_sp=bonus['sp'], max_od=bonus['od'],
                       critical_probability=bonus['cp'], critical_evade=bonus['ce'], armor=bonus['armor'],
                       mob_exp=1, pl_exp=1, mob_drop=1, pl_drop=1, res_icon=1, immob=0, stun=0)
+        if source == new_year.BARMALEY_VACCINE:
+            params.update(critical_probability=new_year.VACCINE_CRIT_POINTS,
+                          critical_evade=new_year.VACCINE_CRIT_POINTS)
         params.update(value.get('modifiers', {}))
         if status:
             params.update({key: status[key] for key in ('immob', 'stun', 'res_icon')})
@@ -517,15 +574,30 @@ def activate(fighter, uniq, target, ap_cost, peace_damage=None):
             fighter.sess.send('actionCancel', release=1)
             return
         clock = receiver.clock()
-        if source in new_year.DOSES and (not receiver.persistent or clock >= new_year.EXPIRY
+        if source == new_year.BARMALEY_VACCINE and (
+                not receiver.persistent or row['type_id'] != source or ap_cost != 0):
+            fighter.sess.send('actionCancel', release=1)
+            return
+        if source in new_year.DOSES and (not receiver.persistent or not new_year.OPEN <= clock < new_year.EXPIRY
                                         or row['type_id'] != source):
             fighter.sess.send('actionCancel', release=1)
             fighter.sess.answer(new_year.EXPIRED if clock >= new_year.EXPIRY else 'Недоступно.')
             return
         old = receiver.active.get(effect['family'])
         started = old.started if old and old.source == source and effect['interval'] else clock
+        deadline = new_year.effect_end(source, clock + effect['duration'])
         fighter.store.put_effect(target.sess.char_id, effect['family'], source, started,
-                                 clock + effect['duration'], checkpoint_at=clock)
+                                 deadline, checkpoint_at=clock)
+        if source == new_year.BARMALEY_VACCINE:
+            # Preview the maxima through the normal character formulas. A failed
+            # write must roll back the effect and dose without touching live state.
+            from copy import copy
+            projected = copy(fighter.character())
+            bonus = effect['bonuses']
+            projected.bonus_attribs = [x + y for x, y in zip(projected.bonus_attribs, bonus['attribs'])]
+            projected.bonus_hp += bonus['hp']
+            projected.bonus_st += bonus['sp']
+            fighter.store.save_character_state(fighter.sess.char_id, hp=projected.hp_max, sp=projected.sp_max)
         left = row['use_count'] - 1
         if left > 0:
             fighter.store.update_item(uniq, use_count=left)
@@ -533,8 +605,19 @@ def activate(fighter, uniq, target, ap_cost, peace_damage=None):
             fighter.store.delete_item(uniq)
     fighter.ap -= ap_cost
     # Publish the exact committed interval; do not revalidate after spending a dose.
-    receiver.active[effect['family']] = Active(source, started, clock + effect['duration'])
-    receiver.refresh()
+    receiver.active[effect['family']] = Active(source, started, deadline)
+    if source == new_year.BARMALEY_VACCINE:
+        fighter.immobile_until = fighter.cryo_until = 0.0
+        receiver.refresh(notify=False)
+        ch = fighter.character()
+        ch.hp, ch.sp = ch.hp_max, ch.sp_max
+        cap = min(ch.ap_ceiling, fighter.ap_max)
+        fighter.ap = min(cap, fighter.ap + cap // 2)
+        fighter.sess.push_stats()
+        fighter.sess.push_vitals()
+        receiver.send_list()
+    else:
+        receiver.refresh()
     if left > 0:
         fighter.sess.inv.push_di(fighter.store.item(uniq))
     else:

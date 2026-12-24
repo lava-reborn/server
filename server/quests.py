@@ -862,10 +862,6 @@ class Quest:
 
     @property
     def account_once_group(self):
-        if self.type in (19511, 19523):
-            return (self.type,)
-        if self.type in (19506, 19510):
-            return (19506, 19510)
         if self.type in BERT_EXCHANGES:
             return BERT_EXCHANGES
         if self.type == BAR_VOUCHER_ISSUE:
@@ -1334,14 +1330,62 @@ def acquisition_blocked(quest):
     import ny27_quests
     if quest.type in (19506, 19510, ny27_quests.RESCUE):
         parcel = [(60123, 1)] if quest.type == 19510 else []
+        extras = [(60124, 1), (60125, 1)]
+        if quest.type != ny27_quests.RESCUE:
+            extras.append((items.FROST_HAT, 1))
         return (quest.rew_obj != [60115] or quest.num_rew_obj != [1]
-                or quest.rew_also != [(60116, 1), (60117, 1)]
+                or quest.rew_also != extras
                 or quest.start_obj != parcel or bool(quest.rew_random))
+    if quest.type == ny27_quests.CAMP_TOYS:
+        npc = ny27_quests.TOY_CHILD
+        return (quest.kind != BRING_L_OBJ or not quest.repeatable or quest.give != [npc]
+                or quest.take != [npc] or quest.wants() != [(t, 1) for t in ny27_quests.ny.CAMP_TOYS]
+                or bool(given or quest.rew_gold or quest.has_fee) or quest.rew_afro != 10000)
+    if quest.type in ny27_quests.BOOK_NPCS:
+        bind = quest.type == ny27_quests.BOOK_BIND
+        npc = ny27_quests.BOOK_NPCS[quest.type]
+        inputs = ny27_quests.ny.BOOK_PAGES if bind else (ny27_quests.ny.STORYBOOK,)
+        return (quest.kind != BRING_L_OBJ or quest.give != [npc] or quest.take != [npc]
+                or quest.wants() != [(t, 1) for t in inputs]
+                or given != ([ny27_quests.ny.STORYBOOK] if bind else [])
+                or quest.num_rew_obj != ([1] if bind else [])
+                or bool(quest.rew_gold or quest.has_fee or quest.start_obj or quest.rew_random)
+                or quest.rew_afro != (50000 if quest.type == ny27_quests.BOOK_AFRO else 0))
+    if quest.type in ny27_quests.YAGA_MILESTONES:
+        _, _, expected = ny27_quests.YAGA_MILESTONES[quest.type]
+        return (quest.kind != DEL_OBJ or quest.repeatable or quest.need_quest != ny27_quests.YAGA_KEYS
+                or quest.give != [ny27_quests.YAGA] or quest.take != [ny27_quests.YAGA]
+                or tuple(quest.rew_also) != expected
+                or bool(quest.rew_obj or quest.rew_random or quest.start_obj or quest.rew_afro
+                        or quest.rew_gold or quest.has_fee))
+    if quest.type == ny27_quests.MASQUERADE:
+        masks = [(parts[0], 1) for parts in items.COSTUME_SETS.values()]
+        return (quest.kind != BRING_L_OBJ or quest.repeatable or quest.wants() != masks
+                or quest.rew_also != [(ny27_quests.ny.FESTIVE_BUNDLE, 1)]
+                or bool(quest.rew_obj or quest.rew_random or quest.start_obj or quest.rew_afro or quest.rew_gold))
+    if quest.type == ny27_quests.YAGA_KEYS:
+        return (quest.kind != BRING_L_OBJ or bool(given)
+                or quest.wants() != [(ny27_quests.ny.YAGA_KEY, ny27_quests.ny.YAGA_KEY_COUNT)])
+    if quest.type == ny27_quests.BANANAS:
+        return (tuple(quest.rew_also) != ny27_quests.BANANA_REWARD
+                or bool(quest.rew_obj or quest.rew_random or quest.start_obj)
+                or quest.wants() != [(ny27_quests.ny.BANANA, ny27_quests.ny.BANANA_COUNT)])
+    if quest.type in ny27_quests.SNOW_EXCHANGES:
+        expected = ny27_quests.SNOW_ITEMS.get(quest.type)
+        npc = ny27_quests.SNOWMAN
+        return (quest.kind != DEL_OBJ or not quest.repeatable or not quest.service
+                or quest.give != [npc] or quest.take != [npc] or quest.wants()
+                or bool(quest.rew_also or quest.rew_random or quest.start_obj or quest.has_fee or quest.rew_gold)
+                or given != ([expected[0]] if expected else [])
+                or quest.num_rew_obj != ([expected[1]] if expected else []))
+    if quest.type == ny27_quests.CERT_EXCHANGE:
+        return given != [ny27_quests.ny.CERTIFICATE] or quest.num_rew_obj != [1]
     if quest.type == 19523:
-        return given != [60120]
+        return given != [60118]
     if quest.type in ny27_quests.TREATS:
-        key, rank = ny27_quests.entitlement(quest.type)
-        return tuple(given) != ny27_quests.ledger.choices(key, rank)
+        rank = (quest.type - ny27_quests.TREATS.start) % 4
+        pair = ny27_quests.ledger.choices('rescue1', rank)
+        return tuple(given) != pair or quest.rew_also != [(tid, 2) for tid in pair]
     return any(items.acquisition_blocked(t) for t in given)
 
 
@@ -1655,6 +1699,30 @@ def repeatable_types():
     return [q.type for q in QUESTS.values() if q.repeatable and not q.service]
 
 
+# Original quest objects without the usual q-prefixed client resource.
+# UFO wing, ritual ingredients, crocodile legs and the May dressing.
+_ARCHIVE_QUEST_OBJECTS = frozenset((3463, 4354, 4355, 4910, 4912, 4913, 26590))
+
+
+def personal_supply(type_id):
+    """Bound quest supplies and effect consumables cannot change hands via ground loot."""
+    import items
+    root, resource = items.catalogue().get(type_id, (None, ''))
+    if root == items.HEAL:
+        import effects
+        if type_id not in effects.live_definitions():
+            return False
+    elif root == items.TRASH:
+        if (type_id not in _QUEST_INPUTS and type_id not in _ARCHIVE_QUEST_OBJECTS
+                and not resource.startswith('q')):
+            return False
+    elif type_id != items.POISON_SYRINGE:
+        # A weapon upgrade recipe can also request an ordinary starter gun.
+        return False
+    import gold_trade
+    return not gold_trade.transferable(type_id)
+
+
 def kept_on_death(type_id):
     """Whether a thing of this type stays on a dead player because a quest
     hands it over at the take (start_obj, START_OBJ_KEPT_ON_DEATH) -- or
@@ -1666,7 +1734,7 @@ def kept_on_death(type_id):
     if (t == LABORANT_PART or t in PERSONAL or t in _LENT
             or (START_OBJ_KEPT_ON_DEATH and t in _HANDED)):
         return True
-    return STEP_REWARD_KEPT_ON_DEATH and t in _STEPS and _worthless(t)
+    return personal_supply(t) or (STEP_REWARD_KEPT_ON_DEATH and t in _STEPS and _worthless(t))
 
 
 # Personal supplies for the two permanent Academy medical errands.
@@ -1689,7 +1757,7 @@ def not_on_ground(type_id):
     return (t in (LABORANT_PART, FESTIVAL, 2189) or t in PERSONAL or t in TRANSMUTATION_FIGURES
             or t in ACADEMY_MEDICAL_MATERIALS
             or t in BOER_PAPERS or t in RECOVERABLE_TYPES or t in _LENT
-            or (START_OBJ_NOT_ON_GROUND and t in _HANDED))
+            or (START_OBJ_NOT_ON_GROUND and t in _HANDED) or personal_supply(t))
 
 
 def lent(type_id):
@@ -1745,10 +1813,10 @@ _ONE_OF = {t: g for q in QUESTS.values() for t, g in q.drop_groups.items()}
 # purse only then (server.py Session.fee_recount).
 HAS_FEES = any(q.has_fee for q in QUESTS.values())
 # Paid by one quest (the one chosen, or beside it) and asked for by another.
+_QUEST_INPUTS = frozenset(t for q in QUESTS.values() for t, _n in q.wants())
 _STEPS = frozenset(
     {t for q in QUESTS.values() for t in q.rew_obj}
-    | {t for q in QUESTS.values() for t, _n in q.rew_also}) & frozenset(
-    t for q in QUESTS.values() for t, _n in q.wants())
+    | {t for q in QUESTS.values() for t, _n in q.rew_also}) & _QUEST_INPUTS
 
 
 def strings():
@@ -1773,8 +1841,14 @@ def kill_progress(store, char_id, mob_type, *, mandarin=False):
         quest = get(row["type"])
         if not quest or quest.kind != KILL_MOBS:
             continue
-        if quest.type == 19511:
-            if not mandarin:
+        if quest.type == 19541:
+            import ny27_quests
+            if not mandarin or not ny27_quests.YagaWindow.slot(None):
+                continue
+            counted = quest.mobs_kill[0]
+        elif quest.type == 19511:
+            import ny27_quests
+            if not mandarin or ny27_quests.mandarin_expired(row):
                 continue
             counted = quest.mobs_kill[0]
         else:
