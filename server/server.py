@@ -5218,7 +5218,8 @@ class Session:
     def bunker_refusal(self, reason):
         # Flash maps code 4 to a login error. Use the in-game refusal and its detail.
         self.send("cmdAck", res=RES_NOT_READY, loot_error=Str(reason))
-        self.answer(reason)
+        if self.via_gateway:
+            self.send("medicineNotice", message=reason)
 
     def quest_unavailable(self, quest):
         if quest.type in (ny27_quests.BUNKER_LEAD, ny27_quests.BUNKER_READY, ny27_quests.BUNKER_SOLO):

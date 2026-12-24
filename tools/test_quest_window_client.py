@@ -66,6 +66,13 @@ class QuestWindow(unittest.TestCase):
         queue.clear()
         callback.invoke(reporter, [failed])
         self.assertEqual(native, [failed] * 3)
+        transfer = object()
+        queue.append(dict(handler=dict(transferAck=transfer), handlerFunc=transfer))
+        for code in (3, 17):
+            callback.invoke(reporter, [dict(param=dict(res=code, ny_reason='Подтвердите покупку.'))])
+        self.assertEqual(native, [failed] * 3)
+        self.assertEqual(len(queue), 1)
+        queue.clear()
         native.clear()
         for code in (12, 17, 4):
             callback.invoke(reporter, [dict(param=dict(res=code, attack_retry=1))])
@@ -91,6 +98,8 @@ class QuestWindow(unittest.TestCase):
         reporter['__qwGlobalErrorOrig'] = dict(apply=lambda view, args: reports.append(view))
         callback.invoke(reporter, [dict(param=dict(res=3, loot_error='Предмет недоступен.'))])
         callback.invoke(reporter, [reply])
+        callback.invoke(reporter, [dict(param=dict(res=3, ny_reason='Подтвердите использование.'))])
+        self.assertEqual(reports[2]['reportList'][3]['text'], 'Подтвердите использование.')
         self.assertEqual(native, [reply, timeout])
         self.assertEqual(reports[1]['reportList'][3]['text'], 'Сейчас это действие недоступно.')
         self.assertEqual(reports[0]['reportList'][3], dict(text='Предмет недоступен.', viewType='up'))

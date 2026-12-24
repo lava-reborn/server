@@ -79,6 +79,9 @@ def __qwGlobalError(obj):
         stacks = lol.server.XMLCCallStack.callList
         stack = stacks and stacks["cmdAck"]
         head = stack and stack.commandList[0]
+        # TradeInterface owns the alert and rollback for a pending purchase.
+        if obj.param.ny_reason and head and head.handler and head.handler.transferAck and head.handlerFunc == head.handler.transferAck:
+            return
         inspector = lol.core.quests.QuestInspector.sInstance
         if head and inspector and head.handler == inspector and head.handlerFunc == inspector.takeAck:
             return
@@ -86,6 +89,8 @@ def __qwGlobalError(obj):
         # (including timeouts) only supplies param. Keep login codes native.
         if obj.param.res == 3:
             text = obj.param.loot_error
+            if obj.param.ny_reason:
+                text = obj.param.ny_reason
             if not text and obj.type == "cmdAck":
                 master = lol.core.Master.getInstance()
                 if master.currentState == lol.core.Master.LOCAL_STATE or master.currentState == lol.core.Master.GLOBAL_STATE:

@@ -56,6 +56,16 @@ class YagaLocation(unittest.TestCase):
 
 
 class Storybooks(unittest.TestCase):
+    def test_winter_directions_and_ticket_titles(self):
+        import quests
+        import ny27_quests as story
+        gifts = quests.get(story.DAILY_TURN)
+        self.assertEqual((gifts.give, gifts.take), ([story.FROST], [story.FROST]))
+        self.assertIn(f'у Деда Мороза задание «{gifts.texts[0]}»', quests.get(19523).texts[3])
+        self.assertEqual(story.BUNKER_BONUSES[19561], 5)
+        self.assertEqual(quests.get(19561).texts[0], 'Пятая победа')
+        self.assertNotEqual(quests.get(story.TICKET_EXCHANGE).texts[0], quests.get(19561).texts[0])
+
     def test_season_book_rewards(self):
         import ny27_quests as story
         for level, amount in ((1, 1), (8, 1), (9, 2), (11, 2), (12, 3), (14, 3),

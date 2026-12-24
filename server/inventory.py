@@ -1201,12 +1201,16 @@ class Inventory:
         # Older web builds render 3 as a server outage. Never ACK an unpaid order as success.
         if gateway and ny_reason and res == RES_REFUSED:
             res = RES_NOT_READY
-        self.send("cmdAck", res=res, **({"ny_reason": Str(ny_reason)} if ny_reason else {}))
+        detail = {"ny_reason": Str(ny_reason)} if ny_reason else {}
+        if ny_reason and not gateway and not self.trade:
+            # Earlier Flash builds read only loot_error outside the shop.
+            detail["loot_error"] = Str(ny_reason)
+        self.send("cmdAck", res=res, **detail)
         if ny_reason and gateway:
             # Older web builds only display the detail through the native notice.
             self.send("medicineNotice", message=ny_reason)
-        elif ny_reason and chat:
-            # Clients that only read cmdAck.res still need the confirmation and limit.
+        elif ny_reason and chat and not getattr(self.sess, 'ny_trade_alerts', False):
+            # Legacy Flash cannot display the certificate prompt in its trade window.
             self.sess.answer(ny_reason)
 
     def rows(self, char_id=None, *, slots=None, exclude_slot=None):
@@ -3020,12 +3024,11 @@ class Inventory:
                     ch.afro, ch.gold = afro, gold
                     self.ack(RES_NO_MONEY)
                     return
-                legacy_trade = not getattr(self.sess, 'ny_trade_alerts', False)
                 if repeat_buy:
                     if not self.trade.confirm_season_purchase(self.char_id, type_id, (index, price)):
                         self.ack(RES_NOT_READY, ny_reason=(
                             f'{item_title(type_id)} за {price / 100:.2f} G. Внутри случайный приз. '
-                            'Для подтверждения повторите покупку через 1–60 секунд.'), chat=legacy_trade)
+                            'Для подтверждения повторите покупку через 1–60 секунд.'))
                         return
                 elif gift:
                     self.trade.season_quote = None
@@ -3033,7 +3036,7 @@ class Inventory:
                     import ny27_certificate
                     refusal = ny27_certificate.reserve(self.store, owner, price, self.trade)
                     if refusal:
-                        self.ack(RES_REFUSED, ny_reason=refusal, chat=legacy_trade)
+                        self.ack(RES_REFUSED, ny_reason=refusal)
                         return
                 if type_id in new_year.DOSES:
                     import ny27_store

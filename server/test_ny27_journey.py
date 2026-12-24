@@ -244,10 +244,15 @@ class Journey(base.ShopFixture):
             cert, = self.store.items_of(self.cid, type_id=ny.CERTIFICATE)
             self.assertEqual(items.params_of(ny.CERTIFICATE)['action_map'], inventory.USE_IDLE)
             packet = dict(obj=inventory.oid_of(cert), type=inventory.USE_IDLE)
+            s.ny_trade_alerts = True
             with patch('ny27_certificate.time.monotonic', return_value=100) as clock:
                 for now in (100, 100.1, 161):
                     clock.return_value = now
+                    start = len(self.frames)
                     s.cmd_ss_use(packet)
+                    ack, = [p for cmd, p in self.frames[start:] if cmd == 'cmdAck']
+                    self.assertEqual(ack['loot_error'], ack['ny_reason'])
+                    self.assertFalse(any(cmd == 'userMsg' for cmd, _ in self.frames[start:]))
                     self.assertEqual(self.store.spec_slots(self.cid), 4)
                 clock.return_value = 163
                 s.cmd_ss_use(packet)
@@ -1478,9 +1483,17 @@ class Journey(base.ShopFixture):
                 expired = take(lead, 19526, assemble=False)
                 self.assertTrue(any('подтверди готовность' in c.args[0] for c in notice.call_args_list))
             party.members[:] = original + [900 + i for i in range(6 - size)]
-            lead.cmd_q_co(expired)
-            self.assertTrue(self.store.quest(expired['q_id']))
-            self.assertIn(('cmdAck', dict(res=3, loot_error=service.GROUP_LIMIT)), self.frames)
+            for gateway in (False, True):
+                start = len(self.frames)
+                with patch.object(lead, 'via_gateway', gateway):
+                    lead.cmd_q_co(expired)
+                self.assertTrue(self.store.quest(expired['q_id']))
+                replies = [(cmd, p) for cmd, p in self.frames[start:]
+                           if cmd in ('cmdAck', 'userMsg', 'medicineNotice')]
+                expected = [('cmdAck', dict(res=3, loot_error=service.GROUP_LIMIT))]
+                if gateway:
+                    expected.append(('medicineNotice', dict(message=service.GROUP_LIMIT)))
+                self.assertEqual(replies, expected)
             party.members[:] = original
             offer = lead.bunker_offer
             for member in team[1:-1]:
