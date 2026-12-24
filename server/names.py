@@ -242,7 +242,7 @@ EMITTER_NAMES = {
     items.EMITTER_KNIFE: 'Излучатель (Нож)',
     1569: 'Излучатель (Пистолет)',
     1570: 'Излучатель (Дробовик)',
-    1571: 'Излучатель (Автомат)',
+    1571: 'Излучатель',
     items.EMITTER_HEALER: 'Излучатель (Лекалка)',
 }
 for _type, _title in EMITTER_NAMES.items():
