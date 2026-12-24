@@ -5215,15 +5215,16 @@ class Session:
             # still leave its old membership and activate on the next lenter.
             transmutation.refresh_after_take(self, STORE, had_transmutation)
 
-    def bunker_refusal(self, reason):
-        # Flash maps code 4 to a login error. Use the in-game refusal and its detail.
-        self.send("cmdAck", res=RES_NOT_READY, loot_error=Str(reason))
+    def season_quest_refusal(self, reason):
+        # Web renders 4 as unmet quest conditions. Flash maps it to a login error.
+        code = RES_NOT_AVAILABLE if self.via_gateway else RES_NOT_READY
+        self.send("cmdAck", res=code, loot_error=Str(reason))
         if self.via_gateway:
             self.send("medicineNotice", message=reason)
 
     def quest_unavailable(self, quest):
         if quest.type in (ny27_quests.BUNKER_LEAD, ny27_quests.BUNKER_READY, ny27_quests.BUNKER_SOLO):
-            self.bunker_refusal('Условия входа изменились. Проверь состав отряда и снова подойди к двери.')
+            self.season_quest_refusal('Условия входа изменились. Проверь состав отряда и снова подойди к двери.')
         else:
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
 
@@ -5231,7 +5232,7 @@ class Session:
         if quest.type in (ny27_quests.BUNKER_LEAD, ny27_quests.BUNKER_READY):
             party = self.party()
             if party and len(party.members) > 5:
-                self.bunker_refusal(bunker_service.GROUP_LIMIT)
+                self.season_quest_refusal(bunker_service.GROUP_LIMIT)
                 return True
         return False
 
@@ -5359,7 +5360,7 @@ class Session:
                 bunker_service.on_take(NY, self, quest.type, q_id)
             except ValueError as exc:
                 STORE.drop_quest(q_id, self.char_id)
-                self.bunker_refusal(str(exc))
+                self.season_quest_refusal(str(exc))
                 return
         # Its hand-in kept by a shut window: its takers marked afresh.
         events.taken(quest.type)
@@ -5509,9 +5510,7 @@ class Session:
             import ny27_certificate
             reason = ny27_certificate.exchange_error(STORE, self.char_id)
             if reason:
-                self.send("cmdAck", res=RES_NOT_READY, loot_error=Str(reason))
-                if getattr(self, "via_gateway", False):
-                    self.send("medicineNotice", message=reason)
+                self.season_quest_refusal(reason)
                 return
         if quest.type in ny27_quests.TYPES and (
                 not ny27_quests.contact(self, p.get("mob"), quest.type)
@@ -5570,7 +5569,7 @@ class Session:
             try:
                 snapshot = bunker_service.validate(NY, self, quest.type, q_id)
             except ValueError as exc:
-                self.bunker_refusal(str(exc))
+                self.season_quest_refusal(str(exc))
                 return
             if quest.type == ny27_quests.BUNKER_READY:
                 for signup in STORE.quests(self.char_id):

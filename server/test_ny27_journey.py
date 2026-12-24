@@ -1490,7 +1490,7 @@ class Journey(base.ShopFixture):
                 self.assertTrue(self.store.quest(expired['q_id']))
                 replies = [(cmd, p) for cmd, p in self.frames[start:]
                            if cmd in ('cmdAck', 'userMsg', 'medicineNotice')]
-                expected = [('cmdAck', dict(res=3, loot_error=service.GROUP_LIMIT))]
+                expected = [('cmdAck', dict(res=4 if gateway else 3, loot_error=service.GROUP_LIMIT))]
                 if gateway:
                     expected.append(('medicineNotice', dict(message=service.GROUP_LIMIT)))
                 self.assertEqual(replies, expected)

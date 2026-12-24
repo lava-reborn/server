@@ -2233,8 +2233,10 @@ class Story(ShopFixture):
         with patch.object(self.store, 'spec_slots', return_value=12):
             self.s.cmd_q_co(request)
             self.assertFalse(any(c == 'medicineNotice' for c, _ in self.frames))
+            start = len(self.frames)
             with patch.object(self.s, 'via_gateway', True, create=True):
                 self.s.cmd_q_co(request)
+            self.assertEqual([p['res'] for c, p in self.frames[start:] if c == 'cmdAck'], [4])
             notices = [p['message'] for c, p in self.frames if c == 'medicineNotice']
             self.assertEqual(notices, [cert.FULL + ' ' + cert.OTHER])
         self.assertTrue(self.store.has_quest(self.cid, q))
