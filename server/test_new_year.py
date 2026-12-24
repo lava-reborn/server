@@ -849,6 +849,35 @@ class Shop(ShopFixture):
                 self.assertIn(f'До обновления {wait}.', reason)
                 self.now += 1
 
+    def test_certificate_confirmation_clients(self):
+        import inventory
+        self.fill_slots(4)
+        with patch.object(self.s, 'answer') as chat, patch('ny27_certificate.time.monotonic', return_value=10):
+            for gateway, alerts in ((True, False), (False, True), (False, False)):
+                self.s.via_gateway, self.s.ny_trade_alerts = gateway, alerts
+                chat.reset_mock()
+                result = self.buy(ny.CERTIFICATE)
+                self.assertEqual(result, inventory.RES_NOT_READY if gateway else inventory.RES_REFUSED)
+                reason = next(p['ny_reason'] for c, p in self.frames if c == 'cmdAck')
+                self.assertIn('30 G', reason)
+                notices = [p['message'] for c, p in self.frames if c == 'medicineNotice']
+                self.assertEqual(notices, [reason] if gateway else [])
+                self.assertEqual(chat.call_count, int(not gateway and not alerts))
+                self.assertEqual(self.store.money(self.cid)[1], 10000)
+                self.inv.trade.season_quote = None
+
+    def test_certificate_invalid_quantity_cancels_quote(self):
+        self.fill_slots(4)
+        with patch('ny27_certificate.time.monotonic', return_value=10) as clock:
+            self.assertNotEqual(self.buy(ny.CERTIFICATE), 0)
+            clock.return_value = 12
+            self.assertNotEqual(self.buy(ny.CERTIFICATE, 2), 0)
+            self.assertNotEqual(self.buy(ny.CERTIFICATE), 0)
+            self.assertEqual(self.store.money(self.cid)[1], 10000)
+            clock.return_value = 14
+            self.assertEqual(self.buy(ny.CERTIFICATE), 0)
+            self.assertEqual(self.store.money(self.cid)[1], 7000)
+
     def test_certificate_warning(self):
         self.fill_slots(4)
         import inventory

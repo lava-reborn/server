@@ -564,6 +564,7 @@ class Session:
         # Patched clients opt into the HUD counter in hello. Old clients
         # keep their original frame sequence, but still count as players.
         self.online_counter = False
+        self.ny_trade_alerts = False
         self.ny_key = self.ny_origin = None
         self.account = None
         self.characters = []
@@ -838,6 +839,7 @@ class Session:
             self.send("hello", minor=2, major=0)
             return
         self.online_counter = p.get("online") in (1, 2)
+        self.ny_trade_alerts = p.get("ny_trade") == 1
         self.via_gateway = DEVICE_GUARD.is_gateway_hello(self.peer_ip, p)
         self.effective_ip, self.device_id = DEVICE_GUARD.resolve_hello(self.peer_ip, p)
         self.send("hello", minor=2, major=0)
@@ -1791,6 +1793,7 @@ class Session:
                         old.schedule_residence()
                         old.resume_loading = True
                         old.online_counter = self.online_counter
+                        old.ny_trade_alerts = self.ny_trade_alerts
                         old.clan_view = clans.View()
                         self.closed = True
                         self.resumed = old

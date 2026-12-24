@@ -1197,9 +1197,13 @@ class Inventory:
 
     def ack(self, res, *, ny_reason=None, chat=True):
         self.acks += 1
+        gateway = getattr(self.sess, 'via_gateway', False)
+        # Older web builds render 3 as a server outage. Never ACK an unpaid order as success.
+        if gateway and ny_reason and res == RES_REFUSED:
+            res = RES_NOT_READY
         self.send("cmdAck", res=res, **({"ny_reason": Str(ny_reason)} if ny_reason else {}))
-        if ny_reason and getattr(self.sess, 'via_gateway', False):
-            # Web reads only cmdAck.res and displays text through its native notice.
+        if ny_reason and gateway:
+            # Older web builds only display the detail through the native notice.
             self.send("medicineNotice", message=ny_reason)
         elif ny_reason and chat:
             # Clients that only read cmdAck.res still need the confirmation and limit.
@@ -2641,9 +2645,12 @@ class Inventory:
             code = int(p.get("s_status", -1))
         except (TypeError, ValueError):
             code = -1
+        if code != UPD_BUY_GOLD:
+            self.trade.season_quote = None
         if code == UPD_CLOSE:
             self.trade = None
         elif not self.npc_reachable(self.trade.npc_id):
+            self.trade.season_quote = None
             self.ack(progression.ERR_TOO_FAR)
         elif code in (UPD_BUY, UPD_BUY_GOLD, UPD_BGPOINTS_BUY):
             self.buy(p, code)
@@ -2903,12 +2910,19 @@ class Inventory:
             requested = p.get("param", 1)
             n = int(requested or 1)
         except (TypeError, ValueError, OverflowError):
+            self.trade.season_quote = None
             self.ack(RES_REFUSED)
             return
         if not (0 <= index < len(stock)):
+            self.trade.season_quote = None
             self.ack(RES_NOT_FOUND)
             return
         type_id = stock[index]
+        # Only a consecutive plain single-item request can confirm a quote.
+        explicit = any(k in p for k in ('confirmation', 'gift_type', 'gift_total'))
+        quote = self.trade.season_quote
+        if quote and (quote[0][1] != type_id or explicit or str(requested) != '1' or code != UPD_BUY_GOLD):
+            self.trade.season_quote = None
         root = items.root_of(type_id)
         si = items.params_of(type_id)
         if si is None:
@@ -2919,7 +2933,7 @@ class Inventory:
         gift = type_id in new_year.TREE_GIFTS
         # Native web sends just the stock index and quantity. A partial Flash
         # confirmation must never enter the two-click flow.
-        repeat_buy = gift and not any(k in p for k in ('confirmation', 'gift_type', 'gift_total'))
+        repeat_buy = gift and not explicit
         if gift:
             if (self.trade.trader_type != new_year.TREE or code != UPD_BUY_GOLD
                     or not self.trade_present(self.sess.room)
@@ -2938,7 +2952,8 @@ class Inventory:
                 self.ack(RES_REFUSED)
                 return
         if type_id == new_year.CERTIFICATE and self.trade.trader_type == new_year.TREE:
-            if not self.trade_present(self.sess.room) or any(k in p for k in ('confirmation', 'gift_type', 'gift_total')):
+            if not self.trade_present(self.sess.room) or explicit:
+                self.trade.season_quote = None
                 self.ack(RES_REFUSED)
                 return
         if type_id == new_year.CERTIFICATE and (str(requested) != '1' or code != UPD_BUY_GOLD):
@@ -3005,11 +3020,12 @@ class Inventory:
                     ch.afro, ch.gold = afro, gold
                     self.ack(RES_NO_MONEY)
                     return
+                legacy_trade = not getattr(self.sess, 'ny_trade_alerts', False)
                 if repeat_buy:
                     if not self.trade.confirm_season_purchase(self.char_id, type_id, (index, price)):
                         self.ack(RES_NOT_READY, ny_reason=(
                             f'{item_title(type_id)} за {price / 100:.2f} G. Внутри случайный приз. '
-                            'Для подтверждения повторите покупку через 1–60 секунд.'))
+                            'Для подтверждения повторите покупку через 1–60 секунд.'), chat=legacy_trade)
                         return
                 elif gift:
                     self.trade.season_quote = None
@@ -3017,7 +3033,7 @@ class Inventory:
                     import ny27_certificate
                     refusal = ny27_certificate.reserve(self.store, owner, price, self.trade)
                     if refusal:
-                        self.ack(RES_REFUSED, ny_reason=refusal, chat=False)
+                        self.ack(RES_REFUSED, ny_reason=refusal, chat=legacy_trade)
                         return
                 if type_id in new_year.DOSES:
                     import ny27_store

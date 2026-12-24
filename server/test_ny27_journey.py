@@ -747,6 +747,7 @@ class Journey(base.ShopFixture):
         async def exercise():
             self.store.set_money(self.cid, 100000, 10000)
             s = self.player(self.cid, rescued=False)
+            s.via_gateway = True
             eid = next(i for i, n in s.room.npcs.items() if n.type_id == ny.TREE)
             from training import catalog
             self.assertTrue(ny.BAG_USE_ITEMS.isdisjoint(catalog.item_catalogue()))
@@ -772,7 +773,7 @@ class Journey(base.ShopFixture):
                     answer = next(p for cmd, p in reversed(self.frames) if cmd == 'cmdAck')
                     self.assertEqual(answer['res'], inventory.RES_NOT_READY)
                     self.assertIn('повторите покупку', str(answer['ny_reason']))
-                    self.assertTrue(any(cmd == 'userMsg' and f'{price / 100:.2f} G' in str(p['entry'])
+                    self.assertTrue(any(cmd == 'medicineNotice' and f'{price / 100:.2f} G' in p['message']
                                         for cmd, p in self.frames))
                     clock.return_value = 102.2
                     buy()
@@ -1374,7 +1375,11 @@ class Journey(base.ShopFixture):
     def test_bunker_low_contribution_keeps_mission_and_daily(self):
         self.bunker_service(3, 9, low_contribution=True)
 
-    def bunker_service(self, size, level, timeout=False, levels=None, helper=False, low_contribution=False):
+    def test_bunker_cancel_before_victory_skips_contribution_notice(self):
+        self.bunker_service(3, 9, low_contribution=True, cancel=True)
+
+    def bunker_service(self, size, level, timeout=False, levels=None, helper=False, low_contribution=False,
+                       cancel=False):
         async def exercise():
             import combat
             import quests
@@ -1572,6 +1577,8 @@ class Journey(base.ShopFixture):
                     for mob in order:
                         boss = mob is fight.mob
                         if boss:
+                            if cancel:
+                                team[-1].cmd_q_ca(dict(q_id=fight.missions[team[-1].char_id]))
                             for s in team:
                                 damage = 1 if low_contribution and s is team[-1] else mob.hp_max // 10
                                 rc.apply_damage(s.combat, mob, damage, 0)
@@ -1588,12 +1595,12 @@ class Journey(base.ShopFixture):
                 self.assertTrue(fight.done)
                 if low_contribution:
                     last = team[-1]
-                    self.assertTrue(self.store.has_quest(last.char_id, story.BUNKER_CLAIM))
+                    self.assertEqual(bool(self.store.has_quest(last.char_id, story.BUNKER_CLAIM)), not cancel)
                     self.assertFalse(service.rewarded_today(self.store, last))
                     self.assertIsNone(service.pending(self.store, last.char_id))
                     self.assertIsNotNone(service.pending(self.store, lead.char_id))
                     messages = [p for cmd, p in self.frames if cmd == 'userMsg' and 'Победа не засчитана' in str(p)]
-                    self.assertEqual(len(messages), 1)
+                    self.assertEqual(len(messages), 0 if cancel else 1)
                     return
                 if helper:
                     self.assertIsNotNone(service.pending(self.store, lead.char_id))

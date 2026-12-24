@@ -9,7 +9,7 @@ import widescreen as w
 
 
 class CounterOnly(unittest.TestCase):
-    def test_hello_requests_only_count_and_preserves_original_result(self):
+    def test_hello_advertises_trade_alerts_and_preserves_original_result(self):
         for name in ('hello', 'login'):
             for result in (True, False):
                 sent, props = [], {}
@@ -22,7 +22,7 @@ class CounterOnly(unittest.TestCase):
                     dict(mess=message, _global=globals_, this=dict(__onlineSendOrig=original)))
                 self.assertEqual(actual, result)
                 self.assertEqual(sent, [message])
-                self.assertEqual(props, dict(online=1) if name == 'hello' else {})
+                self.assertEqual(props, dict(online=1, ny_trade=1) if name == 'hello' else {})
                 self.assertEqual(globals_.get('__onlineCount'), None if name == 'hello' else 99)
 
     def test_push_caches_only_count_and_preserves_notification_dispatch(self):

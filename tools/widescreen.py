@@ -1932,8 +1932,9 @@ def fn_online_send():
     a = Asm()
     a.var("mess").member("name").push("hello").op("equals2").op("not").iftrue("send")
     a.var("_global").push("__onlineCount", UNDEF).op("setmember")
-    a.push(1, "online")
-    call_method(a, "mess", "addProp", 2)
+    for key in ("online", "ny_trade"):
+        a.push(1, key)
+        call_method(a, "mess", "addProp", 2)
     a.label("send")
     a.var("mess").push(1).var("this").push("__onlineSendOrig").op("callmethod").op("return")
     return a

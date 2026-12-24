@@ -427,6 +427,9 @@ class Encounter(arena.Fight):
             self.bunker_recipients, completed = save_victory(self, self.runtime.store)
             # Only explain a missed threshold to eligible participants, never helpers.
             for cid in self.missions.keys() - self.bunker_qualified:
+                task = self.runtime.store.quest(self.missions[cid])
+                if not task or task['char_id'] != cid or task['type'] != quests.BUNKER_CLAIM or task['complete']:
+                    continue
                 member = self.runtime.online.by_char.get(cid)
                 if member and not member.closed and (member in room.players or (
                         cid in self.fallen_members and cid not in self.fallen_offline_until)):
