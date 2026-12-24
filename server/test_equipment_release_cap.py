@@ -133,6 +133,7 @@ class ReleaseBoundary(unittest.TestCase):
             sess = Mock(char_id=1)
             sess.combat.recovery_until = 0
             sess.npc_type.return_value = 748
+            sess.oversized_bunker_party.side_effect = lambda quest: server.Session.oversized_bunker_party(sess, quest)
             with patch.object(server, 'STORE', store), \
                     patch.object(quests, 'get', return_value=q), \
                     patch.object(server.residence, 'refusal', return_value=None):

@@ -418,7 +418,9 @@ class NativeSkirmish(unittest.IsolatedAsyncioTestCase):
         from training import load_profile as profile
         import items
         import inventory
-        with patch.object(items, 'catalogue', return_value={1:(items.TRASH,), 2:(items.TRASH,)}), \
+        import new_year
+        catalogue = {1: (items.TRASH,), 2: (items.TRASH,), new_year.FROST_HAT: (items.WEAR,)}
+        with patch.object(items, 'catalogue', return_value=catalogue), \
                 patch.object(items, 'out_of_game', return_value=False), \
                 patch.object(items, 'acquisition_blocked', return_value=False), \
                 patch.object(items, 'params_of', side_effect=lambda i: dict(weight=1, quest=i==2)), \

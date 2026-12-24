@@ -195,7 +195,9 @@ def on_take(rt, s, kind, qid):
     paid = rewarded_today(rt.store, s)
     if len(players) > 1:
         mode = {2: 'Два бойца', 3: 'Три бойца', 4: 'Четыре бойца', 5: 'Пять бойцов'}[len(players)]
-        s.answer(f'{mode}. Для зачёта нанеси Бармалею урон или лечи товарищей. '
+        highest, _ = run.difficulty
+        s.answer(f'{mode}. Противники {highest}-го уровня. '
+                 'Для зачёта нанеси урон Бармалею или лечи товарищей в бою с ним. '
                  'Нужен вклад от 1% суммы здоровья и выносливости Бармалея.')
     if paid:
         s.answer('Сегодня награда уже начислена. Можно помочь отряду без повторной награды.')
@@ -423,6 +425,14 @@ class Encounter(arena.Fight):
     def finish(self, room):
         if not self.done and self.bunker_won_at is not None:
             self.bunker_recipients, completed = save_victory(self, self.runtime.store)
+            # Only explain a missed threshold to eligible participants, never helpers.
+            for cid in self.missions.keys() - self.bunker_qualified:
+                member = self.runtime.online.by_char.get(cid)
+                if member and not member.closed and (member in room.players or (
+                        cid in self.fallen_members and cid not in self.fallen_offline_until)):
+                    rooms._deliver_to(member, member.answer,
+                                      'Вклад в бой с Бармалеем меньше 1%. Победа не засчитана. '
+                                      'Задание осталось у тебя. Попробуй ещё раз.')
             for cid, qid in completed.items():
                 member = self.runtime.online.by_char.get(cid)
                 if member:

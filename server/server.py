@@ -4061,8 +4061,10 @@ class Session:
                           # One source, not two: the client draws prices
                           # with these and the server charges with the same.
                           **rates)
-            if type_id in (ny27_quests.TREE, ny27_quests.SNOWMAN) and not params['type_list']:
-                params['can_trade'] = 0
+            if type_id in (ny27_quests.TREE, ny27_quests.SNOWMAN):
+                self.inv.season_offers[self.room.loc.id, type_id] = tuple(params['type_list'])
+                if not params['type_list']:
+                    params['can_trade'] = 0
             if holdings.base_for(self.room.loc.id) is not None:
                 params['can_repair'] = int(holdings.may_repair(
                     STORE, self.room.loc.id, type_id, self.char_id))
@@ -5504,6 +5506,8 @@ class Session:
             reason = ny27_certificate.exchange_error(STORE, self.char_id)
             if reason:
                 self.send("cmdAck", res=RES_NOT_READY, loot_error=Str(reason))
+                if getattr(self, "via_gateway", False):
+                    self.send("medicineNotice", message=reason)
                 return
         if quest.type in ny27_quests.TYPES and (
                 not ny27_quests.contact(self, p.get("mob"), quest.type)

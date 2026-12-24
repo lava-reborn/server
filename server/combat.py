@@ -3459,6 +3459,10 @@ class Fighter:
                 rc.add_to_bag(self.loot, [row], until)
         elif code == 3:
             rows = self.session_items()
+            if not rows:
+                # A nonempty shared bag may contain only another player's drops.
+                self.ack(inventory.RES_NOT_FOUND)
+                return True
             now = time.time()
             reserved = {row['uniq'] for row in rows
                         if row['root'] == items.TROPHY

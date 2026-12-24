@@ -200,6 +200,41 @@ class MedicineCooldownClient(unittest.TestCase):
         self.call('__bfMedKill', view)
         self.assertFalse(self.listeners)
 
+    def test_two_columns_with_expiring_cooldowns(self):
+        self.env['lol']['utils'] = dict(StringCollector=dict(
+            getInstance=lambda: dict(getString=lambda key: dict(string='Ментостимулятор'))))
+        for size in (5, 10, 20, 30):
+            with self.subTest(size=size):
+                view = self.new_view()
+                ids = list(range(2 * size))
+                buffs = {i: dict(_height=40) for i in ids[:size]}
+                debuffs = {i: dict(_height=40) for i in ids[size:]}
+                view.update(master=dict(gamer=dict(effects=dict(getFXArrayLength=lambda: len(ids),
+                            getEffect=lambda i: dict(typeID=ids[i])))), _xmouse=55, _ymouse=18,
+                            buff_MCs=buffs, debuff_MCs=debuffs, debuff_length=size)
+                self.call('__bfMedInit', view)
+                self.notify(4000)
+                self.call('__bfMedNotify', self.connection, dict(messID='buffCooldown',
+                          params=dict(source=3470, time_ms=1800)))
+                for _ in range(size):
+                    self.call('__bfFxWheel', view, -3)
+                self.assertEqual((view['__bfBuffTop'], view['__bfDebuffTop']), (0, size - 3))
+                self.assertEqual([c['_y'] for c in self.created[-2:]], [120, 160])
+                view['_xmouse'] = 10
+                for _ in range(size):
+                    self.call('__bfFxWheel', view, -3)
+                self.now += 2000
+                self.call('__bfMedTick')
+                self.assertEqual((view['__bfBuffTop'], view['__bfDebuffTop']), (size - 5, size - 4))
+                self.now += 2500
+                self.call('__bfMedTick')
+                self.assertEqual(view['__bfDebuffTop'], size - 5)
+                for column in (buffs, debuffs):
+                    self.assertEqual([c['_y'] for c in column.values() if c['_visible']], [0, 40, 80, 120, 160])
+                self.call('__bfMedKill', view)
+                self.assertFalse(self.listeners)
+                self.assertEqual(len(self.cleared), len(self.timers))
+
     def notify(self,remaining=4000):
         self.call('__bfMedNotify',self.connection,dict(messID='medCooldown',
                   params=dict(time_ms=remaining,description='Усталость после использования боевой медицины')))

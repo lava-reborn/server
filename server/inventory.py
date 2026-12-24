@@ -1110,6 +1110,7 @@ class TradeSession:
         self.loc_id = loc_id
         self.sale_quote = None
         self.season_quote = None
+        self.season_stock = None
         self.rates = None
 
     def confirm_season_purchase(self, cid, tid, price):
@@ -1157,6 +1158,7 @@ class Inventory:
         self.sess = sess
         self.store = store
         self.trade = None
+        self.season_offers = {}
         # Entity id of the bank NPC whose window is open, or None.
         self.bank = None
         # Serials of things this character has on the table in a barter
@@ -1196,7 +1198,10 @@ class Inventory:
     def ack(self, res, *, ny_reason=None, chat=True):
         self.acks += 1
         self.send("cmdAck", res=res, **({"ny_reason": Str(ny_reason)} if ny_reason else {}))
-        if ny_reason and chat:
+        if ny_reason and getattr(self.sess, 'via_gateway', False):
+            # Web reads only cmdAck.res and displays text through its native notice.
+            self.send("medicineNotice", message=ny_reason)
+        elif ny_reason and chat:
             # Clients that only read cmdAck.res still need the confirmation and limit.
             self.sess.answer(ny_reason)
 
@@ -2579,16 +2584,27 @@ class Inventory:
             self.trade = None
             self.ack(RES_REFUSED)
             return
-        if entry[1] in (new_year.TREE, new_year.SNOWMAN) and not visible_stock(self.store, entry[1], self.sess.room.loc.id, self.char_id):
-            self.ack(RES_REFUSED)
-            return
-        self.trade = TradeSession(target, entry[1], self.sess.room.loc.id)
+        loc = self.sess.room.loc.id
+        stock = None
+        if entry[1] in (new_year.TREE, new_year.SNOWMAN):
+            stock = tuple(visible_stock(self.store, entry[1], loc, self.char_id))
+            shown = self.season_offers.get((loc, entry[1]))
+            if not stock or (shown and shown != stock):
+                self.trade = None
+                self.refresh_stall(target)
+                return
+        self.trade = TradeSession(target, entry[1], loc)
+        self.trade.season_stock = stock
         self.trade.rates = trade_rates(self.store, self.trade.loc_id, entry[1], self.char_id)
         # Ownership or rent can change while the NPC's earlier info is cached.
         site = holdings.site_at(self.trade.loc_id)
         if site is not None and entry[1] in site.traders:
             self.sess.send_npc_info(target)
         self.ack(RES_OK)
+
+    def refresh_stall(self, target):
+        self.ack(RES_REFUSED, ny_reason='Ассортимент изменился. Откройте магазин заново.', chat=False)
+        self.sess.send_npc_info(target)
 
     def current_trade_rates(self):
         """Re-read local rights; an old window must never charge a higher rate."""
@@ -2878,7 +2894,10 @@ class Inventory:
         if eden_shop.is_buyer(self.trade.trader_type):
             self.ack(RES_REFUSED)
             return
-        stock = items.stock_for(self.trade.trader_type, self.trade.loc_id)
+        # Never reinterpret a cached gift index as a certificate after the sale.
+        stock = self.trade.season_stock
+        if stock is None:
+            stock = items.stock_for(self.trade.trader_type, self.trade.loc_id)
         try:
             index = int(str(p.get("obj", "")), 16)
             requested = p.get("param", 1)
@@ -2960,8 +2979,14 @@ class Inventory:
                     return
                 price = buy_price(si, root, n, code == UPD_BUY_GOLD,
                                   purchase_pmod(type_id, rates))
-                if ((gift or type_id == new_year.CERTIFICATE or type_id in items.COSTUME_SLOTS) and
-                        type_id not in items.stock_for(self.trade.trader_type, self.trade.loc_id)):
+                if self.trade.season_stock is not None:
+                    current = visible_stock(self.store, self.trade.trader_type, self.trade.loc_id, self.char_id)
+                    if index >= len(current) or current[index] != type_id:
+                        self.trade.season_quote = None
+                        self.refresh_stall(self.trade.npc_id)
+                        return
+                elif ((gift or type_id == new_year.CERTIFICATE or type_id in items.COSTUME_SLOTS) and
+                      type_id not in items.stock_for(self.trade.trader_type, self.trade.loc_id)):
                     self.ack(RES_REFUSED)
                     return
                 if gift and not repeat_buy and (str(p.get('gift_type')) != str(type_id)

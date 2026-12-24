@@ -2193,6 +2193,11 @@ class Story(ShopFixture):
         request = dict(mob=1, q_id=row['q_id'], obj_idx=0)
         with patch.object(self.store, 'spec_slots', return_value=12):
             self.s.cmd_q_co(request)
+            self.assertFalse(any(c == 'medicineNotice' for c, _ in self.frames))
+            with patch.object(self.s, 'via_gateway', True, create=True):
+                self.s.cmd_q_co(request)
+            notices = [p['message'] for c, p in self.frames if c == 'medicineNotice']
+            self.assertEqual(notices, [cert.FULL + ' ' + cert.OTHER])
         self.assertTrue(self.store.has_quest(self.cid, q))
         self.assertEqual(rewards.balance(rewards.keys(self.store.db, aid, self.cid)), 50)
         self.assertFalse(ledger.claimed(self.store.db, aid, cert.FREE))

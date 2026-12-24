@@ -4,6 +4,7 @@ import time
 
 import inventory
 import items
+import new_year
 import storage
 
 BANK_ITEMS = 600
@@ -77,7 +78,8 @@ def contents():
     # Never query the creator's bank, collection or mail to build a fixture.
     choices = []
     for tid, (root, *_) in items.catalogue().items():
-        if root not in (items.TRASH, items.WEAR) or items.out_of_game(tid) or items.acquisition_blocked(tid):
+        if (root not in (items.TRASH, items.WEAR) or tid in new_year.PERSONAL
+                or items.out_of_game(tid) or items.acquisition_blocked(tid)):
             continue
         si = items.params_of(tid)
         if not si or si.get('quest') or not 0 < si.get('weight', 0) <= 5000:

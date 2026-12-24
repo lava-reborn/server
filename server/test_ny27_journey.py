@@ -692,6 +692,53 @@ class Journey(base.ShopFixture):
                 self.assertIsNone(s.inv.trade)
         asyncio.run(exercise())
 
+    def test_tree_stock_change_requires_reopen(self):
+        import inventory
+
+        async def exercise():
+            self.store.save_spec_slots(self.cid, 4)
+            self.now = ny.SALES_END - 30
+            s = self.player(self.cid, rescued=False)
+            s.via_gateway = True
+            eid = next(i for i, n in s.room.npcs.items() if n.type_id == ny.TREE)
+            s.pos = s.room.npcs[eid].cell - 1
+            s.send_npc_info(eid)
+            # Even a cached contact opened *after* the cutoff must be refreshed first.
+            with patch.object(ny.time, 'time', return_value=ny.SALES_END):
+                s.inv.open_trade(dict(target=eid))
+                self.assertIsNone(s.inv.trade)
+            s.send_npc_info(eid)
+            s.inv.open_trade(dict(target=eid))
+            packet = dict(obj='0', param=1, s_status=inventory.UPD_BUY_GOLD)
+            before = self.store.money(self.cid)
+            with patch.object(inventory.time, 'monotonic') as clock:
+                for t in (10, 12, 14):
+                    clock.return_value = t
+                    if t > 10:
+                        self.now = ny.SALES_END
+                    self.frames.clear()
+                    s.inv.ss_upd(packet)
+                    self.assertEqual(self.store.money(self.cid), before)
+                    self.assertFalse(self.store.items_of(self.cid, type_id=ny.CERTIFICATE))
+                    notices = [p['message'] for cmd, p in self.frames if cmd == 'medicineNotice']
+                    self.assertEqual(len(notices), 1)
+                    if t > 10:
+                        self.assertIn('заново', notices[0])
+                        self.assertIsNone(s.inv.trade.season_quote)
+                s.inv.ss_upd(dict(s_status=inventory.UPD_CLOSE))
+                s.inv.open_trade(dict(target=eid))
+                for t in (16, 18):
+                    clock.return_value = t
+                    s.inv.ss_upd(packet)
+                self.assertEqual(self.store.money(self.cid)[1], before[1] - ny.CERT_PRICE)
+                self.assertEqual(len(self.store.items_of(self.cid, type_id=ny.CERTIFICATE)), 1)
+            self.now = ny.SALES_END - 1
+            s.send_npc_info(eid)
+            self.now = ny.CLOSE
+            s.inv.open_trade(dict(target=eid))
+            self.assertIsNone(s.inv.trade)
+        asyncio.run(exercise())
+
     def test_native_web_gift_purchase_and_use(self):
         import inventory
         import items
@@ -1324,7 +1371,10 @@ class Journey(base.ShopFixture):
     def test_bunker_helper_without_mission(self):
         self.bunker_service(3, 7, helper=True)
 
-    def bunker_service(self, size, level, timeout=False, levels=None, helper=False):
+    def test_bunker_low_contribution_keeps_mission_and_daily(self):
+        self.bunker_service(3, 9, low_contribution=True)
+
+    def bunker_service(self, size, level, timeout=False, levels=None, helper=False, low_contribution=False):
         async def exercise():
             import combat
             import quests
@@ -1523,7 +1573,8 @@ class Journey(base.ShopFixture):
                         boss = mob is fight.mob
                         if boss:
                             for s in team:
-                                rc.apply_damage(s.combat, mob, mob.hp_max // 10, 0)
+                                damage = 1 if low_contribution and s is team[-1] else mob.hp_max // 10
+                                rc.apply_damage(s.combat, mob, damage, 0)
                         rc.apply_damage(lead.combat, mob, mob.hp, mob.sp)
                         rc.kill(mob, lead.combat)
                         if boss and attempt == 0:
@@ -1535,6 +1586,15 @@ class Journey(base.ShopFixture):
                         self.assertFalse(rc.mobs)
                         fight.step(rc, fight.waves.next_at)
                 self.assertTrue(fight.done)
+                if low_contribution:
+                    last = team[-1]
+                    self.assertTrue(self.store.has_quest(last.char_id, story.BUNKER_CLAIM))
+                    self.assertFalse(service.rewarded_today(self.store, last))
+                    self.assertIsNone(service.pending(self.store, last.char_id))
+                    self.assertIsNotNone(service.pending(self.store, lead.char_id))
+                    messages = [p for cmd, p in self.frames if cmd == 'userMsg' and 'Победа не засчитана' in str(p)]
+                    self.assertEqual(len(messages), 1)
+                    return
                 if helper:
                     self.assertIsNotNone(service.pending(self.store, lead.char_id))
                     self.assertIsNone(service.pending(self.store, team[-1].char_id))
