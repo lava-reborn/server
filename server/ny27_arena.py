@@ -56,6 +56,7 @@ def turn_in_locked(store, cid, level, *, include_past):
         return 'Сдача закрыта.'
     if not past:
         store.db.execute('UPDATE ny27_gifts SET amount=-1 WHERE char_id=? AND day=?', (cid, day))
+    rewards.sync_gifts_locked(store, cid, now)
     return None
 
 
@@ -69,6 +70,7 @@ class Fight:
         self.runtime, self.route = runtime, route
         self.day = ledger.day_of(now)
         self.levels = {s.char_id: s.skill_level() for s in players}
+        self.private_drops = set()
         self.key = (ARENA, id(self))
         self.done = False
         self.contributors = Counter()
@@ -166,6 +168,14 @@ class Fight:
         rc.calm()
 
     def finish(self, room):
+        if not room.players and room.combat and self.private_drops:
+            rc = room.combat
+            for cell, bag in list(rc.loot.items()):
+                stale = self.private_drops.intersection(bag.until)
+                if stale:
+                    for uid in stale:
+                        bag.until[uid] = 0
+                    rc.expire_bag(cell)
         if not self.done:
             self.done = True
             if self.timeout:
@@ -176,11 +186,11 @@ class Fight:
                 self.remove(room.combat)
             for s in list(room.players):
                 if self.route == 'bunker':
-                    s.answer('Штурм завершён. Выход через дверь.')
+                    s.answer('Штурм завершён. Чтобы вернуться на поляну, выйди через дверь или нажми «На глобальную карту».')
                     if s.char_id in self.bunker_recipients:
                         s.answer('Доступные награды можно забрать у Снегурочки.')
                 elif self.route == 'santas':
-                    s.answer('Испытание завершено. Выход на карту вернёт к Снегурочке.')
+                    s.answer('Испытание завершено. Выход на карту вернёт ко входу.')
                 else:
                     s.answer('Испытание завершено. /нг выход')
 
@@ -191,6 +201,18 @@ class Fight:
         from ny27_bunker import BunkerRun
         return BunkerRun.from_roster(self.levels).reserve_reward_locked(
             store, cid, won_at=self.bunker_won_at)
+
+    def complete_bunker(self, rc, won_at):
+        # Defeat can move the player to the oasis before the winning hit.
+        # Do not infer death from absence or from having used the return.
+        present = {s.char_id for s in rc.room.players if not s.closed
+                   and not s.resume_loading and getattr(s, '_bunker_deadline', None) is None
+                   and s.ny_key == self.key and s.room is rc.room and not s.combat.dead}
+        fallen_online = self.fallen_members.difference(self.fallen_offline_until)
+        self.bunker_recipients = self.bunker_qualified.intersection(present | fallen_online)
+        self.bunker_won_at = won_at
+        self.finish(rc.room)
+        return True
 
     def victory(self, rc, mob):
         if self.done or mob is not self.mob:
@@ -207,16 +229,12 @@ class Fight:
                     or rc.mobs.get(mob.eid) is not mob):
                 return
             self.bunker_qualified = qualified_contributors(self, mob)
-            # Defeat can move the player to the oasis before the winning hit.
-            # Do not infer death from absence or from having used the return.
-            present = {s.char_id for s in rc.room.players if not s.closed
-                       and not s.resume_loading and getattr(s, '_bunker_deadline', None) is None
-                       and s.ny_key == self.key and s.room is rc.room and not s.combat.dead}
-            fallen_online = self.fallen_members.difference(self.fallen_offline_until)
-            self.bunker_recipients = self.bunker_qualified.intersection(present | fallen_online)
-            self.bunker_won_at = won_at
-            self.finish(rc.room)
-            return True
+            if self.route == 'bunker' and len(rc.mobs) > 1:
+                self.despawn(rc, mob)
+                for player in rc.room.players:
+                    player.answer('Бармалей повержен! Добейте его охрану.')
+                return True
+            return self.complete_bunker(rc, won_at)
         pool = self.mob.stats.hp_max + self.mob.stats.sp_max
         # A disconnect after contributing must not void earned credit.
         eligible = {cid for cid, amount in self.contributors.items() if 100 * amount >= pool}

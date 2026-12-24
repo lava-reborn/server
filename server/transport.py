@@ -84,13 +84,17 @@ WINTER_RENTALS = {
     # The client displays (speed_mod - 1) * 100 without rounding.
     SNOW_SCOOTER: ("Снегокат", 82500, 275),
     SNOWMOBILE: ("Снегоход", 90000, 300),
-    REINDEER: ("Северный олень", 100000, 325),
+    REINDEER: ("Северный олень", 130000, 325),
 }
 WINTER_OFFERS = tuple(WINTER_RENTALS)
+_WINTER_DESCRIPTIONS = {
+    SNOW_SCOOTER: "С горки — с ветерком! Осталось найти в пустыне снежную горку.",
+    SNOWMOBILE: "Снег в Судане — редкость. Зато песка для лихой езды хватает!",
+}
 for _id, (_title, _cost, _bonus_pct) in WINTER_RENTALS.items():
     _existing = TABLE.get(_id, {})
     TABLE[_id] = dict(_existing, type=_id, res=_existing.get("res", _id), name=_title,
-                      desc="Зимняя аренда до 120 дней с учётом продления. Прописка не требуется.",
+                      desc=_WINTER_DESCRIPTIONS.get(_id) or _existing.get("desc") or "Не самый быстрый, но большинство бандитов просто распугает.",
                       speed_mod=1 + _bonus_pct / 100,
                       aggro_mod=_existing.get("aggro_mod", 1.0),
                       cost=_cost, g_cost=0, premium=0, required_status=0, max_days=WINTER_MAX_DAYS)
@@ -152,7 +156,7 @@ def offered_by(npc_type_id, loc_id=None, now=None):
         out.extend(offer for offer, option in STATUS_RENTALS.items()
                    if int(option["base_type"]) == vehicle)
     if loc_id != new_year.SNOW_MAIDEN_OASIS and new_year.enabled("rentals", now):
-        out.extend(WINTER_OFFERS)
+        out[:0] = WINTER_OFFERS
     return out
 
 

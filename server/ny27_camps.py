@@ -131,11 +131,37 @@ def toy_owner(mob, killer):
         return killer.sess.char_id
 
 
+def toy_task(store, cid, now):
+    import ny27_quests as story
+    import ny27_store as ledger
+    if not cid or not ny.enabled('quests', now):
+        return None
+    task = next((r for r in store.quests(cid) if r['type'] == story.CAMP_TOYS and not r['complete']), None)
+    if task and not ledger.claimed(store.db, store.character(cid)['account_id'], story.toy_day_key(now)):
+        return task
+
+
+def quest_loot(rc, mob, loot):
+    cid = getattr(mob, 'toy_owner', None)
+    now = time.time()
+    missing = set()
+    if cid and rc.store.lock_quest_character(cid):
+        task = toy_task(rc.store, cid, now)
+        if task:
+            mob.toy_reason = f"ny_toys:{task['q_id']}"
+            missing = {tid for tid in ny.CAMP_TOYS if not rc.store.items_of(cid, type_id=tid)}
+            missing.difference_update(r['type_id'] for r in rc.store.db.execute(
+                'SELECT i.type_id FROM ground g JOIN items i ON i.uniq=g.uniq '
+                'WHERE g.drop_owner=? AND g.drop_reason=? AND g.loc=? AND g.expires_at>?',
+                (cid, mob.toy_reason, rc.place[0], now)))
+    return tuple(pair for pair in loot if pair[0] not in ny.CAMP_TOYS or pair[0] in missing)
+
+
 def lay_loot(rc, mob, loot, until):
     toys = {r['uniq']: min(until[r['uniq']], ny.EXPIRY) for r in loot if r['type_id'] in ny.CAMP_TOYS}
     until.update(toys)
     if toys:
-        rc.store.lay_down(toys, rc.place, mob.cell, drop_owner=mob.toy_owner, drop_reason='ny_toys')
+        rc.store.lay_down(toys, rc.place, mob.cell, drop_owner=mob.toy_owner, drop_reason=mob.toy_reason)
     rc.store.lay_down({u: end for u, end in until.items() if u not in toys}, rc.place, mob.cell)
 
 

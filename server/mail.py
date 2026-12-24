@@ -43,6 +43,7 @@ import eden
 import inventory
 import gold_trade
 import items
+import new_year
 import mortimer
 import rooms
 import storage
@@ -658,10 +659,27 @@ class Mail:
                     self.ack(RES_PARCEL_REFUSED)
                     self.sess.answer("Вложение содержит местные предметы Эдема. Получение недоступно, письмо сохранено.")
                     return
-                if any(items.acquisition_blocked(s["type_id"]) for s in snaps):
-                    self.ack(RES_REFUSED)
-                    self.sess.answer("Получение этого предмета пока недоступно. Вложения сохранены.")
-                    return
+                # Legacy mail may predate binding. Only an actual return to
+                # the original owner may restore a personal attachment.
+                for snap in snaps:
+                    tid = snap['type_id']
+                    if tid in new_year.PERSONAL:
+                        if row['from_char'] != SYSTEM_SENDER and (
+                                not row['returned'] or row['from_char'] != self.char_id
+                                or snap.get('char_id', self.char_id) != self.char_id):
+                            self.ack(RES_REFUSED)
+                            self.sess.answer("Личный предмет можно только вернуть отправителю.")
+                            return
+                        if tid in new_year.SEASONAL_PERSONAL and time.time() >= new_year.EXPIRY:
+                            self.ack(RES_REFUSED)
+                            self.sess.answer(new_year.EXPIRED)
+                            return
+                        if snap.get('char_id') == self.char_id:
+                            continue
+                    if items.acquisition_blocked(tid):
+                        self.ack(RES_REFUSED)
+                        self.sess.answer("Получение этого предмета пока недоступно. Вложения сохранены.")
+                        return
                 if row['from_char'] != SYSTEM_SENDER and any(
                         s['type_id'] in items.TRANSMUTATION_FIGURES
                         and s.get('char_id') != self.char_id for s in snaps):

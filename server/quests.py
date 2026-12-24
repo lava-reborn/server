@@ -862,6 +862,8 @@ class Quest:
 
     @property
     def account_once_group(self):
+        if self.type in (19511, 19538, 19539, 19540) or 19564 <= self.type <= 19569:
+            return (self.type,)
         if self.type in BERT_EXCHANGES:
             return BERT_EXCHANGES
         if self.type == BAR_VOUCHER_ISSUE:
@@ -932,6 +934,12 @@ class Quest:
         if self.kind == DEL_OBJ and self.obj:
             return [(self.obj, 1)]
         return []
+
+    def missing(self, have):
+        for obj, num in self.wants():
+            remaining = num - int(have.get(obj, 0))
+            if remaining > 0:
+                yield obj, remaining
 
     def returns(self):
         """(type, pieces) the hand-in takes back besides wants(): what the
@@ -1328,6 +1336,10 @@ def acquisition_blocked(quest):
     given += [t for t, _n in quest.start_obj + quest.rew_also]
     given += [t for t, _n, _w in quest.rew_random]
     import ny27_quests
+    if quest.type == ny27_quests.INTRO:
+        return (quest.repeatable or quest.start_obj != [(60122, 1)] or quest.wants() != [(60122, 1)]
+                or quest.rew_obj != [ny27_quests.ny.FESTIVE_BUNDLE] or quest.num_rew_obj != [1]
+                or bool(quest.rew_also or quest.rew_random or quest.has_fee or quest.rew_gold or quest.rew_afro))
     if quest.type in (19506, 19510, ny27_quests.RESCUE):
         parcel = [(60123, 1)] if quest.type == 19510 else []
         extras = [(60124, 1), (60125, 1)]
@@ -1346,6 +1358,7 @@ def acquisition_blocked(quest):
         npc = ny27_quests.BOOK_NPCS[quest.type]
         inputs = ny27_quests.ny.BOOK_PAGES if bind else (ny27_quests.ny.STORYBOOK,)
         return (quest.kind != BRING_L_OBJ or quest.give != [npc] or quest.take != [npc]
+                or quest.level != 6 or not quest.repeatable or not quest.service
                 or quest.wants() != [(t, 1) for t in inputs]
                 or given != ([ny27_quests.ny.STORYBOOK] if bind else [])
                 or quest.num_rew_obj != ([1] if bind else [])
@@ -1353,7 +1366,7 @@ def acquisition_blocked(quest):
                 or quest.rew_afro != (50000 if quest.type == ny27_quests.BOOK_AFRO else 0))
     if quest.type in ny27_quests.YAGA_MILESTONES:
         _, _, expected = ny27_quests.YAGA_MILESTONES[quest.type]
-        return (quest.kind != DEL_OBJ or quest.repeatable or quest.need_quest != ny27_quests.YAGA_KEYS
+        return (quest.kind != DEL_OBJ or quest.repeatable or tuple(quest.need_account) != (ny27_quests.YAGA_OPEN[-1],)
                 or quest.give != [ny27_quests.YAGA] or quest.take != [ny27_quests.YAGA]
                 or tuple(quest.rew_also) != expected
                 or bool(quest.rew_obj or quest.rew_random or quest.start_obj or quest.rew_afro
@@ -1363,6 +1376,13 @@ def acquisition_blocked(quest):
         return (quest.kind != BRING_L_OBJ or quest.repeatable or quest.wants() != masks
                 or quest.rew_also != [(ny27_quests.ny.FESTIVE_BUNDLE, 1)]
                 or bool(quest.rew_obj or quest.rew_random or quest.start_obj or quest.rew_afro or quest.rew_gold))
+    if quest.type in ny27_quests.YAGA_OPEN:
+        return (quest.kind != DEL_OBJ or quest.repeatable or not quest.service or quest.obj
+                or quest.give != [ny27_quests.YAGA_CHEST] or quest.take != quest.give
+                or tuple(quest.need_account) != (ny27_quests.YAGA_PREV[quest.type],)
+                or quest.rew_obj or quest.num_rew_obj
+                or bool(quest.rew_also or quest.rew_random or quest.start_obj or quest.has_fee
+                        or quest.rew_gold or quest.rew_afro))
     if quest.type == ny27_quests.YAGA_KEYS:
         return (quest.kind != BRING_L_OBJ or bool(given)
                 or quest.wants() != [(ny27_quests.ny.YAGA_KEY, ny27_quests.ny.YAGA_KEY_COUNT)])
@@ -1841,14 +1861,12 @@ def kill_progress(store, char_id, mob_type, *, mandarin=False):
         quest = get(row["type"])
         if not quest or quest.kind != KILL_MOBS:
             continue
+        # Only the committed squad victory can advance the Barmaley objective.
+        if quest.type == 19528:
+            continue
         if quest.type == 19541:
             import ny27_quests
             if not mandarin or not ny27_quests.YagaWindow.slot(None):
-                continue
-            counted = quest.mobs_kill[0]
-        elif quest.type == 19511:
-            import ny27_quests
-            if not mandarin or ny27_quests.mandarin_expired(row):
                 continue
             counted = quest.mobs_kill[0]
         else:
@@ -1883,9 +1901,7 @@ def wanted_things(store, char_id, have, *, natty_recovery_pages=None):
         quest = get(row["type"])
         if quest is None:
             continue
-        for obj, num in quest.wants():
-            if int(have.get(obj, 0)) < num:
-                out.add(obj)
+        out.update(obj for obj, _ in quest.missing(have))
     import natty_pages
     pages = out & natty_pages.PAGES
     if natty_recovery_pages is not None:

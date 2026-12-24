@@ -18,11 +18,14 @@ import progression
 from testkit import healing_fixture, run_cases
 
 
-logging.getLogger('lava').setLevel(logging.WARNING)
-
-
 class MedicineStacks(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        # Other suites may silence logging globally. Error assertions need a live logger.
+        logger = logging.getLogger('lava')
+        self.addCleanup(logging.disable, logging.root.manager.disable)
+        self.addCleanup(logger.setLevel, logger.level)
+        logging.disable(logging.NOTSET)
+        logger.setLevel(logging.WARNING)
         self.store = accounts.Store(':memory:')
         self.addCleanup(self.store.close)
         account, _ = self.store.register('medicine-stacks', 'test-only')

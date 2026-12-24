@@ -340,7 +340,7 @@ class Room:
         and the answers go back to whoever asked.
         """
         for npc_id, npc in self.npcs.items():
-            if not ny27_quests.visible(sess, npc.type_id):
+            if not ny27_quests.visible(sess, npc.type_id, npc.cell):
                 continue
             mob = self.combat.mobs.get(npc_id) if self.combat is not None else None
             cell = mob.cell if mob is not None and mob.alive else npc.cell

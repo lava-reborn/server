@@ -446,6 +446,11 @@ def local_ext(repo=ROOT, objects=None):
     """Ext sprite and background ids a release of repo has beyond the
     original: client/files and the owner's objects. ({sprites}, {backgrounds})"""
     sprites, backgrounds = set(), set()
+    # client/build.py mirrors this library for the winter ext background.
+    if os.path.isfile(os.path.join(repo, "data", "locations", "static", "1450.xml")):
+        base = _client_build().read_entries(os.path.join(repo, "client", "base.txt"), "lava-base 1")
+        if "locations/libs/NY_yaga.swf" in base:
+            backgrounds.add("NY_yaga")
     fdir = os.path.join(repo, "client", "files")
     for sub, bag in ((SPRITES, sprites), (BACKGROUNDS, backgrounds)):
         d = os.path.join(fdir, *sub.rstrip("/").split("/"))

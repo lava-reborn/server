@@ -77,6 +77,8 @@ def snow_delta(key):
     kind, separator, _ = key.partition(':')
     if separator and kind in EXCHANGES:
         return -EXCHANGES[kind][0]
+    if key.startswith('chest:'):
+        return 1
     if key.startswith('day_'):
         return 2
     if key.startswith(('santa_snow_', 'yaga_extra_')):
@@ -104,25 +106,42 @@ def balance(owned):
 
 def sync_snow_locked(db, aid, cid):
     # The receipt and its inventory representation always commit together.
-    import inventory
-    if not getattr(db, '_atomic_depth', 0):
-        raise RuntimeError('Snowflake update outside transaction')
     amount = balance(keys(db, aid, cid)) if ny.OPEN <= time.time() < ny.EXPIRY else 0
     if amount < 0:
         raise ValueError('Negative snowflake balance')
+    sync_stack_locked(db, cid, ny.SNOWFLAKE, amount)
+
+
+def sync_gifts_locked(store, cid, now):
+    # A partial floor survives midnight. Completed, unclaimed sets each count once.
+    import ny27_arena as arena
+    import ny27_mansion as mansion
+    today = ledger.day_of(now)
+    count = 10 * len(ledger.overdue_days(store, cid, now))
+    if arena.gifts(store, cid, today) == 10:
+        count += 10
+    else:
+        count += mansion.progress(store, cid, today).bit_count()
+    sync_stack_locked(store.db, cid, ny.STOLEN_GIFT, count)
+
+
+def sync_stack_locked(db, cid, tid, amount):
+    import inventory
+    if not getattr(db, '_atomic_depth', 0):
+        raise RuntimeError('Quest item update outside transaction')
     rows = db.execute('SELECT uniq, count, slot FROM items WHERE char_id=? AND type_id=? ORDER BY uniq',
-                      (cid, ny.SNOWFLAKE)).fetchall()
+                      (cid, tid)).fetchall()
     redundant = rows[1:] if amount else rows
     for row in redundant:
         db.execute('DELETE FROM items WHERE uniq=?', (row['uniq'],))
     if not amount:
         return
-    fields = inventory.new_fields(ny.SNOWFLAKE, amount)
+    fields = inventory.new_fields(tid, amount)
     if fields['count'] != amount:
-        raise ValueError('Snowflake stack limit exceeded')
+        raise ValueError('Quest item stack limit exceeded')
     if not rows:
         db.insert('INSERT INTO items(char_id,type_id,root,slot,count) VALUES(?,?,?,?,?)',
-                  (cid, ny.SNOWFLAKE, fields['root'], inventory.BAG, amount), returning='uniq')
+                  (cid, tid, fields['root'], inventory.BAG, amount), returning='uniq')
     elif rows[0]['count'] != amount or rows[0]['slot'] != inventory.BAG:
         db.execute('UPDATE items SET count=?,slot=? WHERE uniq=?', (amount, inventory.BAG, rows[0]['uniq']))
 
@@ -133,13 +152,15 @@ def restore_snow(store, cid):
     with storage.atomic(store.db):
         if store.lock_quest_character(cid):
             sync_snow_locked(store.db, ledger.account(store.db, cid), cid)
+            sync_gifts_locked(store, cid, time.time())
 
 
 @contextmanager
-def snow_updates(sess, store):
+def item_updates(sess, store, types=(ny.SNOWFLAKE,)):
     # Quest sessions buffer these packets until commit. Chat uses committed rows.
     def snapshot():
-        return {r['uniq']: r for r in store.items_of(sess.char_id, type_id=ny.SNOWFLAKE)}
+        return {r['uniq']: r for tid in types
+                for r in store.items_of(sess.char_id, type_id=tid)}
     before = snapshot()
     yield
     after = snapshot()
@@ -159,7 +180,7 @@ def expire_snow(store, online):
     import items
     import ny27_quests as story
     # Ground bags have their own expiry and serial tracking. Only remove owned items here.
-    seasonal = (*ny.PARCELS, *ny.DOSES, *ny.CAMP_TOYS, *items.COSTUME_SLOTS)
+    seasonal = (*ny.SEASONAL_PERSONAL, *items.COSTUME_SLOTS)
     where = ' WHERE char_id > 0 AND type_id IN (' + ','.join('?' for _ in seasonal) + ')'
     closed = tuple(q for q in story.TYPES if q not in story.OASIS_EXITS)
     quest_filter = ' WHERE type IN (' + ','.join('?' for _ in closed) + ')'

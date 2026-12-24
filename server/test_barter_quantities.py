@@ -119,6 +119,19 @@ class BarterQuantities(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.reopened(), expected)
         self.assertEqual(sum(r['count'] for r in self.rows()), total)
 
+    async def test_gift_gems_and_ammo_barter(self):
+        self.open()
+        for tid, qty in ((6949, 6), (6155, 75)):
+            row, = self.a.inv.give_stacked(tid, qty + 4)
+            offered, kept = self.split(self.a, row, 4)
+            self.offer(self.a, offered)
+            self.a.inv.give_stacked(tid, 3)
+            self.assertEqual(self.store.item(kept['uniq'])['count'], 7)
+        self.confirm()
+        for tid, qty in ((6949, 6), (6155, 75)):
+            self.assertEqual(self.b.inv.bag_pieces()[tid], qty)
+            self.assertEqual(self.a.inv.bag_pieces()[tid], 7)
+
     async def test_joe_reward_weapons_and_khopesh_transfer_natively_with_wear_ammo_and_uids_preserved(self):
         import items
         owned = []

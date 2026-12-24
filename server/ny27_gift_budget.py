@@ -47,6 +47,7 @@ SUPPLIES = {
     60144: Supplies(6155, (75, 150), 6077, 7104, 3, (4, 6)),
 }
 STONES = (6944, 6949, 6954)
+SUPPLY_STACKS = frozenset(STONES).union(t for pack in SUPPLIES.values() for t in (pack.ammo, pack.medical))
 TOTAL_WEIGHT = 4000
 SINGLES = 5
 
@@ -146,7 +147,9 @@ def open_locked(inv, p):
     inv.store.delete_item(row['uniq'])
     inv.push_status(row, 0)
     for tid, count in rewards:
-        if not inv.give_pieces(tid, count):
+        issued = (inv.give_stacked(tid, count) if tid in SUPPLY_STACKS
+                  else inv.give_pieces(tid, count))
+        if not issued:
             raise ValueError('Missing prize')
     inv.ack(inventory.RES_OK)
     s.answer(message)

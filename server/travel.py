@@ -909,7 +909,7 @@ def plan_quest_way(loc, quest_type, gx, gy, *, source_cell=None):
         # The oasis retains each traveller's server-side settlement coordinates.
         # Never change the shared passage record or use the party leader's city.
         origin = world.settlements().get((gx, gy))
-        if origin and origin != 379 and world.path_for(origin) is not None:
+        if origin and origin != 185 and world.path_for(origin) is not None:
             rec = dict(rec, target_loc_id=origin)
     return _beyond(loc, rec, gx, gy, source_cell=source_cell)
 

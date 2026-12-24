@@ -66,6 +66,7 @@ import time
 
 import inventory
 import items
+import new_year
 import gold_trade
 import mail
 import names
@@ -287,7 +288,8 @@ def sweep(store, directory, now=None):
     for lot in store.auction_due(now):
         name = meta(lot["type_id"])[3]
         sale = None
-        if (lot["type_id"] in items.PERSONAL_EQUIPMENT
+        if (lot["type_id"] in new_year.PERSONAL
+                or lot["type_id"] in items.PERSONAL_EQUIPMENT
                 or lot["type_id"] in items.TRANSMUTATION_FIGURES):
             letters = refund(lot, "Предмет стал персональным.") + give_back(
                 lot, "Аукцион: «%s» снят с продажи" % name,
@@ -555,6 +557,7 @@ class Auction:
             return RES_NO_LOT, None
         kind = _int(p.get("type"), -1)
         if kind != TAKEOFF and (items.acquisition_blocked(lot["type_id"])
+                                or lot["type_id"] in new_year.PERSONAL
                                 or lot["type_id"] in items.PERSONAL_EQUIPMENT
                                 or lot["type_id"] in items.TRANSMUTATION_FIGURES):
             return RES_REFUSED, None

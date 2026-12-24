@@ -13,6 +13,28 @@ import gold_trade
 
 
 class Budget(unittest.TestCase):
+    def test_compact_legacy_gifts_and_fill_up_to_stack_limit(self):
+        import accounts
+        from types import SimpleNamespace
+        store = accounts.Store(':memory:')
+        self.addCleanup(store.close)
+        aid, _ = store.register('stackowner', 'test-only')
+        cid, _ = store.create_character(aid, 'Stackowner', 0, '1')
+        inv = inventory.Inventory(SimpleNamespace(char_id=cid, send=lambda *a, **k: None), store)
+        for tid in gifts.SUPPLY_STACKS:
+            limit = items.params_of(tid)['max_count']
+            inv.create(tid, limit - 3)
+            inv.create(tid, 2)
+            locked = inv.create(tid, 4)
+            inv.locked.add(locked['uniq'])
+            before = inv.total_weight()
+            inv.normalize_reward_stacks()
+            self.assertEqual(inv.total_weight(), before)
+            self.assertEqual(inv.normalize_reward_stacks(), [])
+            inv.give_stacked(tid, 8)
+            self.assertEqual(sorted(r['count'] for r in inv.rows() if r['type_id'] == tid), [4, 7, limit])
+            self.assertEqual(store.item(locked['uniq'])['count'], 4)
+
     def test_tree_distribution_and_clan_prices(self):
         import shop_bands
         stock = [{t for seller in sellers for t in items.stock_for(seller, loc)}
@@ -85,9 +107,9 @@ class Budget(unittest.TestCase):
         for now, expected in ((ny.OPEN - 1, False), (ny.OPEN, True),
                               (ny.SALES_END - 1, True), (ny.SALES_END, False)):
             with patch.object(ny.time, 'time', return_value=now):
-                for loc in (41, 255, 445, 446, 379):
+                for loc in (41, 255, 445, 446, 185):
                     self.assertEqual(items.stock_for(ny.TREE, loc), list(gifts.PRICES) if expected else [])
-                self.assertEqual(items.stock_for(ny.TREE, 185), [])
+                self.assertEqual(items.stock_for(ny.TREE, 379), [])
         with patch.object(ny.time, 'time', return_value=ny.OPEN):
             for flag in ('LAVA_NY27_SALES', 'LAVA_NY27_LOOTBOXES', 'LAVA_NY27_QUESTS'):
                 with patch.dict(os.environ, {flag: '0'}):

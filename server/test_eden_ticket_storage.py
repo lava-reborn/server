@@ -50,14 +50,14 @@ class EdenTicketStorage(unittest.TestCase):
         self.inv.locked.add(locked['uniq'])
         unusual = self.inv.create(4232, 3)
         self.store.update_item(unusual['uniq'], use_count=1)
-        self.inv.normalize_eden_tickets()
+        self.inv.normalize_reward_stacks()
         normal = [row for row in self.tickets() if row['uniq'] not in (locked['uniq'], unusual['uniq'])]
         self.assertEqual([(row['uniq'], row['count']) for row in normal], [(legacy[0]['uniq'], 1001)])
         for saved in (other_colour, bank, foreign, locked):
             self.assertEqual(self.store.item(saved['uniq']), saved)
         self.assertEqual(self.store.item(unusual['uniq'])['count'], 3)
         before = list(self.inv.rows())
-        self.assertEqual(self.inv.normalize_eden_tickets(), [])
+        self.assertEqual(self.inv.normalize_reward_stacks(), [])
         self.assertEqual(list(self.inv.rows()), before)
         self.assertFalse(self.frames)  # login has not exposed any old item IDs
 
@@ -73,7 +73,7 @@ class EdenTicketStorage(unittest.TestCase):
             return result
         with patch.object(self.store.db, 'execute', side_effect=fail_after_delete):
             with self.assertRaises(RuntimeError):
-                self.inv.normalize_eden_tickets()
+                self.inv.normalize_reward_stacks()
         self.assertEqual(list(self.inv.rows()), before)
         self.assertFalse(self.frames)
 

@@ -1301,6 +1301,13 @@ PRISON_REWARD_START_REPLACEMENTS = {
 # These hashes authorize no later text edit. The generated archive still uses
 # only the original XML strings; it never stores the adapted live narratives.
 REVIEWED_LIVE_TEXTS = {
+    # Reduced fares to Abu Hamed (0.05) and Dongola (0.01).
+    (276, 'start'): '5d195338a91b45526005b876aca69e4b6c48d6eb1df8b7e3745b2330fd70e140',
+    (276, 'notfinish'): 'cd98650b4c4974f7320c8e96f5bfc26e4c794cf3529441ad3c55b1e26ad5c294',
+    (276, 'finish'): '1121d46a1343536696fe30f39f0ac5093dbed9ce6146b21b242571bfaa00f48b',
+    (277, 'start'): '23e381a65ff94caa1a10aae9dede7b404ce6c29c7665d276ec5132cbc1aba7d7',
+    (277, 'notfinish'): '52e1780fec5a5513cd6998d120bb23ce1afab9c07eed6369f8d2bc97d79b86f3',
+    (277, 'finish'): '7476dee90fc29684f3296f08350e0e0addfbee271fd4ed2968dce867f18af9b0',
     (233, 'start'): 'd5e8790a5a165d308662b2a89ead1e91fc4efe9124528662584d48beb1b63b96',
     (367, 'start'): '987a38cb83699e55a51580b072986ff0e0daca4f0374b6034c1484bb71126da2',
     (379, 'name'): '87b2047d8dd6616aed0b4ffa4e7b992130cca0bf0bf63b0ae78fc2efcc0546dd',
@@ -1428,6 +1435,15 @@ def build_quests(texts, rows):
             if prison_reward and key == 'start':
                 if row[key] != original.replace(*prison_reward):
                     raise SystemExit('quest %d: unreviewed prison reward start' % qtype)
+                continue
+            if qtype == 272 and key == "start":
+                old = ("Я тебе на выбор билетики на джихад-такси смогу предложить. Выбирай: один билет "
+                       "от Донголы до Абу Хамеда, два билета от Абу Хамеда, четыре билета из Мероэ в Абу "
+                       "Хамед или четыре билета из Абу Хамеда в Мероэ.")
+                new = "А я тебе за всю коллекцию сразу дам 5 билетов из Донголы в Абу-Хамед и 5 билетов обратно."
+                if (old not in original or row[key] != original.replace(old, new)
+                        or row.get("rew_also") != [{"obj": 1567, "num": 5}, {"obj": 1639, "num": 5}]):
+                    raise SystemExit("quest 272: unreviewed route or ticket reward")
                 continue
             if qtype in (158, 636, 884) and key == "start":
                 original = original.replace("12:00", "13:00").replace("16:00", "17:00").replace("23:00", "21:00")

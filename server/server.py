@@ -1362,6 +1362,7 @@ class Session:
             (char_id, magazine_migration.BIZON_DAMAGE_CLIP_A, magazine_migration.CAPACITY)).fetchall()]
         magazine_migration.normalize(STORE, char_id, legacy_guns)
         ny27_rewards.restore_snow(STORE, char_id)
+        ny27_quests.restore_quest_items(self.inv, STORE, char_id)
         quests.recover_cinema(STORE, char_id)
         quests.recover_water_stone(STORE, char_id)
         quests.recover_lost_intermediates(STORE, char_id)
@@ -1369,7 +1370,7 @@ class Session:
         # slot_type fix) goes back to the bag before the gear is counted,
         # and so does anything above the character's level (the level rule).
         self.inv.normalize_hand_valentines()
-        self.inv.normalize_eden_tickets()
+        self.inv.normalize_reward_stacks()
         self.inv.unfit_to_bag()
         self.inv.normalize_transmutation_figures()
         # Eligibility uses the same effective skills as the character card.
@@ -1871,7 +1872,6 @@ class Session:
         self.eden_sentence, c = eden.restore_state(
             STORE, self.char_id, c, travel.home(c, (START_LOC, GLOBAL_X, GLOBAL_Y)))
         self.__dict__.pop("ny_icon", None)
-        self.__dict__.pop("ny_rescued", None)
         self.ny_key = self.ny_origin = None
         self.bunker_death = (ny27_bunker.restore_death(ROOMS, self.char_id)
                              if c["loc"] == ny27_arena.OASIS and not c["on_map"] else None)
@@ -2027,9 +2027,12 @@ class Session:
         # Only an explicit map arrival carries its fractional entry point.
         # Doors, quests and resurrection keep their own placement rules.
         self._global_entry = global_entry
-        self.__dict__.pop("ny_rescued", None)
         source_loc = getattr(getattr(self, 'room', None), 'loc', None)
         source_loc = getattr(source_loc, 'id', None)
+        if source_loc != self.loc.id and ny27_arena.OASIS in (source_loc, self.loc.id):
+            other = source_loc if self.loc.id == ny27_arena.OASIS else self.loc.id
+            if other is not None and other not in ny27_arena.BUNKER_IDS:
+                NY.clearing_visits.pop(self.char_id, None)
         prison_armbands.enforce_entry(self, source_loc)
         if getattr(self, "eden_sentence", None) or eden.inside(self.loc):
             eden.enforce(self, STORE, travel.home(
@@ -2127,14 +2130,13 @@ class Session:
                      taken, self.loc.file)
             self.inv.refresh_gear()
 
-    @staticmethod
-    def safe_bunker_origin(origin):
+    def safe_bunker_origin(self, origin):
         """Use the original settlement when the oasis has lost its exit NPC."""
         loc, pos, gx, gy = origin
         if loc != ny27_arena.OASIS:
             return origin
         if world.path_for(loc) is not None:
-            oasis = ROOMS.get(travel.room_key(world.location(loc), gx, gy))
+            oasis = ROOMS.get(self.clearing_key())
             if any(npc.type_id == ny27_quests.SNEGUROCHKA for npc in oasis.npcs.values()):
                 return origin
         city = world.settlements().get((round(gx), round(gy)))
@@ -2176,18 +2178,22 @@ class Session:
 
     def in_mansion(self):
         return (not self.on_map and getattr(self.loc, 'id', None) in ny27_runtime.mansion.FLOORS
-                and bool(getattr(self, 'ny_origin', None)) and self.ny_origin[0] == ny27_arena.OASIS)
+                and bool(getattr(self, 'ny_origin', None)) and self.ny_origin[0] in (ny27_arena.OASIS, ny27_quests.MANSION_TOWN))
 
     def return_from_bunker(self, *, reason='travel'):
         """Use the participant's own route, even after the party or instance disappears."""
         if self.on_map or self.loc.id not in ny27_arena.BUNKER_IDS:
             return
         self.bunker_returning = False
+        old_band = self.clearing_key()
         self.return_from_ny_fight(reason=reason)
+        band = ny27_bunker.band(self.skill_level())
+        if band and (ny27_arena.OASIS, band[2]) != old_band and self.loc.id == ny27_arena.OASIS:
+            self.answer(f'В следующий раз Дед Мороз отправит тебя на поляну для бойцов {band[0]}–{band[1]} уровней.')
 
     def return_from_ny_fight(self, *, reason='travel'):
         origin = self.ny_origin
-        if origin and origin[0] == ny27_arena.OASIS:
+        if origin and origin[0] in (ny27_arena.OASIS, ny27_quests.MANSION_TOWN):
             loc, pos, self.gx, self.gy = self.safe_bunker_origin(origin)
         else:
             loc, pos = travel.destination(self.gx, self.gy), None
@@ -2325,12 +2331,6 @@ class Session:
             self.bunker_returning = False
             self.bunker_death = None
         self.save_place()
-        if (not self.on_map and self.loc.id == ny27_quests.NUBIA_MARKET and ny27_quests.ny.enabled('quests')
-                and not STORE.quest_done(self.char_id, ny27_quests.INTRO)):
-            if STORE.has_quest(self.char_id, ny27_quests.INTRO):
-                self.answer('Именную коробку можно отнести Снеговику здесь, на рынке.')
-            else:
-                self.answer('На ферме Хаксли (6266, 1822) нарядили ёлку. Поищи под ней подарок со своим именем!')
         # A member's client asks for its roster now that it stands in a
         # location; one that has stopped listening is told to reload.
         CLANS.entered(self)
@@ -2354,11 +2354,16 @@ class Session:
             self._bunker_deadline = None
             self.expire_bunker(self.ny_key)
 
+    def clearing_key(self):
+        return NY.clearing_visits.get(self.char_id) or ny27_bunker.clearing_key(self.skill_level())
+
     def room_key(self):
         """Which room this location is, for us: see travel.room_key -- or the
         room of the pack that waylaid the player here (encounters.py)."""
         if self.loc.id in ny27_arena.PRIVATE_LOCATIONS and self.ny_key in ROOMS.rooms:
             return self.ny_key
+        if self.loc.id == ny27_arena.OASIS:
+            return self.clearing_key()
         if eden.inside(self.loc):
             return travel.room_key(self.loc, self.gx, self.gy)
         return (transmutation.room_key(self) or ENCOUNTERS.room_key(self)
@@ -2408,7 +2413,7 @@ class Session:
         sentence = getattr(self, 'eden_sentence', None)
         if not self.on_map and (self.loc.id in ny27_arena.BUNKER_IDS or self.in_mansion()):
             if self.room is None or self.combat.dead:
-                self.send("cmdAck", res=RES_NOT_AVAILABLE)
+                self.send("cmdAck", res=RES_NO_WAY)
                 return
             fight = getattr(self.room, 'ny_fight', None)
             if not getattr(fight, 'done', False) and self.combat.refuse_leave():
@@ -2417,13 +2422,13 @@ class Session:
             if mansion_door and getattr(fight, 'upstairs', False):
                 # A delayed repeat of the downstairs request cannot evict the player.
                 if travel.side_at(self.loc, self.live_cell()) != 'b':
-                    self.send('cmdAck', res=RES_NOT_AVAILABLE)
+                    self.send('cmdAck', res=RES_NO_WAY)
                     return
             elif mansion_door:
                 now = time.time()
                 error = ny27_runtime.mansion.stairs_error(self, fight, now)
                 if error or not ny27_runtime.ready(self):
-                    self.send('cmdAck', res=RES_NOT_AVAILABLE)
+                    self.send('cmdAck', res=RES_NO_WAY)
                     self.answer(error or 'Заверши бой и торговлю перед переходом.')
                     return
                 self.send('cmdAck', res=0)
@@ -2631,11 +2636,7 @@ class Session:
         if getattr(self, 'eden_sentence', None):
             x, y = eden_map.clamp(x, y, self.loc.id)
         gx, gy = math.floor(x), math.floor(y)
-        destination = world.location_at(gx, gy)
-        # Only voluntary map entry changes. Interceptions use the original terrain.
-        if (oriented and (gx, gy) == ny27_quests.YAGA_CELL
-                and destination == world.pack(gx, gy) and ny27_quests.YagaWindow.slot(None)):
-            destination = ny27_quests.YAGA_HUT
+        destination = ny27_quests.map_destination(gx, gy) if oriented else world.location_at(gx, gy)
         import boundary_world
         installed = boundary_world.cell_row(gx, gy)
         if boundary_world.manifest() and (boundary_world.blocked(gx, gy) or installed and not installed.get('global_entry', True)):
@@ -2719,6 +2720,8 @@ class Session:
                 self.say(why)
                 return
         combat.remember_exit_cell(self)
+        if loc_id in ny27_arena.BUNKER_IDS and self.loc.id == ny27_arena.OASIS:
+            NY.clearing_visits[self.char_id] = self.room.key
         self.loc = world.location(loc_id)
         self.pos = self.loc.entry_cell() if pos is None else pos
         self.enter_location(reason=reason)
@@ -2807,7 +2810,7 @@ class Session:
             if not self.local_ny_commands():
                 return
             args = text.casefold().split()[1:]
-            with ny27_rewards.snow_updates(self, STORE):
+            with ny27_rewards.item_updates(self, STORE, (ny27_runtime.ny.SNOWFLAKE, ny27_runtime.ny.STOLEN_GIFT)):
                 reply = NY.command(self, args)
                 self.answer(reply if reply is not None else ny27_rewards.command(self, STORE, args))
             return
@@ -3421,14 +3424,16 @@ class Session:
         try:
             if loc_id is None:
                 gx, gy = int(gx), int(gy)
-                loc_id = world.location_at(gx, gy)
+                loc_id = ny27_quests.map_destination(gx, gy)
             else:
                 loc_id = int(loc_id)
                 # A wilderness id names its own cell. A settlement has one in
                 # the map table, and the player has to be moved onto it, or
                 # leaving would drop them wherever they stood before. A true
                 # interior has none, and there the old cell is right.
-                if world.is_wilderness(loc_id):
+                if loc_id == ny27_quests.YAGA_HUT:
+                    gx, gy = ny27_quests.YAGA_CELL
+                elif world.is_wilderness(loc_id):
                     gx, gy = world.unpack(loc_id)
                 else:
                     gx, gy = world.cell_of(loc_id) or (self.gx, self.gy)
@@ -4005,7 +4010,7 @@ class Session:
         if not entry:
             return
         cell, type_id, root = entry
-        if not ny27_quests.visible(self, type_id):
+        if not ny27_quests.visible(self, type_id, cell):
             return
         cmd = world.USERINFO.get(root, "userInfo")
         # res is the creature's numeric type id. The client keeps its own copy
@@ -4027,6 +4032,10 @@ class Session:
                       take_quests=quests.taken_by(type_id), m_hello=[],
                       can_set_home=0, can_banking=0, can_trophy=0,
                       can_repair=0, can_trade=0)
+        if type_id == ny27_quests.YAGA_CHEST:
+            params['give_quests'] = params['take_quests'] = ny27_quests.chest_quests(self.loc, cell)
+        if type_id == ny27_quests.BUNKER_GATE and self.loc.id == ny27_arena.OASIS:
+            params['res'] = ny27_quests.BUNKER_DOOR_RES
         # These lifts offer only the bunker entry. Do not expose that list
         # to an unauthorized client: QuestInspector can still hold an earlier
         # positive q_status. Clearing the whole entry-only offer preserves
@@ -4399,6 +4408,10 @@ class Session:
         if s_status == 0:
             self.npc_session = None
             return
+        # A stale registration after leaving the trader is not a successful sale.
+        if s_status == inventory.UPD_REG_TROPHY and p.get("obj"):
+            self.send("cmdAck", res=progression.ERR_TOO_FAR)
+            return
         self.send("cmdAck", res=0)
 
     def cmd_ss_get_di(self, p):
@@ -4507,7 +4520,7 @@ class Session:
         if rescue and ny27_quests.mandarin_expired(rescue):
             with storage.atomic(STORE.db):
                 expired = (STORE.lock_quest_character(self.char_id) and
-                           ny27_quests.expire_mandarins_locked(STORE, self.char_id, rescue['q_id']))
+                           ny27_quests.expire_mandarins_locked(STORE, self.char_id, rescue['q_id'], self.inv))
             if expired:
                 self.answer(ny27_quests.expiry_notice())
             rows = STORE.quests(self.char_id)
@@ -5011,13 +5024,28 @@ class Session:
         if not quest:
             self.send("q_status", type=quest_type, status=0, name=0, q_type=0)
             return
+        status = int(bool(self.quest_available(quest, self.quest_status_state(quest_type))))
+        if status and quest_type in getattr(self, '_season_previews', {}):
+            self.send_season_preview(quest, refresh=True)
         self.send("q_status", type=quest_type,
-                  status=1 if self.quest_available(quest, self.quest_status_state(quest_type)) else 0,
+                  status=status,
                   name=quest.string_id(quests.NAME), q_type=quest.q_type)
+
+    def send_season_preview(self, quest, *, refresh=False):
+        cmd, params = quest.si_frame()
+        ny27_quests.reward_preview(self, STORE, quest, params)
+        if not hasattr(self, '_season_previews'):
+            self._season_previews = {}
+        if not refresh or self._season_previews.get(quest.type) != params:
+            self._season_previews[quest.type] = params
+            self.send(cmd, **params)
 
     def cmd_q_si(self, p):
         """Static description of a type, once per session per type."""
         quest = quests.get(int(p.get("q_type", 0)))
+        if quest and self.char_id and quest.type in ny27_quests.TYPES:
+            self.send_season_preview(quest)
+            return
         cmd, params = quest.si_frame() if quest else quests.stub_si(p.get("q_type", 0))
         self.send(cmd, **params)
         if quest and quest.type in (eden.GOLD_EXIT, eden.AFRO_EXIT) and getattr(self, "eden_sentence", None):
@@ -5038,6 +5066,8 @@ class Session:
             cmd, params = quests.stub_di(q_id)
         else:
             progress, complete = json.loads(row["progress_json"]), row["complete"]
+            if quest.type == ny27_quests.BUNKER_CLAIM and quest.type in getattr(self, '_season_previews', {}):
+                self.send_season_preview(quest, refresh=True)
             if quest.counts_bag:
                 progress, moved = quests.recount(quest, progress, self.inv.bag_pieces(), complete)
                 if moved:
@@ -5129,11 +5159,11 @@ class Session:
             # A paid way must still move the player or arrange its refund.
             if way is not None:
                 if way[1].type == ny27_quests.MANSION_ENTRY:
-                    if ny27_runtime.ready(self) and ny27_runtime.at_oasis(self):
+                    if ny27_runtime.ready(self) and ny27_runtime.at_mansion_hatch(self):
                         self.answer(NY.launch('santas', [self], time.time()))
                 elif way[1].type == ny27_quests.BUNKER_RETURN:
                     self.rejoin_bunker()
-                elif way[1].type in (ny27_quests.BUNKER_LEAD, ny27_quests.BUNKER_READY):
+                elif way[1].type in (ny27_quests.BUNKER_LEAD, ny27_quests.BUNKER_READY, ny27_quests.BUNKER_SOLO):
                     bunker_service.committed(NY, self, way[1].type, way[2])
                 else:
                     self.hand_in_way(*way)
@@ -5164,8 +5194,14 @@ class Session:
             previous = (getattr(self, 'bunker_offer', None), getattr(self, 'bunker_request', None),
                         getattr(self, 'bunker_ready', None) is not None)
             self._new_mandarins = None
+            self._bunker_signup = False
             if self.quest_write(self.take_quest, p):
                 bunker_service.after_take(NY, self, previous)
+                if getattr(self, '_bunker_signup', None):
+                    self._bunker_signup = False
+                    leader = NY.online.by_char.get(self.party().leader) if self.party() else None
+                    if leader:
+                        rooms._deliver_to(leader, leader.answer, f'{self.nick} у двери бункера. Начни сбор отряда у входа.')
                 if self._new_mandarins is not None:
                     ny27_quests.watch_mandarins(self, STORE, self._new_mandarins)
                     self._new_mandarins = None
@@ -5173,6 +5209,25 @@ class Session:
             # Accepted quest state survives a lost ACK. The new scene must
             # still leave its old membership and activate on the next lenter.
             transmutation.refresh_after_take(self, STORE, had_transmutation)
+
+    def bunker_refusal(self, reason):
+        # Flash maps code 4 to a login error. Use the in-game refusal and its detail.
+        self.send("cmdAck", res=RES_NOT_READY, loot_error=Str(reason))
+        self.answer(reason)
+
+    def quest_unavailable(self, quest):
+        if quest.type in (ny27_quests.BUNKER_LEAD, ny27_quests.BUNKER_READY, ny27_quests.BUNKER_SOLO):
+            self.bunker_refusal('Условия входа изменились. Проверь состав отряда и снова подойди к двери.')
+        else:
+            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+
+    def oversized_bunker_party(self, quest):
+        if quest.type in (ny27_quests.BUNKER_LEAD, ny27_quests.BUNKER_READY):
+            party = self.party()
+            if party and len(party.members) > 5:
+                self.bunker_refusal(bunker_service.GROUP_LIMIT)
+                return True
+        return False
 
     def take_quest(self, p):
         """Take a quest: q_idx is a position in the NPC's give_quests, not a type.
@@ -5189,15 +5244,19 @@ class Session:
         """
         npc_type = self.npc_type(p.get("mob"))
         offered = quests.given_by(npc_type) if npc_type is not None else []
+        if npc_type == ny27_quests.YAGA_CHEST:
+            offered = ny27_quests.chest_quests(self.loc, self.room.npc(int(p['mob']))[0])
         idx = int(p.get("q_idx", -1))
         if not self.char_id or not (0 <= idx < len(offered)):
             self.send("cmdAck", res=RES_NO_SUCH)
             return
         quest = quests.get(offered[idx])
+        if self.oversized_bunker_party(quest):
+            return
         if quest.type in ny27_quests.TYPES and (
                 not ny27_quests.contact(self, p.get("mob"), quest.type)
                 or not ny27_quests.available(self, STORE, quest.type)):
-            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.quest_unavailable(quest)
             return
         if not self.quest_npc_reachable(p.get("mob")):
             return
@@ -5214,12 +5273,12 @@ class Session:
         if quest.type == ny27_quests.RESCUE:
             for current in STORE.quests(self.char_id):
                 if ny27_quests.mandarin_expired(current):
-                    STORE.drop_quest(current['q_id'], self.char_id)
+                    ny27_quests.expire_mandarins_locked(STORE, self.char_id, current['q_id'], self.inv)
         if STORE.has_quest(self.char_id, quest.type):
-            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.quest_unavailable(quest)
             return
         if not self.quest_available(quest):
-            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.quest_unavailable(quest)
             return
         if holdings.rent_site(quest.type) is not None:
             npc = self.room.npc(int(p.get("mob", 0))) if self.room else None
@@ -5276,6 +5335,8 @@ class Session:
         if quests.lends_consumables(quest):
             STORE.note_lent(self.char_id, quest.type)
         progress = quest.fresh_progress()
+        if quest.type == ny27_quests.BUNKER_CLAIM and bunker_service.pending(STORE, self.char_id):
+            progress['kill_num'] = [1]
         if quest.counts_bag:
             progress.update(quest.bag_progress(self.inv.bag_pieces()))
         # The fee paid, kept with the instance: a drop gives back what was
@@ -5287,13 +5348,12 @@ class Session:
         if quest.type == ny27_quests.RESCUE:
             self._new_mandarins = STORE.quest(q_id)
             self.answer(ny27_quests.collection_notice(self._new_mandarins))
-        if quest.type in (ny27_quests.BUNKER_LEAD, ny27_quests.BUNKER_READY):
+        if quest.type in (ny27_quests.BUNKER_LEAD, ny27_quests.BUNKER_READY, ny27_quests.BUNKER_SOLO):
             try:
                 bunker_service.on_take(NY, self, quest.type, q_id)
             except ValueError as exc:
                 STORE.drop_quest(q_id, self.char_id)
-                self.answer(str(exc))
-                self.send("cmdAck", res=RES_NOT_AVAILABLE)
+                self.bunker_refusal(str(exc))
                 return
         # Its hand-in kept by a shut window: its takers marked afresh.
         events.taken(quest.type)
@@ -5303,6 +5363,12 @@ class Session:
         self.send("cmdAck", res=0)
         cmd, params = quest.di_frame(q_id, progress, complete)
         self.send(cmd, **params)
+        if quest.type == ny27_quests.BUNKER_CLAIM:
+            bunker_service.refresh_gate(self)
+        if quest.type == ny27_quests.YAGA_STORY:
+            ny27_quests.mark_hut(STORE, self.char_id)
+        elif quest.type == ny27_quests.YAGA_KEYS:
+            ny27_quests.show_chests(self)
 
     def over_weight(self, pieces, less=()):
         """Whether (type, pieces) more, and less taken away, would take the
@@ -5351,18 +5417,9 @@ class Session:
                 and row['type'] == ny27_quests.RESCUE and STORE.quest(q_id) is None
                 and ny27_quests.rescued(STORE, self.char_id)):
             ny27_quests.cancel_mandarin_timer(self)
-            self.ny_rescued = True
             for eid, npc in getattr(self.room, 'npcs', {}).items():
                 if npc.type_id == ny27_quests.FROST:
-                    if self.loc.id != ny27_quests.BOOK_PIER:
-                        self.send('lch', newUser=eid, pos=npc.cell, rtype=npc.root)
                     self.send_npc_info(eid)
-        if (committed and row and row['char_id'] == self.char_id
-                and row['type'] == ny27_quests.YAGA_TRACK
-                and STORE.quest_done(self.char_id, ny27_quests.YAGA_TRACK)):
-            for eid, npc in getattr(self.room, 'npcs', {}).items():
-                if npc.type_id == ny27_quests.YAGA:
-                    self.send('lch', lostUser=eid)
         if committed and base is not None and STORE.quest(q_id) is None:
             # Other sessions' frames must follow COMMIT, just like the
             # payer's buffered quest ACK. No stale treasury on rollback.
@@ -5430,7 +5487,7 @@ class Session:
             self.send("cmdAck", res=RES_NO_SUCH)
             return
         if ny27_quests.mandarin_expired(row):
-            STORE.drop_quest(q_id, self.char_id)
+            ny27_quests.expire_mandarins_locked(STORE, self.char_id, q_id, self.inv)
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
             self.answer(ny27_quests.expiry_notice())
             self.cmd_q_list({})
@@ -5440,10 +5497,12 @@ class Session:
         if not quest or npc_type not in quest.take:
             self.send("cmdAck", res=RES_WRONG_NPC)
             return
+        if self.oversized_bunker_party(quest):
+            return
         if quest.type in ny27_quests.TYPES and (
                 not ny27_quests.contact(self, p.get("mob"), quest.type)
                 or not ny27_quests.available(self, STORE, quest.type)):
-            self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            self.quest_unavailable(quest)
             if (quest.type in ny27_quests.BOOK_NPCS and ny27_quests.ny.enabled('quests')
                     and ny27_quests.contact(self, p.get("mob"), quest.type)):
                 self.answer("На аккаунте уже получена награда. Сборка и сдача книги доступны раз в сутки, "
@@ -5453,7 +5512,7 @@ class Session:
             return
         if quest.type == ny27_quests.MANSION_ENTRY:
             if (p.get('obj_idx', 0) != 0 or not ny27_runtime.ready(self)
-                    or not ny27_runtime.at_oasis(self) or self.resume_loading
+                    or not ny27_runtime.at_mansion_hatch(self) or self.resume_loading
                     or self.ny_key is not None or getattr(self, 'eden_sentence', None)):
                 self.send("cmdAck", res=RES_NOT_AVAILABLE)
                 return
@@ -5466,8 +5525,12 @@ class Session:
                 self.send("cmdAck", res=RES_NOT_AVAILABLE)
                 return
             if quest.type == ny27_quests.DAILY_TURN:
-                with ny27_rewards.snow_updates(self, STORE):
-                    error = ny27_arena.turn_in_locked(STORE, self.char_id, self.skill_level(), include_past=True)
+                with ny27_rewards.item_updates(self, STORE, (ny27_runtime.ny.SNOWFLAKE, ny27_runtime.ny.STOLEN_GIFT)):
+                    level = ny27_runtime.mansion.attempt_level(STORE, self.char_id, self.skill_level())
+                    if self.inv.bag_pieces().get(ny27_runtime.ny.STOLEN_GIFT, 0) < 10:
+                        self.send("cmdAck", res=RES_NOT_AVAILABLE)
+                        return
+                    error = ny27_arena.turn_in_locked(STORE, self.char_id, level, include_past=True)
                 ok = error is None
                 if error:
                     self.answer(error)
@@ -5480,22 +5543,25 @@ class Session:
                 STORE.drop_quest(q_id, self.char_id)
             self.send("cmdAck", res=0 if ok else RES_NOT_AVAILABLE)
             return
-        if quest.type in (ny27_quests.BUNKER_LEAD, ny27_quests.BUNKER_READY, ny27_quests.BUNKER_CLAIM):
+        if quest.type in (ny27_quests.BUNKER_LEAD, ny27_quests.BUNKER_READY, ny27_quests.BUNKER_CLAIM, ny27_quests.BUNKER_SOLO):
             if p.get("obj_idx", 0) != 0:
                 self.send("cmdAck", res=RES_NOT_AVAILABLE)
                 return
             if quest.type == ny27_quests.BUNKER_CLAIM:
                 row = bunker_service.pending(STORE, self.char_id)
-                with ny27_rewards.snow_updates(self, STORE):
+                with ny27_rewards.item_updates(self, STORE):
                     ok = row and bunker_service.claim(self, STORE, q_id, row['day'])
                 self.send("cmdAck", res=0 if ok else RES_NOT_AVAILABLE)
                 return
             try:
                 snapshot = bunker_service.validate(NY, self, quest.type, q_id)
             except ValueError as exc:
-                self.answer(str(exc))
-                self.send("cmdAck", res=RES_NOT_AVAILABLE)
+                self.bunker_refusal(str(exc))
                 return
+            if quest.type == ny27_quests.BUNKER_READY:
+                for signup in STORE.quests(self.char_id):
+                    if signup['type'] == ny27_quests.BUNKER_LEAD:
+                        STORE.drop_quest(signup['q_id'], self.char_id)
             STORE.drop_quest(q_id, self.char_id)
             self.send("cmdAck", res=0)
             return q_id, quest, snapshot
@@ -5778,7 +5844,16 @@ class Session:
                 raise ValueError("unexpected Boer recovery reward")
         drawn = quest.draw()
         reward = ([chosen] if chosen else []) + quest.rew_also + ([drawn] if drawn else [])
-        if quest.type == ny27_quests.TICKET_EXCHANGE:
+        if quest.type in ny27_quests.CHILDREN_ENDS:
+            reward = ny27_quests.children_reward(STORE, self.char_id, reward)
+        elif quest.type in ny27_quests.YAGA_OPEN:
+            reward = [(ny27_quests.chest_prize(STORE, self.char_id, quest.type), 1)]
+        elif quest.type in ny27_quests.BUNKER_BONUSES:
+            reward = ny27_quests.bunker_bonus(STORE.db, self.active['account_id'], self.char_id, quest.type)
+            if not reward or p.get('obj_idx', 0) != 0:
+                self.send("cmdAck", res=RES_NOT_AVAILABLE)
+                return
+        elif quest.type == ny27_quests.TICKET_EXCHANGE:
             ticket = ny27_rewards.gold_ticket(self.skill_level())
             if not ticket or p.get('obj_idx', 0) != 0:
                 self.send("cmdAck", res=RES_NOT_AVAILABLE)
@@ -5886,7 +5961,7 @@ class Session:
         for obj, num in quest.returns():
             self.inv.reclaim_pieces(obj, num)
         if quest.type in ny27_quests.TYPES:
-            with ny27_rewards.snow_updates(self, STORE):
+            with ny27_rewards.item_updates(self, STORE):
                 ny27_quests.finish(STORE, self.char_id, quest.type, self.skill_level(), reward)
         craft.hand_in(self, quest)
         if quest.type in quests.LABORANT_QUESTS:
@@ -5895,8 +5970,16 @@ class Session:
             STORE.finish_quest(q_id, self.char_id, quest.type, when=daily_gold_at, require_active=True)
         else:
             STORE.finish_quest(q_id, self.char_id, quest.type, require_active=True)
-        if quest.type == ny27_quests.YAGA_KEYS:
-            ny27_quests.hide_chests(self)
+        if quest.type in ny27_quests.CHILDREN_ENDS:
+            for ending in ny27_quests.CHILDREN_ENDS:
+                if ending != quest.type and ending in getattr(self, '_season_previews', {}):
+                    self.send_season_preview(quests.get(ending), refresh=True)
+        # Replace the completed step in the same character transaction.
+        next_chest = ny27_quests.YAGA_NEXT.get(quest.type)
+        if next_chest:
+            step = quests.get(next_chest)
+            progress = step.fresh_progress()
+            STORE.take_quest(self.char_id, next_chest, progress, step.is_complete(progress))
         self.fee_shown.pop(q_id, None)
         self.skill_shown.pop(q_id, None)
         for obj, num in reward:
@@ -5946,6 +6029,10 @@ class Session:
             eden.complete_release(self, STORE, travel.home(
                 STORE.character(self.char_id), (START_LOC, GLOBAL_X, GLOBAL_Y)))
         self.send("cmdAck", res=0)
+        if quest.type in ny27_quests.YAGA_OPEN:
+            self.send("lch", lostUser=int(p["mob"]))
+        if next_chest:
+            self.cmd_q_list({})
         if way:
             return q_id, quest
 
@@ -6178,9 +6265,21 @@ class Session:
         STORE.drop_quest(q_id, self.char_id)
         self.fee_shown.pop(q_id, None)
         self.skill_shown.pop(q_id, None)
+        if row['type'] == ny27_quests.DAILY_TURN:
+            ny27_runtime.mansion.reset_attempt(STORE, self)
+            if self.in_mansion():
+                self.room.ny_fight.finish(self.room)
+        if row['type'] == ny27_quests.CAMP_TOYS:
+            for tid in ny27_runtime.ny.CAMP_TOYS:
+                self.inv.reclaim_pieces(tid, 1)
+        if row['type'] == ny27_quests.BOOK_BIND:
+            for page in ny27_runtime.ny.BOOK_PAGES:
+                self.inv.reclaim_pieces(page, 1)
         if row['type'] == ny27_quests.YAGA_KEYS:
             self.inv.reclaim_pieces(ny27_quests.ny.YAGA_KEY, ny27_quests.ny.YAGA_KEY_COUNT)
             ny27_quests.hide_chests(self)
+        if row['type'] == ny27_quests.RESCUE:
+            self.inv.reclaim_pieces(ny27_quests.ny.MANDARIN, ny27_quests.ny.MANDARIN_COUNT)
         if row['type'] == ny27_quests.BANANAS:
             self.inv.reclaim_pieces(ny27_quests.ny.BANANA, ny27_quests.ny.BANANA_COUNT)
         short = False
@@ -6195,6 +6294,8 @@ class Session:
         if quest is not None and paid:
             self.refund_fee(quest, *paid)
         self.send("cmdAck", res=0)
+        if row["type"] in ny27_quests.LETTERS:
+            self.cmd_q_status(dict(q_type=row["type"]))
 
     @staticmethod
     def offers_home(type_id):
@@ -7156,10 +7257,11 @@ def apply_admin_action(row):
         loc_id = args.get("loc_id")
         if loc_id is None:
             gx, gy = int(args["gx"]), int(args["gy"])
-            loc_id = world.location_at(gx, gy)
+            loc_id = ny27_quests.map_destination(gx, gy)
         else:
             loc_id = int(loc_id)
-            gx, gy = (world.unpack(loc_id) if world.is_wilderness(loc_id)
+            gx, gy = (ny27_quests.YAGA_CELL if loc_id == ny27_quests.YAGA_HUT
+                      else world.unpack(loc_id) if world.is_wilderness(loc_id)
                       else world.cell_of(loc_id) or (row_c["gx"], row_c["gy"]))
         STORE.save_character_state(row["char_id"])       # no-op, keeps the API
         STORE.db.execute(

@@ -322,7 +322,7 @@ def tier(name):
 
 # Original souvenir stalls. These are ordinary helmets, outside the seasonal schedule.
 SOUVENIR_SELLERS = {35: 431, 50: 431, 104: 431, 197: 431, 446: 724}
-FROST_HAT = 1008
+FROST_HAT = new_year.FROST_HAT
 HAT_CONSTITUTION = 5
 SOUVENIR_HATS = {
     988: 'Шапка зайца',
@@ -402,8 +402,11 @@ def stock_for(trader_type, loc_id=None):
     the owner's choice, and the rule stays a rule.
     """
     if trader_type == new_year.SNOWMAN:
-        # Mirror the local food seller's seasonal shelf, including the town's level band.
-        return [i for i in stock_for(1013, loc_id) if i in new_year.DOSES]
+        import ny27_quests
+        if loc_id not in ny27_quests.TREE_LOCATIONS:
+            return []
+        return [i for channel in ('treats', 'sales', 'ice') if new_year.enabled(channel)
+                for i, d in new_year.DOSES.items() if d.afro and new_year.sale_channel(d) == channel]
     if trader_type == new_year.TREE:
         import ny27_gift_budget
         return ny27_gift_budget.stock(loc_id)
@@ -418,11 +421,12 @@ def stock_for(trader_type, loc_id=None):
             stock.extend(tid for tid in COSTUME_SLOTS if tid not in stock)
     if trader_type in shop_bands.BUFF_SELLERS and loc_id is not None:
         # Keep longer-lived goods first so closing a sale only removes the tail.
-        for channel in ('treats', 'ice', 'sales'):
+        for channel in ('treats', 'sales', 'ice'):
             if new_year.enabled(channel):
                 stock.extend(i for i, d in new_year.DOSES.items()
                              if d.afro and new_year.sale_channel(d) == channel
-                             and (d.stock_anchor or d.base) in stock)
+                             and (new_year.FEAST_ANCHORS[i].intersection(stock)
+                                  if i in new_year.FEAST else (d.stock_anchor or d.base) in stock))
     if trader_type in (1013, 5215) and loc_id is not None and new_year.enabled('sales'):
         stock.append(new_year.CERTIFICATE)
     return stock
@@ -1297,7 +1301,7 @@ PERSONAL_EMITTERS = frozenset((EMITTER_KNIFE, 1569, 1570, 1571, EMITTER_HEALER))
 # The explicit overlay takes precedence over inconsistent historical wiki flags.
 TRANSMUTATION_FIGURES = frozenset((4167, 4302, 4790, 4791, 4792))
 PERSONAL_EQUIPMENT = PERSONAL_EMITTERS | frozenset((prototype.WEAPON, FROST_HAT)) | ZUBERI_EQUIPMENT
-PERSONAL_QUEST_REWARDS = (frozenset({3941, 5736, quests.LABORANT_PART, new_year.BARMALEY_VACCINE})
+PERSONAL_QUEST_REWARDS = (frozenset({3941, 5736, quests.LABORANT_PART}) | new_year.PERSONAL
                           | PERSONAL_EQUIPMENT | frozenset(personal_loot.POUCHES))
 QUEST_GIFTS_UNSOLD = frozenset({3914, quests.LABORANT_PART})
 
@@ -1461,7 +1465,8 @@ def static_info(type_id):
         return cmd, dict(base, type=type_id, name=STRING_ID_OFFSET + type_id,
                          desc=DESC_ID_OFFSET + type_id, cost=0, g_cost=0,
                          exchang=0, quest=1,
-                         max_count={new_year.BANANA: new_year.BANANA_COUNT, new_year.SNOWFLAKE: 1000,
+                         max_count={new_year.MANDARIN: new_year.MANDARIN_COUNT, new_year.STOLEN_GIFT: 1000,
+                                    new_year.BANANA: new_year.BANANA_COUNT, new_year.SNOWFLAKE: 1000,
                                     new_year.YAGA_KEY: new_year.YAGA_KEY_COUNT}.get(type_id, 1),
                          weight=250 if type_id == new_year.BANANA else 0,
                          action_map=base.get("action_map", 0))
@@ -1472,6 +1477,7 @@ def static_info(type_id):
         fields = dict(base, type=type_id, name=STRING_ID_OFFSET + type_id,
                       desc=DESC_ID_OFFSET + type_id, cost=dose.afro, g_cost=dose.gold,
                       exchang=0, quest=1, use_count=1, max_count=1,
+                      buff_level=0,
                       bonus_act_time=dose.minutes * 60, effects=[effects.FIRST + type_id])
         if type_id == new_year.FROZEN_TIME:
             fields.update(weight=10)
@@ -1868,7 +1874,7 @@ def designed_info(type_id):
                  max_break_abs=60 + 15 * t, set_type=sets.set_of(type_id))
         if type_id in COSTUME_SLOTS:
             slot = COSTUME_SLOTS[type_id]
-            p.update(slot_type=slot, armor_class=1, max_break_abs=600,
+            p.update(slot_type=slot, armor_class=1, max_break_abs=600, desc=DESC_ID_OFFSET + type_id,
                      cost=1500 if slot == SLOT_HEAD else 500, g_cost=0)
         return SI_COMMAND[root], p
 
@@ -2121,16 +2127,18 @@ def wiki_descs():
         text = clean_text(rec.get("desc_ru", ""))
         if text and t in catalogue():
             out.setdefault(t, text)
-    out[FROST_HAT] = 'Память о празднике. Личный сувенир без срока действия. Занимает место шлема, брони не даёт.'
+    out[FROST_HAT] = 'В этой шапке положено дарить радость и счастье.'
     out[new_year.BARMALEY_VACCINE] = new_year.VACCINE_DESC
     out.update(dict.fromkeys(new_year.TREE_GIFTS, new_year.TREE_GIFT_DESC))
     out.update(dict.fromkeys(new_year.CAMP_TOYS,
-        'Личный предмет. Не передаётся, не продаётся и не выпадает при смерти. '
-        'Из мешка Эльфа возле лагеря. После задания с булочками отнесите самолётик и ёлочную игрушку '
-        'первому ребёнку в Вади-Хальфе. Сдать пару можно до 1 марта 2027 г., 00:00 МСК.'))
+        'Первый ребёнок в Вади-Хальфе мечтает о самолётике и ёлочной игрушке.'))
     out[new_year.CERTIFICATE] = new_year.CERT_DESC
     out.update({i: parcel[2] for i, parcel in new_year.PARCELS.items()})
     out.update({i: d.description() for i, d in new_year.DOSES.items()})
+    for tid in COSTUME_SLOTS:
+        out[tid] = 'Часть новогоднего костюма.'
+    for tid in (*new_year.SEASONAL_PERSONAL, *COSTUME_SLOTS):
+        out[tid] += ' До 1 марта 2027 г. (00:00 МСК).'
     return out
 
 

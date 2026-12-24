@@ -184,6 +184,9 @@ def __bfInfoUpdate(obj):
 def __bfClanCaption():
     this.__bfClanCaptionOrig()
     _global.__bfBaseCaption(this)
+    # Native clanNameUpdate resets the text position without refreshing the quest marker.
+    if _global.__lcTreeCaption:
+        _global.__lcTreeCaption(this)
 
 def __bfSyncAP(obj):
     if obj.param.amax != None:

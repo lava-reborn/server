@@ -73,11 +73,24 @@ class ReleaseBoundary(unittest.TestCase):
             self.assertFalse(items.acquisition_blocked(t))
 
     def test_no_city_shop_sells_unreleased_equipment(self):
-        traders = set(shop_bands.SELLERS) | set(items.stock_table())
+        import new_year as ny
+        traders = set(shop_bands.SELLERS) | set(items.stock_table()) | {ny.SNOWMAN}
         for location in (62, 76, 195, 196, 126, 467):
             for trader in traders:
                 for t in items.stock_for(trader, location):
-                    self.assertFalse(items.acquisition_blocked(t), (trader, location, t))
+                    # Seasonal supplies have a dedicated purchase path and must
+                    # remain barred from ordinary acquisition even when on sale.
+                    if t == ny.CERTIFICATE:
+                        self.assertIn(trader, (1013, 5215))
+                        self.assertTrue(ny.enabled('sales'))
+                        self.assertTrue(items.acquisition_blocked(t))
+                    elif t in ny.DOSES:
+                        self.assertTrue(trader == ny.SNOWMAN or trader in shop_bands.BUFF_SELLERS)
+                        self.assertGreater(ny.DOSES[t].afro, 0)
+                        self.assertTrue(ny.enabled(ny.sale_channel(ny.DOSES[t])))
+                        self.assertTrue(items.acquisition_blocked(t))
+                    else:
+                        self.assertFalse(items.acquisition_blocked(t), (trader, location, t))
         self.assertIn(11309, items.stock_for(1223, 126))  # Storm-M G helmet stays
         self.assertNotIn(11489, items.stock_for(1223, 126))
 

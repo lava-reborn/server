@@ -1414,7 +1414,10 @@
       ],
       "rew_obj": [],
       "num_rew_obj": [],
-      "rew_also": [{"obj": 1567, "num": 5}, {"obj": 1639, "num": 5}],
+      "rew_also": [
+        {"obj": 1567, "num": 5},
+        {"obj": 1639, "num": 5}
+      ],
       "rew_afro": 0,
       "rew_gold": 0,
       "repeatable": 1,

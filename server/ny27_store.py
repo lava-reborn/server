@@ -1,5 +1,5 @@
 """Account-scoped seasonal purchases and earned, retryable personal rewards."""
-from datetime import datetime
+import math
 import time
 
 import new_year as ny
@@ -30,12 +30,12 @@ def usage(rows, stat, day):
 
 def quota(db, cid):
     day = day_of(time.time())
-    rows = db.execute('SELECT day,stat,type_id,quantity FROM ny27_sales s JOIN characters c'
+    rows = db.execute('SELECT day,stat,quantity FROM ny27_sales s JOIN characters c'
                       ' ON c.account_id=s.account_id WHERE c.id=?', (cid,)).fetchall()
     parts = []
     labels = {'hp': 'HP', 'sp': 'SP', 'ice': 'Мороженое', 'dex': 'Лов', 'str': 'Сил', 'int': 'Инт',
               'per': 'Воспр', 'sta': 'Тел', 'od': 'ОД', 'xp': 'Опыт', 'anti_xp': 'Сосулька', 'drop': 'Мешок',
-              'cp_afro': 'Шар', 'ce_afro': 'Венок'}
+              'cp_afro': 'Шар', 'ce_afro': 'Кевлар'}
     limits = {d.sale_key: d for d in ny.DOSES.values() if d.gold or d.afro}
     for stat, label in labels.items():
         used, today = usage(rows, stat, day)
@@ -52,37 +52,40 @@ def quota(db, cid):
     return 'НГ · остаток день/сезон · ' + ' · '.join(parts)
 
 
-def reserve_sale(db, cid, tid, quantity, *, trade, price, name):
+def reserve_sale(db, cid, tid, quantity):
     aid = account(db, cid)
     now = time.time()
     dose = ny.DOSES[tid]
     channel = ny.sale_channel(dose)
     if not ny.enabled(channel, now):
         return 'Продажи закрыты.'
-    if not (dose.gold or dose.afro) or quantity != 1:
-        return 'Покупайте по одной дозе.'
+    if not dose.afro or quantity < 1:
+        return 'Покупка недоступна.'
     day = day_of(now)
-    rows = db.execute('SELECT day,stat,type_id,quantity FROM ny27_sales WHERE account_id=?',
-                      (aid,)).fetchall()
-    used, bought_today = usage(rows, dose.sale_key, day)
+    usage_row = db.execute(
+        'SELECT COALESCE(SUM(quantity), 0) AS total,'
+        ' COALESCE(SUM(CASE WHEN day=? THEN quantity ELSE 0 END), 0) AS today'
+        ' FROM ny27_sales WHERE account_id=? AND stat=?', (day, aid, dose.sale_key)).fetchone()
+    used, bought_today = usage_row['total'], usage_row['today']
+    remaining = dose.daily - bought_today
+    if dose.quota is not None:
+        remaining = min(remaining, dose.quota - used)
+    if 0 < remaining < quantity:
+        return f'Сегодня можно купить ещё {remaining} шт.'
     if dose.quota is not None and used >= dose.quota:
-        return f'Лимит сезона {dose.quota}/{dose.quota}.'
-    if bought_today >= dose.daily:
+        return 'Лимит на сезон исчерпан.'
+    if bought_today + quantity > dose.daily:
         next_day = ny.OPEN + (day + 1) * 86400
         if not ny.enabled(channel, next_day):
             return 'Лимит исчерпан. Новых продаж в этом сезоне нет.'
-        reason = f'Лимит {dose.daily}/{dose.daily}.'
-        return reason + datetime.fromtimestamp(next_day, ny.MSK).strftime(' Снова %d.%m в 00:00 МСК.')
-    if not trade.confirm_season_purchase(cid, tid, price):
-        extra = f', {dose.quota} за сезон' if dose.quota is not None else ''
-        amount = f'{price} афро' if dose.afro else f'{price / 100:.2f} G'
-        limit = f'На аккаунт {dose.daily} в сутки{extra}. '
-        return (f'{amount}. Только для {name}. Передать нельзя. '
-                f'{limit}'
-                'Действует до 01.03.27 00:00 МСК. Повторите покупку за 60 с.')
-    db.execute('INSERT INTO ny27_sales(account_id,day,stat,type_id,char_id) VALUES(?,?,?,?,?)'
-               ' ON CONFLICT(account_id,day,stat) DO UPDATE SET quantity=ny27_sales.quantity+1',
-               (aid, day, dose.sale_key, tid, cid))
+        seconds = next_day - now
+        hours, minutes = divmod(math.ceil(seconds / 60), 60)
+        parts = [f'{hours} ч' if hours else '', f'{minutes} мин' if minutes else '']
+        wait = 'меньше минуты' if seconds < 60 else ' '.join(filter(None, parts))
+        return f'Лимит на сегодня исчерпан. До обновления {wait}.'
+    db.execute('INSERT INTO ny27_sales(account_id,day,stat,type_id,char_id,quantity) VALUES(?,?,?,?,?,?)'
+               ' ON CONFLICT(account_id,day,stat) DO UPDATE SET quantity=ny27_sales.quantity+excluded.quantity',
+               (aid, day, dose.sale_key, tid, cid, quantity))
     return None
 
 
@@ -187,7 +190,7 @@ CHOICE_KEYS = frozenset(f'days{day}' for day in CHOICE_DAYS)
 def choices(key, rank):
     if key in ('nut1', 'nut2', 'nut3'):
         return (60118,)
-    pair = (60100 + rank, 60106 + rank)
+    pair = ny.FEAST
     if key in ('rescue1', 'rescue2', 'santas', 'group') or key in TREAT_KEYS:
         return pair
     if key in CHOICE_KEYS:
@@ -260,7 +263,9 @@ def claim(session, args):
     if not available or (args and args[0] in ('rescue1', 'rescue2')):
         return 'Заберите угощение у Деда Мороза рядом с ёлкой.'
     key = args[0] if args and args[0] in available else next(iter(available))
-    labels = {'hp': 'курочка', 'sp': 'шампанское', 'xp': 'орех', 'drop': 'мешок'}
+    if len(args) == 2 and args[1] == 'курочка':
+        args = [args[0], 'индейка']
+    labels = {'hp': 'индейка', 'sp': 'шампанское', 'xp': 'орех', 'drop': 'мешок'}
     menu = {labels[ny.DOSES[tid].stat]: tid for tid in available[key]}
     if len(args) != 2 or args[0] != key or args[1] not in menu:
         keys = ', '.join(available)

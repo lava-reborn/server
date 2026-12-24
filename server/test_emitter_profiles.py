@@ -173,6 +173,10 @@ class EmitterProfiles(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(restore_policy.quote(kind, si, ceiling), ('afro', 750000))
                 self.assertEqual((fields['a_restore_base'], fields['g_restore_base']),
                                  (1500000, 0))
+            elif kind == 1008:
+                # The ordinary afro restoration tariff also covers this bound model.
+                self.assertEqual(restore_policy.quote(kind, si, ceiling), ('afro', 1875))
+                self.assertEqual((fields['a_restore_base'], fields['g_restore_base']), (3750, 0))
             else:
                 self.assertIsNone(restore_policy.quote(kind, si, ceiling))
                 self.assertEqual((fields['a_restore_base'], fields['g_restore_base']), (0, 0))

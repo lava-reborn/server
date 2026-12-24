@@ -76,6 +76,11 @@ def raises(fn, *exc):
 
 
 store = fresh_store()
+# A temporary relation shadows the persistent one in the search path.
+store.db.execute("CREATE TEMP TABLE trophies (visible_only INTEGER) ON COMMIT DROP")
+ok(store.db.columns("trophies") == {"visible_only"}, "columns respects search_path")
+store.db.commit()
+ok("pickup_until" in store.db.columns("trophies"), "persistent trophies visible after commit")
 ok(storage.using_postgres(), "работаем именно с Postgres")
 
 # --- учётные записи --------------------------------------------------------

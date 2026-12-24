@@ -134,6 +134,8 @@ def transfer(inv, text, count, expected, putting, *, grouped=False):
             raise Refused('Снежинки хранятся в рюкзаке персонажа')
         if putting and row['type_id'] == new_year.YAGA_KEY:
             raise Refused('Ключи от сундуков Бабы Яги хранятся в рюкзаке')
+        if putting and row['type_id'] in new_year.DELIVERY_ITEMS:
+            raise Refused('Предмет задания нужно оставить в рюкзаке')
         if putting and row['type_id'] == new_year.BANANA:
             raise Refused('Квестовый банан нельзя положить в банк')
         if putting and row['type_id'] == new_year.DAILY_GIFT:

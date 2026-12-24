@@ -16,6 +16,40 @@ class Rewards(base.ShopFixture):
     def owned(self):
         return rewards.keys(self.store.db, self.aid)
 
+    def test_unclaimed_solo_vaccine_stays_with_winner_across_modes(self):
+        from types import SimpleNamespace
+        from ny27_bunker import BunkerRun
+        import ny27_bunker_run as bunker
+        import ny27_quests as story
+        peer, _ = self.store.create_character(self.aid, 'OtherHero', 0, '1')
+        other, _ = self.store.register('second-team-vaccine', 'test-only')
+        ally, _ = self.store.create_character(other, 'Teammate', 0, '1')
+
+        def win(roster, day):
+            missions = {}
+            for cid in roster:
+                if not self.store.has_quest(cid, story.BUNKER_CLAIM):
+                    self.store.take_quest(cid, story.BUNKER_CLAIM, {'kill_num': [0]}, False)
+                missions[cid] = next(r['q_id'] for r in self.store.quests(cid) if r['type'] == story.BUNKER_CLAIM)
+            return bunker.save_victory(SimpleNamespace(
+                missions=missions, run=BunkerRun.from_roster(roster), bunker_recipients=set(roster),
+                bunker_won_at=ny.OPEN + day * 86400), self.store)[0]
+
+        self.assertEqual(win({self.cid: 12}, 0), {self.cid})
+        self.assertEqual(win({peer: 12, ally: 12}, 0), {ally})
+        self.assertIsNone(bunker.pending(self.store, peer))
+        self.assertEqual(win({peer: 12, ally: 12}, 1), {peer})  # ally still has an unclaimed victory
+        self.assertEqual(win({self.cid: 12}, 1), set())
+        for cid, expected in ((peer, False), (self.cid, True), (ally, True)):
+            params = {}
+            aid = self.store.character(cid)['account_id']
+            import quests
+            story.reward_preview(SimpleNamespace(char_id=cid, active={'account_id': aid}),
+                                 self.store, quests.get(story.BUNKER_CLAIM), params)
+            self.assertEqual(ny.BARMALEY_VACCINE in params['rew_obj'], expected)
+        self.assertEqual(bunker.pending(self.store, peer)['victory'], 2)
+        self.assertEqual(bunker.pending(self.store, self.cid)['victory'], 1)
+
     def test_bunker_help_is_independent_of_calendar(self):
         from ny27_bunker import BunkerRun
         peer, _ = self.store.create_character(self.aid, 'BunkerPeer', 0, '1')
@@ -157,19 +191,14 @@ class Rewards(base.ShopFixture):
             self.now = ny.OPEN + (day + 1) * 86400 - 1
             if day * daily < quota:
                 for _ in range(daily):
-                    with patch('inventory.time.monotonic', return_value=10) as clock:
-                        warning = attempt()['ny_reason']
-                        self.assertIn(f'{ny.DOSES[tid].afro} афро', warning)
-                        self.assertIn(f'{daily} в сутки, {quota} за сезон', warning)
-                        clock.return_value = 12
-                        self.assertEqual(attempt()['res'], 0)
-            limit = f'{daily}/{daily}' if (day + 1) * daily < quota else f'{quota}/{quota}'
+                    self.assertEqual(attempt()['res'], 0)
+            limit = 'Лимит на сегодня' if (day + 1) * daily < quota else 'Лимит на сезон'
             self.assertIn(limit, attempt()['ny_reason'])
             with storage.atomic(self.store.db):
                 self.assertIn(limit, self.reserve_dose(peer, tid))
             self.assertTrue(rewards.award(self.store, self.cid, 13, 'santas'))
         self.now += 1
-        self.assertIn(f'{quota}/{quota}', attempt()['ny_reason'])
+        self.assertIn('Лимит на сезон', attempt()['ny_reason'])
         self.assertEqual(self.store.money(self.cid), (150000 - ny.DOSES[tid].afro * quota, 10000))
         self.assertEqual(sum(r['type_id'] == tid for r in self.inv.rows()), quota)
         self.assertIn(f'{label} 0/0', ledger.quota(self.store.db, peer))
@@ -240,7 +269,7 @@ class Rewards(base.ShopFixture):
 
     def test_two_independent_daily_tracks_and_full_season(self):
         import ny27_quests as story
-        self.store.finish_quest(0, self.cid, story.YAGA_KEYS)
+        self.store.finish_quest(0, self.cid, story.YAGA_OPEN[-1])
         peer, _ = self.store.create_character(self.aid, 'YagaPeer', 0, '1')
         total = 0
         for day in range(ledger.day_of(ny.CLOSE)):
@@ -425,7 +454,7 @@ class Rewards(base.ShopFixture):
                 story.finish(self.store, cid, 19506, level, [])
             self.assertFalse(ledger.boxes(self.store, cid))
         self.assertEqual(ledger.pending(self.store, self.cid)['rescue1'], (60100, 60106))
-        self.assertEqual(ledger.pending(self.store, peer)['rescue1'], (60103, 60109))
+        self.assertEqual(ledger.pending(self.store, peer)['rescue1'], (60100, 60106))
         self.assertFalse(rewards.balance(self.owned()))
         self.assertTrue(rewards.award(self.store, peer, 17, 'santas'))
         self.assertEqual(len(ledger.boxes(self.store, peer)), 1)
@@ -443,7 +472,7 @@ class Rewards(base.ShopFixture):
         self.assertFalse(gold_trade.auctionable(tid))
         self.assertTrue(items.npc_buyback_forbidden(tid))
         self.assertEqual(self.inv.pieces_weight(tid, 58), 0)
-        with rewards.snow_updates(self.s, self.store):
+        with rewards.item_updates(self.s, self.store):
             self.assertTrue(rewards.award(self.store, self.cid, 12, 'santas'))
         row, = self.inv.rows()
         self.assertEqual((row['type_id'], row['count']), (tid, 2))
@@ -473,6 +502,106 @@ class Rewards(base.ShopFixture):
         rewards.restore_snow(self.store, self.cid)
         self.assertFalse(self.inv.rows())
 
+    def test_personal_items_no_discard_or_owner_change(self):
+        import inventory
+        import items
+        import json
+        peer, _ = self.store.create_character(self.aid, 'WinterOther', 0, '1')
+        ordinary = self.inv.create(6075)
+        for tid in sorted(ny.NO_DISCARD):
+            with self.subTest(tid=tid):
+                row = self.inv.create(tid)
+                self.inv.ss_use(dict(type=inventory.USE_DELETE, obj=inventory.oid_of(row)))
+                self.assertEqual(self.frames[-1][1]['res'], inventory.RES_REFUSED)
+                self.assertEqual(self.store.item(row['uniq']), row)
+                if tid not in ny.PERSONAL:
+                    continue
+                self.assertTrue(items.npc_buyback_forbidden(tid))
+                cash = self.store.money(self.cid)
+                self.inv.sell(dict(obj=inventory.oid_of(row), param=1))
+                self.assertNotEqual(self.frames[-1][1]['res'], inventory.RES_OK)
+                self.assertEqual(self.store.money(self.cid), cash)
+                self.assertEqual(self.store.barter_swap([(ordinary, peer), (row, peer)], []), row['uniq'])
+                self.assertEqual(self.store.item(ordinary['uniq']), ordinary)
+                self.assertIsNone(self.store.drop_items(self.cid, [(row, None)], 0, inventory.BAG))
+                with self.assertRaises(ValueError):
+                    self.store.auction_list(row['uniq'], self.cid, dict(
+                        seller=self.cid, type_id=tid, root=row['root'], item_json=json.dumps(dict(row))))
+                self.assertEqual(self.store.item(row['uniq']), row)
+        self.inv.ss_use(dict(type=inventory.USE_DELETE, obj=inventory.oid_of(ordinary)))
+        self.assertIsNone(self.store.item(ordinary['uniq']))
+
+    def test_collection_bank_rejected_by_both_clients(self):
+        import inventory
+        import bank_storage
+        with patch.object(self.inv, 'npc_reachable', return_value=True):
+            for tid in (*ny.BOOK_PAGES, *ny.CAMP_TOYS):
+                row = self.inv.create(tid)
+                oid = inventory.oid_of(row)
+                with self.assertRaises(bank_storage.Refused):
+                    bank_storage.transfer(self.inv, oid, 1, 1, True)
+                self.inv.bank_legacy_transfer(dict(obj=oid), True)
+                self.assertEqual(self.store.item(row['uniq'])['slot'], inventory.BAG)
+
+    def test_personal_loot_requires_owner_and_source(self):
+        import inventory
+        peer, _ = self.store.create_character(self.aid, 'OtherHunter', 0, '1')
+        task = self.store.take_quest(self.cid, 19545, {'obj_num': [0]*6}, False)
+        toys = self.store.take_quest(self.cid, 19548, {'obj_num': [0, 0]}, False)
+        for tid in (*ny.BOOK_PAGES, *ny.CAMP_TOYS):
+            reason = f'ny_story:{task}' if tid in ny.BOOK_PAGES else f'ny_toys:{toys}'
+            row = self.store.create_item(0, tid, **inventory.new_fields(tid))
+            u = row['uniq']
+            self.store.lay_down({u: self.now + 60}, (41, None, None), 1,
+                                drop_owner=self.cid, drop_reason=reason)
+            with self.assertRaises(ValueError):
+                self.store.pick_up([u], peer, inventory.BAG)
+            self.store.pick_up([u], self.cid, inventory.BAG)
+            self.assertEqual(self.store.item(u)['char_id'], self.cid)
+        for tid in (ny.BARMALEY_VACCINE, ny.SNOWFLAKE, ny.BOOK_PAGES[0]):
+            row = self.store.create_item(0, tid, **inventory.new_fields(tid))
+            with self.assertRaises(ValueError):
+                self.store.pick_up([row['uniq']], self.cid, inventory.BAG)
+            self.store.lay_down({row['uniq']: self.now + 60}, (41, None, None), 1,
+                                drop_owner=self.cid, drop_reason='manual')
+            with self.assertRaises(ValueError):
+                self.store.pick_up([row['uniq']], self.cid, inventory.BAG)
+
+    def test_legacy_personal_mail_cannot_be_claimed_by_another_hero(self):
+        import json
+        import mail
+        from types import SimpleNamespace
+        peer, _ = self.store.create_character(self.aid, 'WinterSender', 0, '1')
+        box = mail.Mail(self.s, self.store, SimpleNamespace(by_pid=lambda pid: None))
+        for kind in (mail.LETTER, mail.TRADE):
+            row = self.inv.create(ny.BARMALEY_VACCINE, char_id=peer)
+            body = json.dumps([mail.snapshot(row)])
+            self.store.delete_item(row['uniq'])
+            letter = self.store.mail_send(self.cid, peer, kind, 'Gift', '', 100, 0, body)
+            cash = self.store.money(self.cid)
+            with patch.object(self.s, 'answer') as answer:
+                box.uldml(dict(id=str(letter['id'])))
+                self.assertIn('вернуть', answer.call_args.args[0])
+            self.assertEqual(self.store.money(self.cid), cash)
+            self.assertFalse(self.inv.bag_pieces())
+            self.assertTrue(mail.attached(self.store.mail_letter(letter['id'])))
+
+    def test_returned_personal_mail_only_restores_to_original_owner(self):
+        import json
+        import mail
+        from types import SimpleNamespace
+        peer, _ = self.store.create_character(self.aid, 'WinterReturn', 0, '1')
+        box = mail.Mail(self.s, self.store, SimpleNamespace(by_pid=lambda pid: None))
+        for tid in (ny.ICE_CREAM, ny.BARMALEY_VACCINE, ny.CERTIFICATE):
+            original = self.inv.create(tid)
+            body = json.dumps([mail.snapshot(original)])
+            self.store.delete_item(original['uniq'])
+            letter = self.store.mail_send(peer, self.cid, mail.LETTER, 'Gift', '', 0, 0, body)
+            self.store.mail_update(letter['id'], to_char=self.cid, returned=1, from_deleted=1)
+            box.uldml(dict(id=str(letter['id'])))
+            self.assertEqual(len(self.store.items_of(self.cid, type_id=tid)), 1)
+            self.assertFalse(mail.attached(self.store.mail_letter(letter['id'])))
+
     def test_close_cleans_season_online_and_offline_without_blocking_oasis_exit(self):
         from types import SimpleNamespace
         import inventory
@@ -480,13 +609,13 @@ class Rewards(base.ShopFixture):
         import ny27_quests as story
         peer, _ = self.store.create_character(self.aid, 'WinterPeer', 0, '1')
         online = SimpleNamespace(by_char={self.cid: self.s})
-        permanent = (6075, ny.CERTIFICATE, *ny.TREE_GIFTS)
+        permanent = (6075, ny.CERTIFICATE, ny.BARMALEY_VACCINE, items.FROST_HAT, *ny.TREE_GIFTS)
         for cid in (self.cid, peer):
             for q in (story.YAGA_DAILY, story.BUNKER_CLAIM, story.YAGA_BUNDLE, 19521, 1):
                 self.store.take_quest(cid, q, [], False)
             self.store.insert_mark(cid, *story.YAGA_MARK)
             self.store.insert_mark(cid, *story.YAGA_CELL, 'Home', 'Custom')
-            for tid in (ny.BANANA, ny.ICE_CREAM, *ny.CAMP_TOYS, ny.FESTIVE_BUNDLE, *permanent):
+            for tid in (*ny.SEASONAL_PERSONAL, *items.COSTUME_SLOTS, *permanent):
                 slot = inventory.BANK if tid == ny.ICE_CREAM else inventory.BAG
                 self.store.create_item(cid, tid, items.root_of(tid), slot=slot)
         self.now = ny.EXPIRY - 1
@@ -648,8 +777,9 @@ class Rewards(base.ShopFixture):
             mask = mansion.credit(self.store, self.cid, mask, slot)
         self.assertEqual(arena.gifts(self.store, self.cid, 1), 10)
         self.assertIsNone(mansion.credit(self.store, self.cid, mask, 0))
-        self.assertFalse(self.inv.rows())
+        self.assertEqual(self.inv.bag_pieces(), {ny.STOLEN_GIFT: 10})
         self.assertIn('Подарки сданы', arena.turn_in(self.store, self.cid, 8))
+        self.assertEqual(self.inv.bag_pieces(), {ny.SNOWFLAKE: 2})
         self.assertIsNone(mansion.credit(self.store, self.cid, 0, 0))
         self.assertEqual(rewards.balance(self.owned()), 2)
         self.now += 86400
@@ -696,7 +826,7 @@ class Rewards(base.ShopFixture):
                 self.assertIn('Получено', self.gift(str(token)))
         from collections import Counter
         self.assertEqual(Counter(r['type_id'] for r in self.inv.rows()),
-                         {ny.SNOWFLAKE: 1, 60102: 25, 60108: 25, 60112: 25, 60113: 25, 60114: 25, 60131: 25,
+                         {ny.SNOWFLAKE: 1, 60100: 25, 60106: 25, 60112: 25, 60113: 25, 60114: 25, 60131: 25,
                           60132: 25, 60124: 75, 60125: 75, 60118: 22, 60119: 10, 60115: 7})
         self.assertFalse(ledger.boxes(self.store, self.cid))
         self.assertEqual(self.inv.bag_pieces()[ny.SNOWFLAKE], days + ledger.day_of(ny.CLOSE))

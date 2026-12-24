@@ -459,6 +459,21 @@ def __lcQuestAck():
         this.__lcWaitingID = None
     this.__lcUpdateOrig()
 
+def __lcTreeCaption(panel):
+    if panel.player.playerInfo.persType == 6538:
+        # placeWalker anchors CharInfo 100 px above the feet. The star is
+        # 158 px up, the label centre 8 px below its origin. Leave 9 px.
+        # The star is six pixels left of the walker origin.
+        if not panel.__lcTreeAligned:
+            panel.info_txt._x = panel.info_txt._x - 6
+            panel.infoShadow_txt._x = panel.infoShadow_txt._x - 6
+            panel.__lcTreeAligned = True
+        panel.info_txt._y = 0 - 75
+        panel.infoShadow_txt._y = panel.info_txt._y + 1
+        if panel.npcMark:
+            panel.npcMark._x = 0 - 6
+            panel.npcMark._y = panel.info_txt._y
+
 def __lcNPCMark(event):
     if this.__lcInfoDisposed:
         return
@@ -473,7 +488,9 @@ def __lcNPCMark(event):
     npc = this.player
     if q and not event.quest and npc.hasQuest and not npc.hasQuest(q, "get") and not npc.hasQuest(q, "take"):
         return
-    return this.__lcNPCMarkOrig(event)
+    result = this.__lcNPCMarkOrig(event)
+    _global.__lcTreeCaption(this)
+    return result
 
 def __lcMiniShow(show):
     # Both doLater and the slide queues can finish after a scene switch.

@@ -2426,14 +2426,14 @@
  "walk_in": {},
  "quest": {
   "445": [
-   {"quest": 19520, "cells": [[56,58]], "target_loc_id": 1448, "why": "DESIGNED: От Деда Мороза в оазис."}
+   {"quest": 19520, "cells": [[56,59]], "target_loc_id": 1448, "why": "DESIGNED: От Деда Мороза на Снежную поляну."}
   ],
-  "379": [
-   {"quest": 19520, "cells": [[56,64]], "target_loc_id": 1448, "why": "DESIGNED: От Деда Мороза в оазис."}
+  "185": [
+   {"quest": 19520, "cells": [[41,91]], "target_loc_id": 1448, "why": "DESIGNED: От Деда Мороза на Снежную поляну."}
   ],
   "1448": [
-   {"quest": 19521, "cells": [[28,90]], "target_loc_id": 41, "why": "DESIGNED: Обратно на причал."},
-   {"quest": 19522, "cells": [[28,90]], "target_loc_id": 379, "why": "DESIGNED: Обратно на ферму Хаксли."}
+   {"quest": 19521, "cells": [[27,64]], "target_loc_id": 41, "why": "DESIGNED: Обратно на причал."},
+   {"quest": 19522, "cells": [[27,64]], "target_loc_id": 185, "why": "DESIGNED: Обратно на Нубийский рынок."}
   ],
   "70": [
    {
@@ -2600,7 +2600,7 @@
    }
   ],
   "41": [
-   {"quest": 19520, "cells": [[46,60]], "target_loc_id": 1448, "why": "DESIGNED: От Деда Мороза в оазис."},
+   {"quest": 19520, "cells": [[33,61]], "target_loc_id": 1448, "why": "DESIGNED: От Деда Мороза на Снежную поляну."},
    {
     "quest": 44,
     "cells": [
@@ -4924,7 +4924,7 @@
    }
   ],
   "255": [
-   {"quest": 19520, "cells": [[37,75]], "target_loc_id": 1448, "why": "DESIGNED: От Деда Мороза в оазис."},
+   {"quest": 19520, "cells": [[25,76]], "target_loc_id": 1448, "why": "DESIGNED: От Деда Мороза на Снежную поляну."},
    {
     "quest": 744,
     "cells": [
@@ -5367,7 +5367,7 @@
    }
   ],
   "446": [
-   {"quest": 19520, "cells": [[42,40]], "target_loc_id": 1448, "why": "DESIGNED: От Деда Мороза в оазис."},
+   {"quest": 19520, "cells": [[34,41]], "target_loc_id": 1448, "why": "DESIGNED: От Деда Мороза на Снежную поляну."},
    {
     "quest": 949,
     "cells": [

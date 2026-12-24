@@ -7,7 +7,7 @@ import ny27_store as ledger
 import storage
 
 def contents(rank, slot):
-    prizes = [*ny.STAT_ITEMS, 60100 + rank, 60106 + rank] + [60124, 60125] * 3
+    prizes = [*ny.STAT_ITEMS, *ny.FEAST] + [60124, 60125] * 3
     if slot is not None and 1 <= slot <= 10:
         prizes.extend([60118, 60118, 60119])
         if slot in (5, 10):
@@ -19,7 +19,23 @@ def menu(token, count, size):
     return f'Подарков {count}. В комплекте {size} баффов. Открыть — /нг подарок {token}'
 
 
-def command(sess, args, at_tree, *, quest=False):
+def open_locked(inv, request):
+    import ny27_runtime
+    s = inv.sess
+    row = inv.find(request.get('obj'))
+    if (not row or row['type_id'] != ny.DAILY_GIFT or row['slot'] != inventory.BAG
+            or row['count'] != 1 or row['uniq'] in inv.locked or inv.bank
+            or not ny27_runtime.ready(s) or s.on_map or not s.room or s.room.ws):
+        inv.ack(inventory.RES_REFUSED)
+        return
+    result = command(s, [], False, issued=row)
+    if result is True:
+        inv.ack(inventory.RES_OK)
+    else:
+        inv.ack(inventory.RES_REFUSED, ny_reason=result)
+
+
+def command(sess, args, at_tree, *, quest=False, issued=None):
     inv, cid = sess.inv, sess.char_id
     store = inv.store
     created = []
@@ -44,6 +60,10 @@ def command(sess, args, at_tree, *, quest=False):
             prompt = menu(token, len(boxes), len(prizes))
             if quest and day['delivered']:
                 args = [token]
+            if issued is not None:
+                if day['delivered'] != ny.DAILY_GIFT:
+                    return 'Нет выданного подарка.'
+                args = [token]
             if quest and not day['delivered']:
                 created = [inv.create(t) for t in prizes]
                 state = 1
@@ -59,9 +79,9 @@ def command(sess, args, at_tree, *, quest=False):
                     return 'Сначала получите коробку — /нг подарок.'
                 if args != [token]:
                     return prompt
-                if now < ny.REMOTE_CLAIM_START and ny.enabled('quests', now) and not at_tree:
+                if issued is None and now < ny.REMOTE_CLAIM_START and ny.enabled('quests', now) and not at_tree:
                     return 'Подойдите к новогодней ёлке. Подарок сохранён.'
-                removed = next((r for r in inv.rows(slots=(inventory.BAG,))
+                removed = issued or next((r for r in inv.rows(slots=(inventory.BAG,))
                                 if r['type_id'] == ny.DAILY_GIFT and r['uniq'] not in inv.locked), None)
                 if removed is None:
                     return 'Положите новогодний подарок в рюкзак.'
@@ -84,7 +104,7 @@ def command(sess, args, at_tree, *, quest=False):
     for row in created:
         inv.push_status(row, 1)
         inv.push_di(row)
-    if quest:
+    if quest or issued is not None:
         sess.answer(message)
         return True
     return message

@@ -152,7 +152,7 @@ class Caravans(unittest.IsolatedAsyncioTestCase):
         clock, counted = ClockLoop(), []
         killer = sess.combat
         killer.eid, killer.release_stats = 12345, lambda: None
-        def failed_counter(kind):
+        def failed_counter(kind, *, mandarin=False):
             self.assertIsNotNone(mob._corpse_timer)
             self.assertFalse(mob._corpse_timer.cancelled)
             counted.append(kind)

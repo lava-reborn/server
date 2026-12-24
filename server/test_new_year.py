@@ -6,6 +6,26 @@ import items
 import new_year as ny
 
 
+def collect_drop(fighter, eligible=True, seasonal=False):
+    from types import SimpleNamespace
+    import combat
+    import inventory
+    import ny27_quests as story
+    s = fighter.sess
+    combat.Fighter.count_kill(fighter, 291, mandarin=eligible)
+    if not eligible:
+        return
+    found = []
+    rc = SimpleNamespace(store=fighter.store, place=(41, None, None),
+                         add_to_bag=lambda cell, rows, until: found.extend(until))
+    before = s.inv.bag_pieces()
+    story.drop_collection(rc, s, 0, seasonal=seasonal)
+    assert before == s.inv.bag_pieces()
+    if found:
+        fighter.store.pick_up(found, s.char_id, inventory.BAG)
+        s.count_bag()
+
+
 class YagaLocation(unittest.TestCase):
     def test_hut_background_served_from_unpacked_archive(self):
         import bootstrap_http
@@ -83,7 +103,7 @@ class Calendar(unittest.TestCase):
         table = {key: quests.get(key) for key in ny27_quests.TYPES}
         self.assertFalse(quests.item_problems(table))
         parcels = {tid for quest in table.values() for tid, count in quest.start_obj if count > 0}
-        self.assertEqual(parcels, set(ny.PARCELS) - {ny.DAILY_GIFT, ny.BANANA, ny.SNOWFLAKE, ny.YAGA_KEY, ny.FESTIVE_BUNDLE, *ny.BOOK_ITEMS})
+        self.assertEqual(parcels, set(ny.PARCELS) - {ny.DAILY_GIFT, ny.BANANA, ny.MANDARIN, ny.STOLEN_GIFT, ny.SNOWFLAKE, ny.YAGA_KEY, ny.FESTIVE_BUNDLE, *ny.BOOK_ITEMS})
         for tid in (*ny.PARCELS, ny.CERTIFICATE):
             self.assertNotIn('/нг', ny.CERT_DESC if tid == ny.CERTIFICATE else ny.PARCELS[tid][2])
 
@@ -117,12 +137,13 @@ class Calendar(unittest.TestCase):
 
     def test_archive_toy_names_and_effects(self):
         names, descriptions = items.wiki_names(), items.wiki_descs()
-        for source, title, stat, label in (
-                (60112, 'Игрушка зайца', 'dex', 'Ловкость'),
-                (60126, 'Игрушка зайца', 'dex', 'Ловкость'),
-                (60131, 'Игрушка-ракета', 'per', 'Восприятие')):
+        for source, title, stat, flavour in (
+                (60112, 'Игрушка зайца', 'dex', 'ловкости'),
+                (60126, 'Игрушка зайца', 'dex', 'ловкости'),
+                (60131, 'Игрушка-ракета', 'per', 'взрывоопасную игрушку')):
             self.assertEqual(names[source], title)
-            self.assertIn(f'{label} +10, 60 мин', descriptions[source])
+            self.assertIn(flavour, descriptions[source])
+            self.assertEqual(items.params_of(source)['bonus_act_time'], 3600)
             self.assertEqual(effects.definition(source)['bonuses']['attribs'][ny.ATTRIBUTES.index(stat)], 10)
         self.assertNotIn('орех', descriptions[ny.FROZEN_TIME])
         self.assertIn('орех', descriptions[60118])
@@ -147,13 +168,14 @@ class Calendar(unittest.TestCase):
 
     def test_distinct_catalogue(self):
         self.assertEqual(len(ny.DOSES), 31)
-        self.assertEqual(sum(bool(d.afro) for d in ny.DOSES.values()), 20)
+        self.assertEqual(sum(bool(d.afro) for d in ny.DOSES.values()), 14)
         self.assertEqual(sum(bool(d.gold) for d in ny.DOSES.values()), 0)
         self.assertEqual({d.stat: d.quota for d in ny.DOSES.values() if d.afro and d.stat in ('hp', 'sp')}, {'hp': 25, 'sp': 25})
         for i, d in ny.DOSES.items():
             self.assertEqual(items.catalogue()[i], (items.HEAL, 'NY27_' + str(i)))
             self.assertNotIn(i, items.wiki())
-            self.assertIn('01.03.2027', d.description())
+            self.assertTrue(d.description().strip())
+            self.assertNotRegex(d.description(), r'\d|онлайн|выхода из игры')
 
 
 class Doses(unittest.IsolatedAsyncioTestCase):
@@ -180,13 +202,28 @@ class Doses(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             manager.check(60119)
 
+    async def test_seasonal_doses_usable_at_every_level(self):
+        self.manager()
+        fighter = self.s.combat
+        for level in range(1, 21):
+            for skill in self.s.char.skill:
+                skill[0] = level
+            self.assertEqual(fighter.character().level, level)
+            for tid in (*ny.DOSES, ny.BARMALEY_VACCINE):
+                fighter.rc.room.ws = tid == ny.BARMALEY_VACCINE
+                self.assertIsNone(effects.use_error(fighter, fighter, tid), (level, tid))
+
     async def test_all_seasonal_clocks(self):
         manager = self.manager()
+        for skill in self.s.char.skill:
+            skill[0] = 1
+        self.assertEqual(self.s.combat.character().level, 1)
         for source, dose in ny.DOSES.items():
+            self.assertEqual(items.params_of(source)['buff_level'], 0)
+            self.assertIsNone(effects.use_error(self.s.combat, self.s.combat, source))
             with self.subTest(source=source):
                 online_only = source in (60118, 60119, 60120, ny.ICICLE, ny.FROZEN_TIME)
-                self.assertIn('только онлайн' if online_only else 'после выхода из игры',
-                              dose.description())
+                self.assertEqual(dose.online_only, online_only)
                 self.activate(source)
                 self.now += 20
                 manager.close()
@@ -314,8 +351,7 @@ class Doses(unittest.IsolatedAsyncioTestCase):
             effects.activate(actor, row['uniq'], actor, 0)
         self.assertEqual(self.s.char.bonus_cp, 50)
         self.assertEqual(len(manager.active), 1)
-        with self.assertRaises(ValueError):
-            manager.check(4183)
+        manager.check(4183)
         self.now += 300
         manager.refresh(notify=False)
         self.assertEqual(self.s.char.bonus_cp, 0)
@@ -325,11 +361,49 @@ class Doses(unittest.IsolatedAsyncioTestCase):
         self.activate(60124)
         self.activate(60125)
         self.assertEqual((self.s.char.bonus_cp, self.s.char.bonus_ce), (50, 50))
-        with self.assertRaises(ValueError):
-            manager.check(4185)
+        manager.check(4185)
         self.now += 300
         manager.refresh(notify=False)
         self.assertEqual((self.s.char.bonus_cp, self.s.char.bonus_ce), (0, 0))
+
+    async def test_ordinary_crit_replaces_festive_only_after_confirmation(self):
+        manager = self.manager()
+        actor = self.s.combat
+        for seasonal, ordinary, field in ((60124, 4183, 'cp'), (60125, 4185, 'ce')):
+            self.activate(seasonal)
+            self.now += 3
+            row = self.s.inv.create(ordinary)
+            with patch.object(effects.time, 'monotonic', return_value=100) as clock:
+                effects.activate(actor, row['uniq'], actor, 0)
+                self.assertEqual(manager.bonus[field], 50)
+                self.assertIsNotNone(self.store.item(row['uniq']))
+                clock.return_value += 3
+                effects.activate(actor, row['uniq'], actor, 0)
+            self.assertEqual(manager.bonus[field], effects.definition(ordinary)['bonuses'][field])
+            self.assertEqual(manager.active[effects.definition(ordinary)['family']].source, ordinary)
+        self.assertEqual(len(manager.active), 2)
+
+    async def test_experience_directions_are_exclusive(self):
+        manager = self.manager()
+        directions = [[tid for tid, effect in effects.live_definitions().items()
+                       if effect['family'] == family] for family in effects.XP_FAMILIES]
+        for positive, negative in (directions, directions[::-1]):
+            for first in positive:
+                self.activate(first)
+                for other in negative:
+                    with self.assertRaises(ValueError, msg=(first, other)):
+                        manager.check(other)
+                self.now += 86400
+                manager.refresh(notify=False)
+
+    async def test_conflicting_saved_effects_keep_latest(self):
+        manager = self.manager()
+        for source, age in ((3114, 20), (3207, 10)):
+            self.store.put_effect(self.s.char_id, effects.definition(source)['family'], source,
+                                  self.now - age, self.now + 300, checkpoint_at=self.now)
+        manager.load()
+        self.assertEqual(set(manager.active), {'experience_down'})
+        self.assertEqual([r['source'] for r in self.store.effects_for(self.s.char_id)], [3207])
 
     async def test_festive_crit_ratings(self):
         import combat
@@ -345,11 +419,10 @@ class Doses(unittest.IsolatedAsyncioTestCase):
         before = ratings()
         for source, field in ((60116, 'critical_probability'), (60117, 'critical_evade')):
             self.activate(source)
-            self.assertIn('+40 ед.', ny.DOSES[source].description())
+            self.assertEqual(ny.DOSES[source].value, 40)
             manager.static(effects.FIRST + source)
             self.assertEqual(decode(self.s.writer.frames[-1][:-1])[1][field], 40)
-            with self.assertRaises(ValueError):
-                manager.check(ny.DOSES[source].base)
+            manager.check(ny.DOSES[source].base)
         self.assertEqual(ratings(), tuple(n + 40 for n in before))
         self.now += 3600
         manager.refresh(notify=False)
@@ -371,6 +444,19 @@ class Doses(unittest.IsolatedAsyncioTestCase):
         self.now += 2340
         manager.refresh(notify=False)
         self.assertEqual(effects.multiplier(self.s, 'mob_exp'), 1)
+
+    async def test_bread_cannot_overlap_festive_strength_or_dexterity(self):
+        manager = self.manager()
+        self.activate(3914)
+        for tid in (60112, 60113):
+            with self.assertRaises(ValueError):
+                manager.check(tid)
+        self.activate(60114)
+        self.now += 86400
+        manager.refresh(notify=False)
+        self.activate(60113)
+        with self.assertRaises(ValueError):
+            manager.check(3914)
 
     async def test_all_five_attributes(self):
         manager = self.manager()
@@ -527,7 +613,6 @@ class Loot(unittest.TestCase):
     def test_bag_only_multiplies_common_quantities(self):
         import mobs
         import random
-        self.assertIn('шанс ×2,5', ny.DOSES[60119].description())
         rolls = [(41, 3), (333, 2), (2258, 1), (next(iter(items.GOLD_INGOTS)), 1)]
         with patch.object(mobs, 'roll_table', return_value=rolls) as roll, \
                 patch.object(mobs, 'carried', return_value=[]):
@@ -660,19 +745,7 @@ class ShopFixture(unittest.TestCase):
 
     def reserve_dose(self, cid, tid):
         import ny27_store
-        with patch.object(self.inv.trade, 'confirm_season_purchase', return_value=True):
-            return ny27_store.reserve_sale(self.store.db, cid, tid, 1, trade=self.inv.trade,
-                                           price=ny.DOSES[tid].afro or ny.DOSES[tid].gold,
-                                           name=self.store.character(cid)['name'])
-
-    def buy_dose(self, tid):
-        with patch('inventory.time.monotonic', return_value=10) as clock:
-            self.assertNotEqual(self.buy(tid), 0)
-            reason = next(p['ny_reason'] for c, p in self.frames if c == 'cmdAck')
-            self.assertIn('Передать нельзя', reason)
-            self.assertIn('01.03.27', reason)
-            clock.return_value = 12
-            return self.buy(tid)
+        return ny27_store.reserve_sale(self.store.db, cid, tid, 1)
 
     def buy_certificate(self):
         with patch('ny27_certificate.time.monotonic', return_value=10) as clock:
@@ -690,14 +763,12 @@ class Shop(ShopFixture):
     def test_cross_client_purchase_message(self):
         self.afro_shop()
         with patch.object(self.s, 'answer') as chat:
-            self.assertEqual(self.buy_dose(60119), 0)
-            self.assertIn('200 афро', chat.call_args_list[0].args[0])
-            self.assertIn('Мешок 0/9', chat.call_args_list[1].args[0])
+            self.assertEqual(self.buy(60119), 0)
+            chat.assert_not_called()
             self.assertNotEqual(self.buy(60119), 0)
             reason = next(p['ny_reason'] for c, p in self.frames if c == 'cmdAck')
-            self.assertIn('1/1', reason)
-            self.assertEqual(chat.call_args.args[0], reason)
-            self.assertEqual(chat.call_count, 3)
+            self.assertIn('Лимит на сегодня', reason)
+            chat.assert_not_called()
 
     def test_last_daily_unit_across_connections(self):
         from concurrent.futures import ThreadPoolExecutor
@@ -719,18 +790,16 @@ class Shop(ShopFixture):
             def reserve(cid):
                 db = storage.SqliteDB(path)
                 try:
-                    trade = inventory.TradeSession(1, 2018, 609)
                     gate.wait()
-                    with storage.atomic(db), patch.object(trade, 'confirm_season_purchase', return_value=True):
-                        return ny27_store.reserve_sale(db, cid, 60119, 1, trade=trade,
-                                                       price=200, name='NY')
+                    with storage.atomic(db):
+                        return ny27_store.reserve_sale(db, cid, 60119, 1)
                 finally:
                     db.close()
 
             with ThreadPoolExecutor(max_workers=2) as pool:
                 results = list(pool.map(reserve, heroes))
             self.assertEqual(results.count(None), 1)
-            self.assertIn('1/1', next(x for x in results if x))
+            self.assertIn('Лимит на сегодня', next(x for x in results if x))
 
     def test_icicle_daily_account_limit(self):
         import storage
@@ -740,12 +809,12 @@ class Shop(ShopFixture):
         self.assertIsNone(ny.DOSES[ny.ICICLE].quota)
         before = self.store.money(self.cid)
         for _ in range(3):
-            self.assertEqual(self.buy_dose(ny.ICICLE), 0)
+            self.assertEqual(self.buy(ny.ICICLE), 0)
         with storage.atomic(self.store.db):
-            self.assertIn('3/3', self.reserve_dose(peer, ny.ICICLE))
+            self.assertIn('Лимит на сегодня', self.reserve_dose(peer, ny.ICICLE))
         self.assertEqual(self.store.money(self.cid), (before[0] - 150, before[1]))
         self.now += 86400
-        self.assertEqual(self.buy_dose(ny.ICICLE), 0)
+        self.assertEqual(self.buy(ny.ICICLE), 0)
 
     def test_ice_sales(self):
         import storage
@@ -753,14 +822,14 @@ class Shop(ShopFixture):
         aid = self.store.character(self.cid)['account_id']
         peer, _ = self.store.create_character(aid, 'IceTester', 0, '1')
         for _ in range(10):
-            self.assertEqual(self.buy_dose(ny.ICE_CREAM), 0)
+            self.assertEqual(self.buy(ny.ICE_CREAM), 0)
         with storage.atomic(self.store.db):
-            self.assertIn('10/10', self.reserve_dose(peer, ny.ICE_CREAM))
+            self.assertIn('Лимит на сегодня', self.reserve_dose(peer, ny.ICE_CREAM))
         self.assertNotEqual(self.buy(ny.ICE_CREAM), 0)
         self.now += 86400
-        self.assertEqual(self.buy_dose(ny.ICE_CREAM), 0)
+        self.assertEqual(self.buy(ny.ICE_CREAM), 0)
         self.now = ny.midnight(2027, 1, 26) - 1
-        self.assertEqual(self.buy_dose(ny.ICE_CREAM), 0)
+        self.assertEqual(self.buy(ny.ICE_CREAM), 0)
         self.now += 1
         self.assertNotIn(ny.ICE_CREAM, items.stock_for(1013, 41))
 
@@ -768,11 +837,11 @@ class Shop(ShopFixture):
         self.afro_shop()
         self.now = ny.midnight(2026, 12, 23) - 1
         with patch.dict(ny.os.environ, {}, clear=True):
-            for tomorrow in ('23.12', '24.12'):
-                self.assertEqual(self.buy_dose(60119), 0)
+            for wait in ('меньше минуты', '24 ч'):
+                self.assertEqual(self.buy(60119), 0)
                 self.assertNotEqual(self.buy(60119), 0)
                 reason = next(p['ny_reason'] for c, p in self.frames if c == 'cmdAck')
-                self.assertIn(f'{tomorrow} в 00:00 МСК', reason)
+                self.assertIn(f'До обновления {wait}.', reason)
                 self.now += 1
 
     def test_certificate_warning(self):
@@ -989,17 +1058,15 @@ class Shop(ShopFixture):
                 self.assertTrue(quests.kept_on_death(tid))
                 self.assertTrue(quests.not_on_ground(tid))
 
-    def test_dose_warning_bound_to_item(self):
-        self.afro_shop()
-        with patch('inventory.time.monotonic', return_value=10) as clock:
-            for now, tid in [(10, 60119), (12, 60118), (14, 60119), (14.2, 60119), (74, 60119)]:
-                clock.return_value = now
-                self.assertNotEqual(self.buy(tid), 0)
-            self.assertFalse(self.inv.rows())
-            self.assertEqual(self.store.money(self.cid)[1], 10000)
-            self.assertIsNone(self.store.db.execute('SELECT 1 FROM ny27_sales').fetchone())
-            clock.return_value = 76
-            self.assertEqual(self.buy(60119), 0)
+    def test_doses_use_single_purchase_and_reject_whole_excess(self):
+        before = self.store.money(self.cid)
+        with patch.object(self.inv.trade, 'confirm_season_purchase', side_effect=AssertionError):
+            self.assertEqual(self.buy(60100, 2), 0)
+            self.assertNotEqual(self.buy(60100, 2), 0)
+            self.assertEqual(self.buy(60100), 0)
+            self.assertNotEqual(self.buy(60100), 0)
+        self.assertEqual(self.store.money(self.cid), (before[0] - 300, before[1]))
+        self.assertEqual(self.inv.bag_pieces()[60100], 3)
 
     def test_wreath_gift(self):
         import ny27_gifts
@@ -1017,7 +1084,7 @@ class Shop(ShopFixture):
         self.now = ny.SALES_END
         self.assertIn(60100, items.stock_for(1013, 36))
         self.assertNotIn(60131, items.stock_for(2018, 609))
-        self.assertEqual(self.buy_dose(60100), 0)
+        self.assertEqual(self.buy(60100), 0)
         self.now = ny.EXPIRY
         self.assertNotIn(60100, items.stock_for(1013, 36))
 
@@ -1061,13 +1128,13 @@ class Shop(ShopFixture):
         for day in range((quota + 1) // 2):
             self.now = ny.OPEN + day * 86400
             for _ in range(min(2, quota - day * 2)):
-                self.assertEqual(self.buy_dose(tid), 0)
+                self.assertEqual(self.buy(tid), 0)
             if day == 0:
                 with storage.atomic(self.store.db):
-                    self.assertIn('2/2', self.reserve_dose(peer, tid))
+                    self.assertIn('Лимит на сегодня', self.reserve_dose(peer, tid))
         self.now += 86400
         with storage.atomic(self.store.db):
-            self.assertIn(f'{quota}/{quota}', self.reserve_dose(peer, tid))
+            self.assertIn('Лимит на сезон', self.reserve_dose(peer, tid))
         self.assertEqual(self.store.money(self.cid), (150000 - 100 * quota, 10000))
 
     def test_afro_crit_sales(self):
@@ -1091,17 +1158,12 @@ class Shop(ShopFixture):
         for day in range(10):
             self.now = ny.OPEN + day * 86400
             for tid in [60124] * 5 + [60125] * 5:
-                with patch('inventory.time.monotonic', return_value=10) as clock:
-                    warning = attempt(tid)['ny_reason']
-                    self.assertIn('100 афро', warning)
-                    self.assertIn('5 в сутки', warning)
-                    clock.return_value = 12
-                    self.assertEqual(attempt(tid)['res'], 0)
-            self.assertIn('5/5', attempt(60124)['ny_reason'])
-            self.assertIn('5/5', attempt(60125)['ny_reason'])
+                self.assertEqual(attempt(tid)['res'], 0)
+            self.assertIn('Лимит на сегодня', attempt(60124)['ny_reason'])
+            self.assertIn('Лимит на сегодня', attempt(60125)['ny_reason'])
         self.assertIn('Шар 0/25', ny27_store.quota(self.store.db, self.cid))
         self.now += 86400
-        self.assertIn('Венок 5/25', ny27_store.quota(self.store.db, self.cid))
+        self.assertIn('Кевлар 5/25', ny27_store.quota(self.store.db, self.cid))
         self.assertIn('Шар 5/25', ny27_store.quota(self.store.db, self.cid))
         self.assertEqual(self.store.money(self.cid), (1490000, 10000))
         self.now = ny.SALES_END
@@ -1113,14 +1175,12 @@ class Shop(ShopFixture):
         import storage
         aid = self.store.character(self.cid)['account_id']
         peer, _ = self.store.create_character(aid, 'AfroTester', 0, '1')
-        trade = inventory.TradeSession(1, 2018, 609)
-        with storage.atomic(self.store.db), patch.object(trade, 'confirm_season_purchase', return_value=True):
+        with storage.atomic(self.store.db):
             def reserve(cid):
-                return ny27_store.reserve_sale(self.store.db, cid, 60124, 1, trade=trade,
-                                               price=100, name=self.store.character(cid)['name'])
+                return ny27_store.reserve_sale(self.store.db, cid, 60124, 1)
             for cid in (self.cid, peer, self.cid, peer, self.cid):
                 self.assertIsNone(reserve(cid))
-            self.assertIn('00:00 МСК', reserve(peer))
+            self.assertIn('До обновления 24 ч.', reserve(peer))
             self.now += 86400
             self.assertIsNone(reserve(peer))
             self.assertIn('Шар 4/69', ny27_store.quota(self.store.db, self.cid))
@@ -1147,20 +1207,72 @@ class Shop(ShopFixture):
             self.assertTrue(quests.kept_on_death(tid))
             self.assertTrue(quests.not_on_ground(tid))
 
+    def test_snowman_full_daily_stock_in_one_order_per_item(self):
+        import inventory
+        self.now = ny.EVENT.ice_start
+        self.inv.trade = inventory.TradeSession(1, ny.SNOWMAN, 41)
+        balance = self.store.money(self.cid)[0]
+        for tid in items.stock_for(ny.SNOWMAN, 41):
+            dose = ny.DOSES[tid]
+            self.assertEqual(self.buy(tid, dose.daily), 0, dose.title)
+            self.assertNotEqual(self.buy(tid), 0)
+            balance -= dose.afro * dose.daily
+            self.assertEqual(self.store.money(self.cid)[0], balance)
+            self.assertEqual(self.inv.bag_pieces()[tid], dose.daily)
+
+    def test_snowman_daily_and_season_limits_all_items(self):
+        import inventory
+        self.inv.trade = inventory.TradeSession(1, ny.SNOWMAN, 41)
+        cash = self.store.money(self.cid)[0]
+        used = {tid: 0 for tid, dose in ny.DOSES.items() if dose.afro}
+        for day in range(26):
+            self.now = ny.EVENT.ice_start + day * 86400
+            self.assertCountEqual(items.stock_for(ny.SNOWMAN, 41), used.keys())
+            for tid in used:
+                dose = ny.DOSES[tid]
+                count = dose.daily
+                if dose.quota is not None:
+                    count = min(count, dose.quota - used[tid])
+                if count:
+                    self.assertEqual(self.buy(tid, count), 0, (day, tid))
+                    used[tid] += count
+                    cash -= dose.afro * count
+                self.assertNotEqual(self.buy(tid), 0, (day, tid))
+                self.assertEqual([cmd for cmd, _ in self.frames], ['cmdAck'])
+                reason = self.frames[-1][1]['ny_reason']
+                self.assertIn('сезон' if used[tid] == dose.quota else '24 ч', reason)
+                self.assertEqual(self.store.money(self.cid)[0], cash)
+            self.assertEqual(self.inv.bag_pieces(), used)
+
+    def test_snowman_stock_and_calendar_indices(self):
+        import ny27_quests as story
+        for town in story.TREE_LOCATIONS:
+            self.now = ny.EVENT.ice_start - 1
+            first = items.stock_for(ny.SNOWMAN, town)
+            self.now += 1
+            full = items.stock_for(ny.SNOWMAN, town)
+            self.assertEqual(full, first + [ny.ICE_CREAM])
+            self.assertCountEqual(full, [tid for tid, dose in ny.DOSES.items() if dose.afro])
+            self.assertEqual(len({ny.DOSES[i].title for i in full}), len(full))
+            self.now = ny.SALES_END
+            self.assertEqual(items.stock_for(ny.SNOWMAN, town), list(ny.FEAST))
+            self.now = ny.CLOSE
+            self.assertEqual(items.stock_for(ny.SNOWMAN, town), [])
+
     def test_limit(self):
-        self.assertNotEqual(self.buy(60100, 2), 0)
-        self.assertEqual(self.buy_dose(60100), 0)
-        self.assertEqual(self.buy_dose(60101), 0)
-        self.assertEqual(self.buy_dose(60101), 0)
-        self.assertNotEqual(self.buy(60101), 0)
-        self.assertIn('21.12', self.frames[-1][1]['ny_reason'])
-        self.assertEqual(self.buy_dose(60106), 0)
+        self.assertNotEqual(self.buy(60100, 4), 0)
+        self.assertEqual(self.buy(60100), 0)
+        self.assertEqual(self.buy(60100), 0)
+        self.assertEqual(self.buy(60100), 0)
+        self.assertNotEqual(self.buy(60100), 0)
+        self.assertIn('До обновления 24 ч.', self.frames[-1][1]['ny_reason'])
+        self.assertEqual(self.buy(60106), 0)
         self.afro_shop()
-        self.assertEqual(self.buy_dose(60119), 0)
-        self.assertEqual(self.buy_dose(60115), 0)
+        self.assertEqual(self.buy(60119), 0)
+        self.assertEqual(self.buy(60115), 0)
         self.assertEqual(self.store.money(self.cid), (99300, 10000))
         self.now += 86400
-        self.assertEqual(self.buy_dose(60115), 0)
+        self.assertEqual(self.buy(60115), 0)
         self.assertEqual(len(self.inv.rows()), 7)
         self.now = ny.SALES_END
         self.assertNotIn(60115, items.stock_for(2018, 609))
@@ -1169,9 +1281,9 @@ class Shop(ShopFixture):
         self.afro_shop()
         before = self.store.money(self.cid)
         with patch.object(self.inv, 'create', side_effect=ValueError):
-            self.assertNotEqual(self.buy_dose(60119), 0)
+            self.assertNotEqual(self.buy(60119), 0)
         self.assertEqual(self.store.money(self.cid), before)
-        self.assertEqual(self.buy_dose(60119), 0)
+        self.assertEqual(self.buy(60119), 0)
 
     def test_account_treats(self):
         import storage
@@ -1185,13 +1297,13 @@ class Shop(ShopFixture):
                 self.assertTrue(reserve(self.cid, tid))
             for _ in range(8):
                 self.assertIsNone(reserve(self.cid, 60100))
-                self.assertIsNone(reserve(peer, 60103))
-                self.assertIsNone(reserve(peer, 60101))
-                self.assertTrue(reserve(peer, 60101))
+                self.assertIsNone(reserve(peer, 60100))
+                self.assertIsNone(reserve(peer, 60100))
+                self.assertTrue(reserve(peer, 60100))
                 self.now += 86400
             self.now = ny.EXPIRY - 1
             self.assertIsNone(reserve(peer, 60100))
-            self.assertIn('25/25', reserve(self.cid, 60103))
+            self.assertIn('Лимит на сезон', reserve(self.cid, 60100))
             self.now = ny.EXPIRY
             self.assertIn('закрыты', reserve(peer, 60100))
 
@@ -1203,9 +1315,9 @@ class Shop(ShopFixture):
             self.assertFalse(ledger.grant(self.store.db, self.cid, 'rescue1', 17))
         self.assertIsNone(ledger.deliver(self.inv, 'rescue1', 60103))
         with patch.object(self.inv, 'carry_limit', return_value=0):
-            self.assertTrue(ledger.deliver(self.inv, 'rescue1', 60101))
-        self.assertIsNone(ledger.deliver(self.inv, 'rescue1', 60101))
-        self.assertEqual(self.buy_dose(60101), 0)
+            self.assertTrue(ledger.deliver(self.inv, 'rescue1', 60100))
+        self.assertIsNone(ledger.deliver(self.inv, 'rescue1', 60100))
+        self.assertEqual(self.buy(60100), 0)
 
 
 class Story(ShopFixture):
@@ -1235,6 +1347,69 @@ class Story(ShopFixture):
         self.s.cmd_q_co(dict(mob=1, q_id=row['q_id'], obj_idx=choice))
         self.assertFalse(self.store.has_quest(self.cid, q), self.frames)
 
+    def test_season_warning_texts(self):
+        import quests
+        import ny27_quests as story
+        warnings = {19511, 19524, 19525, 19527, 19528, 19529, 19531, 19545,
+                    19532, 19540, 19544, 19546, 19547, 19548, 19554, 19559}
+        for t in story.TYPES:
+            with self.subTest(quest=t):
+                start = quests.get(t).texts[quests.START]
+                alert = '<Br><Br><b>Внимание:</b> '
+                note = '<Br><Br><b>Примечание:</b> '
+                self.assertEqual(start.count(alert), int(t in warnings))
+                self.assertLessEqual(start.count(alert) + start.count(note), 1)
+                for tag in ('hint', 'b'):
+                    self.assertEqual(start.count('<' + tag + '>'), start.count('</' + tag + '>'))
+                if t in story.LETTERS:
+                    self.assertIn('оба письма', start)
+                if t in (story.BUNKER_CLAIM, story.BUNKER_SOLO):
+                    self.assertIn('одна на аккаунт за сезон', start)
+                if t in story.YAGA_MILESTONES or t in story.BUNKER_BONUSES:
+                    self.assertIn('только этим персонажем', start)
+                if t in story.TREATS:
+                    self.assertIn('на персонажа', start)
+
+    def test_season_reward_cards(self):
+        import ny27_quests as story
+        import ny27_rewards as rewards
+        import quests
+        self.visit(41, story.TREE)
+
+        def cards(q):
+            self.s.cmd_q_si(dict(q_type=q))
+            frame = self.frames[-1][1]
+            self.assertEqual(len(frame['rew_obj']), len(frame['num_rew_obj']))
+            return list(zip(frame['rew_obj'], frame['num_rew_obj']))
+
+        for q in story.TYPES:
+            for tid, count in cards(q):
+                self.assertGreater(count, 0)
+                self.assertTrue(items.params_of(tid))
+        self.assertEqual(cards(19511), [(60115, 1), (60124, 1), (60125, 1)])
+        self.assertEqual(cards(story.BANANAS), [*story.BANANA_REWARD, (ny.SNOWFLAKE, 3)])
+        self.assertEqual(cards(story.CAMP_TOYS), [(ny.SNOWFLAKE, 2)])
+        self.assertEqual(cards(story.FEAST_EXCHANGE), story.feast_reward(10))
+        self.assertEqual(cards(story.TICKET_EXCHANGE), [(rewards.gold_ticket(10), 1)])
+        self.assertEqual(cards(19550), list(story.YAGA_FIFTH))
+        for q, amount in ((19551, 10), (19552, 15), (19553, 20)):
+            self.assertEqual(cards(q), [(ny.SNOWFLAKE, amount)])
+        self.assertEqual(cards(story.YAGA_BUNDLE), [(ny.FESTIVE_BUNDLE, 1)])
+        self.assertEqual(cards(story.YAGA_DAILY), [(ny.SNOWFLAKE, 3)])
+        self.assertEqual(cards(story.DAILY_TURN), [(ny.SNOWFLAKE, 2)])
+        self.assertEqual(quests.get(19511).rew_obj, [60115])
+
+    def test_frost_oasis_levels_and_quest_owner(self):
+        import ny27_quests as story
+        import quests
+        trip = quests.get(story.TO_OASIS)
+        self.assertEqual((trip.give, trip.take), ([story.FROST], [story.FROST]))
+        for town in story.TREE_LOCATIONS:
+            self.visit(town, story.FROST)
+            for level in range(1, 21):
+                with patch.object(self.s, 'skill_level', return_value=level):
+                    self.assertEqual(story.available(self.s, self.store, trip.type), 6 <= level <= 18)
+
     def test_intro_levels_and_leaving_nubia(self):
         import ny27_quests as story
         import quests
@@ -1247,12 +1422,12 @@ class Story(ShopFixture):
             self.visit(255, story.TREE)
             self.assertTrue(story.available(self.s, self.store, story.INTRO))
         with patch.object(self.s, 'skill_level', return_value=1):
-            self.start(379, story.TREE, story.INTRO)
+            self.start(185, story.TREE, story.INTRO)
             self.finish(41, story.SNOWMAN, story.INTRO)
 
     def test_intro_cancel_and_stale_turn_in_across_towns(self):
         import ny27_quests as story
-        self.start(379, story.TREE, story.INTRO)
+        self.start(185, story.TREE, story.INTRO)
         first, = self.store.quests(self.cid)
         old_id = first['q_id']
         self.s.cmd_q_ca(dict(q_id=old_id))
@@ -1267,7 +1442,7 @@ class Story(ShopFixture):
         self.assertFalse(self.store.items_of(self.cid, type_id=60122))
         self.assertTrue(self.store.quest_done(self.cid, story.INTRO))
 
-    def test_farm_intro_market_only_accepts_box(self):
+    def test_market_intro_and_letters(self):
         import quests
         import ny27_quests as story
 
@@ -1276,28 +1451,46 @@ class Story(ShopFixture):
             self.s.cmd_q_st(dict(mob=1, q_idx=quests.given_by(npc).index(kind)))
             self.assertFalse(self.store.has_quest(self.cid, kind))
 
-        self.assertNotIn(185, story.TREE_LOCATIONS)
-        self.assertEqual(story.TREE_LOCATIONS, {41, 255, 445, 446, 379})
-        refused(185, story.TREE, story.INTRO)
-        self.start(379, story.TREE, story.INTRO)
+        self.assertNotIn(379, story.TREE_LOCATIONS)
+        self.assertEqual(story.TREE_LOCATIONS, {41, 255, 445, 446, 185})
+        self.start(185, story.TREE, story.INTRO)
         self.finish(185, story.SNOWMAN, story.INTRO)
         self.assertTrue(self.store.quest_done(self.cid, story.INTRO))
         refused(41, story.TREE, story.INTRO)
-        refused(379, story.TREE, story.INTRO)
-        refused(185, story.SNOWMAN, 19501)
-        self.start(41, story.SNOWMAN, 19501)
+        refused(185, story.TREE, story.INTRO)
+        self.start(185, story.SNOWMAN, 19501)
+
+    def test_single_treat_offer_per_level_band(self):
+        import ny27_quests as story
+        import progression
+        for rank, level in enumerate((6, 9, 13, 17)):
+            aid, _ = self.store.register(f'treat{level}', 'test-only')
+            cid, _ = self.store.create_character(aid, f'Treat{level}', 0, '1')
+            self.cid = self.s.char_id = cid
+            self.s.account = {'id': aid}
+            self.s.active = self.store.character(cid)
+            self.s.char = progression.Character.load(self.store, cid)
+            self.s.char.set_skill(progression.SHOOTING, level)
+            self.store.finish_quest(-1, cid, story.RESCUE)
+            expected = 19512 + rank
+            self.visit(41, story.FROST)
+            self.assertEqual([q for q in story.TREATS if story.available(self.s, self.store, q)], [expected])
+            self.start(41, story.FROST, expected)
+            self.finish(41, story.FROST, expected)
+            self.assertEqual(self.inv.bag_pieces(), {60100: 2, 60106: 2})
+            self.assertFalse(any(story.available(self.s, self.store, q) for q in story.TREATS))
 
     def test_rescue_bundle_missing_history_and_full_bag(self):
         import ny27_quests as story
         self.assertFalse(story.available(self.s, self.store, 19513))
         self.store.finish_quest(-1, self.cid, 19511)
-        self.start(379, 2435, 19513)
+        self.start(185, 2435, 19513)
         qid = self.store.quests(self.cid)[0]['q_id']
         with patch.object(self.s, 'over_weight', return_value=True):
             self.s.cmd_q_co(dict(mob=1, q_id=qid, obj_idx=0))
         self.assertFalse(self.store.has_quest(self.cid, 19513))
         self.s.cmd_q_co(dict(mob=1, q_id=qid, obj_idx=0))
-        self.assertEqual([r['type_id'] for r in self.inv.rows()], [60101]*2 + [60107]*2)
+        self.assertEqual([r['type_id'] for r in self.inv.rows()], [60100]*2 + [60106]*2)
         self.assertFalse(any(story.available(self.s, self.store, q) for q in story.TREATS))
 
     def test_banana_cannot_be_stored_or_traded(self):
@@ -1332,14 +1525,14 @@ class Story(ShopFixture):
         fighter = SimpleNamespace(sess=self.s, store=self.store, character=self.s.character)
 
         def kill(eligible=True):
-            combat.Fighter.count_kill(fighter, 291, mandarin=eligible)
+            collect_drop(fighter, eligible=eligible)
 
         self.store.finish_quest(-1, self.cid, story.RESCUE)
         kill()
         self.assertFalse(self.inv.rows())
         self.assertFalse(story.available(self.s, self.store, q))
         self.store.finish_quest(-1, self.cid, 19517)
-        self.start(379, 2435, q)
+        self.start(185, 2435, q)
         self.inv.create(3571, 20)
         self.assertFalse(quest.is_complete(quest.bag_progress({3571: 20, 4235: 20})))
         kill(False)
@@ -1351,7 +1544,7 @@ class Story(ShopFixture):
             bank_storage.transfer(self.inv, inventory.oid_of(row), 1, 1, True)
         self.s.cmd_q_ca(dict(q_id=self.store.quests(self.cid)[0]['q_id']))
         self.assertEqual(self.inv.bag_pieces(), {3571: 20})
-        self.start(379, 2435, q)
+        self.start(185, 2435, q)
         kill()
         self.now += 86401
         for _ in range(18):
@@ -1362,15 +1555,14 @@ class Story(ShopFixture):
         self.assertTrue(self.store.quests(self.cid)[0]['complete'])
         self.assertEqual(self.inv.bag_pieces()[ny.BANANA], 20)
         bananas = [r for r in self.inv.rows() if r['type_id'] == ny.BANANA]
-        self.assertEqual(len(bananas), 1)
+        self.assertEqual(sum(r['count'] for r in bananas), 20)
         self.assertTrue(quests.kept_on_death(ny.BANANA))
         self.assertTrue(quests.not_on_ground(ny.BANANA))
-        self.inv.ss_heap_c(dict(obj=inventory.oid_of(bananas[0]), num=2))
-        part = next(r for r in self.inv.rows() if r['type_id'] == ny.BANANA and r['count'] == 2)
+        part = bananas[0]
         self.inv.use_delete(dict(obj=inventory.oid_of(part)))
         self.s.count_bag()
-        self.assertFalse(self.store.quests(self.cid)[0]['complete'])
-        self.assertEqual(self.inv.bag_pieces()[ny.BANANA], 18)
+        self.assertTrue(self.store.quests(self.cid)[0]['complete'])
+        self.assertEqual(self.inv.bag_pieces()[ny.BANANA], 20)
         kill()
         kill()
         self.assertTrue(self.store.quests(self.cid)[0]['complete'])
@@ -1381,7 +1573,7 @@ class Story(ShopFixture):
             return rewards.balance(rewards.keys(self.store.db, aid, cid))
         qid = self.store.quests(self.cid)[0]['q_id']
         packet = dict(mob=1, q_id=qid, obj_idx=0)
-        self.visit(379, 2435)
+        self.visit(185, 2435)
 
         give = self.inv.give_pieces
 
@@ -1390,7 +1582,7 @@ class Story(ShopFixture):
                 raise RuntimeError('test interrupted parcel')
             return give(tid, count)
 
-        self.visit(379, 2435)
+        self.visit(185, 2435)
         with patch.object(self.inv, 'give_pieces', side_effect=fail_second) as attempts:
             self.s.cmd_q_co(packet)
         self.assertEqual([c.args for c in attempts.call_args_list], list(story.BANANA_REWARD))
@@ -1398,7 +1590,7 @@ class Story(ShopFixture):
         self.assertEqual(balance(self.cid), 0)
         self.assertTrue(self.store.has_quest(self.cid, q))
         with patch.object(self.inv, 'carry_limit', return_value=-1):
-            self.finish(379, 2435, q)
+            self.finish(185, 2435, q)
         self.s.cmd_q_co(packet)
         self.assertEqual(balance(self.cid), 3)
         self.assertEqual(balance(peer), 0)
@@ -1413,22 +1605,24 @@ class Story(ShopFixture):
         self.store.finish_quest(-1, self.cid, 19511)
         with storage.atomic(self.store.db):
             story.finish(self.store, self.cid, 19511, 9, [])
-        self.assertTrue(story.ledger.deliver(self.inv, 'rescue1', 60101))
+        self.assertTrue(story.ledger.deliver(self.inv, 'rescue1', 60100))
+        self.store.db.execute('UPDATE ny27_rewards SET delivered=60101 WHERE char_id=? AND delivered=60100',
+                              (self.cid,))
         self.assertEqual(story.treat_balance(self.store, self.cid, 17),
-                         (19513, [(60101, 1), (60107, 2)]))
-        self.assertTrue(story.ledger.deliver(self.inv, 'rescue2', 60101))
+                         (19513, [(60100, 1), (60106, 2)]))
+        self.assertTrue(story.ledger.deliver(self.inv, 'rescue2', 60100))
         self.store.finish_quest(-1, self.cid, 19513)
         self.store.finish_quest(-1, self.cid, 19517)
-        self.start(379, 2435, 19513)
-        self.finish(379, 2435, 19513)
-        self.assertEqual([r['type_id'] for r in self.inv.rows()], [60101]*2 + [60107]*2)
+        self.start(185, 2435, 19513)
+        self.finish(185, 2435, 19513)
+        self.assertEqual([r['type_id'] for r in self.inv.rows()], [60100]*2 + [60106]*2)
 
     def test_old_second_treat_still_claimable(self):
         import ny27_quests as story
         self.store.finish_quest(-1, self.cid, 19511)
         self.store.take_quest(self.cid, 19517, [], True)
         self.assertFalse(story.available(self.s, self.store, 19513))
-        self.finish(379, 2435, 19517)
+        self.finish(185, 2435, 19517)
         self.assertEqual(len(self.inv.rows()), 4)
 
     def test_december_23_without_activation_flags(self):
@@ -1462,26 +1656,44 @@ class Story(ShopFixture):
             self.assertIn(60115, items.stock_for(2018, 609))
             self.start(41, 6538, 19511)
 
+    def collect_mandarin(self):
+        import combat
+        from types import SimpleNamespace
+        fighter = SimpleNamespace(sess=self.s, store=self.store, character=self.s.character)
+        collect_drop(fighter, eligible=True)
+
+    def test_legacy_mandarins_and_cancel(self):
+        import ny27_quests as story
+        qid = self.store.take_quest(self.cid, story.RESCUE, {'kill_num': [12]}, False)
+        for _ in range(2):
+            story.restore_quest_items(self.inv, self.store, self.cid)
+            self.assertEqual(self.inv.bag_pieces(), {ny.MANDARIN: 12})
+        self.s.cmd_q_ca(dict(q_id=qid))
+        self.assertEqual(self.inv.bag_pieces(), {})
+
     def test_rescue(self):
         import quests
         self.start(41, 6538, 19511)
         self.assertFalse(quests.kill_progress(self.store, self.cid, 6546))
         for _ in range(20):
-            self.assertTrue(quests.kill_progress(self.store, self.cid, 291, mandarin=True))
-        self.finish(379, 6538, 19511)
+            self.collect_mandarin()
+        self.assertEqual(self.inv.bag_pieces().get(ny.MANDARIN), 20)
+        self.finish(185, 6538, 19511)
+        self.assertNotIn(ny.MANDARIN, self.inv.bag_pieces())
         import ny27_quests
         aid = self.store.character(self.cid)['account_id']
         peer, _ = self.store.create_character(aid, 'OtherTester', 0, '1')
         self.assertFalse(ny27_quests.rescued(self.store, peer))
-        self.assertEqual(quests.QUESTS[19523].need_quest, 19511)
+        self.assertEqual(tuple(quests.QUESTS[19523].need_account), (19511,))
+        self.assertTrue(quests.QUESTS[19523].account_prerequisites_met(self.store, peer))
         self.assertFalse(quests.QUESTS[19520].need_account)
         self.assertFalse(ny27_quests.ledger.boxes(self.store, self.cid))
         self.assertFalse(ny27_quests.available(self.s, self.store, 19517))
-        self.start(379, 2435, 19513)
-        self.finish(379, 2435, 19513)
+        self.start(185, 2435, 19513)
+        self.finish(185, 2435, 19513)
         self.assertFalse(ny27_quests.available(self.s, self.store, 19513))
         self.assertEqual([r['type_id'] for r in self.inv.rows()],
-                         [60115, 60124, 60125, 60101, 60101, 60107, 60107])
+                         [60115, 60124, 60125, 60100, 60100, 60106, 60106])
         self.start(1448, 6539, 19523)
         self.finish(1448, 6539, 19523)
         self.assertEqual(sum(r['type_id'] == 60118 for r in self.inv.rows()), 3)
@@ -1494,7 +1706,7 @@ class Story(ShopFixture):
         self.assertFalse(oasis.war)
         self.assertTrue(travel.no_map(1448))
         self.assertTrue(world.location(195).war)
-        for loc, home in [(41, 19521), (379, 19522)]:
+        for loc, home in [(41, 19521), (185, 19522)]:
             gx, gy = world.cell_of(loc)
             dest = travel.plan_quest_way(world.location(loc), 19520, gx, gy)
             self.assertEqual(dest.loc_id, 1448)
@@ -1620,12 +1832,12 @@ class Story(ShopFixture):
                     self.start(41, story.SNOWMAN, q)
                     self.finish(41, story.SNOWMAN, q)
             bag = self.inv.bag_pieces()
-            self.assertEqual((bag[60100 + rank], bag[60106 + rank]), (2, 2))
+            self.assertEqual((bag[60100], bag[60106]), (2 * (rank + 1),) * 2)
             self.assertEqual(bag[60133], 5 * (rank + 1))
             self.assertEqual(bag[ny.SNOWFLAKE], 125 - 4 * (rank + 1))
 
-        self.assertEqual(self.store.db.execute('SELECT SUM(quantity) FROM ny27_sales WHERE account_id=?',
-                                               (aid,)).fetchone()[0], 16)
+        self.assertEqual(self.store.db.execute('SELECT SUM(quantity) AS total FROM ny27_sales WHERE account_id=?',
+                                               (aid,)).fetchone()['total'], 16)
 
     def test_snow_permit_registration_warning_and_replay(self):
         import residence
@@ -1712,9 +1924,9 @@ class Story(ShopFixture):
             self.s.cmd_q_co(req)
             self.s.cmd_q_co(req)
         self.assertEqual(self.inv.bag_pieces(), {ny.SNOWFLAKE: 15, 3575: 1})
-        self.start(379, story.SNOWMAN, q)
+        self.start(185, story.SNOWMAN, q)
         with patch.object(self.s, 'skill_level', return_value=17):
-            self.finish(379, story.SNOWMAN, q)
+            self.finish(185, story.SNOWMAN, q)
         rewards.restore_snow(self.store, self.cid)
         self.assertEqual(self.inv.bag_pieces(), {3575: 1, 2655: 1})
         self.assertEqual(rewards.balance(rewards.keys(self.store.db, aid, peer)), 2)
@@ -1790,7 +2002,7 @@ class Story(ShopFixture):
         for level, rank in ((1, 0), (8, 0), (9, 1), (12, 1), (13, 2), (16, 2), (17, 3), (20, 3)):
             prize = story.masquerade_reward(level)
             self.assertEqual(len(prize), 15)
-            self.assertEqual(dict(prize), dict.fromkeys(fixed | {60100 + rank, 60106 + rank}, 1))
+            self.assertEqual(dict(prize), dict.fromkeys(fixed | {60100, 60106}, 1))
             self.assertTrue(set(dict(prize)) <= ny.PERSONAL.intersection(ny.DOSES))
 
     def test_masquerade_personal_bank_round_trips(self):
@@ -1836,8 +2048,10 @@ class Story(ShopFixture):
         self.assertEqual(self.s.char.afro, before)
         self.inv.create(3157)
         self.s.cmd_q_ca(req)
-        self.assertEqual(self.inv.bag_pieces()[3157], 1)
+        self.assertNotIn(3157, self.inv.bag_pieces())
         self.start(36, npc, q)
+        self.inv.create(3156)
+        self.inv.create(3157)
         req['q_id'] = self.store.quests(self.cid)[0]['q_id']
         with patch.object(self.store, 'finish_quest', side_effect=RuntimeError('test rollback')):
             self.s.cmd_q_co(req)
@@ -1971,7 +2185,7 @@ class Story(ShopFixture):
         def rescue():
             self.start(41, 6538, 19511)
             for _ in range(20):
-                quests.kill_progress(self.store, self.cid, 291, mandarin=True)
+                self.collect_mandarin()
             self.finish(41, 6538, 19511)
 
         if rescue_first:
@@ -1985,20 +2199,20 @@ class Story(ShopFixture):
         self.assertTrue(self.store.quest_done(self.cid, 19510))
         self.assertTrue(self.store.quest_done(self.cid, 19511))
         self.assertCountEqual([r['type_id'] for r in self.inv.rows()],
-                              [60115, 60124, 60125] * 2 + [items.FROST_HAT])
+                              [60115, 60124, 60125] * 2 + [items.FROST_HAT, ny.FESTIVE_BUNDLE])
 
     def test_children_and_rescue_in_parallel(self):
         import quests
         self.start(41, 6538, 19500)
         self.start(41, 6538, 19511)
         for _ in range(7):
-            quests.kill_progress(self.store, self.cid, 291, mandarin=True)
+            self.collect_mandarin()
         self.finish(41, 6540, 19500)
         self.start(41, 6540, 19501)
         self.finish(36, 1977, 19501)
         self.start(36, 1977, 19503)
         for _ in range(13):
-            quests.kill_progress(self.store, self.cid, 291, mandarin=True)
+            self.collect_mandarin()
         self.finish(41, 6538, 19511)
         self.assertTrue(self.store.has_quest(self.cid, 19503))
         self.finish(36, 423, 19503)
@@ -2008,65 +2222,93 @@ class Story(ShopFixture):
         self.assertTrue(self.store.quest_done(self.cid, 19506))
         self.assertTrue(self.store.quest_done(self.cid, 19511))
         self.assertCountEqual([r['type_id'] for r in self.inv.rows()],
-                              [60115, 60124, 60125] * 2 + [items.FROST_HAT])
+                              [60115, 60124, 60125] * 2 + [items.FROST_HAT, ny.FESTIVE_BUNDLE])
 
-    def test_named_box_only_unlocks_letters(self):
+    def test_named_box_gives_one_bundle_and_unlocks_letters(self):
         import ny27_quests as story
         import quests
         intro = quests.get(story.INTRO)
-        self.assertFalse(intro.pays or intro.has_fee)
+        self.assertEqual(intro.rew_obj, [ny.FESTIVE_BUNDLE])
+        self.assertFalse(intro.has_fee)
         before = self.store.money(self.cid)
-        self.start(story.HUXLEY_FARM, story.TREE, story.INTRO)
+        self.start(story.NUBIA_MARKET, story.TREE, story.INTRO)
         self.assertEqual(self.inv.bag_pieces(), {60122: 1})
         self.finish(41, story.SNOWMAN, story.INTRO)
         self.assertTrue(self.store.quest_done(self.cid, story.INTRO))
         self.assertEqual(self.store.money(self.cid), before)
-        self.assertFalse(self.inv.rows())
+        self.assertEqual(self.inv.bag_pieces(), {ny.FESTIVE_BUNDLE: 1})
         for letter in story.LETTERS:
             self.start(41, story.SNOWMAN, letter)
+            tid = {19501: 60136, 19502: 60137}[letter]
+            self.assertEqual(self.inv.bag_pieces(), {ny.FESTIVE_BUNDLE: 1, tid: 1})
+            self.assertEqual([p['status'] for c, p in self.frames if c == 'ss_obj_status'], [1])
+            self.assertEqual([p['status'] for c, p in self.frames if c == 'q_status'], [])
             row, = self.store.quests(self.cid)
+            self.frames.clear()
             self.s.cmd_q_ca(dict(q_id=row['q_id']))
-        self.assertFalse(self.inv.rows())
+            self.assertEqual([p['status'] for c, p in self.frames if c == 'ss_obj_status'], [0])
+            self.assertEqual([p['status'] for c, p in self.frames if c == 'q_status'], [1])
+            self.assertEqual(self.inv.bag_pieces(), {ny.FESTIVE_BUNDLE: 1})
 
-    def test_letter_choice_until_delivery(self):
-        import quests
+    def test_existing_letter_restored_once_and_consumed(self):
+        import ny27_quests as story
+        self.store.finish_quest(-1, self.cid, story.INTRO)
+        self.store.take_quest(self.cid, 19502, {}, True)
+        for _ in range(2):
+            story.restore_quest_items(self.inv, self.store, self.cid)
+            self.assertEqual(self.inv.bag_pieces(), {60137: 1})
+        self.finish(36, 426, 19502)
+        story.restore_quest_items(self.inv, self.store, self.cid)
+        self.assertEqual(self.inv.bag_pieces(), {})
+
+    def test_both_letters_independent(self):
+        import ny27_quests as story
         self.start(41, 6538, 19500)
         self.finish(41, 6540, 19500)
-
-        def unavailable(kind):
-            self.visit(41, 6540)
-            self.s.cmd_q_status(dict(q_type=kind))
-            self.assertEqual(self.frames[-1][1]['status'], 0)
-            self.s.cmd_q_st(dict(mob=1, q_idx=quests.given_by(6540).index(kind)))
-            self.assertFalse(self.store.has_quest(self.cid, kind))
-
         self.start(41, 6540, 19501)
-        unavailable(19502)
-        old = self.store.quests(self.cid)[0]['q_id']
-        self.s.cmd_q_ca(dict(q_id=old))
         self.start(41, 6540, 19502)
-        self.visit(36, 1977)
-        self.s.cmd_q_co(dict(mob=1, q_id=old, obj_idx=0))
-        self.assertFalse(self.store.quest_done(self.cid, 19501))
+        old = next(r['q_id'] for r in self.store.quests(self.cid) if r['type'] == 19501)
+        self.s.cmd_q_ca(dict(q_id=old))
+        self.assertEqual(self.inv.bag_pieces(), {ny.FESTIVE_BUNDLE: 1, 60137: 1})
+        self.start(41, 6540, 19501)
         self.finish(36, 426, 19502)
-        unavailable(19501)
-        self.start(36, 426, 19507)
-        self.s.cmd_q_ca(dict(q_id=self.store.quests(self.cid)[0]['q_id']))
-        unavailable(19501)
-        self.start(36, 426, 19507)
+        story.restore_quest_items(self.inv, self.store, self.cid)
+        self.assertEqual(self.inv.bag_pieces(), {ny.FESTIVE_BUNDLE: 1, 60136: 1})
+        self.finish(36, 1977, 19501)
+        for a, b, giver, recipient in [(19503, 19507, 1977, 423), (19504, 19508, 423, 6547),
+                                         (19505, 19509, 6547, 425), (19506, 19510, 425, 1977)]:
+            self.start(41 if giver == 425 else 36, giver, a)
+            self.start(41 if giver == 425 else 36, 426 if b == 19507 else giver, b)
+            self.finish(41 if recipient == 425 else 36, 426 if b == 19510 else recipient, b)
+            if a == 19506:
+                self.s.cmd_q_si(dict(q_type=a))
+                self.assertEqual(self.frames[-1][1]['rew_obj'], [60115, 60124, 60125])
+            self.finish(41 if recipient == 425 else 36, recipient, a)
+        self.assertTrue(all(self.store.quest_done(self.cid, t) for t in story.CHILDREN))
+        self.assertCountEqual([r['type_id'] for r in self.inv.rows()],
+                              [ny.FESTIVE_BUNDLE, items.FROST_HAT] + [60115, 60124, 60125] * 2)
 
-    def test_old_letter_cannot_change_story(self):
+    def test_second_letter_after_completed_chain(self):
+        import ny27_quests as story
+        for kind, giver, recipient in [(19500, 6538, 6540), (19501, 6540, 1977),
+                (19503, 1977, 423), (19504, 423, 6547), (19505, 6547, 425), (19506, 425, 1977),
+                (19502, 6540, 426), (19507, 426, 423), (19508, 423, 6547), (19509, 6547, 425),
+                (19510, 425, 426)]:
+            self.start(41 if giver in (6538, 6540, 425) else 36, giver, kind)
+            self.finish(41 if recipient in (6540, 425) else 36, recipient, kind)
+        self.assertTrue(all(self.store.quest_done(self.cid, t) for t in story.CHILDREN))
+        self.assertCountEqual([r['type_id'] for r in self.inv.rows()],
+                              [ny.FESTIVE_BUNDLE, items.FROST_HAT] + [60115, 60124, 60125] * 2)
+
+    def test_old_letter_after_first_delivery(self):
+        import ny27_quests as story
         self.store.finish_quest(-1, self.cid, 19500)
         self.store.finish_quest(-1, self.cid, 19501)
-        stale = self.store.take_quest(self.cid, 19502, {}, True)
-        self.visit(36, 426)
-        self.s.cmd_q_co(dict(mob=1, q_id=stale, obj_idx=0))
-        self.assertFalse(self.store.quest_done(self.cid, 19502))
-        self.s.cmd_q_ca(dict(q_id=stale))
-        self.start(36, 1977, 19503)
-        self.finish(36, 423, 19503)
-        self.s.cmd_q_status(dict(q_type=19504))
-        self.assertEqual(self.frames[-1][1]['status'], 1)
+        self.store.finish_quest(-1, self.cid, 19506)
+        self.store.take_quest(self.cid, 19502, {}, True)
+        story.restore_quest_items(self.inv, self.store, self.cid)
+        self.finish(36, 426, 19502)
+        self.start(36, 426, 19507)
 
     def test_children(self):
         for q, a, b in [(19500, 6538, 6540), (19501, 6540, 1977), (19503, 1977, 423),
@@ -2077,7 +2319,7 @@ class Story(ShopFixture):
                 request = dict(mob=1, q_id=row['q_id'], obj_idx=0)
             with patch.object(self.inv, 'carry_limit', return_value=-1):
                 self.finish(41 if b in (6540, 425) else 36, b, q)
-        self.assertEqual([r['type_id'] for r in self.inv.rows()], [60115, 60124, 60125, items.FROST_HAT])
+        self.assertEqual([r['type_id'] for r in self.inv.rows()], [ny.FESTIVE_BUNDLE, 60115, 60124, 60125, items.FROST_HAT])
         import barter
         import inventory
         import ny27_quests
@@ -2113,7 +2355,7 @@ class Story(ShopFixture):
                         (19508, 423, 6547), (19509, 6547, 425), (19510, 425, 426)]:
             self.start(41 if a in (6538, 6540, 425) else 36, a, q)
             self.finish(41 if b in (6540, 425) else 36, b, q)
-        self.assertEqual([r['type_id'] for r in self.inv.rows()], [60115, 60124, 60125, items.FROST_HAT])
+        self.assertEqual([r['type_id'] for r in self.inv.rows()], [ny.FESTIVE_BUNDLE, 60115, 60124, 60125, items.FROST_HAT])
         self.assertTrue(self.store.quest_done(self.cid, 19510))
         self.assertFalse(ny27_store.boxes(self.store, self.cid))
 
@@ -2124,7 +2366,7 @@ class Story(ShopFixture):
         import world
         locations = rooms.Rooms(world.mob_types())
         for loc_id, expected in ((36, {1977, 423, 426, 6547}), (41, {425, 6538, 6540, 2435, story.MASK_BOY}),
-                                 (185, {6540}), (379, {6538, 6540, 2435}), (1448, {6539})):
+                                 (185, {6538, 6540, 2435}), (1448, {6539})):
             room = locations.get(loc_id)
             loc = room.loc
             positions = [(npc.type_id, npc.cell) for npc in room.npcs.values()]
@@ -2186,19 +2428,19 @@ class Story(ShopFixture):
         fighter = SimpleNamespace(sess=self.s, store=self.store, character=self.s.character)
         for q in (story.RESCUE, 19517, story.YAGA_STORY, story.YAGA_TRACK):
             self.store.finish_quest(-1, self.cid, q)
-        self.start(379, story.FROST, story.BANANAS)
-        self.start(41, story.ANTELOPE, story.YAGA_KEYS)
+        self.start(185, story.FROST, story.BANANAS)
+        self.start(story.YAGA_HUT, story.ANTELOPE, story.YAGA_KEYS)
         with patch.dict(ny.os.environ, LAVA_NY27_YAGA='0'):
-            combat.Fighter.count_kill(fighter, 291, mandarin=True)
+            collect_drop(fighter, eligible=True)
         self.assertNotIn(ny.YAGA_KEY, self.inv.bag_pieces())
         for _ in range(6):
-            combat.Fighter.count_kill(fighter, 291, mandarin=True)
+            collect_drop(fighter, eligible=True)
         with patch.object(story, 'randbelow') as draw:
-            combat.Fighter.count_kill(fighter, 291, mandarin=True)
-            combat.Fighter.count_kill(fighter, 291, mandarin=True, seasonal=True)
+            collect_drop(fighter, eligible=True)
+            collect_drop(fighter, eligible=True, seasonal=True)
             draw.assert_not_called()
         self.assertEqual(self.inv.bag_pieces(), {ny.BANANA: 9, ny.YAGA_KEY: 6})
-        key, = [r for r in self.inv.rows() if r['type_id'] == ny.YAGA_KEY]
+        key = next(r for r in self.inv.rows() if r['type_id'] == ny.YAGA_KEY)
         self.assertTrue(items.npc_buyback_forbidden(ny.YAGA_KEY))
         oid = inventory.oid_of(key)
         with self.assertRaises(bank_storage.Refused):
@@ -2209,8 +2451,23 @@ class Story(ShopFixture):
         self.now = ny.EXPIRY
         ny27_rewards.expire_snow(self.store, SimpleNamespace(by_char={self.cid: self.s}))
         self.assertNotIn(ny.YAGA_KEY, self.inv.bag_pieces())
-        combat.Fighter.count_kill(fighter, 291, mandarin=True)
+        collect_drop(fighter, eligible=True)
         self.assertNotIn(ny.YAGA_KEY, self.inv.bag_pieces())
+
+    def test_yaga_account_continuation(self):
+        import ny27_quests as story
+        import quests
+        self.enterContext(patch.dict(ny.os.environ, LAVA_NY27_YAGA='1'))
+        self.s.account = {'id': self.store.character(self.cid)['account_id']}
+        self.start(41, story.TREE, story.YAGA_STORY)
+        self.finish(story.YAGA_HUT, story.YAGA, story.YAGA_STORY)
+        peer, _ = self.store.create_character(self.s.account['id'], 'PeerQA', 0, '1')
+        self.s.char_id = peer
+        self.s.active = self.store.character(peer)
+        self.visit(41, story.TREE)
+        self.assertFalse(self.s.quest_available(quests.get(story.YAGA_STORY)))
+        self.visit(story.YAGA_HUT, story.YAGA)
+        self.assertTrue(self.s.quest_available(quests.get(story.YAGA_TRACK)))
 
     def test_yaga_personal_return_and_daily(self):
         self.enterContext(patch('ny27_quests.randbelow', return_value=0))
@@ -2223,23 +2480,25 @@ class Story(ShopFixture):
         self.assertFalse(story.available(self.s, self.store, story.YAGA_DAILY))
         for q, giver, receiver in [(19538, story.TREE, story.YAGA), (19539, story.YAGA, story.ANTELOPE),
                                    (19540, story.ANTELOPE, story.YAGA)]:
-            self.start(41, giver, q)
+            self.start(41 if q == 19538 else story.YAGA_HUT, giver, q)
             if q == 19540:
                 self.assertFalse(quests.kill_progress(self.store, self.cid, 6545))
                 import combat
                 from types import SimpleNamespace
                 fighter = SimpleNamespace(sess=self.s, store=self.store, character=self.s.character)
                 for _ in range(7):
-                    combat.Fighter.count_kill(fighter, 291, mandarin=True)
+                    collect_drop(fighter, eligible=True)
                 self.assertEqual(self.inv.bag_pieces()[ny.YAGA_KEY], 6)
                 self.visit(41, receiver)
                 self.assertFalse(story.contact(self.s, 1, q))
-            self.finish(story.YAGA_HUT if q == 19540 else 41, receiver, q)
+            self.finish(story.YAGA_HUT, receiver, q)
         self.assertTrue(story.visible(self.s, story.YAGA))
         self.visit(41, story.YAGA)
         self.assertFalse(story.visible(self.s, story.YAGA))
         mark, = self.store.marks(self.cid)
         self.assertEqual((mark['x'], mark['y']), story.YAGA_CELL)
+        self.assertFalse(story.available(self.s, self.store, story.YAGA_DAILY))
+        self.store.finish_quest(-1, self.cid, story.YAGA_OPEN[-1])
         milestones = {5: 19550, 10: 19549, 15: 19551, 20: 19552, 25: 19553}
         for day in range(26):
             # Skip a day before the tenth completion.
@@ -2262,11 +2521,11 @@ class Story(ShopFixture):
                 peer, _ = self.store.create_character(aid, 'YagaOther', 0, '1')
                 self.assertFalse(story.yaga_milestone_available(self.store.db, aid, peer, story.YAGA_BUNDLE))
                 self.start(story.YAGA_HUT, story.YAGA, story.YAGA_BUNDLE)
-                bonus, = self.store.quests(self.cid)
+                bonus = next(r for r in self.store.quests(self.cid) if r['type'] == story.YAGA_BUNDLE)
                 self.s.cmd_q_ca(dict(q_id=bonus['q_id']))
                 self.assertFalse(self.store.has_quest(self.cid, story.YAGA_BUNDLE))
         self.start(story.YAGA_HUT, story.YAGA, story.YAGA_BUNDLE)
-        bonus, = self.store.quests(self.cid)
+        bonus = next(r for r in self.store.quests(self.cid) if r['type'] == story.YAGA_BUNDLE)
         with patch.object(self.inv, 'give_pieces', side_effect=RuntimeError('delivery failed')) as give:
             self.s.cmd_q_co(dict(mob=1, q_id=bonus['q_id'], obj_idx=0))
             give.assert_called_once_with(ny.FESTIVE_BUNDLE, 1)
@@ -2281,7 +2540,7 @@ class Story(ShopFixture):
             q = milestones[slot]
             self.assertFalse(story.yaga_milestone_available(self.store.db, aid, peer, q))
             self.start(story.YAGA_HUT, story.YAGA, q)
-            row, = self.store.quests(self.cid)
+            row = next(r for r in self.store.quests(self.cid) if r['type'] == q)
             with patch.object(self.inv, 'carry_limit', return_value=-1):
                 self.finish(story.YAGA_HUT, story.YAGA, q)
             self.s.cmd_q_co(dict(mob=1, q_id=row['q_id'], obj_idx=0))

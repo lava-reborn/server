@@ -693,15 +693,20 @@ class TimedItems(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(effects.multiplier(self.s, 'mob_exp'), 1.7)
         self.assertAlmostEqual(effects.multiplier(self.s, 'mob_exp', bonus=.3), 2.0)
         manager.active.pop('stale_duplicate')
+        with self.assertRaises(ValueError):
+            manager.add(3206)
+        self.assertAlmostEqual(effects.multiplier(self.s, 'mob_exp'), 1.7)
+        with patch.object(manager, 'clock', return_value=manager.active['experience_up'].deadline + 1):
+            manager.refresh(notify=False)
         manager.add(3206)
-        self.assertAlmostEqual(effects.multiplier(self.s, 'mob_exp'), .34)
+        self.assertAlmostEqual(effects.multiplier(self.s, 'mob_exp'), .2)
         f, character, spec = fixture.fighter(12)
         f.sess.effects = manager
         target = fixture.mob(14)
         f.award_xp(progression.SHOOTING, spec, 25, target)
         self.assertEqual(character.skill[progression.SHOOTING][1], 0)
         fixture.settle(target, f)
-        expected = progression.combat_mob_xp(14, 12) * .34
+        expected = progression.combat_mob_xp(14, 12) * .2
         self.assertAlmostEqual(character.skill[progression.SHOOTING][1]
                                + character.xp_carry[progression.SHOOTING], expected)
 

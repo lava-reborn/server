@@ -154,6 +154,13 @@ def skill_xp_factor(session):
 
 
 REUSE_SECONDS = 2
+XP_FAMILIES = ('experience_up', 'experience_down')
+CRIT_FAMILIES = ('critical_probability', 'critical_evade')
+
+
+def cross_season_crit(source, old_source):
+    return (live_definitions()[source]['family'] in CRIT_FAMILIES
+            and (source in new_year.DOSES) != (old_source in new_year.DOSES))
 
 
 def reuse_status(target, value):
@@ -260,6 +267,12 @@ class Effects:
                     else:
                         store.db.execute('DELETE FROM char_effects WHERE char_id=? AND family=?',
                                          (char_id, row['family']))
+                # Older saves could contain both directions. Keep the latest dose.
+                if all(key in active for key in XP_FAMILIES):
+                    obsolete = min(XP_FAMILIES, key=lambda key: active[key].started)
+                    del active[obsolete]
+                    store.db.execute('DELETE FROM char_effects WHERE char_id=? AND family=?',
+                                     (char_id, obsolete))
             self.active = active
         self.refresh(notify=False)
 
@@ -316,12 +329,20 @@ class Effects:
         value = live_definitions()[source]
         self.active = {key: active for key, active in self.active.items()
                        if active.deadline > self.active_clock(active.source)}
-        xp_families = ('experience_up', 'experience_down')
-        if value['family'] in xp_families:
+        if value['family'] in XP_FAMILIES:
+            for family in XP_FAMILIES:
+                if family in self.active and family != value['family']:
+                    raise ValueError('Нельзя одновременно повышать и снижать опыт.')
+        # Cornbread affects two attributes. Replacing just one would silently
+        # remove the other. The vaccine is an independent additive effect.
+        if source != new_year.BARMALEY_VACCINE and any(value['bonuses']['attribs']):
             for family, active in self.active.items():
-                if (family in xp_families and source != active.source
-                        and new_year.ICICLE in (source, active.source)):
-                    raise ValueError('Сосулька несовместима с другими эффектами опыта.')
+                if (family == value['family'] or active.source == new_year.BARMALEY_VACCINE
+                        or (source in new_year.DOSES) == (active.source in new_year.DOSES)):
+                    continue
+                other = live_definitions()[active.source]['bonuses']['attribs']
+                if any(a and b for a, b in zip(value['bonuses']['attribs'], other)):
+                    raise ValueError('На эту характеристику уже действует другое угощение.')
         current = self.active.get(value['family'])
         if current:
             if source == new_year.BARMALEY_VACCINE:
@@ -333,7 +354,7 @@ class Effects:
                 end = new_year.effect_end(source, clock + value['duration'])
                 if strength(old) == strength(value) and remaining >= end - clock:
                     raise ValueError('Этот эффект уже действует.')
-            if strength(old) > strength(value):
+            if strength(old) > strength(value) and not cross_season_crit(source, current.source):
                 raise ValueError('Уже действует более сильный эффект этого типа')
         elif len(self.active) >= MAX_EFFECTS:
             raise ValueError('Слишком много активных эффектов')
@@ -545,7 +566,8 @@ def activate(fighter, uniq, target, ap_cost, peace_damage=None):
         previous = receiver.active.get(effect['family'])
         if previous and (source in new_year.DOSES or previous.source in new_year.DOSES):
             remaining = previous.deadline - receiver.active_clock(previous.source)
-            if remaining > effect['duration']:
+            weaker = strength(live_definitions()[previous.source]) > strength(effect)
+            if weaker or remaining > effect['duration']:
                 # Require a second deliberate use of the same dose and same active
                 # interval. Network retries and double clicks cannot confirm.
                 stamp = (uniq, source, previous.source, previous.deadline)
@@ -553,7 +575,8 @@ def activate(fighter, uniq, target, ap_cost, peace_damage=None):
                 now = time.monotonic()
                 if not pending or pending[0] != stamp or now - pending[1] > 15:
                     receiver._ny_replace = (stamp, now)
-                    raise ValueError('Остаток эффекта будет потерян. Повторите через 2 с для замены.')
+                    warning = 'Новый эффект слабее.' if weaker else 'Остаток эффекта будет потерян.'
+                    raise ValueError(warning + ' Повторите через 2 с для замены.')
                 if now - pending[1] < 2:
                     raise ValueError('Подождите 2 с перед подтверждением замены.')
                 receiver._ny_replace = None

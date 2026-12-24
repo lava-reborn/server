@@ -18,6 +18,7 @@ import os
 import secrets
 import time
 
+import new_year
 import progression
 import residence_gear
 import storage
@@ -2939,20 +2940,32 @@ class Store:
             now = time.time()
             # Bound both IN lists, including bags entirely dropped by peers.
             # Only the reads are split. All writes still share one transaction.
-            ground_rows, saved = {}, {}
+            ground_rows, saved, collected = {}, {}, []
+            unique_drops = set()
             for start in range(0, len(serials), 256):
                 part = serials[start:start + 256]
                 rows = self.db.execute(
-                    "SELECT uniq, loc AS ground_loc, gx AS ground_gx, gy AS ground_gy,"
-                    " cell AS ground_cell, drop_owner, drop_reason FROM ground"
-                    " WHERE uniq IN (%s)" % ", ".join("?" * len(part)), part).fetchall()
+                    "SELECT i.uniq, g.loc AS ground_loc, g.gx AS ground_gx, g.gy AS ground_gy,"
+                    " g.cell AS ground_cell, g.drop_owner, g.drop_reason, i.type_id FROM items i"
+                    " LEFT JOIN ground g ON g.uniq=i.uniq WHERE i.char_id=0 AND i.uniq IN (%s)"
+                    % ", ".join("?" * len(part)), part).fetchall()
                 # Only transfers from another player need an audit snapshot.
                 owned = []
                 for row in rows:
                     ground = dict(row)
                     owner = int(ground.get("drop_owner") or 0)
-                    if ground['drop_reason'] in ('ny_story', 'ny_toys') and owner != int(char_id):
+                    tid, reason = ground.pop('type_id'), ground['drop_reason']
+                    if not new_year.can_pick_up(tid, owner, reason, int(char_id), now, self):
                         raise ValueError('Seasonal loot belongs to another character')
+                    if tid in new_year.BOOK_PAGES or tid in new_year.CAMP_TOYS:
+                        if tid in unique_drops:
+                            raise ValueError('Duplicate quest item')
+                        unique_drops.add(tid)
+                    if tid in new_year.COLLECTIBLES:
+                        collected.append(row)
+                    if tid == new_year.STOLEN_GIFT:
+                        import ny27_mansion
+                        ny27_mansion.claim_drop(self, int(char_id), int(reason.split(':')[1]), now)
                     if owner and owner != int(char_id):
                         uid = int(ground["uniq"])
                         ground_rows[uid] = ground
@@ -2962,6 +2975,14 @@ class Store:
                         "SELECT * FROM items WHERE uniq IN (%s)"
                         % ", ".join("?" * len(owned)), owned).fetchall()
                     saved.update((int(r["uniq"]), dict(r)) for r in snapshots)
+            if collected:
+                import inventory
+                import ny27_quests
+                have = {r['type_id']: r['n'] for r in self.db.execute(
+                    'SELECT type_id, SUM(count) AS n FROM items WHERE char_id=? AND slot=? GROUP BY type_id',
+                    (char_id, inventory.BAG))}
+                if len(list(ny27_quests.collection_rows(collected, have))) != len(collected):
+                    raise ValueError('Quest collection already full')
             for u in serials:
                 hit = self.db.execute(
                     "UPDATE items SET char_id = ?, slot = ? WHERE uniq = ? AND char_id = 0"
@@ -3719,6 +3740,8 @@ class Store:
     def auction_list(self, uniq, seller, lot, purse=None):
         """The item leaves the seller's bag and becomes a lot."""
         snapshot = json.loads(lot["item_json"])
+        if int(snapshot["type_id"]) in new_year.PERSONAL:
+            raise ValueError('Personal item cannot be listed')
         if (int(snapshot["uniq"]) != int(uniq)
                 or int(snapshot["type_id"]) != int(lot["type_id"])
                 or int(snapshot["root"]) != int(lot["root"])
@@ -3819,6 +3842,8 @@ class Store:
                 before = ({int(p[0]): self.money(int(p[0])) for p in purses}
                           if transfers is None else {})
                 for row, to_char in moves:
+                    if int(row['type_id']) in new_year.PERSONAL:
+                        raise _Stale(row['uniq'])
                     hit = self.db.execute(
                         sql, [int(to_char), int(row["uniq"]), int(row["char_id"])]
                         + [int(row[c]) for c in self.BARTER_GUARD]).rowcount
@@ -3880,6 +3905,8 @@ class Store:
         try:
             with self.db:
                 for row, pieces in losses:
+                    if int(row['type_id']) in new_year.PERSONAL:
+                        raise _Stale(row['uniq'])
                     key = [int(row["uniq"]), int(char_id)] + [int(row[c]) for c in self.DEATH_GUARD]
                     if pieces is None:
                         hit = self.db.execute(whole, [int(owner), int(slot)] + key).rowcount

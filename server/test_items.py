@@ -299,7 +299,7 @@ def deliberate(t):
     (production.item_numbers), a price of the server's (GOLD_PRICE_ONLY,
     ARTICLE_GOLD_PRICE, OWN_ARTICLE_PRICE, GOLD_INGOTS), a trophy's exchange, and the quest flag
     of a thing a quest lends or a place keeps (quests.lent, events.kept)."""
-    if t in (60121, 60152, *range(60140, 60145)):
+    if t in (60121, 60129, 60152, *range(60140, 60145)):
         prices = {60121: 3000, 60140: 55, 60141: 85, 60142: 115, 60143: 175, 60144: 230}
         gift = 60140 <= t <= 60144
         _, native = items.static_info(39679)
@@ -315,7 +315,7 @@ def deliberate(t):
         return cmd, dict(native, type=t, name=items.STRING_ID_OFFSET + t,
                          desc=items.DESC_ID_OFFSET + t, cost=0, g_cost=price,
                          exchang=0, quest=1,
-                         max_count={60134: 20, 60135: 1000, 36615: 6}.get(t, 1),
+                         max_count={60134: 20, 60135: 1000, 60138: 20, 60153: 1000, 36615: 6}.get(t, 1),
                          weight=250 if t == 60134 else 0,
                          action_map=native.get("action_map", 0))
     if t in new_year.DOSES:
@@ -324,7 +324,7 @@ def deliberate(t):
         expected = dict(native, type=t, name=items.STRING_ID_OFFSET + t,
                         desc=items.DESC_ID_OFFSET + t, cost=dose.afro, g_cost=dose.gold,
                         exchang=0, quest=1, use_count=1, max_count=1,
-                        bonus_act_time=60 * dose.minutes, effects=[effects.FIRST + t])
+                        buff_level=0, bonus_act_time=60 * dose.minutes, effects=[effects.FIRST + t])
         field = {'hp': 'bonus_hp', 'sp': 'bonus_st', 'od': 'bonus_od'}.get(dose.stat)
         if field:
             expected[field] = dose.value

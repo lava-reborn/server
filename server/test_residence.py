@@ -84,8 +84,8 @@ class Residence(unittest.TestCase):
                 basic = transport.offered_by(npc, 36, ny.OPEN-1)
                 self.assertEqual(transport.offered_by(npc, 36, ny.CLOSE), basic)
                 self.assertEqual(transport.offered_by(npc, ny.SNOW_MAIDEN_OASIS, ny.OPEN), basic)
-                self.assertEqual(transport.offered_by(npc, 36, ny.OPEN), basic + [40, 41, 14])
-            for vehicle, cost, bonus in ((40, 82500, 275), (41, 90000, 300), (14, 100000, 325)):
+                self.assertEqual(transport.offered_by(npc, 36, ny.OPEN), [40, 41, 14] + basic)
+            for vehicle, cost, bonus in ((40, 82500, 275), (41, 90000, 300), (14, 130000, 325)):
                 self.assertEqual(transport.price(vehicle, 1), (cost, 0))
                 self.assertEqual(transport.si_frame(vehicle)['premium'], 0)
                 self.assertEqual((transport.si_frame(vehicle)['speed_mod'] - 1) * 100, bonus)
@@ -97,7 +97,7 @@ class Residence(unittest.TestCase):
         import new_year as ny
         self.assertEqual(transport.si_frame(14)['res'], 11)
         self.assertEqual(transport.si_frame(11)['res'], 9)
-        self.ch.afro = 12000000
+        self.ch.afro = 119 * 130000 + 100000
         self.ch.save(self.store)
         with patch.dict(os.environ, LAVA_NY27_RENTALS='1'), patch.object(time, 'time', return_value=ny.OPEN) as clock:
             self.s.loc.id = 36

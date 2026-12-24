@@ -57,6 +57,8 @@ import items
 import stopwarn
 import map_cells
 import map_labels
+import ny27_quests
+from functools import lru_cache
 import own_items
 import transport
 import world
@@ -67,6 +69,25 @@ from urllib.parse import parse_qs, unquote, urlparse
 RES_ROOT = world.RES
 # the map's tiles with retired places' squares painted over, made on first ask
 MAP_TILES = map_cells.Served(RES_ROOT)
+
+
+# Compose over the already prepared tile so existing city edits survive.
+_HUT_PLAN = map_cells.Plan({}, [], {}, paint={ny27_quests.YAGA_CELL: ('green', ny27_quests.YAGA_MARK[2])})
+_HUT_TILE, = (map_cells.tile_path(n) for n in _HUT_PLAN.tiles())
+
+
+@lru_cache(maxsize=1)
+def _hut_square(body):
+    tiles, _ = map_cells.apply(lambda path: body if path == _HUT_TILE else None, _HUT_PLAN)
+    return tiles.get(_HUT_TILE, body)
+
+
+def seasonal_map_resource(path, body):
+    if path not in ('database/locations.xml', _HUT_TILE) or not ny27_quests.YagaWindow.slot(None):
+        return body
+    if path == _HUT_TILE:
+        return _hut_square(body)
+    return map_labels.apply(body, [(*ny27_quests.YAGA_CELL, None, ny27_quests.YAGA_MARK[2])])[0]
 
 
 class ObjectSprites:
@@ -712,7 +733,7 @@ class Handler(BaseHTTPRequestHandler):
             edited = MAP_TILES.get(posix)
             if edited is not None:
                 body = edited
-        self._send(body, ctype)
+        self._send(seasonal_map_resource(posix.lower(), body), ctype)
 
     def _texts(self, query, body):
         """Stand in for the missing res/database/texts.xml.

@@ -618,7 +618,7 @@ def _show_npc(room, eid, npc):
     import ny27_quests
     import rooms
     for sess in list(room.players):
-        if not ny27_quests.visible(sess, npc.type_id):
+        if not ny27_quests.visible(sess, npc.type_id, npc.cell):
             continue
         if rooms.send_to(sess, "lch", dict(newUser=eid, pos=npc.cell, rtype=npc.root)):
             rooms.send_npc_info_to(sess, eid)

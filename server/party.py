@@ -92,17 +92,25 @@ class Parties:
         rooms.send_to(sess, "p_m", dict(list=[0 if c == sess.char_id else rooms.player_id(c)
                                for c in party.members]))
 
+    @staticmethod
+    def refresh_gate(sess):
+        import ny27_bunker_run
+        ny27_bunker_run.refresh_gate(sess)
+
     def roster(self, party):
         for char_id in list(party.present):
             sess = self.session_of(char_id)
             if sess is not None:
                 self.roster_for(party, sess)
+                self.refresh_gate(sess)
 
     def dissolve(self, party):
         for char_id in party.members:
             if self.by_char.get(char_id) is party:
                 del self.by_char[char_id]
         self.tell(party, RECV_DISBAND)
+        for cid in party.present:
+            self.refresh_gate(self.session_of(cid))
         party.roster_revision += 1
         party.members = []
         party.present = set()
@@ -118,6 +126,7 @@ class Parties:
         party.present.discard(char_id)
         if self.by_char.get(char_id) is party:
             del self.by_char[char_id]
+        self.refresh_gate(self.session_of(char_id))
         self.tell(party, op, char_id)
         if len(party.members) < 2:
             self.dissolve(party)

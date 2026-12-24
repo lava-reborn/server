@@ -29,6 +29,47 @@ class GoldCommerce(unittest.TestCase):
         import world
         self.s.room.npc = lambda n: (0, 123, world.TRADER)
 
+    def test_sell_two_gift_packs_as_one_full_stack(self):
+        for tid in (6075, 6076, 6077):
+            first, = self.inv.give_stacked(tid, 5)
+            row, = self.inv.give_stacked(tid, 5)
+            self.assertEqual((row['uniq'], row['count'], row['use_count']), (first['uniq'], 10, 1))
+            before = self.store.money(self.cid)[0]
+            request, quote = self.quote(row, 10)
+            self.assertEqual(quote['count'], 10)
+            self.assertEqual(self.confirmed(request, quote), 0)
+            self.assertIsNone(self.store.item(row['uniq']))
+            self.assertNotEqual(self.confirmed(request, quote), 0)
+            self.assertEqual(self.store.money(self.cid)[0], before + quote['price'])
+
+    def test_gift_stacks_sale_and_mail(self):
+        aid, _ = self.store.register('recipient', 'test-only')
+        recipient, _ = self.store.create_character(aid, 'Recipient', 0, '1')
+        box = self.mailbox()
+        for tid, count, sale in ((6949, 44, 6), (6155, 2239, 75)):
+            first, = self.inv.give_stacked(tid, sale)
+            row, = self.inv.give_stacked(tid, count - sale)
+            self.assertEqual(row['uniq'], first['uniq'])
+            before = self.store.money(self.cid)[0]
+            if tid == 6949:
+                self.assertNotEqual(self.sell(row, count + 1), 0)
+                self.assertEqual(self.sell(row, sale), 0)
+                price = 7560
+            else:
+                request, quote = self.quote(row, sale)
+                self.assertEqual(self.confirmed(request, quote), 0)
+                self.assertNotEqual(self.confirmed(request, quote), 0)
+                price = quote['price']
+            self.assertEqual(self.store.money(self.cid)[0], before + price)
+            self.assertEqual(self.store.item(row['uniq'])['count'], count - sale)
+            self.inv.ss_heap_c(dict(obj=inventory.oid_of(row), num=count-sale-2))
+            box.sndml(dict(to='Recipient', type=mail.LETTER, subj='test', body='test',
+                           item=inventory.oid_of(row)))
+            sent = [i for letter in self.store.mail_inbox(recipient)
+                    for i in json.loads(letter['items_json']) if i['type_id'] == tid]
+            self.assertEqual([i['count'] for i in sent], [2])
+            self.assertEqual(self.inv.bag_pieces()[tid], count - sale - 2)
+
     def test_meteorite_shards_pay_35000_afro_per_piece_and_match_client_quote(self):
         params = items.params_of(5268)
         self.assertEqual(gold_trade.afro_sale_unit(5268, params), 35000)

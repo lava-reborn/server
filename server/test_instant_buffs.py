@@ -95,6 +95,29 @@ class InstantBuffs(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(manager.active)
         self.assertEqual((self.s.char.hp, self.s.char.sp, fighter.ap), (5, 6, 7))
 
+    async def test_vaccine_with_full_festive_set_and_duplicate_request(self):
+        import new_year as ny
+        manager = self.manager()
+        self.now = ny.OPEN + 3600
+        fighter = self.s.combat
+        fighter.rc.room.ws = True
+        tid = ny.BARMALEY_VACCINE
+        self.assertIsNotNone(effects.use_error(fighter, object(), tid))
+        for source in (*ny.STAT_ITEMS, *ny.FEAST, ny.ICE_CREAM, 60124, 60125, 60115, 60118, 60119):
+            manager.add(source)
+        before = dict(manager.active)
+        row = self.s.inv.create(tid)
+        self.request(row)
+        self.request(row)
+        self.assertIsNone(self.store.item(row['uniq']))
+        self.assertEqual(len(manager.active), len(before) + 1)
+        self.assertTrue(all(manager.active[k] == v for k, v in before.items()))
+        self.assertEqual(manager.bonus['attribs'], [20]*5)
+        self.assertEqual([manager.bonus[k] for k in ('hp', 'sp', 'od', 'cp', 'ce', 'armor')],
+                         [228, 357, 30, 50, 50, 100])
+        self.assertEqual(effects.multiplier(self.s, 'mob_exp'), 1.5)
+        self.assertEqual(effects.multiplier(self.s, 'mob_drop'), 4)
+
     async def test_barmaley_vaccine_in_combat(self):
         import new_year as ny
         manager = self.manager()
@@ -344,6 +367,10 @@ class InstantBuffs(unittest.IsolatedAsyncioTestCase):
             row = self.s.inv.create(source)
             self.s.writer.frames.clear()
             self.request(row)
+            if value['family'] in effects.XP_FAMILIES and seen.intersection(effects.XP_FAMILIES):
+                self.assertIsNotNone(self.store.item(row['uniq']))
+                self.assertEqual(set(manager.active), seen)
+                continue
             seen.add(value['family'])
             self.assertEqual(set(manager.active), seen)
             self.assertEqual([p for n, p in self.packets() if n == 'buffCooldown'],

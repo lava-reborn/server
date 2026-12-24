@@ -214,8 +214,7 @@ for (key, qtype), rec in sorted(WAYS.items()):
               (q.kind, q.obj, q.rew_obj, q.rew_afro, q.rew_gold, q.repeatable,
                q.rew_loc, q.level, q.need_all, q.need_any),
               (quests.DEL_OBJ, 0, [], 0, 0, 1, 0 if qtype == 18462 else 1,
-               8 if qtype in MANSION_REENTRY else {276: 16, 161: 8, 162: 8}.get(qtype, 0),
-               [19511] if qtype == 19520 else
+               8 if qtype in MANSION_REENTRY else {276: 16, 161: 8, 162: 8, 19520: 6}.get(qtype, 0),
                [18461] if qtype == 18462 else
                [699] if qtype == 18502 else  # Наим: return after the first paid entry
                [MANSION_REENTRY[qtype]] if qtype in MANSION_REENTRY else [],

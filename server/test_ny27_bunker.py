@@ -44,7 +44,8 @@ class BunkerTest(unittest.TestCase):
             med = 6074 if level <= 7 else 6075 if level <= 11 else 6076 if level <= 15 else 6077
             for percent in REWARD_PERCENT.values():
                 reward = BunkerReward(3, level, percent)
-                self.assertEqual(reward.supplies, ((tid, rounds), (med, 8)))
+                expected = (rounds - 50) * 70 // 100 + 50 if percent == 70 else rounds
+                self.assertEqual(reward.supplies, ((tid, expected), (med, 7 if percent == 70 else 8)))
                 self.assertEqual(reward.snowflakes, 2)
                 self.assertEqual(reward.afro, BunkerReward(2, level, percent).afro)
 
@@ -97,6 +98,38 @@ class BunkerTest(unittest.TestCase):
             for cell in players:
                 self.assertNotIn(cell, cells)
                 self.assertTrue(set(cells).isdisjoint(hex_neighbours(cell, 64, 128)))
+
+    def test_all_bunker_routes_and_displaced_guards(self):
+        from itertools import combinations
+        import progression
+        import travel
+        import world
+        from ny27_bunker import BUNKER_IDS
+        for bunker in BUNKER_IDS:
+            loc = world.location(bunker)
+            queue = [loc.entry_cell()]
+            reached = set(queue)
+            for cell in queue:
+                for other in progression.hex_neighbours(cell, loc.width, loc.height):
+                    if other not in reached and other not in loc.obstacles:
+                        reached.add(other)
+                        queue.append(other)
+            exits = travel.exit_sides(loc)
+            self.assertEqual(set(exits.values()), {'a', 'b', 'W'})
+            self.assertTrue(set(exits) <= reached)
+            anchors = sorted(cell for cell, _ in loc.spawns)
+            self.assertTrue(set(anchors) <= reached)
+            for wave in range(1, 4):
+                group = anchors[(wave - 1) * 6:wave * 6]
+                for size in range(6):
+                    for players in combinations(group, size):
+                        positions = wave_positions(loc, wave, players)
+                        self.assertEqual(len(set(positions)), 6)
+                        self.assertTrue(set(positions) <= reached)
+                        for cell in players:
+                            self.assertNotIn(cell, positions)
+                            self.assertTrue(set(positions).isdisjoint(
+                                progression.hex_neighbours(cell, loc.width, loc.height)))
 
     def test_wave_waits_for_space(self):
         from types import SimpleNamespace
@@ -339,6 +372,6 @@ class BunkerTest(unittest.TestCase):
         self.assertEqual(vars(source), original)
 
     def test_invalid_party(self):
-        for size in (0, 1, 6, 10):
+        for size in (0, 6, 10):
             with self.assertRaises(ValueError):
                 BunkerRun.from_roster(dict.fromkeys(range(size), 10))

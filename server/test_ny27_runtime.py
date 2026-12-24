@@ -181,7 +181,7 @@ class RuntimeTests(base.ShopFixture):
                     rc.materialize_loot(elf)
                     rc.materialize_loot(elf)
                 rows = [self.store.item(u) for u in rc.loot[elf.cell].uniqs]
-                self.assertCountEqual([row['type_id'] for row in rows], [6944, 6949, 6954, 3156, 3157])
+                self.assertCountEqual([row['type_id'] for row in rows], [6944, 6949, 6954])
                 self.assertEqual(elf.toy_owner, self.cid)
                 self.assertFalse(fields.schedule.current(key).active)
                 runtime.camps.restore(rc, elf, killed=True)
@@ -215,8 +215,8 @@ class RuntimeTests(base.ShopFixture):
                 server.Session.send_npc_info(viewer, santa.eid)
                 cmd, frame = self.player.frames.pop()
                 self.assertEqual((cmd, frame['res'], names.text(frame['name']), frame['lvl']),
-                                 ('userInfo', santa.type_id, 'Эльф', profile.level))
-                self.assertNotEqual(names.text(santa.type_id), 'Эльф')
+                                 ('userInfo', santa.type_id, 'Злобный Эльф', profile.level))
+                self.assertEqual(names.text(santa.type_id), 'Злобный Эльф')
                 self.assertIsNotNone(battle_balance.mob_mode(santa.stats, 4))
                 self.assertTrue(santa.weapon_oid())
                 self.assertNotIn(santa, rc.bosses)
@@ -322,6 +322,7 @@ class RuntimeTests(base.ShopFixture):
             rc = room.combat = combat.RoomCombat(room, self.store)
             state = schedule.load(self.now)[85]
             cell = next(iter(rc.mobs.values())).home
+            self.store.take_quest(self.cid, 19548, {'obj_num': [0, 0]}, False)
             for scanner, gap in ((1, 0), (2, 0), (4, 4), (4, 5)):
                 if scanner == 2:
                     self.assertEqual(mansion.credit(self.store, self.cid, 0, 0), 1)
@@ -364,6 +365,9 @@ class RuntimeTests(base.ShopFixture):
                 self.assertEqual(state.revision, active.revision + 1)
                 new = set(rc.loot[cell].uniqs) - before
                 rows = [self.store.item(uniq) for uniq in new]
+                if scanner != 1 and gap < 5:
+                    self.assertCountEqual([r['type_id'] for r in rows], [6944, 6949, 6954])
+                    continue
                 self.assertEqual(len(rows), 5 if gap < 5 else 0)
                 if gap < 5:
                     counts = {r['type_id']: r['count'] for r in rows}
@@ -474,7 +478,7 @@ class RuntimeTests(base.ShopFixture):
         import ny27_quests
         import storage
         with storage.atomic(self.store.db):
-            self.assertIsNone(self.reserve_dose(self.cid, 60103))
+            self.assertIsNone(self.reserve_dose(self.cid, 60100))
         with patch.object(self.store.db, 'execute', wraps=self.store.db.execute) as execute:
             msg = ledger.quota(self.store.db, self.cid)
             execute.assert_called_once()

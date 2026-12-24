@@ -140,7 +140,7 @@ import new_year
 import ny27_quests
 ALL.update({8200101: 'Злобный Санта', 8200102: 'Страж бункера', 8200103: 'Дед Мороз',
             8200104: 'Салага', 8200105: 'Пустынный волк', 8200106: 'Бармалей',
-            new_year.FIELD_ELF_NAME_ID: 'Эльф'})
+            new_year.FIELD_ELF_NAME_ID: ny27_quests.ELF_NAME})
 import residence_gear
 for _personal, _public in residence_gear.PERSONAL_REWARDS.items():
     ALL[items.STRING_ID_OFFSET + _personal] = ALL[items.STRING_ID_OFFSET + _public]

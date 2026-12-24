@@ -3,9 +3,10 @@ from dataclasses import dataclass
 
 RECONNECT_SECONDS = 300
 MIN_LEVEL, MAX_LEVEL, MAX_GAP = 6, 18, 4
-REWARD_PERCENT = {2: 100, 3: 110, 4: 120, 5: 125}
-HP_PERCENT = {2: 100, 3: 150, 4: 200, 5: 250}
-DAMAGE_PERCENT = {2: 100, 3: 110, 4: 120, 5: 125}
+SOLO_REWARD = 70
+REWARD_PERCENT = {1: SOLO_REWARD, 2: 100, 3: 110, 4: 120, 5: 125}
+HP_PERCENT = {1: 50, 2: 100, 3: 150, 4: 200, 5: 250}
+DAMAGE_PERCENT = {1: 65, 2: 100, 3: 110, 4: 120, 5: 125}
 # Archived NY_ADMINBUNKER layouts. Level bands are specific to this season.
 BUNKERS = (
     (6, 8, 970, 'Админпытошная (Вади-Хальфа)'),
@@ -14,6 +15,18 @@ BUNKERS = (
     (17, 18, 968, 'Админпытошная (Абу-Хамед)'),
 )
 BUNKER_IDS = frozenset(row[2] for row in BUNKERS)
+
+
+def band(level):
+    return next((row for row in BUNKERS if row[0] <= level <= row[1]), None)
+
+
+def clearing_key(level):
+    import new_year as ny
+    row = band(level)
+    return (ny.SNOW_MAIDEN_OASIS, row[2]) if row else ny.SNOW_MAIDEN_OASIS
+
+
 # Adaptation for the four single-map bunkers. Roles are not archived mob IDs.
 WAVES = (
     ('rookie',) * 6,
@@ -66,10 +79,9 @@ def entry_open(now):
 
 ENTRY_HINT = (
     f'{WAVE_HINT} '
-    f'Отряд из {min(REWARD_PERCENT)}–{max(REWARD_PERCENT)} игроков, уровни {MIN_LEVEL}–{MAX_LEVEL}. '
-    f'Разница между младшим и старшим — до {MAX_GAP} уровней включительно. '
+    f'В одиночку или отрядом из 2–{max(REWARD_PERCENT)} бойцов с одной поляны. '
     'Новые походы доступны до 28 февраля, 23:30 МСК. Бой нужно закончить до 00:00 МСК. '
-    'Снегурочка выбирает бункер по уровню старшего участника. '
+    'Вход в бункер у двери рядом со Снегурочкой. '
     'Сложность зависит от уровня старшего участника и размера отряда. '
     'У каждого своя награда по его уровню. Добыча между участниками не делится.'
 )
@@ -142,6 +154,9 @@ def prepare_guard(run, mob, role):
     battle_balance.equip_selected_weapon(st, scale, weapon['weapon_class'], weapon['weapon_type_id'])
     if role == 'wolf':
         st.armor *= WOLF_ARMOR_MULTIPLIER
+    if len(run.members) == 1:
+        st.sp_max = max(1, (st.sp_max * run.hp_percent + 50) // 100)
+        mob.sp = min(mob.sp, st.sp_max)
     if run.hp_percent != 100:
         # Keep any existing damage. Repeated preparation exits above.
         old_max = st.hp_max
@@ -320,8 +335,8 @@ class WaveProgress:
         if wave == self.wave and wave < len(WAVES) and self.next_at is None:
             self.next_at = now + WAVE_DELAY
             if wave + 1 == len(WAVES):
-                return f'Бармалей и его охрана появятся через {WAVE_DELAY} секунд.'
-            return f'Подкрепление пиратов появится через {WAVE_DELAY} секунд.'
+                return f'Через {WAVE_DELAY} секунд на юге бункера появится Бармалей с охраной.'
+            return f'Через {WAVE_DELAY} секунд из южных коридоров подойдёт подкрепление.'
 
     def spawn_if_ready(self, now, loc, players, occupied=()):
         if self.next_at is None or now < self.next_at:
@@ -373,6 +388,13 @@ def bunker_ammo(level):
     return BunkerAmmo(6155, 25, '7,62×51 мм НАТО ЭК')
 
 
+def victories(db, aid):
+    return db.execute(
+        "SELECT COUNT(*) AS victories FROM ny27_rewards "
+        "WHERE account_id=? AND substr(reward,1,9)='barmaley_'", (aid,)
+    ).fetchone()['victories']
+
+
 @dataclass(frozen=True)
 class BunkerReward:
     """One credited victory always includes the basic supplies."""
@@ -386,24 +408,40 @@ class BunkerReward:
 
     @property
     def ammo(self):
-        return bunker_ammo(self.level)
+        ammo = bunker_ammo(self.level)
+        if self.reward_percent == SOLO_REWARD:
+            return BunkerAmmo(ammo.type_id, ammo.rounds * SOLO_REWARD // 100, ammo.name)
+        return ammo
 
     @property
-    def supplies(self):
+    def base_supplies(self):
         # Standard merchant items, in individual units rather than shop packs.
         medkit = next(tid for cap, tid in ((7, 6074), (11, 6075), (15, 6076), (18, 6077))
                       if self.level <= cap)
         ammo = self.ammo
+        kits = 2 if self.reward_percent == SOLO_REWARD else 3
+        return ((ammo.type_id, ammo.rounds), (medkit, kits))
+
+    @property
+    def bonus(self):
         if self.victory == 3:
-            return ((ammo.type_id, ammo.rounds + THIRD_WIN_ROUNDS), (medkit, 3 + THIRD_WIN_MEDKITS))
-        supplies = ((ammo.type_id, ammo.rounds), (medkit, 3))
+            ammo, med = self.base_supplies
+            return ((ammo[0], THIRD_WIN_ROUNDS), (med[0], THIRD_WIN_MEDKITS))
         if self.victory in TICKET_WINS:
             from ny27_rewards import gold_ticket
             ticket = gold_ticket(self.level)
             if ticket is None:
                 raise ValueError('Missing gold lottery for bunker entry level')
-            supplies += ((ticket, 1),)
-        return supplies
+            return ((ticket, 1),)
+        return ()
+
+    @property
+    def supplies(self):
+        # Combined budget across the main quest and the separate milestone.
+        amounts = dict(self.base_supplies)
+        for tid, count in self.bonus:
+            amounts[tid] = amounts.get(tid, 0) + count
+        return tuple(amounts.items())
 
     @property
     def includes_snowflakes(self):
@@ -498,10 +536,7 @@ class BunkerRun:
         aid = ledger.account(store.db, cid)
         if not ledger.grant_locked(store.db, aid, cid, f'barmaley_{period}', level):
             return False
-        count = store.db.execute(
-            "SELECT COUNT(*) AS victories FROM ny27_rewards "
-            "WHERE account_id=? AND substr(reward,1,9)='barmaley_'", (aid,)
-        ).fetchone()['victories']
+        count = victories(store.db, aid)
         return BunkerReward(count, level, percent)
 
     def confirmation(self, cid, *, rewarded=False):
@@ -512,9 +547,17 @@ class BunkerRun:
             f'Здоровье противников — {self.hp_percent}% от базового. '
             f'Урон — {self.damage_percent}% от базового. Броня от численности не зависит. '
         )
+        if size == 1:
+            if rewarded:
+                return 'Сегодня награда уже начислена. Сброс в 00:00 МСК.'
+            return (f'{self.bunker[1]}. Одиночный поход. Здоровье противников — {self.hp_percent}%. '
+                    f'Урон — {self.damage_percent}%. {bunker_afro(personal, percent)} афро, '
+                    f'патронов — {BunkerReward(0, personal, percent).ammo.rounds}, 2 аптечки. '
+                    'За первую победу — сыворотка. За 3, 5, 10 и 15 побед загляни к Снегурочке.')
         if rewarded:
             return description + 'Сегодня награда уже начислена. Сброс в 00:00 МСК. Можно помочь отряду без повторной награды.'
-        ammo = bunker_ammo(personal)
+        payout = BunkerReward(0, personal, percent)
+        ammo = payout.ammo
         amount = f'{bunker_afro(personal, percent):,}'.replace(',', ' ')
         return description + (
             'Для награды набери 1% от суммы максимальных HP и SP Бармалея. '
@@ -525,7 +568,7 @@ class BunkerRun:
             f'Твоя личная награда за {personal}-й уровень не делится между участниками. '
             f'Афро — {percent}% от базовых начислений. Отдельной добычи с врагов нет. '
             f'{amount} афро с учётом размера отряда. '
-            f'Патроны «{ammo.name}» — {ammo.rounds} шт. и 3 боевые аптечки (G) по уровню. '
+            f'Патроны «{ammo.name}» — {ammo.rounds} шт. и {payout.base_supplies[1][1]} боевые аптечки (G) по уровню. '
             'Бонус отряда не распространяется на эти патроны, аптечки, квестовые предметы и снежинки. '
             f'За каждую из первых {MILESTONES[-1]} зачётных побед на аккаунт — по {SNOWFLAKES_PER_WIN} снежинки. '
             'Основные награды — за 1, 3, 5, 10 и 15-ю победы. '

@@ -28,6 +28,9 @@ TREE_GIFTS = {
 TREE_GIFT_DESC = ('Внутри набор припасов с камнями или один редкий приз. '
                   'Подари или выбери «Использовать» в рюкзаке в мирной локации. Приз может стоить дешевле подарка.')
 BANANA_COUNT = 20
+MANDARIN = 60138
+MANDARIN_COUNT = 20
+STOLEN_GIFT = 60153
 YAGA_KEY = 36615  # Original SimpleObject/key_NY, already in the client.
 YAGA_KEY_COUNT = 6
 ICICLE = 60130
@@ -41,34 +44,36 @@ CAMP_TOYS = {3156: 'Игрушечный самолётик', 3157: 'Ёлочн�
 BOOK_ITEMS = frozenset((*BOOK_PAGES, STORYBOOK))
 PARCELS = {
     FESTIVE_BUNDLE: (3123, 'Праздничный свёрток',
-                     '15 личных угощений. Открой в рюкзаке в мирной локации до 1 марта.'),
-    **{tid: (4719 + i, f'Зимние сказки. Страница {i + 1} из 6',
-             'Собери 6 разных страниц и отнеси к ёлке до 1 марта.') for i, tid in enumerate(BOOK_PAGES)},
+                     'Под нарядной обёрткой спрятаны новогодние угощения.'),
+    **{tid: (4719 + i, f'Новогодние сказки. Страница {i + 1} из 6',
+             'Собери шесть страниц и отнеси их Деду Морозу.') for i, tid in enumerate(BOOK_PAGES)},
     STORYBOOK: (2261, 'Волшебная книга со сказками',
-                'Дед Мороз на причале Вади-Хальфы даст 50 000 афро. После спасения можно выбрать золото раз за сезон. Одна сдача в сутки на аккаунт.'),
+                'Старые добрые зимние сказки.'),
+    STOLEN_GIFT: (3123, 'Похищенный подарок', 'Собери десять подарков и верни их Деду Морозу.'),
+    MANDARIN: (36614, 'Золотой мандарин', 'Собери двадцать штук и отнеси под ёлку.'),
     YAGA_KEY: (YAGA_KEY, 'Ключ от сундука Бабы Яги',
-               'Один из шести ключей от сундуков со сказками. При отмене задания ключи исчезнут.'),
-    SNOWFLAKE: (968, 'Снежинка', 'Личная. Обменивается у Снеговика. Исчезнет 01.03.2027 в 00:00 МСК.'),
-    BANANA: (3571, 'Банан', 'Собери 20 бананов для Деда Мороза. При отмене задания бананы исчезнут.'),
+               'Один из шести ключей от сундуков со сказками.'),
+    SNOWFLAKE: (968, 'Снежинка', 'Удивительное дело — даже в пустыне не тает! Снеговик меняет снежинки на подарки.'),
+    BANANA: (3571, 'Банан', 'Длинный, жёлтый и упругий.'),
     DAILY_GIFT: (3123, 'Новогодний подарок',
-                 'Забери у ёлки комплект из 13 угощений до 1 марта.'),
-    60122: (31276, 'Именная коробка', 'Передайте Снеговику у новогодней ёлки.'),
-    60123: (31277, 'Коробка с булочками', 'Передайте адресату из журнала заданий.'),
+                 'Открой подарок в рюкзаке в мирной локации.'),
+    60136: (2272, 'Письмо беженца', 'На конверте выведено: «Доброму беженцу в Вади-Хальфе».'),
+    60137: (2272, 'Письмо из Хальфы', 'На конверте выведено: «Местному жителю в Вади-Хальфе».'),
+    60122: (31276, 'Именная коробка', 'На крышке твоё имя. Покажи коробку Снеговику у ёлки.'),
+    60123: (31277, 'Коробка с булочками', 'Под крышкой ещё тепло. Пахнет корицей и свежей сдобой.'),
 }
+DELIVERY_ITEMS = frozenset((60122, 60123, 60136, 60137, MANDARIN, STOLEN_GIFT, *BOOK_PAGES, *CAMP_TOYS))
 BARMALEY_VACCINE = 4744  # Barmaley_Buff_NY, W.A.L-O
 VACCINE_SECONDS = 600
 VACCINE_CRIT_POINTS = 25
-VACCINE_DESC = ('Личная, без срока годности. Не выпадает при гибели. Только на себя в бою, 0 ОД. Снимает заморозку и обездвиживание, '
-                'полностью восстанавливает HP и SP, возвращает половину максимальных ОД. '
-                'На 10 минут поверх других эффектов даёт +10 ко всем пяти характеристикам, '
-                '+100 брони, +100 HP и SP, +25 п. п. к шансу крита и антикрита в пределах боевых ограничений.')
+VACCINE_DESC = ('Снимает заморозку и обездвиживание, возвращает здоровье, выносливость и половину ОД. '
+                'На десять минут придаёт сил в бою. Одна доза. Только для себя.')
 CERTIFICATE = 60121
-BAG_USE_ITEMS = frozenset((*TREE_GIFTS, FESTIVE_BUNDLE, CERTIFICATE))
+BAG_USE_ITEMS = frozenset((*TREE_GIFTS, FESTIVE_BUNDLE, DAILY_GIFT, CERTIFICATE))
 CERT_PRICE = 3000  # hundredths of an ounce
 CERT_NAME = 'Сертификат на специализацию'
-CERT_DESC = ('Персональный. На аккаунт одна покупка и одна награда. После открытия 4-го места даёт ещё одно '
-             'свободное место у преподавателя. Займите все открытые места. '
-             'В рюкзаке выберите «Использовать» и подтвердите повторно. Без срока действия.')
+CERT_DESC = ('Открывает у преподавателя дополнительное место для специализации. '
+             'Сначала займите все доступные места, включая четвёртое.')
 
 @dataclass(frozen=True)
 class NewYearEvent:
@@ -122,23 +127,22 @@ def effect_end(source, deadline):
     return min(deadline, EXPIRY) if source in DOSES else deadline
 
 
-# Original holiday flavour (texts.xml 222–245, 493–494, 546–563, 46939, 49573). The numbers
-# below the flavour always come from the live dose, including gift variants.
+# Original holiday flavour (texts.xml 222–245, 493–494, 546–563, 46939, 49573).
 _HOLIDAY_TEXT = {
-    'dex': ('Игрушка придаст вам ловкости на некоторое время.', 'Ловкость'),
-    'per': ('Стоит подержать в руках эту взрывоопасную игрушку, и вы острее чувствуете опасность.', 'Восприятие'),
-    'str': ('Ещё одно блюдо традиционного новогоднего застолья. Хорошенько подкрепитесь, и сил прибавится!', 'Сила'),
-    'int': ('Плитка белого молочного шоколада. И вкусно, и для мозга полезно!', 'Интеллект'),
-    'od': ('Делу время, а потехе час! Заведите будильник, и вы успеете гораздо больше.', 'Очки действия'),
-    'xp': ('Освободите время и используйте его для получения дополнительного опыта.', 'Опыт'),
-    'sta': ('Вкусная булочка домашнего приготовления. Напоминает о доме.', 'Телосложение'),
-    'ice': ('Приятно охлаждает в жару. В заботе о ближнем главное — не перестараться.', 'Мороженое'),
-    'drop': ('Развяжите мешок, и его волшебная сила поможет вам найти больше подарков.', 'Шанс добычи'),
-    'cp': ('Разбейте этот хрупкий стеклянный шар, чтобы чаще наносить критические удары.', 'Крит'),
-    'ce': ('Венок из кевларовой мишуры прикроет вас от вражеского огня.', 'Антикрит'),
-    'anti_xp': ('Лизните сосульку, и на время вам станет совсем не до учёбы.', 'Опыт'),
-    'hp': ('Традиционное блюдо новогоднего застолья. Хватит и вам, и гостям!', 'Максимум HP'),
-    'sp': ('Пара глотков шампанского, и настроение поднимается. Уже и без шапки на улицу можно!', 'Максимум SP'),
+    'dex': 'Игрушка придаст вам ловкости на некоторое время.',
+    'per': 'Стоит подержать в руках эту взрывоопасную игрушку, и вы острее чувствуете опасность.',
+    'str': 'Ещё одно блюдо традиционного новогоднего застолья. Как следует перекусив, вы чувствуете себя счастливым человеком.',
+    'int': 'Плитка белого молочного шоколада. А ещё он для мозга полезен! Можно много запомнить.',
+    'od': 'Делу — время, а потехе — час! Заведите будильник, и вы сможете сделать гораздо больше, не отвлекаясь по мелочам.',
+    'xp': 'Освободите время и используйте его для получения дополнительного опыта.',
+    'sta': 'Вкусная булочка домашнего приготовления. Напоминает о доме.',
+    'ice': 'Приятно охлаждает в жару. В заботе о ближнем главное — не перестараться.',
+    'drop': 'Когда вы развяжете этот мешок, хранящаяся в нём волшебная сила позволит найти ещё больше подарков.',
+    'cp': 'Очень хрупкий стеклянный шар. Если его разбить, осколки могут нанести противнику критический урон.',
+    'ce': 'Венок из кевларовой мишуры прикроет вас от вражеского огня.',
+    'anti_xp': 'Лизните сосульку, и на время вам станет совсем не до учёбы.',
+    'hp': 'Ничто так не поднимает здоровье, как хорошо прожаренная индейка.',
+    'sp': 'Приятный на вкус тонизирующий напиток, поднимающий вашу выносливость.',
 }
 
 
@@ -166,24 +170,7 @@ class Dose:
         return self.stat + '_afro' if self.afro and self.stat in ('cp', 'ce') else self.stat
 
     def description(self):
-        bonus = 'мусора и патронов ×4' if self.stat == 'drop' else '%+d%s' % (
-            self.value, '%' if self.stat in ('xp', 'anti_xp') else '')
-        clock = 'только онлайн' if self.online_only else 'и после выхода из игры'
-        if self.stat == 'ice':
-            bonus = '+35 HP, +70 SP'
-        extra = {
-            'ice': 'Повторное применение обновляет таймер. ',
-            'anti_xp': 'Несовместимо с другими эффектами опыта. ',
-            'drop': ('Золото — шанс ×2,5, снаряжение и ценности караванов — ×2. '
-                     'Без бонуса к заданиям и коллекциям. '),
-            'hp': 'Увеличивает максимум без лечения. ',
-            'sp': 'Увеличивает максимум без восстановления. ',
-        }.get(self.stat, '')
-        if self.stat in ('cp', 'ce'):
-            bonus += ' ед.'
-        intro, label = _HOLIDAY_TEXT[self.stat]
-        return (f'{self.flavour or intro} {label} {bonus}, {self.minutes} мин ({clock}). {extra}'
-                'До 01.03.2027.')
+        return self.flavour or _HOLIDAY_TEXT[self.stat]
 
 
 ATTRIBUTES = ('str', 'dex', 'sta', 'per', 'int')
@@ -220,12 +207,56 @@ DOSES = {
 for old_id, current_id in ((60120, 60118), (60126, 60112), (60127, 60113), (60128, 60114)):
     DOSES[old_id] = replace(DOSES[current_id], gold=0, afro=0, quota=0, stock_anchor=None)
 
-for index, (rank, base, minutes) in enumerate((
-        ('МК I', 4919, 20), ('МК III', 4923, 40), ('МК V', 4927, 60),
-        ('МК VII', 4931, 80), ('МК IX', 4935, 100), ('Плюс', 4936, 30))):
-    DOSES[60100 + index] = Dose(base, 'Жареная курочка ' + rank, 'hp', 93,
-                                minutes, 0, 25 if index < 4 else 0, afro=100 if index < 4 else 0, daily=3)
-    DOSES[60106 + index] = Dose(base + 20, 'Шампанское ' + rank, 'sp', 187,
-                                minutes, 0, 25 if index < 4 else 0, afro=100 if index < 4 else 0, daily=3)
-PERSONAL = frozenset((*DOSES, *PARCELS, *CAMP_TOYS, CERTIFICATE, BARMALEY_VACCINE))
+# The ordinary vendors still stock different historical grades by city.
+FEAST_ANCHORS = {60100: frozenset((4919, 4923, 4927, 4931)),
+                 60106: frozenset((4939, 4943, 4947, 4951))}
+FEAST = tuple(FEAST_ANCHORS)
+FEAST_ALIASES = {}
+for tid, base, title, stat, value in ((60100, 4919, 'Индейка', 'hp', 93),
+                                      (60106, 4939, 'Детское Шампанское', 'sp', 187)):
+    DOSES[tid] = Dose(base, title, stat, value, 60, 0, 25, afro=100, daily=3)
+    for old_id in range(tid + 1, tid + 6):
+        FEAST_ALIASES[old_id] = tid
+        DOSES[old_id] = replace(DOSES[tid], afro=0, quota=0)
+FROST_HAT = 1008
+# Season lifetime and character binding are independent. Purchased tree gifts
+# stay tradable, while the certificate, vaccine and souvenir stay personal.
+SEASONAL_PERSONAL = frozenset((*DOSES, *PARCELS, *CAMP_TOYS))
+PERSONAL = SEASONAL_PERSONAL | {CERTIFICATE, BARMALEY_VACCINE, FROST_HAT}
+NO_DISCARD = PERSONAL.union(TREE_GIFTS)
+
+
+COLLECTIBLES = frozenset((MANDARIN, BANANA, YAGA_KEY))
+
+
+def can_pick_up(type_id, owner, reason, cid, now, store=None):
+    if type_id in CAMP_TOYS:
+        import ny27_camps
+        task = ny27_camps.toy_task(store, cid, now) if owner == cid and store else None
+        return bool(task and reason == f"ny_toys:{task['q_id']}" and not store.items_of(cid, type_id=type_id))
+    if type_id in BOOK_PAGES:
+        import ny27_quests as story
+        import ny27_store as ledger
+        if not store or owner != cid or not enabled('quests', now):
+            return False
+        task = next((r for r in store.quests(cid) if r['type'] == story.BOOK_BIND), None)
+        if not task or task['complete'] or reason not in (f"ny_story:{task['q_id']}", f"ny_page:{task['q_id']}"):
+            return False
+        return not store.items_of(cid, type_id=type_id) and not ledger.claimed(
+            store.db, store.character(cid)['account_id'], ledger.book_day_key(True, now))
+    if type_id in COLLECTIBLES or type_id == STOLEN_GIFT:
+        if not store or owner != cid or not OPEN <= now < EXPIRY:
+            return False
+        if type_id == STOLEN_GIFT:
+            import ny27_mansion
+            task = ny27_mansion.mission(store, cid)
+            return bool(task and not task['complete'] and reason in {
+                f"ny_gift:{slot}:{task['q_id']}" for slot in range(10)})
+        import ny27_quests
+        return ny27_quests.active_drop(store, cid, type_id, reason)
+    if type_id not in PERSONAL:
+        return reason not in ('ny_story', 'ny_toys') or owner == cid
+    return False
+
+
 ONLINE = tuple(i for i, d in DOSES.items() if d.online_only)

@@ -1023,12 +1023,13 @@ def shot_wall(loc, a, b):
 
 # --- a bag on the ground --------------------------------------------------
 
-def _visible_camp_toy(fighter, row):
-    if row['type_id'] not in new_year.CAMP_TOYS:
+def _visible_personal_drop(fighter, row):
+    if row['type_id'] not in new_year.PERSONAL:
         return True
     mark = fighter.store.db.execute(
         'SELECT drop_owner, drop_reason FROM ground WHERE uniq=?', (row['uniq'],)).fetchone()
-    return bool(mark and mark['drop_reason'] == 'ny_toys' and mark['drop_owner'] == fighter.sess.char_id)
+    return bool(mark and new_year.can_pick_up(row['type_id'], mark['drop_owner'], mark['drop_reason'],
+                                             fighter.sess.char_id, time.time(), fighter.store))
 
 
 def _ground_items(store, uniqs, *, lock=False):
@@ -1914,7 +1915,7 @@ class Fighter:
             shown = max(1, shown)
         # Explicit action policy, not a rule inferred from the visual model.
         info = dict(lvl=shown)
-        if getattr(mob, 'camp_santa', None) is not None:
+        if getattr(mob, 'camp_santa', None) is not None or mob.type_id in (2430, 2432, 2434):
             info['name'] = new_year.FIELD_ELF_NAME_ID
         if mobs.is_caravan_camel(mob.type_id):
             info['free_melee'] = 1
@@ -3021,26 +3022,15 @@ class Fighter:
         if held and any(held.values()):
             self.sess.push_stats(**held)
 
-    def count_kill(self, mob_type, *, mandarin=False, seasonal=False):
+    def count_kill(self, mob_type, *, mandarin=False):
         """A mob died by this player's hand: kill quests advance and the
         journal is told (KillMobQuest.update reads kill_num)."""
         if not self.sess.char_id:
             return
         # Commit all matching counters together; publish only committed progress.
-        changes, updates = [], []
         with storage.atomic(self.store.db):
-            if mandarin:
-                import ny27_quests
-                changes, updates = ny27_quests.collect_quest_items(self.sess, self.store, seasonal=seasonal)
             frames = quests.kill_progress(self.store, self.sess.char_id, mob_type, mandarin=mandarin)
             self.character().save(self.store)
-        Fighter.publish_collection(self, changes, frames + updates)
-
-    def publish_collection(self, changes, frames):
-        for row, created in changes:
-            if created:
-                self.sess.inv.push_status(row, 1)
-            self.sess.inv.push_di(row)
         for cmd, params in frames:
             self.sess.send(cmd, **params)
 
@@ -3333,8 +3323,12 @@ class Fighter:
         if bag is None or getattr(bag, 'expiry_failed', False):
             return []
         rows = _ground_items(self.store, bag.uniqs)
-        return [r for r in rows if r is not None
-                and eden_ground.visible(self, r, bag.cell) and _visible_camp_toy(self, r)]
+        visible = [r for r in rows if r is not None
+                   and eden_ground.visible(self, r, bag.cell) and _visible_personal_drop(self, r)]
+        if any(r['type_id'] in new_year.COLLECTIBLES for r in visible):
+            import ny27_quests
+            return list(ny27_quests.collection_rows(visible, self.sess.inv.bag_pieces()))
+        return visible
 
     def ss_upd(self, p):
         """Loot.UPD_*: 1 to the bag, 2 back to the ground, 3 everything,
@@ -3378,7 +3372,7 @@ class Fighter:
             parsed = inventory.parse_oid(p.get("obj"))
             row = self.store.item(parsed[0]) if parsed else None
             if (row is None or row["uniq"] not in bag.uniqs
-                    or not _visible_camp_toy(self, row)
+                    or not _visible_personal_drop(self, row)
                     or tuple(parsed[1:]) != (row["type_id"], row["root"])):
                 self.ack(inventory.RES_NOT_FOUND)
                 return True
@@ -4516,6 +4510,11 @@ class RoomCombat:
             victim.die(killer)
             if getattr(self.room, 'ny_fight', None):
                 import ny27_bunker
+                import ny27_mansion
+                if isinstance(self.room.ny_fight, ny27_mansion.Mansion):
+                    ny27_mansion.reset_attempt(self.store, victim.sess)
+                    victim.sess.cmd_q_list({})
+                    victim.sess.answer('Задание «Похищенные подарки» провалено. Вернись к Деду Морозу.')
                 ny27_bunker.note_death(self, victim.sess)
                 ny27_bunker.finish_if_defeated(self)
             if killer is not None and killer.is_player and killer is not victim:
@@ -4543,11 +4542,7 @@ class RoomCombat:
             if mob.level < level - 2:
                 return
             try:
-                with storage.atomic(self.store.db):
-                    changes, updates = ny27_quests.collect_quest_items(
-                        sess, self.store, seasonal=True, keys_only=True)
-                if changes:
-                    killer.publish_collection(changes, updates)
+                ny27_quests.drop_collection(self, sess, mob.cell, seasonal=True, keys_only=True)
             except Exception:
                 log.exception("Seasonal quest collection failed for mob %s", mob.eid)
             return
@@ -4606,8 +4601,10 @@ class RoomCombat:
                         and mob.level >= mob.blueprint_killer_level - 2
                         and getattr(killer.sess, 'training_ground', None) is None
                         and getattr(killer.sess, 'training_effects', None) is None):
-                    killer.count_kill(mob.type_id, mandarin=True,
-                                      seasonal=getattr(mob, 'camp_santa', None) is not None)
+                    killer.count_kill(mob.type_id, mandarin=True)
+                    import ny27_quests
+                    ny27_quests.drop_collection(self, killer.sess, mob.cell,
+                                                seasonal=getattr(mob, 'camp_santa', None) is not None)
                 else:
                     killer.count_kill(mob.type_id)
             except Exception:
@@ -4852,6 +4849,12 @@ class RoomCombat:
                         ny27_camps.lay_loot(self, mob, loot, until)
                     elif loot:
                         self.store.lay_down(until, self.place, mob.cell)
+                    if eligible and getattr(mob, 'camp_santa', None) is not None:
+                        import ny27_mansion
+                        page = ny27_mansion.page_drop(self, mob, mob.toy_owner)
+                        if page:
+                            loot.append(page[0])
+                            until.update(page[1])
                     if warehouse is not None and eligible:
                         holdings.checkpoint_warehouse_loot(self, mob, warehouse_state)
             except storage.CommitError:
@@ -5146,9 +5149,8 @@ class RoomCombat:
             from ny27_mansion import camp_santa_loot
             if restricted or killer_level is None:
                 return []
-            native = camp_santa_loot(mob.level, RNG)
-            if not getattr(mob, 'toy_owner', None):
-                native = tuple(pair for pair in native if pair[0] not in new_year.CAMP_TOYS)
+            import ny27_camps
+            native = ny27_camps.quest_loot(self, mob, camp_santa_loot(mob.level, RNG))
             extra = ()
         else:
             native = mobs.loot_for(mob.stats, RNG, mob.quest_wants,
@@ -5546,7 +5548,7 @@ def restore_ground(rooms_, store, now=None):
     # their personal quest loot to a public room with the same location ID.
     private = []
     for row in store.on_ground(LOOT_OWNER):
-        if row.get('drop_reason') == 'ny_story':
+        if row.get('drop_reason') == 'ny_story' or (row.get('drop_reason') or '').startswith(('ny_gift:', 'ny_private:', 'ny_story:')):
             private.append(row['uniq'])
             continue
         by_place.setdefault((row["loc"], row["gx"], row["gy"]), []).append(row)

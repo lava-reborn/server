@@ -71,6 +71,19 @@ class GroundTransfers(unittest.TestCase):
         params = dict(s_status=1, obj=inventory.oid_of(row)) if row else dict(s_status=3)
         return combat.Fighter.ss_upd(self.fighter, params)
 
+    def test_drop_part_of_gift_stack(self):
+        for tid, qty in ((6944, 5), (6949, 6), (6954, 4), (6155, 75)):
+            row, = self.inv.give_stacked(tid, qty + 4)
+            self.inv.ss_heap_c(dict(obj=inventory.oid_of(row), num=4))
+            self.drop(self.store.item(row['uniq']))
+            if tid == 6155:  # Gold ammunition keeps its existing ground restriction.
+                self.assertEqual(self.frames[-1][1]['res'], inventory.RES_REFUSED)
+                self.assertEqual(self.inv.bag_pieces()[tid], qty + 4)
+                continue
+            self.assertEqual(self.inv.bag_pieces()[tid], 4)
+            ground = self.store.item(row['uniq'])
+            self.assertEqual((ground['char_id'], ground['count']), (combat.LOOT_OWNER, qty))
+
     def test_handover_keeps_expiry_retry(self):
         asyncio.run(self._handover_retry(occupied=False))
 

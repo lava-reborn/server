@@ -39,6 +39,9 @@ class QuestWindow(unittest.TestCase):
         callback.invoke(inspector, [success])
         self.assertEqual(native, [success])
         self.assertEqual(len(reports), 8)
+        detail = 'В бункер могут войти не больше 5 бойцов.'
+        callback.invoke(inspector, [dict(param=dict(res=3, loot_error=detail), data=17)])
+        self.assertEqual(reports[-1], detail)
 
     def test_global_login_error_report_is_suppressed_only_for_pending_quest_hand_in(self):
         native = []
@@ -215,7 +218,7 @@ class QuestWindow(unittest.TestCase):
         self.env = dict(lol=dict(core=dict(quests=dict(QuestEvent=dict(UPDATE='update')))))
         self.functions = {method: Function(params, body.assemble(), self.env)
                           for path, method, keep, params, body in patches(w.Asm, w.UNDEF)['wraps']
-                          if path == ('gpui', 'QuestInterface')}
+                          if path == ('gpui', 'QuestInterface') or method in ('requestSI', 'initQuest')}
         self.panel = dict(currentStatus='list',
                           questInspector=dict(removeEventListener=lambda *a:self.events.append(('remove', a))),
                           getAck='get-listener', takeAck='take-listener',
@@ -226,6 +229,70 @@ class QuestWindow(unittest.TestCase):
 
     def call(self, method, *args):
         return self.functions[method].invoke(self.panel, args)
+
+    def test_season_book_then_maiden_single_flight_and_early_icon(self):
+        seen = []
+        proto = dict(createPrototype=lambda tid, root: seen.append((tid, root)))
+        self.env['lol']['local'] = dict(SBase=dict(getInstance=lambda: dict(
+            getItem=lambda tid: dict(rootID=4))))
+        self.env['lol']['core']['objects'] = dict(ItemFactory=proto)
+        rows = {kind: dict(initialized=False, createRewardItems=lambda ids: seen.append('refresh'))
+                for kind in range(19500, 19570)}
+        def init(obj, mission):
+            kind = obj['param']['type']
+            self.functions['requestSI'].invoke(inspector, [kind])
+            rows[kind]['initialized'] = True
+            seen.append(('loaded', kind))
+        inspector = dict(questCollection=rows, __qwInitQuestOrig=init,
+                         __qwRequestSIOrig=lambda kind: seen.append(kind))
+        for kind in [19547, 19545, 19520] + sorted(set(rows) - {19547, 19545, 19520}):
+            seen.clear()
+            for _ in range(2):
+                self.functions['requestSI'].invoke(inspector, [kind])
+            self.assertEqual(seen, [kind])
+            msg = dict(param=dict(type=kind, rew_obj=Arr([60151] if kind == 19545 else [])))
+            self.functions['initQuest'].invoke(inspector, [msg, {}])
+            self.assertEqual(seen, [kind] + ([(60151, 4)] if kind == 19545 else []) + [('loaded', kind)])
+            self.functions['initQuest'].invoke(inspector, [msg, {}])
+            self.assertEqual(seen[-1], 'refresh')
+            self.assertEqual(seen.count(('loaded', kind)), 1)
+
+    def test_pending_reward_keeps_prototype_and_uses_catalogue_root(self):
+        for tid, root in ((60151, 4), (60152, 2)):
+            cached = dict(listener='mission')
+            created = []
+            def construct(oid, kind, category):
+                created.append((oid, kind, category))
+                return dict(typeID=kind, rootID=category)
+            factory = dict(createPrototype=lambda kind, category: cached, getClass=lambda category: construct)
+            self.env['lol']['local'] = dict(SBase=dict(getInstance=lambda: dict(
+                getItem=lambda kind: dict(rootID=root))))
+            self.env['lol']['core']['objects'] = dict(ItemFactory=factory)
+            quest = dict(initialized=True, createRewardItems=lambda ids: self.assertEqual(
+                cached['item'], dict(typeID=tid, rootID=root)))
+            inspector = dict(questCollection={19545: quest})
+            for _ in range(2):
+                self.functions['initQuest'].invoke(inspector, [dict(param=dict(
+                    type=19545, rew_obj=Arr([tid]))), {}])
+            self.assertEqual(created, [(0, tid, root)])
+            self.assertEqual(cached['listener'], 'mission')
+
+    def test_bundle_uses_native_cards_without_selecting_one(self):
+        seen = []
+        self.env['lol']['gpui'] = dict(ItemContainer=dict(SELECT='select'))
+        heading = {}
+        pane = dict(getNextHighestDepth=lambda: 3, questdescriptionText3=dict(description_txt=heading))
+        self.panel.update(currentQuest=dict(typeID=19550), questPan=dict(content=pane),
+                          cont={'item' + str(i): dict(removeEventListener=lambda *a:seen.append(a[0]))
+                                for i in range(3)},
+                          __qwRewardsOrig=lambda obj, counts, mode:seen.append(list(counts)))
+        self.call('buildRewardItems', Arr([3, 2, 1]), Arr([4, 2, 5]), 'take')
+        self.assertEqual(seen, [[5, 2, 4], 'select', 'select', 'select'])
+        self.assertEqual(self.panel['currentItem']['id'], 0)
+        self.assertIn('Вы получите', heading['htmlText'])
+        self.panel['currentQuest']['typeID'] = 1
+        self.call('buildRewardItems', Arr([2, 1]), Arr([4, 2]), 'take')
+        self.assertEqual(seen[-1], [4, 2])
 
     def test_initial_singleton_may_open_but_later_status_only_refreshes_list(self):
         self.call('init')

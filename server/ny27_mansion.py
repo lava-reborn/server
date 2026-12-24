@@ -1,6 +1,7 @@
 """Personal NY_House floors. Slot numbers follow the archived XML, never transient entity IDs."""
 import asyncio
 import copy
+import json
 import secrets
 from typing import NamedTuple
 import time
@@ -13,6 +14,7 @@ from protocol import BigUInt
 import new_year as ny
 import ny27_arena as arena
 import ny27_store as ledger
+import ny27_rewards as rewards
 import storage
 import world
 
@@ -75,6 +77,17 @@ STAIRS = frozenset((5992, 5993, 6056, 6058, 6120, 6121,
                     6492, 6493, 6556, 6558, 6620, 6621))
 
 
+def remaining_hint(fight, rc):
+    if not fight.slots:
+        return ''
+    if len(fight.slots) == 1:
+        last = rc.mobs.get(next(iter(fight.slots)))
+        if last is not None:
+            width = rc.room.loc.width
+            return f' Последний противник на гексе {last.cell % width}, {last.cell // width}.'
+    return f' На этаже осталось врагов: {len(fight.slots)}.'
+
+
 def stairs_error(player, fight, now):
     import travel
     if (not isinstance(fight, Mansion) or fight.upstairs or fight.cid != player.char_id
@@ -85,27 +98,53 @@ def stairs_error(player, fight, now):
     if cell not in STAIRS or travel.side_at(player.loc, cell) != 'a':
         return 'Подойди к переходу на второй этаж.'
     store = fight.runtime.store
-    if (not fight.done or fight.slots or fight.cleared & FIRST != FIRST
-            or progress(store, player.char_id, ledger.day_of(now)) != fight.cleared):
-        return 'Сначала победи всю охрану первого этажа.'
-    error = entry_error(store, player, now)
-    if error:
-        return error
-    if tier(player.skill_level())[2] != fight.key[0]:
-        return 'Уровень изменился. Вернись к Снегурочке и продолжи задание.'
+    if not fight.done or fight.slots or fight.cleared & FIRST != FIRST:
+        return 'Сначала победи всю охрану первого этажа.' + remaining_hint(fight, player.room.combat)
+    return entry_error(store, player, now)
+
+
+def mission(store, cid):
+    import ny27_quests as story
+    return next((r for r in store.quests(cid) if r['type'] == story.DAILY_TURN), None)
+
+
+def attempt_level(store, cid, fallback):
+    task = mission(store, cid)
+    return json.loads(task['progress_json']).get('mansion_level', fallback) if task else fallback
+
+
+def reset_attempt(store, sess):
+    cid = sess.char_id
+    with storage.atomic(store.db):
+        if not store.lock_quest_character(cid):
+            raise ValueError('Missing mansion owner')
+        task = mission(store, cid)
+        if task:
+            store.drop_quest(task['q_id'], cid)
+        store.db.execute('DELETE FROM ny27_mansion WHERE char_id=?', (cid,))
+        now = time.time()
+        # Match turn_in_locked: the oldest unclaimed set belongs to this task.
+        past = ledger.overdue_days(store, cid, now)
+        day = past[0] if past else ledger.day_of(now)
+        store.db.execute('DELETE FROM ny27_gifts WHERE char_id=? AND (amount BETWEEN 1 AND 9 '
+                         'OR (day=? AND amount=10))', (cid, day))
+        with rewards.item_updates(sess, store, (ny.STOLEN_GIFT,)):
+            rewards.sync_gifts_locked(store, cid, now)
 
 
 def entry_error(store, player, now):
     if not ny.enabled('quests', now) or now >= ny.LAST_ENTRY:
         return 'Вход в особняк закрыт.'
-    if not tier(player.skill_level()):
+    if not tier(attempt_level(store, player.char_id, player.skill_level())):
         return 'Особняк доступен с 6-го по 18-й уровень.'
     day = ledger.day_of(now)
     blocked = ledger.calendar_block(store.db, player.account['id'], day)
     if blocked:
         return blocked
-    if not 0 <= arena.gifts(store, player.char_id, day) < 10:
-        return 'Вернись к Снегурочке за заданием «Десять подарков».'
+    if not mission(store, player.char_id):
+        return 'Возьми у Деда Мороза задание «Похищенные подарки».'
+    if ledger.overdue_days(store, player.char_id, now) or not 0 <= arena.gifts(store, player.char_id, day) < 10:
+        return 'Отнеси подарки Деду Морозу.'
 
 
 def progress(store, cid, day):
@@ -174,7 +213,14 @@ def camp_santa_loot(camp_level, rng):
     return loot
 
 
-def credit(store, cid, expected, slot):
+def claim_drop(store, cid, slot, now):
+    # The pickup transaction moves the actual gift. Do not mint another copy.
+    held = progress(store, cid, ledger.day_of(now))
+    if credit(store, cid, held, slot, sync=False) is None:
+        raise ValueError('Mansion gift no longer available')
+
+
+def credit(store, cid, expected, slot, *, sync=True):
     with storage.atomic(store.db):
         if not store.lock_quest_character(cid):
             return None
@@ -199,7 +245,40 @@ def credit(store, cid, expected, slot):
             store.db.execute('INSERT INTO ny27_mansion(char_id,cleared) VALUES(?,?)'
                              ' ON CONFLICT(char_id) DO UPDATE SET cleared=excluded.cleared',
                              (cid, cleared))
+        if sync:
+            rewards.sync_gifts_locked(store, cid, now)
         return cleared
+
+
+def page_drop(rc, mob, cid, *, private=False):
+    import ny27_quests as story
+    store, now = rc.store, time.time()
+    if not cid or not ny.enabled('quests', now) or not store.lock_quest_character(cid):
+        return None
+    task = next((r for r in store.quests(cid) if r['type'] == story.BOOK_BIND), None)
+    if not task or task['complete']:
+        return None
+    aid = ledger.account(store.db, cid)
+    if ledger.claimed(store.db, aid, ledger.book_day_key(True, now)):
+        return None
+    qid = task['q_id']
+    held = {r['type_id'] for r in store.db.execute(
+        'SELECT type_id FROM items WHERE char_id=? AND type_id BETWEEN ? AND ?',
+        (cid, ny.BOOK_PAGES[0], ny.BOOK_PAGES[-1]))}
+    # Avoid duplicates already waiting in the same encounter.
+    reason = f'ny_story:{qid}' if private else f'ny_page:{qid}'
+    held.update(r['type_id'] for r in store.db.execute(
+        'SELECT i.type_id FROM ground g JOIN items i ON i.uniq=g.uniq '
+        'WHERE g.drop_owner=? AND g.drop_reason=? AND g.loc=? AND g.expires_at>?',
+        (cid, reason, rc.place[0], now)))
+    missing = [tid for tid in ny.BOOK_PAGES if tid not in held]
+    if not missing or (private and secrets.randbelow(2)):
+        return None
+    tid = secrets.choice(missing)
+    row = store.create_item(combat.LOOT_OWNER, tid, **inventory.new_fields(tid))
+    until = {row['uniq']: min(ny.EXPIRY, now + combat.LOOT_LIFETIME)}
+    store.lay_down(until, rc.place, mob.cell, drop_owner=cid, drop_reason=reason)
+    return row, until
 
 
 class Mansion(arena.Fight):
@@ -207,9 +286,24 @@ class Mansion(arena.Fight):
         super().__init__(runtime, 'santas', [player], now)
         self.cid = player.char_id
         self.account_id = player.account['id']
-        self.level = self.levels[self.cid]
+        store = runtime.store
+        previous = getattr(player.room, 'ny_fight', None)
+        with storage.atomic(store.db):
+            if not store.lock_quest_character(self.cid):
+                raise ValueError('Недоступно.')
+            task = mission(store, self.cid)
+            if not task:
+                raise ValueError('Возьми задание у Деда Мороза.')
+            self.qid = task['q_id']
+            state = json.loads(task['progress_json'])
+            self.level = state.setdefault('mansion_level', self.levels[self.cid])
+            self.levels[self.cid] = self.level
+            store.update_quest(self.qid, state, task['complete'])
         _, _, lower, upper, self.boss, self.gun, self.weapon_class = tier(self.level)
         self.cleared = progress(runtime.store, self.cid, self.day)
+        if (isinstance(previous, Mansion) and previous.qid == self.qid and previous.done
+                and not previous.upstairs and previous.cleared == FIRST):
+            self.cleared |= FIRST
         self.upstairs = self.cleared & FIRST == FIRST
         self.key = (upper if self.upstairs else lower, id(self))
         self.ceiling = 2 * (110 + 15 * self.level)
@@ -241,7 +335,8 @@ class Mansion(arena.Fight):
         for mob in rc.mobs.values():
             self.equip(mob)
         self.timeout = asyncio.get_running_loop().call_later(45, self.check_loaded, room)
-        if player.loc.id == arena.OASIS:
+        from ny27_quests import MANSION_TOWN
+        if player.loc.id in (arena.OASIS, MANSION_TOWN):
             player.ny_origin = (player.loc.id, player.live_cell(), player.gx, player.gy)
         player.ny_key = self.key
         player.go_to(room.loc.id, pos=None if self.upstairs else COURTYARD_ENTRY)
@@ -350,70 +445,47 @@ class Mansion(arena.Fight):
         for mob in list(rc.mobs.values()):
             self.despawn(rc, mob)
 
-    def finish(self, room):
-        super().finish(room)
-        # A cleared floor is already marked done before the player leaves.
-        # Expire only its unclaimed pages, never other items on the same cell.
-        if not room.players and room.combat and self.page_drops:
-            rc = room.combat
-            for cell, bag in list(rc.loot.items()):
-                pages = self.page_drops.keys() & bag.until.keys()
-                if pages:
-                    for uid in pages:
-                        bag.until[uid] = 0
-                    rc.expire_bag(cell)
-
     def roll_page(self, rc, mob):
-        # Called only after a new guard slot was credited under the character
-        # and account locks. No ordinary loot multipliers or boss rolls.
         if mob.type_id == self.boss:
             return None
-        now = time.time()
-        store = rc.store
-        aid = self.account_id
-        if ledger.claimed(store.db, aid, ledger.book_day_key(True, now)):
-            return None
-        held = {r['type_id'] for r in store.db.execute(
-            'SELECT type_id FROM items WHERE char_id=? AND type_id BETWEEN ? AND ?',
-            (self.cid, ny.BOOK_PAGES[0], ny.BOOK_PAGES[-1]))}
-        for bag in rc.loot.values():
-            held.update(self.page_drops[u] for u in bag.uniqs
-                        if u in self.page_drops and bag.until[u] > now)
-        missing = [tid for tid in ny.BOOK_PAGES if tid not in held]
-        if not missing or secrets.randbelow(2):
-            return None
-        tid = secrets.choice(missing)
-        row = store.create_item(combat.LOOT_OWNER, tid, **inventory.new_fields(tid))
-        until = {row['uniq']: min(ny.EXPIRY, now + combat.LOOT_LIFETIME)}
-        store.lay_down(until, rc.place, mob.cell, drop_owner=self.cid, drop_reason='ny_story')
-        return row, until
+        return page_drop(rc, mob, self.cid, private=True)
 
     def victory(self, rc, mob):
         if self.done or mob.eid not in self.slots:
             return
+        slot = self.slots[mob.eid]
+        now = time.time()
         with storage.atomic(rc.store.db):
-            cleared = credit(rc.store, self.cid, self.cleared, self.slots[mob.eid])
-            drop = self.roll_page(rc, mob) if cleared is not None else None
-        if cleared is None:
-            self.finish(rc.room)
-            return
-        self.cleared = cleared
+            if not ny.enabled('quests', now) or not rc.store.lock_quest_character(self.cid):
+                return
+            task = mission(rc.store, self.cid)
+            if not task or task['q_id'] != self.qid or task['complete']:
+                return
+            gift = rc.store.create_item(combat.LOOT_OWNER, ny.STOLEN_GIFT, **inventory.new_fields(ny.STOLEN_GIFT))
+            until = {gift['uniq']: min(ny.EXPIRY, now + combat.LOOT_LIFETIME)}
+            rc.store.lay_down(until, rc.place, mob.cell, drop_owner=self.cid,
+                              drop_reason=f'ny_gift:{slot}:{self.qid}')
+            drop = self.roll_page(rc, mob)
+        self.cleared |= 1 << slot
+        self.private_drops.add(gift['uniq'])
         del self.slots[mob.eid]
         self.despawn(rc, mob)
         if not self.slots:
             self.done = True
             self.timeout.cancel()
+        rc.add_to_bag(mob.cell, [gift], until)
         if drop:
             row, until = drop
+            self.private_drops.add(row['uniq'])
             self.page_drops[row['uniq']] = row['type_id']
             rc.add_to_bag(mob.cell, [row], until)
-        hint = ''
+        hint = remaining_hint(self, rc)
         if not self.upstairs and self.done:
-            hint = ' Первый этаж зачищен. Подойди к одному из переходов во дворе и выбери другую локацию. Выход на карту вернёт к Снегурочке.'
-        elif cleared == ALL:
-            hint = ' Вернитесь к Снегурочке за заданием «Десять подарков».'
+            hint = ' Забери подарки из мешков и подойди к переходу на второй этаж.'
+        elif self.cleared == ALL:
+            hint = ' Собери подарки и отнеси их Деду Морозу. За пропущенными вернись через люк.'
         if self.done and any(u in self.page_drops for bag in rc.loot.values() for u in bag.uniqs):
             hint += ' Перед уходом забери страницы из мешков на этом этаже.'
         for player in rc.room.players:
-            player.answer(f'Подарки {cleared.bit_count()}/10.' + hint)
+            player.answer(f'Побеждено {self.cleared.bit_count()}/10.' + hint)
         return True

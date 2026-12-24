@@ -6,6 +6,7 @@ import time
 import new_year as ny
 import ny27_arena as arena
 import ny27_mansion as mansion
+import storage
 import ny27_camps as camps
 import ny27_patrol as patrol
 import ny27_quests as quests
@@ -26,6 +27,10 @@ def ready(s):
             and not s.combat.in_combat())
 
 
+def at_mansion_hatch(s):
+    return s.loc.id == quests.MANSION_TOWN and rewards.near(s, quests.MANSION_HATCH)
+
+
 def at_oasis(s):
     return s.loc.id == arena.OASIS and rewards.near(s, quests.SNEGUROCHKA)
 
@@ -33,6 +38,8 @@ def at_oasis(s):
 class Runtime:
     def __init__(self, gmap, locations, online, store):
         self.map, self.rooms, self.online, self.store = gmap, locations, online, store
+        # Keep the gathering place through battle, death and reconnect until town travel.
+        self.clearing_visits = {}
         self.bot = patrol.Patrol()
         self.camp_schedule = camps.Schedule(store)
         self.field_camps = camps.FieldCamps(self)
@@ -183,6 +190,12 @@ class Runtime:
 
     def command(self, s, args):
         action = args[0] if args else ''
+        if action == 'ключи' and s.local_ny_commands():
+            if (not ready(s) or s.on_map or s.loc.id != quests.YAGA_HUT
+                    or not self.store.has_quest(s.char_id, quests.YAGA_KEYS)):
+                return 'Возьми «Шесть ключей» у Антилопы возле избушки Бабы Яги.'
+            n = quests.drop_collection(s.combat.rc, s, s.live_cell(), keys_only=True, test_keys=True)
+            return f'В мешке под ногами ключей: {n}.' if n else 'Проверь рюкзак и мешки на земле.'
         if action == 'дальше':
             fight = getattr(s.room, 'ny_fight', None)
             now = time.time()
@@ -211,13 +224,24 @@ class Runtime:
         if action in ('да', 'старт'):
             return self.confirm(s, action, now)
         if not at_oasis(s):
-            return 'Подойдите к Снегурочке в оазисе.'
+            return 'Подойдите к Снегурочке на Снежной поляне.'
         if s.skill_level() < 6:
             return 'Испытания доступны с 6-го уровня.'
         if action == 'страж':
             return self.invite(s, 'guard', now)
         if action == 'сдать':
-            return arena.turn_in(self.store, s.char_id, s.skill_level())
+            with storage.atomic(self.store.db):
+                if not self.store.lock_quest_character(s.char_id):
+                    return 'Персонаж недоступен.'
+                task = mansion.mission(self.store, s.char_id)
+                if not task:
+                    return 'Возьми у Деда Мороза задание «Похищенные подарки».'
+                rank = mansion.attempt_level(self.store, s.char_id, s.skill_level())
+                error = arena.turn_in_locked(self.store, s.char_id, rank, include_past=True)
+                if error:
+                    return error
+                self.store.drop_quest(task['q_id'], s.char_id)
+                return 'Подарки сданы. Снежинки в рюкзаке.'
         count = arena.gifts(self.store, s.char_id, ledger.day_of(now))
         if count < 0:
             return 'Сегодня уже сдано.'

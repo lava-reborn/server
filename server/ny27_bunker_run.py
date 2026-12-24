@@ -28,17 +28,28 @@ class Offer(NamedTuple):
     requests: dict
 
 
+def refresh_gate(s):
+    if (getattr(getattr(s, 'loc', None), 'id', None) != arena.OASIS or getattr(s, 'on_map', True)
+            or not hasattr(s, 'cmd_q_status')):
+        return
+    s._quest_status_snapshot = None
+    for kind in (quests.BUNKER_LEAD, quests.BUNKER_READY, quests.BUNKER_SOLO):
+        rooms._deliver_to(s, s.cmd_q_status, {'q_type': kind})
+
+
 def waiting(offer, players):
     return [s.nick for s in players[1:] if getattr(s, 'bunker_ready', None) is not offer]
 
 
-def announce(offer, players):
+def announce(offer, players, *, initial=False):
     names = waiting(offer, players)
     left = max(0, math.ceil(offer.deadline - time.monotonic()))
-    message = (f'Ждём подтверждения у Снегурочки от {", ".join(names)}. Осталось {left} сек.'
-               if names else 'Все готовы. Командир может отправить отряд у Снегурочки.')
+    message = (f'Ждём подтверждения у входа в бункер от {", ".join(names)}. Осталось {left} сек.'
+               if names else 'Все готовы. Командир может отправить отряд у входа в бункер.')
     for member in players:
-        rooms._deliver_to(member, member.answer, message)
+        prompt = (f'{players[0].nick} собирает отряд. Подойди к двери бункера и подтверди готовность. '
+                  f'Осталось {left} сек.' if initial and member is not players[0] else message)
+        rooms._deliver_to(member, member.answer, prompt)
 
 
 def expire_offer(rt, offer):
@@ -76,34 +87,66 @@ def expire_offer(rt, offer):
         if member.char_id in removed:
             rooms._deliver_to(member, member.cmd_q_list, {})
         if offer.ids[0] in removed and member.party() is offer.party:
-            rooms._deliver_to(member, member.answer, 'Время сбора истекло. Начните новый сбор у Снегурочки.')
+            rooms._deliver_to(member, member.answer, 'Время сбора истекло. Начните новый сбор у входа в бункер.')
+
+
+def rewarded_today(store, s):
+    return ledger.claimed(store.db, s.account['id'], 'barmaley_' + str(ledger.day_of(time.time())))
+
+
+def enlisted(store, s):
+    # A player who has earned today's reward can still help another squad.
+    return store.has_quest(s.char_id, quests.BUNKER_CLAIM) or rewarded_today(store, s)
 
 
 def available(s, store, kind):
     party = s.party()
-    if not party or not 2 <= len(party.members) <= 5 or s.char_id not in party.members:
+    if not rules.entry_open(time.time()) or not rules.band(s.skill_level()):
         return False
-    if not rules.entry_open(time.time()) or not 6 <= s.skill_level() <= 18:
+    if kind == quests.BUNKER_SOLO:
+        return not party and enlisted(store, s)
+    if not party or len(party.members) < 2 or s.char_id not in party.members:
         return False
     if kind == quests.BUNKER_LEAD:
-        return party.leader == s.char_id
+        # Keep the lead action visible for oversized groups so they see the actual limit.
+        return (party.leader == s.char_id or not store.has_quest(party.leader, kind)
+                or store.has_quest(s.char_id, kind))
     return party.leader != s.char_id and store.has_quest(party.leader, quests.BUNKER_LEAD)
 
 
-def roster(rt, party):
+GROUP_LIMIT = 'В бункер могут войти не больше 5 бойцов. Уменьшите отряд и начните сбор заново.'
+
+
+def roster(rt, party, *, gathering=None):
+    if party and len(party.members) > 5:
+        raise ValueError(GROUP_LIMIT)
     if not party or not 2 <= len(party.members) <= 5 or not rules.entry_open(time.time()):
         raise ValueError('Нужен отряд из 2–5 человек до закрытия входа.')
     players = tuple(rt.online.by_char.get(cid) for cid in party.members)
+    return check_players(rt, players, party, gathering=gathering)
+
+
+def check_players(rt, players, party=None, *, gathering=None):
     room = getattr(players[0], 'room', None)
+    for member in players:
+        if member and room and member.room is not room and getattr(member.loc, 'id', None) == arena.OASIS:
+            band = next((b for b in rules.BUNKERS if getattr(member.room, 'key', None) == (arena.OASIS, b[2])), None)
+            if band:
+                raise ValueError(f'{member.nick} на другой поляне ({band[0]}–{band[1]} ур.).')
     if (room is None or room.loc.id != arena.OASIS
             or any(getattr(member, 'room', None) is not room for member in players)):
-        raise ValueError('Весь отряд должен быть вместе в одном оазисе у Снегурочки.')
+        raise ValueError('Соберите весь отряд у двери бункера на Снежной поляне.')
     for s in players:
+        # During assembly only the caller must be at the door. Check everyone again on departure.
+        if (gathering is None or s is gathering) and not runtime.rewards.near(s, quests.BUNKER_GATE):
+            raise ValueError(f'{s.nick}, подойди к двери бункера.' if s is gathering else f'У двери ждут {s.nick}.')
         if (not runtime.ready(s) or s.party() is not party or not s.account
-                or s.on_map or not runtime.at_oasis(s) or s.resume_loading
+                or s.on_map or s.resume_loading
                 or s not in s.room.players or s.ny_key is not None
                 or getattr(s, 'eden_sentence', None) or s.peer == 'local-test-bot'):
-            raise ValueError('Всем участникам нужно подойти к Снегурочке и выйти из боя и торговли.')
+            raise ValueError(f'{s.nick} пока не готов к походу. Завершите бой или торговлю.')
+    if not party and not enlisted(rt.store, players[0]):
+        raise ValueError('Возьми у Снегурочки задание «Защита Администрации».')
     if len({s.account['id'] for s in players}) != len(players):
         raise ValueError('В отряде допускается один персонаж с каждого аккаунта.')
     run = rules.BunkerRun.from_roster({s.char_id: s.skill_level() for s in players})
@@ -112,7 +155,7 @@ def roster(rt, party):
 
 def assembly(rt, s):
     party = s.party()
-    players, run = roster(rt, party)
+    players, run = roster(rt, party, gathering=None if s.char_id == party.leader else s)
     record = getattr(players[0], 'bunker_offer', None)
     if record:
         if time.monotonic() >= record.deadline and waiting(record, players):
@@ -125,12 +168,22 @@ def assembly(rt, s):
     raise ValueError('Сбор изменился. Командиру нужно отменить задание и начать сбор заново.')
 
 
+def solo(rt, s):
+    if s.party() or not rules.entry_open(time.time()):
+        raise ValueError('Для одиночного входа выйди из отряда.')
+    return check_players(rt, (s,))
+
+
 def on_take(rt, s, kind, qid):
-    if kind == quests.BUNKER_LEAD:
-        players, run = roster(rt, s.party())
-        if s is not players[0]:
-            raise ValueError("Отряд собирает только командир.")
+    if kind == quests.BUNKER_SOLO:
+        players, run = solo(rt, s)
+    elif kind == quests.BUNKER_LEAD:
         party = s.party()
+        if party.leader != s.char_id:
+            s._bunker_signup = True
+            s.answer('Сбор начинает командир. После приглашения подтверди готовность у двери.')
+            return
+        players, run = roster(rt, party, gathering=s)
         s.bunker_offer = Offer(qid, party, tuple(party.members), run,
                                party.roster_revision, time.monotonic() + READY_SECONDS, {})
     else:
@@ -139,17 +192,20 @@ def on_take(rt, s, kind, qid):
             raise ValueError('Время подтверждения истекло. Для смены решения покинь отряд.')
         s.bunker_ready = None
         s.bunker_request = (qid, offer)
-    key = 'barmaley_' + str(ledger.day_of(time.time()))
-    paid = rt.store.db.execute('SELECT 1 FROM ny27_rewards WHERE account_id=? AND reward=?',
-                               (s.account['id'], key)).fetchone()
-    s.answer(f'{run.bunker[1]}. В отряде {len(players)} чел. Здоровье врагов — {run.hp_percent}%, '
-             f'урон — {run.damage_percent}%. Для зачёта нужен вклад от 1% HP и SP Бармалея '
-             'уроном или лечением союзников в бою с ним.')
+    paid = rewarded_today(rt.store, s)
+    if len(players) > 1:
+        mode = {2: 'Два бойца', 3: 'Три бойца', 4: 'Четыре бойца', 5: 'Пять бойцов'}[len(players)]
+        s.answer(f'{mode}. Для зачёта нанеси Бармалею урон или лечи товарищей. '
+                 'Нужен вклад от 1% суммы здоровья и выносливости Бармалея.')
     if paid:
         s.answer('Сегодня награда уже начислена. Можно помочь отряду без повторной награды.')
+    elif not rt.store.has_quest(s.char_id, quests.BUNKER_CLAIM):
+        s.answer('Вы участвуете в походе без награды.')
     else:
         level, percent = run.personal_reward(s.char_id)
-        s.answer(f'За победу — {rules.bunker_afro(level, percent)} афро и комплект по уровню. '
+        payout = rules.BunkerReward(0, level, percent)
+        s.answer(f'За победу — {payout.afro} афро, патронов — {payout.ammo.rounds}, '
+                 f'аптечек — {payout.base_supplies[1][1]}. '
                  'Одна награда в сутки на аккаунт. Сброс в 00:00 МСК.')
 
 
@@ -167,10 +223,16 @@ def after_take(rt, s, previous):
         return
     players = tuple(rt.online.by_char.get(cid) for cid in offer.ids)
     if all(players):
-        announce(offer, players)
+        announce(offer, players, initial=offer is getattr(s, 'bunker_offer', None))
+        for member in players[1:]:
+            refresh_gate(member)
 
 
 def validate(rt, s, kind, qid):
+    if kind == quests.BUNKER_SOLO:
+        return solo(rt, s)
+    if kind == quests.BUNKER_LEAD and s.party() and s.party().leader != s.char_id:
+        raise ValueError('Отправить отряд может только командир. Подтверди готовность у двери.')
     offer, players, run = assembly(rt, s)
     if kind == quests.BUNKER_READY:
         request = getattr(s, 'bunker_request', None)
@@ -184,11 +246,21 @@ def validate(rt, s, kind, qid):
 
 
 def committed(rt, s, kind, snapshot):
+    if kind == quests.BUNKER_SOLO:
+        try:
+            players, run = solo(rt, s)
+            if snapshot != (players, run):
+                raise ValueError('Условия входа изменились. Подтверди вход ещё раз.')
+            Encounter(rt, players, run).open(players)
+        except ValueError as exc:
+            s.answer(str(exc))
+        return
     offer, players, run = snapshot
     if kind == quests.BUNKER_READY:
         offer.requests.pop(s.char_id, None)
         s.bunker_ready = offer
         s.bunker_request = None
+        rooms._deliver_to(s, s.cmd_q_list, {})
         announce(offer, players)
         return
     s.bunker_offer = None
@@ -210,16 +282,26 @@ def pending(store, cid):
 
 def save_victory(fight, store):
     earned = set()
+    completed = {}
     with storage.atomic(store.db):
         for cid in sorted(fight.bunker_recipients):
+            if not store.lock_quest_character(cid):
+                continue
+            qid = fight.missions.get(cid)
+            task = store.quest(qid) if qid else None
+            if (not task or task['char_id'] != cid or task['type'] != quests.BUNKER_CLAIM
+                    or task['complete'] or pending(store, cid)):
+                continue
             reward = fight.run.reserve_reward_locked(store, cid, won_at=fight.bunker_won_at)
             if reward:
                 earned.add(cid)
+                store.update_quest(qid, {'kill_num': [1]}, True)
+                completed[cid] = qid
                 store.db.execute(
                     'INSERT INTO ny27_bunker_claims(account_id,char_id,day,victory,level,reward_percent)'
                     ' VALUES(?,?,?,?,?,?)', (ledger.account(store.db, cid), cid,
                     ledger.day_of(fight.bunker_won_at), reward.victory, reward.level, reward.reward_percent))
-    return frozenset(earned)
+    return frozenset(earned), completed
 
 
 def claim(s, store, qid, day):
@@ -229,7 +311,10 @@ def claim(s, store, qid, day):
     if not row or row['day'] != day or not ny.enabled('quests') or not runtime.ready(s):
         return False
     reward = rules.BunkerReward(row['victory'], row['level'], row['reward_percent'])
-    pieces = list(reward.supplies)
+    pieces = list(reward.base_supplies)
+    if reward.bonus and not ledger.grant_locked(
+            store.db, aid, s.char_id, f'bunker_due_{reward.victory}:{reward.level}', reward.level):
+        raise ValueError('Duplicate bunker milestone')
     if reward.vaccine_id:
         pieces.append((reward.vaccine_id, 1))
     if store.db.execute('DELETE FROM ny27_bunker_claims WHERE account_id=? AND char_id=? AND day=?',
@@ -247,6 +332,8 @@ def claim(s, store, qid, day):
     store.drop_quest(qid, s.char_id)
     s.push_money()
     s.count_bag()
+    if reward.bonus:
+        s.answer('У Снегурочки для тебя ещё одно задание.')
     s.answer(f'Победа №{reward.victory}. Получено {reward.afro} афро, снежинок — {reward.snowflakes}.')
     return True
 
@@ -255,6 +342,9 @@ class Encounter(arena.Fight):
     def __init__(self, rt, players, run):
         super().__init__(rt, 'bunker', players, time.time())
         self.run = run
+        self.missions = {s.char_id: r['q_id'] for s in players for r in rt.store.quests(s.char_id)
+                         if r['type'] == quests.BUNKER_CLAIM and not r['complete']
+                         and not rewarded_today(rt.store, s)}
         self.key = (run.bunker[0], id(self))
         self.waves = rules.WaveProgress()
         self.ceiling = 2 * (110 + 15 * min(self.levels.values()))
@@ -318,6 +408,12 @@ class Encounter(arena.Fight):
             return super().victory(rc, mob)
         self.despawn(rc, mob)
         if not rc.mobs:
+            if self.waves.wave == len(rules.WAVES):
+                now = time.time()
+                if not ny.enabled('quests', now):
+                    self.finish(rc.room)
+                    return
+                return self.complete_bunker(rc, now)
             message = self.waves.cleared(self.waves.wave, combat.now())
             if message:
                 for s in list(rc.room.players):
@@ -326,7 +422,11 @@ class Encounter(arena.Fight):
 
     def finish(self, room):
         if not self.done and self.bunker_won_at is not None:
-            self.bunker_recipients = save_victory(self, self.runtime.store)
+            self.bunker_recipients, completed = save_victory(self, self.runtime.store)
+            for cid, qid in completed.items():
+                member = self.runtime.online.by_char.get(cid)
+                if member:
+                    rooms._deliver_to(member, member.cmd_q_di, {'q_id': qid})
         super().finish(room)
 
     def spawn_wave(self, rc, positions):
@@ -377,6 +477,8 @@ class Encounter(arena.Fight):
             self.spawn_wave(rc, zip(rules.WAVES[0], positions))
             self.started = True
             self.timeout.cancel()
+            for fighter in fighters:
+                fighter.sess.answer('Пираты к северу от входа. Осмотрись слева и справа.')
         elif not fighters:
             rules.finish_if_defeated(rc)
             return
