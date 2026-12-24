@@ -565,7 +565,7 @@ def available(sess, store, q, state=None):
             if not owner:
                 return False
             aid = owner['account_id']
-        return cert.exchange_error(store, sess.char_id, aid) is None
+        return cert.exchange_open(store, sess.char_id, aid)
     if q in CHILDREN:
         # Each letter has its own chain. The normal need_quest gate checks each step.
         def completed(kind):

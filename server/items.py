@@ -409,7 +409,11 @@ def stock_for(trader_type, loc_id=None):
                 for i, d in new_year.DOSES.items() if d.afro and new_year.sale_channel(d) == channel]
     if trader_type == new_year.TREE:
         import ny27_gift_budget
-        return ny27_gift_budget.stock(loc_id)
+        import ny27_certificate
+        stock = ny27_gift_budget.stock(loc_id)
+        if ny27_certificate.on_sale(trader_type, loc_id):
+            stock.append(new_year.CERTIFICATE)
+        return stock
     # Include editor changes and gold copies in the key, in display order.
     # Callers get their own list. Prices and eligibility stay per player.
     own = tuple(with_gold_pouches(_own_list(trader_type)))
@@ -427,8 +431,6 @@ def stock_for(trader_type, loc_id=None):
                              if d.afro and new_year.sale_channel(d) == channel
                              and (new_year.FEAST_ANCHORS[i].intersection(stock)
                                   if i in new_year.FEAST else (d.stock_anchor or d.base) in stock))
-    if trader_type in (1013, 5215) and loc_id is not None and new_year.enabled('sales'):
-        stock.append(new_year.CERTIFICATE)
     return stock
 
 

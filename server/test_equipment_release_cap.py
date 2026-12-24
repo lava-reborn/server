@@ -80,11 +80,8 @@ class ReleaseBoundary(unittest.TestCase):
                 for t in items.stock_for(trader, location):
                     # Seasonal supplies have a dedicated purchase path and must
                     # remain barred from ordinary acquisition even when on sale.
-                    if t == ny.CERTIFICATE:
-                        self.assertIn(trader, (1013, 5215))
-                        self.assertTrue(ny.enabled('sales'))
-                        self.assertTrue(items.acquisition_blocked(t))
-                    elif t in ny.DOSES:
+                    self.assertNotEqual(t, ny.CERTIFICATE)
+                    if t in ny.DOSES:
                         self.assertTrue(trader == ny.SNOWMAN or trader in shop_bands.BUFF_SELLERS)
                         self.assertGreater(ny.DOSES[t].afro, 0)
                         self.assertTrue(ny.enabled(ny.sale_channel(ny.DOSES[t])))

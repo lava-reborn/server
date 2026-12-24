@@ -190,6 +190,7 @@ def __bfMedTick():
     if not (left > 0):
         if view:
             _global.__bfMedRemove(view)
+            _global.__bfFxLayout(view, 0, 0)
         if buffs:
             if not _global.__bfMedTimer:
                 _global.__bfMedTimer = setInterval(_global.__bfMedTick, 100)
@@ -229,6 +230,7 @@ def __bfMedTick():
     icon._y = icon._height * (view.debuff_length or 0)
     icon._alpha = 100
     icon._visible = True
+    _global.__bfFxLayout(view, 0, 0)
     seconds = Math.ceil(left / 1000)
     if icon.__bfSeconds != seconds:
         icon.__bfSeconds = seconds
@@ -265,18 +267,88 @@ def __bfMedNotify(cmd):
         _global.__bfMedDescription = cmd.params.description
         _global.__bfMedTick()
 
+def __bfFxColumn(view, icons, name, delta):
+    # The native FX mask is above the avatar. Keep only complete rows.
+    step = 40
+    i = 0
+    while i < len(icons):
+        step = Math.max(step, icons[i]._height or 0)
+        i = i + 1
+    mask = view._parent._parent.fxPanMask
+    space = 210
+    if mask and mask._height > 25:
+        space = Math.min(space, mask._height - 25)
+    rows = Math.max(1, Math.floor(space / step))
+    start = Math.max(0, Math.min(len(icons) - rows, (view[name] or 0) + delta))
+    view[name] = start
+    i = 0
+    while i < len(icons):
+        icon = icons[i]
+        icon._y = (i - start) * step
+        icon._visible = i >= start and i < start + rows
+        i = i + 1
+    return Math.min(rows, len(icons)) * step
+
+def __bfFxLayout(view, dx, dy):
+    if not view or not view.master.gamer.effects:
+        return
+    manager = view.master.gamer.effects
+    positive = []
+    negative = []
+    i = 0
+    while i < manager.getFXArrayLength():
+        fx = manager.getEffect(i)
+        if fx:
+            if view.buff_MCs[fx.typeID]:
+                positive.push(view.buff_MCs[fx.typeID])
+            if view.debuff_MCs[fx.typeID]:
+                negative.push(view.debuff_MCs[fx.typeID])
+        i = i + 1
+    if view.__bfMedIcon and view.__bfMedIcon.__bfMedReady:
+        negative.push(view.__bfMedIcon)
+    entries = _global.__bfBuffEntries
+    i = 0
+    while entries and i < len(entries):
+        entry = entries[i]
+        if entry.view == view and entry.icon.__bfBuffReady:
+            negative.push(entry.icon)
+        i = i + 1
+    view.__bfBuffH = _global.__bfFxColumn(view, positive, "__bfBuffTop", dx)
+    view.__bfDebuffH = _global.__bfFxColumn(view, negative, "__bfDebuffTop", dy)
+
+def __bfFxWheel(delta):
+    if not delta or this != _global.__bfMedFindView() or this._xmouse < 0 or this._xmouse >= 79 or this._ymouse < 0:
+        return
+    direction = 1
+    if delta > 0:
+        direction = 0 - 1
+    if this._xmouse >= 35 and this._ymouse < this.__bfDebuffH:
+        _global.__bfFxLayout(this, 0, direction)
+    elif this._xmouse < 44 and this._ymouse < this.__bfBuffH:
+        _global.__bfFxLayout(this, direction, 0)
+
+def __bfFxSingle(obj):
+    this.__bfFxSingleOrig(obj)
+    _global.__bfFxLayout(this, 0, 0)
+
 def __bfMedInit():
     this.__bfMedInitOrig()
+    _global.__bfFxLayout(this, 0, 0)
     _global.__bfMedView = this
     this.onUnload = _global.__bfMedDetach
+    this.onMouseWheel = _global.__bfFxWheel
+    Mouse.addListener(this)
     _global.__bfMedTick()
 
 def __bfMedEffects(obj):
     this.__bfMedEffectsOrig(obj)
     if _global.__bfMedView == this:
         _global.__bfMedTick()
+    else:
+        _global.__bfFxLayout(this, 0, 0)
 
 def __bfMedDetach():
+    Mouse.removeListener(this)
     _global.__bfMedRemove(this)
     if _global.__bfMedView == this:
         _global.__bfMedView = None
@@ -303,6 +375,7 @@ def patches(Asm, undef):
         (('server','XMLConnection'),'sendNotification','__bfMedNotifyOrig','__bfMedNotify'),
         (('core','effects','DisplayFX'),'init','__bfMedInitOrig','__bfMedInit'),
         (('core','effects','DisplayFX'),'effectsUpdate','__bfMedEffectsOrig','__bfMedEffects'),
+        (('core','effects','DisplayFX'),'oneEffectUpdate','__bfFxSingleOrig','__bfFxSingle'),
         (('core','effects','DisplayFX'),'kill','__bfMedKillOrig','__bfMedKill'),
     ):
         params,body=bodies[helper]

@@ -105,10 +105,15 @@ class Budget(unittest.TestCase):
     def test_default_sales_window_and_shutdown(self):
         os.environ.pop('LAVA_NY27_LOOTBOXES', None)
         for now, expected in ((ny.OPEN - 1, False), (ny.OPEN, True),
-                              (ny.SALES_END - 1, True), (ny.SALES_END, False)):
+                              (ny.SALES_END - 1, True), (ny.SALES_END, False), (ny.CLOSE, False)):
             with patch.object(ny.time, 'time', return_value=now):
                 for loc in (41, 255, 445, 446, 185):
-                    self.assertEqual(items.stock_for(ny.TREE, loc), list(gifts.PRICES) if expected else [])
+                    shop = list(gifts.PRICES) if expected else []
+                    if loc != 185 and ny.OPEN <= now < ny.CLOSE:
+                        shop.append(ny.CERTIFICATE)
+                    for doctor in (1013, 5215):
+                        self.assertNotIn(ny.CERTIFICATE, items.stock_for(doctor, loc))
+                    self.assertEqual(items.stock_for(ny.TREE, loc), shop)
                 self.assertEqual(items.stock_for(ny.TREE, 379), [])
         with patch.object(ny.time, 'time', return_value=ny.OPEN):
             for flag in ('LAVA_NY27_SALES', 'LAVA_NY27_LOOTBOXES', 'LAVA_NY27_QUESTS'):

@@ -597,7 +597,7 @@ class Journey(base.ShopFixture):
                 self.assertEqual(s.inv.trade.trader_type, who)
                 stock = items.stock_for(who, s.loc.id)
                 self.assertTrue(stock)
-                self.assertTrue(set(stock) <= (ny.DOSES.keys() if who == story.SNOWMAN else ny.TREE_GIFTS.keys()))
+                self.assertTrue(set(stock) <= (ny.DOSES.keys() if who == story.SNOWMAN else ny.TREE_GIFTS.keys() | {ny.CERTIFICATE}))
 
                 if who == story.SNOWMAN:
                     packet = dict(obj='0', param=1, s_status=inventory.UPD_BUY)
@@ -649,6 +649,47 @@ class Journey(base.ShopFixture):
             self.assertEqual(s.loc.id, arena.TIERS[0][2])
             self.assertIsNone(self.store.quest(qid))
             self.assertEqual(len(ledger.calendar_days(self.store.db, s.account['id'])), 25)
+        asyncio.run(exercise())
+
+    def test_tree_certificate_with_four_empty_slots(self):
+        import items
+        import inventory
+        import ny27_certificate as cert
+
+        async def exercise():
+            self.store.set_money(self.cid, 100000, 10000)
+            self.store.save_spec_slots(self.cid, 4)
+            s = self.player(self.cid, rescued=False)
+            eid = next(i for i, n in s.room.npcs.items() if n.type_id == ny.TREE)
+            s.pos = s.room.npcs[eid].cell - 1
+            s.inv.open_trade(dict(target=eid))
+            index = items.stock_for(ny.TREE, s.loc.id).index(ny.CERTIFICATE)
+            packet = dict(obj=format(index, 'x'), param=1, s_status=inventory.UPD_BUY_GOLD)
+            with patch.object(inventory.time, 'monotonic') as clock:
+                for t in (10, 12, 14):
+                    clock.return_value = t
+                    s.inv.ss_upd(packet)
+            self.assertEqual(self.store.money(self.cid)[1], 7000, self.frames[-3:])
+            self.assertEqual(cert.pending(self.store, self.cid), 1)
+            updates = [p for cmd, p in self.frames if cmd == world.USERINFO[world.TRADER]]
+            self.assertEqual(updates[-1]['type_list'], list(ny.TREE_GIFTS))
+            peer, _ = self.store.create_character(s.account['id'], 'OtherBuyer', 0, '1')
+            for cid in (self.cid, peer):
+                for loc in (41, 255, 445, 446):
+                    self.assertEqual(inventory.visible_stock(self.store, ny.TREE, loc, cid),
+                                     items.stock_for(ny.TREE, loc)[:-1])
+            s.inv.trade = None
+            self.assertIn('Подтвердите', cert.use(s, []))
+            self.assertIn('Получен 1 заряд', cert.use(s, ['да']))
+            self.assertEqual(self.store.spec_slots(self.cid), 5)
+            self.assertEqual(cert.pending(self.store, self.cid), 0)
+            with patch.object(ny.time, 'time', return_value=ny.SALES_END):
+                self.frames.clear()
+                s.send_npc_info(eid)
+                info = next(p for cmd, p in self.frames if cmd == world.USERINFO[world.TRADER])
+                self.assertEqual((info['type_list'], info['can_trade']), ([], 0))
+                s.inv.open_trade(dict(target=eid))
+                self.assertIsNone(s.inv.trade)
         asyncio.run(exercise())
 
     def test_native_web_gift_purchase_and_use(self):
@@ -735,10 +776,13 @@ class Journey(base.ShopFixture):
                 s.send_npc_info(eid)
                 return next(p for cmd, p in self.frames if cmd == world.USERINFO[world.TRADER])
             offer = info()
-            self.assertEqual(offer['type_list'], list(gifts.PRICES))
+            self.assertEqual(offer['type_list'], [*gifts.PRICES, ny.CERTIFICATE])
             self.assertEqual((offer['can_trade'], offer['can_repair']), (1, 0))
             self.assertIn(19500, offer['give_quests'])
             with patch.object(ny.time, 'time', return_value=ny.SALES_END):
+                self.assertTrue(info()['can_trade'])
+                self.assertEqual(info()['type_list'], [ny.CERTIFICATE])
+            with patch.dict(ny.os.environ, LAVA_NY27_SALES='0'):
                 self.assertFalse(info()['can_trade'])
                 self.assertIn(19500, info()['give_quests'])
                 s.inv.open_trade(dict(target=eid))

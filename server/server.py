@@ -4056,7 +4056,7 @@ class Session:
             # type stands in several cities; inventory.TradeSession keeps the
             # same place for the purchase.
             params.update(can_trade=1, can_repair=int(type_id not in (ufo_quests.MASTER, ny27_quests.TREE, ny27_quests.SNOWMAN)),
-                          type_list=items.stock_for(type_id, self.room.loc.id),
+                          type_list=inventory.visible_stock(STORE, type_id, self.room.loc.id, self.char_id),
                           bg_objects=[], bg_obj_rep_req=[],
                           # One source, not two: the client draws prices
                           # with these and the server charges with the same.
@@ -5499,6 +5499,12 @@ class Session:
             return
         if self.oversized_bunker_party(quest):
             return
+        if quest.type == ny27_quests.CERT_EXCHANGE:
+            import ny27_certificate
+            reason = ny27_certificate.exchange_error(STORE, self.char_id)
+            if reason:
+                self.send("cmdAck", res=RES_NOT_READY, loot_error=Str(reason))
+                return
         if quest.type in ny27_quests.TYPES and (
                 not ny27_quests.contact(self, p.get("mob"), quest.type)
                 or not ny27_quests.available(self, STORE, quest.type)):

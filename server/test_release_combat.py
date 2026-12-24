@@ -1586,7 +1586,7 @@ class ReleaseCatalogue(unittest.TestCase):
         ny = items.new_year
         with patch.dict('os.environ', LAVA_NY27_SALES='1'):
             for when, extra in ((ny.OPEN - 1, []),
-                                (ny.EVENT.ice_start, [60100, 60106, 60133, ny.CERTIFICATE]),
+                                (ny.EVENT.ice_start, [60100, 60106, 60133]),
                                 (ny.CLOSE, [])):
                 with self.subTest(when=when), patch.object(ny.time, 'time', return_value=when):
                     self.assertEqual(items.stock_for(5215, 185), [4919, 4939] + extra)

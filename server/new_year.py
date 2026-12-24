@@ -72,8 +72,8 @@ CERTIFICATE = 60121
 BAG_USE_ITEMS = frozenset((*TREE_GIFTS, FESTIVE_BUNDLE, DAILY_GIFT, CERTIFICATE))
 CERT_PRICE = 3000  # hundredths of an ounce
 CERT_NAME = 'Сертификат на специализацию'
-CERT_DESC = ('Открывает у преподавателя дополнительное место для специализации. '
-             'Сначала займите все доступные места, включая четвёртое.')
+CERT_DESC = ('Даёт один заряд специализации. '
+             'Нужно четыре открытых места. Свободные места тоже считаются.')
 
 @dataclass(frozen=True)
 class NewYearEvent:

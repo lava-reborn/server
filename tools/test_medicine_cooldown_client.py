@@ -136,9 +136,11 @@ class MedicineCooldownClient(unittest.TestCase):
         self.removed=[]
         self.hints=[]
         self.global_={}
+        self.listeners = []
         self.env=dict(_global=self.global_,getTimer=lambda:self.now,String=str,
+                      Mouse=dict(addListener=self.listeners.append, removeListener=lambda v: self.listeners.remove(v) if v in self.listeners else None),
                       isNaN=lambda n: n is None or math.isnan(float(n)),
-                      Math=dict(ceil=math.ceil,min=min,max=max),
+                      Math=dict(ceil=math.ceil,floor=math.floor,min=min,max=max),
                       setInterval=lambda fn,ms:self.timers.append((fn,ms)) or len(self.timers),
                       clearInterval=self.cleared.append,
                       lol=dict(core=dict(effects=dict(DisplayFX=dict(BUFF_WIDTH=44)),
@@ -169,6 +171,34 @@ class MedicineCooldownClient(unittest.TestCase):
         return dict(core_mc=dict(attachMovie=attach,getNextHighestDepth=lambda:10),
                     debuff_length=2,__bfMedInitOrig=lambda:None,
                     __bfMedEffectsOrig=lambda event:None,__bfMedKillOrig=lambda:None)
+
+    def test_effect_scroll_overflow_and_removal(self):
+        view = self.view
+        ids = list(range(60000, 60017))
+        clips = {tid: dict(_height=40) for tid in ids}
+        view.update(master=dict(gamer=dict(effects=dict(getFXArrayLength=lambda: len(ids),
+                    getEffect=lambda i: dict(typeID=ids[i])))), _xmouse=10, _ymouse=18,
+                    buff_MCs=clips, debuff_MCs={}, debuff_length=0)
+        self.call('__bfMedInit', view)
+        self.assertEqual(len(self.listeners), 1)
+        def shown():
+            return [i for i in ids if clips[i]['_visible']]
+        self.assertEqual(shown(), ids[:5])
+        view['_xmouse'] = 100
+        self.call('__bfFxWheel', view, -3)
+        self.assertEqual(shown(), ids[:5])
+        view['_xmouse'] = 10
+        for _ in range(20):
+            self.call('__bfFxWheel', view, -3)
+        self.assertEqual(shown(), ids[-5:])
+        self.call('__bfFxWheel', view, 3)
+        self.assertEqual(shown(), ids[-6:-1])
+        del ids[3:]
+        self.call('__bfMedEffects', view, {})
+        self.assertEqual(shown(), ids)
+        self.assertEqual([clips[i]['_y'] for i in ids], [0, 40, 80])
+        self.call('__bfMedKill', view)
+        self.assertFalse(self.listeners)
 
     def notify(self,remaining=4000):
         self.call('__bfMedNotify',self.connection,dict(messID='medCooldown',

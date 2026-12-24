@@ -638,6 +638,11 @@ class ShopFixture(unittest.TestCase):
 
     def buy(self, tid, n=1):
         import inventory
+        if tid == ny.CERTIFICATE and self.inv.trade.trader_type != ny.TREE:
+            self.inv.trade = inventory.TradeSession(1, ny.TREE, 41)
+            self.enterContext(patch.dict(ny.os.environ, LAVA_NY27_QUESTS='1'))
+            self.enterContext(patch.object(self.inv, 'trade_present', return_value=True))
+            self.enterContext(patch.object(self.s, 'send_npc_info'))
         trade = self.inv.trade
         index = items.stock_for(trade.trader_type, trade.loc_id).index(tid)
         self.frames.clear()
@@ -851,7 +856,7 @@ class Shop(ShopFixture):
             for now in (10, 10.1, 70):
                 clock.return_value = now
                 self.assertNotEqual(self.buy(ny.CERTIFICATE), 0)
-            self.inv.trade = inventory.TradeSession(1, 1013, 41)
+            self.inv.trade = inventory.TradeSession(1, ny.TREE, 41)
             clock.return_value = 75
             self.assertNotEqual(self.buy(ny.CERTIFICATE), 0)
             self.assertEqual(self.store.money(self.cid)[1], 10000)
@@ -910,7 +915,7 @@ class Shop(ShopFixture):
         self.assertEqual(self.store.money(self.cid), paid)
         for idx in (2, 3):
             self.assertEqual(teacher.apply(self.store, ch, p.UPD_FORGET, idx)[0], 0)
-        self.assertIn('Свободных мест — 2', cert.use(self.s, ['да']))
+        self.assertIn('Подтвердите', cert.use(self.s, []))
         self.assertEqual(cert.pending(self.store, self.cid), 1)
         self.assertEqual(len(self.store.items_of(self.cid, type_id=ny.CERTIFICATE)), 1)
         for idx in (4, 5):
@@ -942,7 +947,7 @@ class Shop(ShopFixture):
             self.assertIn('уже приобретён', cert.reserve(self.store, self.store.character(peer), ny.CERT_PRICE, self.inv.trade))
         self.fill_slots(4)
         self.store.save_spec_slots(self.cid, 5)
-        self.assertIn('свободное', cert.use(self.s, ['да']))
+        self.assertIn('место №6', cert.use(self.s, ['да']))
         self.assertTrue(cert.pending(self.store, self.cid))
 
     def exchange_for_test(self):
@@ -974,14 +979,16 @@ class Shop(ShopFixture):
         self.assertEqual(cert.pending(self.store, self.cid), 1)
         self.assertIn('Подтвердите', cert.use(self.s, []))
         self.assertIn('бесплатно', cert.use(self.s, ['да']))
-        self.assertNotEqual(self.buy(ny.CERTIFICATE), 0)
-        self.fill_slots(11)
+        self.assertEqual(self.store.spec_slots(self.cid), 11)
         self.assertEqual(self.buy_certificate(), 0)
         self.assertIn('Подтвердите', cert.use(self.s, []))
         self.assertIn('бесплатно', cert.use(self.s, ['да']))
         self.assertEqual(cert.pending(self.store, self.cid), 0)
         self.assertEqual(self.store.money(self.cid)[1], 17000)
         self.assertFalse(self.inv.rows())
+        self.assertNotEqual(self.buy(ny.CERTIFICATE), 0)
+        self.assertIsNone(self.exchange_for_test())
+        self.assertEqual(self.store.money(self.cid)[1], 17000)
 
     def test_certificate_free_once_across_heroes(self):
         import ny27_certificate as cert
@@ -1013,6 +1020,28 @@ class Shop(ShopFixture):
         self.assertIn('бесплатно', cert.use(self.s, ['да']))
         self.assertEqual(self.store.spec_slots(self.cid), 12)
         self.assertEqual(self.store.money(self.cid)[1], 17000)
+
+    def test_last_charge_keeps_exchange_for_another_hero(self):
+        import ny27_certificate as cert
+        import ny27_store as ledger
+        import ny27_rewards as rewards
+        self.fill_slots(11)
+        aid = self.store.character(self.cid)['account_id']
+        self.assertEqual(self.buy_certificate(), 0)
+        self.assertIsNone(self.exchange_for_test())
+        self.assertIn(cert.OTHER, cert.exchange_error(self.store, self.cid, aid))
+        self.assertIn('Подтвердите', cert.use(self.s, []))
+        self.assertIn('Получен 1 заряд', cert.use(self.s, ['да']))
+        self.assertTrue(cert.exchange_open(self.store, self.cid, aid))
+        self.assertIn(cert.FULL, cert.exchange_error(self.store, self.cid, aid))
+        self.assertEqual(rewards.balance(rewards.keys(self.store.db, aid, self.cid)), 50)
+        self.assertFalse(ledger.claimed(self.store.db, aid, cert.FREE))
+        peer, _ = self.store.create_character(aid, 'NextHero', 0, '1')
+        self.store.save_spec_slots(peer, 4)
+        with patch.object(self.s, 'char_id', peer):
+            self.assertIsNotNone(self.exchange_for_test())
+        self.assertEqual(cert.pending(self.store, peer), 1)
+        self.assertEqual(rewards.balance(rewards.keys(self.store.db, aid, self.cid)), 50)
 
     def test_certificate_expired_confirmation_and_rollback(self):
         import ny27_certificate as cert
@@ -2162,6 +2191,12 @@ class Story(ShopFixture):
         self.visit(41, story.SNOWMAN)
         row = next(r for r in self.store.quests(self.cid) if r['type'] == q)
         request = dict(mob=1, q_id=row['q_id'], obj_idx=0)
+        with patch.object(self.store, 'spec_slots', return_value=12):
+            self.s.cmd_q_co(request)
+        self.assertTrue(self.store.has_quest(self.cid, q))
+        self.assertEqual(rewards.balance(rewards.keys(self.store.db, aid, self.cid)), 50)
+        self.assertFalse(ledger.claimed(self.store.db, aid, cert.FREE))
+        self.assertTrue(any(cert.OTHER in str(p.get('loot_error', '')) for cmd, p in self.frames if cmd == 'cmdAck'), self.frames[-4:])
         with patch.object(self.inv, 'carry_limit', return_value=-1):
             self.s.cmd_q_co(request)
         self.assertFalse(self.store.has_quest(self.cid, q))

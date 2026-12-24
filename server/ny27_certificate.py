@@ -10,41 +10,49 @@ import storage
 KEY = 'specialization'
 FREE = 'specialization_free'
 FULL = 'Все места специализаций уже открыты.'
+OTHER = 'Обменяйте снежинки другим персонажем.'
+FIRST = 'Сначала откройте четыре места для специализаций.'
 
 
-def eligibility(store, cid, aid, key):
-    """Limits are per source and account. A spare slot or voucher belongs to one hero."""
-    if store.db.execute('SELECT 1 FROM ny27_rewards WHERE account_id=? AND reward=?',
-                        (aid, key)).fetchone():
+def capacity(char):
+    # Older characters can have learned skills missing from the paid-slot counter.
+    return max(char.spec_capacity(), char.specs_learned())
+
+
+def eligibility(store, cid, aid, key, *, slots=None):
+    if ledger.claimed(store.db, aid, key):
         return ('Сертификат уже приобретён на этом аккаунте.' if key == KEY
                 else 'Этот аккаунт уже обменял снежинки на сертификат.')
-    char = progression.Character.load(store, cid)
-    slots = char.spec_capacity()
+    if slots is None:
+        slots = capacity(progression.Character.load(store, cid))
     if slots >= len(progression.LEARNABLE):
-        return FULL
+        return FULL + (' ' + OTHER if key == FREE else '')
     if pending(store, cid) or store.items_of(cid, type_id=ny.CERTIFICATE):
-        return 'У персонажа уже есть сертификат. Сначала используйте его.'
-    if slots < 4 or char.spec_slots < 4:
-        return 'Сначала откройте и заполните первые четыре места специализаций.'
-    if char.specs_learned() != slots:
-        return 'Сначала используйте свободный заряд у преподавателя бесплатно.'
-    return None
+        return 'У вас уже есть сертификат. ' + (OTHER if key == FREE else 'Сначала используйте его.')
+    return FIRST if slots < 4 else None
+
+
+def on_sale(trader, loc):
+    import ny27_quests as story
+    return (trader == ny.TREE and loc in story.TREE_LOCATIONS and loc != story.NUBIA_MARKET
+            and ny.enabled('treats') and ny.enabled('quests'))
 
 
 def reserve(store, owner, price, trade):
     """Caller holds the character lock through payment and item creation."""
-    if not ny.enabled('sales') or price != ny.CERT_PRICE:
+    if price != ny.CERT_PRICE or not on_sale(trade.trader_type, trade.loc_id):
         return 'Продажа сертификата недоступна.'
     cid = owner["id"]
     aid = ledger.account(store.db, cid)
-    reason = eligibility(store, cid, aid, KEY)
+    slots = capacity(progression.Character.load(store, cid))
+    reason = eligibility(store, cid, aid, KEY, slots=slots)
     if reason:
         trade.season_quote = None
         return reason
-    slot = store.spec_slots(cid) + 1
+    slot = slots + 1
     if not trade.confirm_season_purchase(cid, ny.CERTIFICATE, (price, slot)):
-        return (f'30 G. Только для {owner["name"]}. Место №{slot}. Передать нельзя. '
-                'Одна покупка на аккаунт. Для подтверждения повторите покупку через 1–60 секунд.')
+        return (f'Только для {owner["name"]}. Место №{slot} за 30 G. Раз на аккаунт. '
+                'Повторите покупку через 1–60 секунд.')
     if not ledger.grant_locked(store.db, aid, cid, KEY, 0):
         return 'Сертификат уже приобретён на этом аккаунте.'
 
@@ -58,10 +66,19 @@ def pending(store, cid):
 SNOW_PRICE = 50
 
 
-def exchange_error(store, cid, aid):
+def exchange_open(store, cid, aid):
+    # A full hero can read and accept the quest. Only a hand-in reserves the account reward.
+    import ny27_rewards as rewards
+    return (ny.enabled('quests') and ny.enabled('exchange') and not ledger.claimed(store.db, aid, FREE)
+            and rewards.balance(rewards.keys(store.db, aid, cid)) >= SNOW_PRICE)
+
+
+def exchange_error(store, cid, aid=None):
     import ny27_rewards as rewards
     if not ny.enabled('quests') or not ny.enabled('exchange'):
         return 'Обмен закрыт.'
+    if aid is None:
+        aid = ledger.account(store.db, cid)
     reason = eligibility(store, cid, aid, FREE)
     if reason:
         return reason
@@ -99,18 +116,14 @@ def use(sess, args, *, serial=None):
             if row is None:
                 return 'Положите сертификат в рюкзак.'
             char = progression.Character.load(store, cid)
-            slots = char.spec_capacity()
+            slots = capacity(char)
             if slots >= len(progression.LEARNABLE):
                 return FULL
-            if char.specs_learned() < slots:
-                return (f'Свободных мест — {slots - char.specs_learned()}. Сначала займите свободное место '
-                        'у преподавателя бесплатно. Сертификат сохранён.')
-            if slots < 4 or char.spec_slots < 4:
-                return 'Сначала откройте 4-е место за 30 G. Сертификат сохранён.'
+            if slots < 4:
+                return FIRST
             price = ny.CERT_PRICE if claim['reward'] == KEY else 0
-            saving = (char.spec_cost()[1] - price) // progression.GOLD_OUNCE
-            if saving <= 0 or char.specs_learned() != slots:
-                return 'Скидка недоступна. Сертификат сохранён.'
+            next_price = progression.SPEC_COST.get(slots, progression.SPEC_COST_MAX)[1]
+            saving = (next_price - price) // progression.GOLD_OUNCE
             now = time.monotonic()
             quote = (cid, row['uniq'], slots, saving, claim['reward'], serial)
             previous, until = sess.__dict__.pop('ny_certificate_quote', (None, 0))

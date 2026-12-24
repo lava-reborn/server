@@ -972,6 +972,18 @@ def repair_rmod(loc_id, trader_type):
                          and trader_type == site.flag) else RMOD
 
 
+def visible_stock(store, trader_type, loc_id, char_id):
+    stock = items.stock_for(trader_type, loc_id)
+    # The certificate is always last. Hiding it preserves all gift indices.
+    if trader_type == new_year.TREE and stock and stock[-1] == new_year.CERTIFICATE:
+        import ny27_certificate as cert
+        import ny27_store as ledger
+        aid = store.character(char_id)['account_id']
+        if ledger.claimed(store.db, aid, cert.KEY):
+            return stock[:-1]
+    return stock
+
+
 def trade_rates(store, loc_id, trader_type, char_id):
     """Local paid-base benefits replace, rather than stack with, other rates."""
     base = holdings.paid_base_for(store, loc_id, char_id)
@@ -2567,7 +2579,7 @@ class Inventory:
             self.trade = None
             self.ack(RES_REFUSED)
             return
-        if entry[1] in (new_year.TREE, new_year.SNOWMAN) and not items.stock_for(entry[1], self.sess.room.loc.id):
+        if entry[1] in (new_year.TREE, new_year.SNOWMAN) and not visible_stock(self.store, entry[1], self.sess.room.loc.id, self.char_id):
             self.ack(RES_REFUSED)
             return
         self.trade = TradeSession(target, entry[1], self.sess.room.loc.id)
@@ -2906,6 +2918,10 @@ class Inventory:
             if not valid:
                 self.ack(RES_REFUSED)
                 return
+        if type_id == new_year.CERTIFICATE and self.trade.trader_type == new_year.TREE:
+            if not self.trade_present(self.sess.room) or any(k in p for k in ('confirmation', 'gift_type', 'gift_total')):
+                self.ack(RES_REFUSED)
+                return
         if type_id == new_year.CERTIFICATE and (str(requested) != '1' or code != UPD_BUY_GOLD):
             self.ack(RES_REFUSED)
             return
@@ -2944,7 +2960,7 @@ class Inventory:
                     return
                 price = buy_price(si, root, n, code == UPD_BUY_GOLD,
                                   purchase_pmod(type_id, rates))
-                if ((gift or type_id in items.COSTUME_SLOTS) and
+                if ((gift or type_id == new_year.CERTIFICATE or type_id in items.COSTUME_SLOTS) and
                         type_id not in items.stock_for(self.trade.trader_type, self.trade.loc_id)):
                     self.ack(RES_REFUSED)
                     return
@@ -2976,7 +2992,7 @@ class Inventory:
                     import ny27_certificate
                     refusal = ny27_certificate.reserve(self.store, owner, price, self.trade)
                     if refusal:
-                        self.ack(RES_REFUSED, ny_reason=refusal)
+                        self.ack(RES_REFUSED, ny_reason=refusal, chat=False)
                         return
                 if type_id in new_year.DOSES:
                     import ny27_store
@@ -3012,6 +3028,8 @@ class Inventory:
             self.push_status(row, 1)
             self.push_di(row)
         self.push_money()
+        if type_id == new_year.CERTIFICATE:
+            self.sess.send_npc_info(self.trade.npc_id)
 
     def sell(self, p):
         """ss_upd;s_status=2;obj=x<oid>;param=<n> -> cmdAck, then the bag,
