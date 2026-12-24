@@ -5225,6 +5225,11 @@ class Session:
     def quest_unavailable(self, quest):
         if quest.type in (ny27_quests.BUNKER_LEAD, ny27_quests.BUNKER_READY, ny27_quests.BUNKER_SOLO):
             self.season_quest_refusal('Условия входа изменились. Проверь состав отряда и снова подойди к двери.')
+        elif quest.type in ny27_quests.TYPES:
+            reason = None
+            if quest.type in ny27_quests.BOOK_NPCS and ny27_quests.ny.enabled('quests'):
+                reason = ny27_quests.book_limit(STORE, self, quest.type)
+            self.season_quest_refusal(reason or 'Сейчас задание недоступно.')
         else:
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
 
@@ -5516,10 +5521,6 @@ class Session:
                 not ny27_quests.contact(self, p.get("mob"), quest.type)
                 or not ny27_quests.available(self, STORE, quest.type)):
             self.quest_unavailable(quest)
-            if (quest.type in ny27_quests.BOOK_NPCS and ny27_quests.ny.enabled('quests')
-                    and ny27_quests.contact(self, p.get("mob"), quest.type)):
-                self.answer("На аккаунте уже получена награда. Сборка и сдача книги доступны раз в сутки, "
-                            "золото — раз за сезон. При отмене задания предметы сохранятся.")
             return
         if not self.quest_npc_reachable(p.get("mob")):
             return

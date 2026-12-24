@@ -447,6 +447,16 @@ def restore_quest_items(inv, store, cid):
                     store.update_quest(row['q_id'], progress, quest.is_complete(progress))
 
 
+def book_limit(store, sess, q):
+    aid = sess.account['id'] if getattr(sess, 'account', None) else store.character(sess.char_id)['account_id']
+    if q == BOOK_GOLD and ledger.claimed(store.db, aid, BOOK_GOLD_KEY):
+        return 'Золото за книгу уже получено на этом аккаунте в этом сезоне. При отмене книга останется в рюкзаке.'
+    if ledger.claimed(store.db, aid, ledger.book_day_key(q == BOOK_BIND, time.time())):
+        if q == BOOK_BIND:
+            return 'Сегодня на этом аккаунте уже собрали книгу. При отмене задания страницы пропадут.'
+        return 'Сегодня на этом аккаунте уже сдали книгу. При отмене книга останется в рюкзаке.'
+
+
 def available(sess, store, q, state=None):
     if q in OASIS_EXITS:
         # Exits stay open after shutdown and never bridge two distant towns.
@@ -474,11 +484,8 @@ def available(sess, store, q, state=None):
     if q in BOOK_NPCS:
         if loc_id not in TREE_LOCATIONS or (q == BOOK_AFRO and loc_id != BOOK_PIER):
             return False
-        aid = sess.account['id'] if getattr(sess, 'account', None) else store.character(sess.char_id)['account_id']
-        if ledger.claimed(store.db, aid, ledger.book_day_key(q == BOOK_BIND, time.time())):
-            return False
-        return q != BOOK_GOLD or (store.account_quest_claimed(sess.char_id, (RESCUE,))
-                                  and not ledger.claimed(store.db, aid, BOOK_GOLD_KEY))
+        return (not book_limit(store, sess, q)
+                and (q != BOOK_GOLD or store.account_quest_claimed(sess.char_id, (RESCUE,))))
     if q == MASQUERADE:
         return loc_id == 41 and costumes_open() and not store.quest_done(sess.char_id, q)
     if q == INTRO:

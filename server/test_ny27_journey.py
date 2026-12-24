@@ -2361,6 +2361,9 @@ class Journey(base.ShopFixture):
             other = self.player(peer, at_tree=True)
             other.inv.create(ny.STORYBOOK)
             pending = start(other, story.BOOK_GOLD)
+            second = start(other, story.BOOK_BIND)
+            for tid in ny.BOOK_PAGES:
+                other.inv.create(tid)
             for day in range(2):
                 self.now = ny.OPEN + day * 86400
                 for tid in ny.BOOK_PAGES:
@@ -2370,6 +2373,25 @@ class Journey(base.ShopFixture):
                 s.cmd_q_co(turn)
                 for hero in (s, other):
                     self.assertFalse(story.available(hero, self.store, story.BOOK_BIND))
+                if day == 0:
+                    idx = quests.given_by(story.FROST).index(story.BOOK_BIND)
+                    for gateway in (False, True):
+                        with patch.object(other, 'via_gateway', gateway):
+                            for handler, request in ((other.cmd_q_co, second),
+                                                     (other.cmd_q_st, dict(mob=second['mob'], q_idx=idx))):
+                                self.frames.clear()
+                                handler(request)
+                                ack, = [p for c, p in self.frames if c == 'cmdAck']
+                                self.assertEqual(ack['res'], 4 if gateway else 3)
+                                self.assertIn('страницы пропадут', ack['loot_error'])
+                                notices = [p['message'] for c, p in self.frames if c == 'medicineNotice']
+                                self.assertEqual(notices, [ack['loot_error']] if gateway else [])
+                                self.assertFalse(any(c == 'userMsg' for c, _ in self.frames))
+                                self.assertIsNotNone(self.store.quest(second['q_id']))
+                                self.assertTrue(set(ny.BOOK_PAGES).issubset(other.inv.bag_pieces()))
+                    other.cmd_q_ca(dict(q_id=second['q_id']))
+                    self.assertTrue(set(ny.BOOK_PAGES).isdisjoint(other.inv.bag_pieces()))
+                    self.assertEqual(other.inv.bag_pieces()[ny.STORYBOOK], 1)
             self.assertEqual(s.inv.bag_pieces()[ny.STORYBOOK], 2)
             self.assertTrue(set(ny.BOOK_PAGES).isdisjoint(s.inv.bag_pieces()))
             self.assertEqual(story.book_gold(s.skill_level()), 200)
@@ -2389,7 +2411,11 @@ class Journey(base.ShopFixture):
             self.assertEqual(self.store.character(self.cid)['gold'], gold + 500)
             self.assertEqual(s.inv.bag_pieces()[ny.STORYBOOK], 1)
             other_gold = other.character().gold
+            self.frames.clear()
             other.cmd_q_co(pending)
+            ack, = [p for c, p in self.frames if c == 'cmdAck']
+            self.assertIn('книга останется', ack['loot_error'])
+            other.cmd_q_ca(dict(q_id=pending['q_id']))
             self.assertEqual(other.inv.bag_pieces()[ny.STORYBOOK], 1)
             self.assertEqual(other.character().gold, other_gold)
             self.assertFalse(story.available(other, self.store, story.BOOK_GOLD))
