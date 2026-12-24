@@ -37,7 +37,14 @@ cat = items.catalogue()
 
 # Explicit owner-approved release contracts, not exceptions to all item checks.
 PERSONAL_PAPERS = frozenset((3742, 5736, *range(4189, 4197)))
-PERSONAL_EMITTER_TYPES = frozenset((1547, 1569, 1570, 1571, 1572))
+PERSONAL_EMITTER_NAMES = {
+    1547: 'Излучатель (Нож)',
+    1569: 'Излучатель (Пистолет)',
+    1570: 'Излучатель (Дробовик)',
+    1571: 'Излучатель',
+    1572: 'Излучатель (Лекалка)',
+}
+PERSONAL_EMITTER_TYPES = frozenset(PERSONAL_EMITTER_NAMES)
 RARE_REPAIR_TYPES = frozenset((1314, 1547, 1569, 1570, 1571))
 REPAIR_ONLY_QUEST = {2185: 42000, 35836: 118750, 35837: 71250,
                      35838: 142500, 35839: 95000, 35840: 47500}
@@ -642,8 +649,8 @@ import orig_texts                                     # noqa: E402
 _on = orig_texts.item_names()
 def expected_item_name(t, original):
     line = craft.blueprint_line(t)
-    if t in PERSONAL_EMITTER_TYPES:
-        return 'Излучатель'
+    if t in PERSONAL_EMITTER_NAMES:
+        return PERSONAL_EMITTER_NAMES[t]
     if t == 2186:
         return 'Вексель ЦСЦ'
     if line is None:
@@ -655,6 +662,9 @@ def expected_item_name(t, original):
 check("each item keeps its source name or explicit release title; blueprint pairs add A/G",
       all(names.text(items.STRING_ID_OFFSET + t) == expected_item_name(t, _on.get(t, n))
           for t, n in wn.items()), True)
+check("every emitter includes its form in the display name",
+      {t: names.text(items.STRING_ID_OFFSET + t) for t in sorted(PERSONAL_EMITTER_TYPES)},
+      PERSONAL_EMITTER_NAMES)
 check("and the original really is used where it has a name",
       names.text(items.STRING_ID_OFFSET + 25562) == _on.get(25562), True)
 wd = items.wiki_descs()
