@@ -2137,8 +2137,9 @@ def wiki_descs():
     out[new_year.CERTIFICATE] = new_year.CERT_DESC
     out.update({i: parcel[2] for i, parcel in new_year.PARCELS.items()})
     out.update({i: d.description() for i, d in new_year.DOSES.items()})
-    for tid in COSTUME_SLOTS:
-        out[tid] = 'Часть новогоднего костюма.'
+    for animal, parts in COSTUME_SETS.items():
+        for tid in parts:
+            out[tid] = f'Наденьте все пять частей костюма {animal}, включая маску, чтобы сменить облик.'
     for tid in (*new_year.SEASONAL_PERSONAL, *COSTUME_SLOTS):
         out[tid] += ' До 1 марта 2027 г. (00:00 МСК).'
     return out

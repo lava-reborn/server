@@ -2725,38 +2725,26 @@ def fn_ny_visual():
     a.label("style")
     a.var("p").member("ny_style").op("not").iftrue("done")
     a.push(0).var("info").member("__nyIcon").push("removeMovieClip").op("callmethod").op("pop")
-    # Centre visible artwork, ignoring the transparent left margin of each SWF.
-    # (alpha centre X, bottom Y, uniform scale in percent)
-    art = {"moroz_hat": (83.5, 42, 30), "olen_hat": (83.5, 43, 30),
-           "zayac_hat": (83.5, 42, 30), "sneg_hat": (83.5, 43, 30),
-           "idea_hat": (83.5, 44, 30),
-           "siski_blyza": (83.5, 44, 30),
-           "nimb_hat": (83.5, 43, 30),
-           "crazy_hat": (83.5, 45, 30),
-           "chert_hat": (83.5, 50, 30),
-           "cherep_hat": (83.5, 49, 30),
-           "krok_hat": (83.5, 47, 30),
-           "plusadin_hat": (83.5, 45, 30),
-           "yroven_hat": (83.5, 46, 30),
-           "inlove_hat": (81, 45, 30),
-           "stlamantin_hat": (83, 49, 30),
-           "male_hat": (80, 46, 30),
-           "female_hat": (79.5, 48, 30),
-           "helm_Maska_NY_M_LVL_10_Q_mod10Q": (102.5, 66, 24)}
-    for label, (centre, bottom, scale) in art.items():
-        a.var("p").member("ny_style").push(label).op("equals2").op("not").iftrue(label)
-        a.push("offsetX", -round(centre * scale / 100)).op("definelocal")
-        a.push("offsetY", -44 - round(bottom * scale / 100)).op("definelocal")
-        a.push("scale", scale).op("definelocal")
-        a.push(True).iftrue("icon")
-        a.label(label)
-    a.push(True).iftrue("done")
-    a.label("icon")
+    # Original CharInfo.addNewYearMc artwork and anchor. Keep the instance
+    # separate from NY_mc, which native equipment refreshes can clear.
+    frames = {
+        "zayac_hat": 1, "sneg_hat": 2, "idea_hat": 3, "moroz_hat": 4,
+        "siski_blyza": 5, "nimb_hat": 6, "crazy_hat": 7, "olen_hat": 8,
+        "chert_hat": 9, "cherep_hat": 10, "krok_hat": 11,
+        "plusadin_hat": 13, "yroven_hat": 14, "inlove_hat": 15,
+        "stlamantin_hat": 16, "male_hat": 17, "female_hat": 18,
+    }
+    for style, frame in frames.items():
+        a.var("p").member("ny_style").push(style).op("equals2").op("not").iftrue(style)
+        a.push("frame", frame).op("definelocal")
+        a.push(True).iftrue("hat")
+        a.label(style)
+    # Only the quest mask has no matching frame in NY_mc.
+    a.var("p").member("ny_style").push("helm_Maska_NY_M_LVL_10_Q_mod10Q").op("equals2").op("not").iftrue("done")
     a.push("clip", 0).var("info").push("getNextHighestDepth").op("callmethod")
     a.push("__nyIcon", 2).var("info").push("createEmptyMovieClip").op("callmethod").op("definelocal")
-    for key, value in (("_x", "offsetX"), ("_y", "offsetY"), ("_xscale", "scale"), ("_yscale", "scale")):
-        a.var("clip").push(key).var(value).op("setmember")
-    # Keep transforms on the parent when loadMovie replaces the child.
+    for key, value in (("_x", -25), ("_y", -60), ("_xscale", 24), ("_yscale", 24)):
+        a.var("clip").push(key, value).op("setmember")
     a.push("image", 1, "content", 2).var("clip").push("createEmptyMovieClip").op("callmethod").op("definelocal")
     a.push("base").var("lol").member("services", "SSEmulator", "localPath").op("definelocal")
     a.var("lol").member("services", "SSEmulator", "PATHTYPE")
@@ -2766,6 +2754,12 @@ def fn_ny_visual():
     a.label("load")
     a.var("base").push("classes/WearItem/").op("add2").var("p").member("ny_style").op("add2")
     a.push("/ico.swf").op("add2").push(1).var("image").push("loadMovie").op("callmethod").op("pop")
+    a.push(True).iftrue("done")
+    a.label("hat")
+    a.push("hat", 0).var("info").push("getNextHighestDepth").op("callmethod")
+    a.push("__nyIcon", "NY_mc", 3).var("info").push("attachMovie").op("callmethod").op("definelocal")
+    a.var("frame").push(1).var("hat").push("gotoAndStop").op("callmethod").op("pop")
+    a.var("hat").push("_y").var("info").member("info_txt", "_y").op("setmember")
     a.label("done")
     return a
 

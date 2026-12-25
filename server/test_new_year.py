@@ -97,6 +97,7 @@ class Costumes(unittest.TestCase):
             self.assertEqual(names.text(items.STRING_ID_OFFSET + parts[0]), 'Маска ' + animal)
             self.assertEqual(len(parts), 5)
             for tid, slot in zip(parts, (0, 1, 5, 2, 4)):
+                self.assertIn('пять частей костюма ' + animal, names.text(items.DESC_ID_OFFSET + tid))
                 p = items.params_of(tid)
                 self.assertEqual((p['max_break_abs'], p['g_cost'], p['premium']), (600, 0, 0))
                 self.assertEqual(p['armor_class'], 1)
