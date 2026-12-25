@@ -113,22 +113,21 @@ def __bfEffectAnnotation(effect):
             i = i + 1
     _global.__bfEffectRows(this, effect)
 
-def __bfEffectsReady(effects):
-    i = 0
-    while i < len(effects):
-        item = effects[i]
-        if item and (not item.name or not item.res_icon or not item.work_time or isNaN(item.work_time)):
-            return False
-        i = i + 1
-    return True
-
-def __bfWaitEffects(container, effects, probabilities, full, mine, until):
-    if not container or container != this.cont_mc:
+def __bfEffectStringUpdate(obj):
+    this.__bfEffectStringOrig(obj)
+    panel = lol.gpui.AnnotationManager.annotationSec
+    pending = panel.__bfPending
+    if not pending or not this.inited:
         return
-    if _global.__bfEffectsReady(effects):
-        this.showEffectsInfo(effects, probabilities, full, mine)
-    elif getTimer() < until:
-        this.doLater("__bfWaitEffects", [container, effects, probabilities, full, mine, until])
+    # The native callback may run inside clone(), before bonus arrays
+    # have been parsed. Redraw once on the next frame of this tooltip.
+    i = 0
+    while i < len(pending[0]):
+        if pending[0][i] == this:
+            panel.__bfPending = None
+            panel.doLater("showEffectsInfo", pending)
+            return
+        i = i + 1
 
 def __bfEffectsInfo(effects, effects_prob, full, mine):
     # Retain native title/icon/layout lifecycle for the list of item effects.
@@ -143,13 +142,7 @@ def __bfEffectsInfo(effects, effects_prob, full, mine):
     this.cont_mc._x = 13
     style = new(TextFormat)
     style.bold = True
-    if not _global.__bfEffectsReady(effects):
-        this.name_txt.htmlText = "Загрузка эффектов…"
-        this.arrItem = []
-        this.arrLine = []
-        this.__bfWaitEffects = _global.__bfWaitEffects
-        this.doLater("__bfWaitEffects", [this.cont_mc, effects, effects_prob, full, mine, getTimer() + 5000])
-        return
+    this.__bfPending = None
     this.name_txt.htmlText = "ЭФФЕКТЫ"
     this.name_txt.setTextFormat(style)
     this.arrItem = []
@@ -157,7 +150,10 @@ def __bfEffectsInfo(effects, effects_prob, full, mine):
     i = 0
     while i < len(effects):
         effect = effects[i]
-        if effect:
+        if effect and (kind(effect.name) != "string" or not effect.name or not effect.res_icon
+                       or not effect.work_time or isNaN(effect.work_time)):
+            this.__bfPending = [effects, effects_prob, full, mine]
+        elif effect:
             title = this.cont_mc.attachMovie("effect_title", "effect_title", this.cont_mc.getNextHighestDepth())
             line = this.cont_mc.attachMovie("annotation_line", "annotation_line", this.cont_mc.getNextHighestDepth())
             title.effect_name.autoSize = True
@@ -175,7 +171,12 @@ def __bfEffectsInfo(effects, effects_prob, full, mine):
             this.arrLine.push(line)
             _global.__bfEffectRows(this, effect)
         i = i + 1
-    this.doLater("align")
+    # Do not expose a blank card or hide already resolved effects.
+    if len(this.arrItem):
+        this._alpha = 100
+        this.doLater("align")
+    else:
+        this._alpha = 0
 
 def __bfNPCInfo(obj):
     # These two native flag types belong only to restored clan bases.
@@ -769,6 +770,7 @@ def patches(Asm, undef, *, training=False):
         (('gpui','Annotation'), 'readArray', '__bfLevelReadOrig', '__bfLevelRead'),
         (('gpui','Annotation'), 'addItem', '__bfAnnotationRowOrig', '__bfAnnotationRow'),
         (('gpui','Annotation'), 'effectAnnotation', '__bfEffectAnnotationOrig', '__bfEffectAnnotation'),
+        (('core','effects','Effect'), 'stringUpdate', '__bfEffectStringOrig', '__bfEffectStringUpdate'),
         (('gpui','Annotation'), 'showEffectsInfo', '__bfEffectsInfoOrig', '__bfEffectsInfo'),
         (('core','player','NPC'), 'userInfo', '__bfNPCInfoOrig', '__bfNPCInfo'),
         (('core','player','Gamer'), 'proposeContact', '__bfFlagContactOrig', '__bfFlagContact'),

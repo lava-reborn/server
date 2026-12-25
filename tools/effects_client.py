@@ -55,16 +55,14 @@ def __effectSendCall():
 
 def patches(Asm, undef):
     functions = Compiler(Asm, undef).functions(SOURCE)
-    _name, params, body = functions[0]
-    _panel_name, panel_params, panel_body = functions[1]
-    _buff_name, buff_params, buff_body = functions[2]
-    return dict(globals=(), send_call=functions[4][2], wraps=(
+    handlers = {name: (params, body) for name, params, body in functions}
+    return dict(globals=(), send_call=handlers['__effectSendCall'][1], wraps=(
         (('core', 'effects', 'EffectManager'), 'e_list',
-         '__effectSceneListOrig', params, body),
+         '__effectSceneListOrig', *handlers['__effectSceneList']),
         (('gpui', 'LocationInterface'), 'effectsUpdate',
-         '__effectPanelUpdateOrig', panel_params, panel_body),
+         '__effectPanelUpdateOrig', *handlers['__effectPanelUpdate']),
         (('core', 'effects', 'Effect'), 'isBuff',
-         '__effectIsBuffOrig', buff_params, buff_body),
+         '__effectIsBuffOrig', *handlers['__effectIsBuff']),
         (('core', 'effects', 'Effect'), 'clone',
-         '__effectCloneOrig', functions[3][1], functions[3][2]),
+         '__effectCloneOrig', *handlers['__effectClone']),
     ))

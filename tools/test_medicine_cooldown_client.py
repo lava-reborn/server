@@ -168,20 +168,36 @@ class MedicineCooldownClient(unittest.TestCase):
             icon['removeMovieClip']=lambda:self.removed.append(icon)
             self.created.append(icon)
             return icon
-        return dict(core_mc=dict(attachMovie=attach,getNextHighestDepth=lambda:10),
+        mask = dict(getBounds=lambda view: dict(yMax=210))
+        return dict(_parent=dict(_parent=dict(fxPanMask=mask)),
+                    core_mc=dict(attachMovie=attach,getNextHighestDepth=lambda:10),
                     debuff_length=2,__bfMedInitOrig=lambda:None,
                     __bfMedEffectsOrig=lambda event:None,__bfMedKillOrig=lambda:None)
 
-    def test_full_height_panel_fits_five_complete_icons_with_timers(self):
-        view = dict(_parent=dict(_parent=dict(fxPanMask=dict(_height=250))))
-        clips = [dict(_height=43) for _ in range(8)]
-        self.call('__bfFxColumn', None, view, clips, 'offset', 0)
-        self.assertEqual([i for i,c in enumerate(clips) if c['_visible']], list(range(5)))
-        self.call('__bfFxColumn', None, view, clips, 'offset', 20)
-        self.assertEqual([i for i,c in enumerate(clips) if c['_visible']], list(range(3,8)))
-        view['_parent']['_parent']['fxPanMask']['_height'] = 220
-        self.call('__bfFxColumn', None, view, clips, 'offset', 0)
-        self.assertEqual(sum(c['_visible'] for c in clips), 4)
+    def test_effect_mask_controls_capacity_and_empty_wheel_area(self):
+        view = self.view
+        height = 235
+        mask = view['_parent']['_parent']['fxPanMask']
+        mask['getBounds'] = lambda canvas: dict(yMax=height)
+        ids = list(range(16))
+        buffs = {i: dict(_height=43) for i in ids[:8]}
+        debuffs = {i: dict(_height=43) for i in ids[8:]}
+        view.update(master=dict(gamer=dict(effects=dict(getFXArrayLength=lambda: len(ids),
+                    getEffect=lambda i: dict(typeID=ids[i])))), _xmouse=10, _ymouse=223,
+                    buff_MCs=buffs, debuff_MCs=debuffs)
+        self.call('__bfMedInit', view)
+        self.assertEqual(sum(c['_visible'] for c in buffs.values()), 5)
+        for x, tops in [(10, (1, 0)), (55, (1, 1))]:
+            view['_xmouse'] = x
+            self.call('__bfFxWheel', view, -3)
+            self.assertEqual((view['__bfBuffTop'], view['__bfDebuffTop']), tops)
+        view['_ymouse'] = height
+        self.call('__bfFxWheel', view, -3)
+        self.assertEqual(view['__bfDebuffTop'], 1)
+        for height, rows in [(196, 4), (270, 6)]:
+            self.call('__bfFxLayout', None, view, 0, 0)
+            self.assertEqual(sum(c['_visible'] for c in buffs.values()), rows)
+        self.call('__bfMedKill', view)
 
     def test_effect_scroll_overflow_and_removal(self):
         view = self.view

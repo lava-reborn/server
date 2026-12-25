@@ -233,23 +233,30 @@ class CombatClient(unittest.TestCase):
 
     def test_pending_icicle_waits_for_metadata_and_ignores_stale_hover(self):
         panel, rows = self.annotation()
-        self.functions['__bfWaitEffects'].closure['getTimer'] = lambda: 10
         fx = dict(typeID=150130)
         self.call('__bfEffectRows', panel, fx)
         self.assertFalse(rows)
-        scheduled, rendered = [], []
-        panel.update(cont_mc=dict(id=1), doLater=lambda *args: scheduled.append(args),
-                     showEffectsInfo=lambda *args: rendered.append(args))
-        args = [panel['cont_mc'], Arr([fx]), Arr([100]), False, False, 5010]
-        self.call('__bfWaitEffects', panel, *args)
+        scheduled = []
+        panel.update(cont_mc=dict(removeMovieClip=lambda: None), name_txt=dict(setTextFormat=lambda style: None),
+                     createEmptyMovieClip=lambda *args: {}, getNextHighestDepth=lambda: 1,
+                     doLater=lambda *args: scheduled.append(args))
+        manager = self.env['lol']['gpui']['AnnotationManager'] = dict(annotationSec=panel)
+        args = [Arr([fx]), Arr([100]), False, False]
+        self.call('__bfEffectsInfo', panel, *args)
+        self.assertEqual(panel['_alpha'], 0)
+        self.assertFalse(scheduled)
+        def resolve(item):
+            item['__bfEffectStringOrig'] = lambda event: item.update(inited=True, name='Сосулька')
+            self.call('__bfEffectStringUpdate', item, {})
+        resolve(dict(typeID=150119))
+        self.assertFalse(scheduled)
+        fx.update(res_icon=10, work_time=3600000)
+        resolve(fx)
+        resolve(fx)
+        self.assertEqual(scheduled, [('showEffectsInfo', args)])
+        manager['annotationSec'] = None
+        resolve(fx)
         self.assertEqual(len(scheduled), 1)
-        self.assertFalse(rendered)
-        fx.update(name='Сосулька', res_icon=10, work_time=3600000)
-        self.call('__bfWaitEffects', panel, *args)
-        self.assertEqual(len(rendered), 1)
-        panel['cont_mc'] = dict(id=2)
-        self.call('__bfWaitEffects', panel, *args)
-        self.assertEqual(len(rendered), 1)
 
     def test_item_effect_list_uses_same_rows_and_preserves_native_titles_icons_and_alignment(self):
         panel, rows = self.annotation()

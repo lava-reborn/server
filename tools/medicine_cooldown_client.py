@@ -274,11 +274,7 @@ def __bfFxColumn(view, icons, name, delta):
     while i < len(icons):
         step = Math.max(step, icons[i]._height or 0)
         i = i + 1
-    mask = view._parent._parent.fxPanMask
-    space = 210
-    if mask and mask._height > 25:
-        space = Math.min(220, mask._height - 25)
-    rows = Math.max(1, Math.floor(space / step))
+    rows = Math.max(1, Math.floor(view.__bfFxHeight / step))
     start = Math.max(0, Math.min(len(icons) - rows, (view[name] or 0) + delta))
     view[name] = start
     i = 0
@@ -287,7 +283,7 @@ def __bfFxColumn(view, icons, name, delta):
         icon._y = (i - start) * step
         icon._visible = i >= start and i < start + rows
         i = i + 1
-    return Math.min(rows, len(icons)) * step
+
 
 def __bfFxLayout(view, dx, dy):
     if not view or not view.master.gamer.effects:
@@ -313,8 +309,11 @@ def __bfFxLayout(view, dx, dy):
         if entry.view == view and entry.icon.__bfBuffReady:
             negative.push(entry.icon)
         i = i + 1
-    view.__bfBuffH = _global.__bfFxColumn(view, positive, "__bfBuffTop", dx)
-    view.__bfDebuffH = _global.__bfFxColumn(view, negative, "__bfDebuffTop", dy)
+    # Both the rows and the wheel use the mask bottom in canvas coordinates.
+    mask = view._parent._parent.fxPanMask
+    view.__bfFxHeight = (mask or view._parent.back_btn).getBounds(view).yMax
+    _global.__bfFxColumn(view, positive, "__bfBuffTop", dx)
+    _global.__bfFxColumn(view, negative, "__bfDebuffTop", dy)
 
 def __bfFxWheel(delta):
     if not delta or this != _global.__bfMedFindView() or this._xmouse < 0 or this._xmouse >= 79 or this._ymouse < 0:
@@ -322,9 +321,11 @@ def __bfFxWheel(delta):
     direction = 1
     if delta > 0:
         direction = 0 - 1
-    if this._xmouse >= 35 and this._ymouse < this.__bfDebuffH:
+    if not this.__bfFxHeight or this._ymouse >= this.__bfFxHeight:
+        return
+    if this._xmouse >= 35:
         _global.__bfFxLayout(this, 0, direction)
-    elif this._xmouse < 44 and this._ymouse < this.__bfBuffH:
+    else:
         _global.__bfFxLayout(this, direction, 0)
 
 def __bfFxSingle(obj):
