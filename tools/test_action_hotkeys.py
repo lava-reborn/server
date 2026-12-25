@@ -376,6 +376,18 @@ class ClientActions(unittest.TestCase):
             self.assertAlmostEqual(parent._x + centre * parent._xscale / 100, 0, delta=.5)
             self.assertAlmostEqual(parent._y + bottom * parent._yscale / 100, -44, delta=.5)
 
+    def test_boss_phrase_restores_native_format_and_clears_damage(self):
+        line = 'Волки! Покажите им, кто здесь хозяин!'
+        fmt = NS(color=0xff0000, align='center')
+        applied = []
+        field = NS(getTextFormat=lambda: fmt, setTextFormat=applied.append, _height=32)
+        info = NS(phraseTextField=field, showPhrase=lambda msg, color: self.assertEqual((msg, color), (line, fmt.color)),
+                  removePhraseInterval=1)
+        execute(w.fn_ny_visual().assemble(), dict(
+            this=NS(helperObjects={1: info}), obj=NS(ny=NS(ny_actor=1, ny_line=line, ny_color=fmt.color)),
+            _global=NS(clearInterval=lambda i: None, setInterval=lambda *args: 2)))
+        self.assertEqual((field.text, applied, field._y, info.removePhraseInterval), (line, [fmt], -94, 2))
+
     def test_scene_aim_listener_lifecycle(self):
         calls = []
         handler = lambda obj: None

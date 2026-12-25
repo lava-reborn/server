@@ -457,6 +457,23 @@ class Journey(base.ShopFixture):
         self.assertEqual(Counter(s.inv.bag_pieces()) - before, expected)
         self.assertFalse(ledger.boxes(self.store, self.cid))
 
+    def test_mansion_party_enters_separately(self):
+        async def exercise():
+            import quests
+            team = self.group()
+            self.assertEqual(self.rt.launch('santas', team, self.now), 'В особняк можно войти только одному.')
+            for s in team[:2]:
+                self.accept_gifts(s)
+                eid = self.mansion_hatch(s)
+                s.cmd_q_st(dict(mob=eid, q_idx=quests.given_by(2427).index(19531)))
+                qid = next(r['q_id'] for r in self.store.quests(s.char_id) if r['type'] == 19531)
+                s.cmd_q_co(dict(mob=eid, q_id=qid, obj_idx=0))
+                s.cmd_lenter({})
+                self.assertEqual(s.room.ny_fight.route, 'santas')
+                self.assertEqual(list(s.room.players), [s])
+            self.assertIsNot(team[0].room, team[1].room)
+        asyncio.run(exercise())
+
     def test_mansion_entry_native(self):
         async def exercise():
             import quests
@@ -1218,6 +1235,26 @@ class Journey(base.ShopFixture):
         self.assertTrue(set(loc.entries).issubset(visited))
         self.assertTrue(set(progression.hex_neighbours(door, loc.width, loc.height)).issubset(visited))
 
+    def check_bunker_disengage(self, rc, team):
+        fight = rc.room.ny_fight
+        import mobs
+        start = len(self.frames)
+        first = next(iter(rc.mobs.values()))
+        self.assertEqual(len(rc.mobs), 19 + 6 * len(team))
+        # A miss still alarms this post, but its neighbours do not relay it.
+        rc.after_hostile(team[0].combat, first)
+        pulled = [m for m in rc.mobs.values() if mobs.hex_distance(m.cell, first.cell, 64) <= 12]
+        self.assertGreater(len(pulled), 1)
+        self.assertEqual([m for m in rc.mobs.values() if m.target], pulled)
+        for mob in pulled:
+            rc.apply_damage(team[0].combat, mob, mob.hp, mob.sp)
+            rc.kill(mob, team[0].combat)
+            self.assertEqual(rc.room.ws, mob is not pulled[-1])
+        self.assertTrue(any(c == 'lch' and p.get('ws') == 0 for c, p in self.frames[start:]))
+        self.assertTrue(all(not s.combat.in_combat() for s in team))
+        self.assertFalse(fight.done)
+        self.assertEqual(fight.waves_sent, 0)
+
     def test_bunker_solo_and_clearing_bands(self):
         import combat
         import quests
@@ -1256,24 +1293,33 @@ class Journey(base.ShopFixture):
                 talk(story.BUNKER_GATE, story.BUNKER_SOLO, False)
                 s.cmd_q_si(dict(q_type=story.BUNKER_CLAIM))
                 self.assertIn(ny.BARMALEY_VACCINE, self.frames[-1][1]['rew_obj'])
+                self.assertIn('дважды позовёт подмогу', quests.strings()[self.frames[-1][1]['start_desc']])
+                self.assertIn('создай отряд', quests.strings()[self.frames[-1][1]['start_desc']])
                 mission = talk(story.SNEGUROCHKA, story.BUNKER_CLAIM)
                 talk(story.BUNKER_GATE, story.BUNKER_LEAD, False)
                 solo = talk(story.BUNKER_GATE, story.BUNKER_SOLO)
+                self.assertTrue(any(c == 'medicineNotice' and 'Войти одному' in p['message'] for c, p in self.frames))
                 s.cmd_q_co(solo)
                 self.assertEqual(s.loc.id, expected, self.frames[-4:])
                 s.cmd_lenter({})
                 fight = s.room.ny_fight
                 rc = s.combat.rc
                 self.assertEqual((fight.run.hp_percent, fight.run.damage_percent, fight.run.reward_percent),
-                                 (50, 65, 70))
+                                 (60, 65, 70))
                 fight.step(rc, combat.now())
-                for wave in range(3):
-                    self.assertEqual(len(rc.mobs), 6)
-                    for mob in list(rc.mobs.values()):
-                        rc.apply_damage(s.combat, mob, mob.hp, mob.sp)
-                        rc.kill(mob, s.combat)
-                    if wave < 2:
-                        fight.step(rc, fight.waves.next_at)
+                self.check_bunker_disengage(rc, [s])
+                boss = fight.mob
+                rc.after_hostile(s.combat, boss)
+                self.assertTrue(all(m.target is s.combat for m in rc.mobs.values()))
+                before = len(rc.mobs)
+                for percent, count in ((70, 1), (80, 1), (65, 1), (35, 2), (20, 2)):
+                    boss.hp = boss.hp_max * percent // 100
+                    rc.after_hostile(s.combat, boss)
+                    self.assertEqual(len(rc.mobs), before + count * 2)
+                    self.assertTrue(all(m.target is s.combat for m in rc.mobs.values()))
+                for mob in list(rc.mobs.values()):
+                    rc.apply_damage(s.combat, mob, mob.hp, mob.sp)
+                    rc.kill(mob, s.combat)
                 self.assertTrue(fight.done)
                 self.assertTrue(self.store.quest(mission['q_id'])['complete'])
                 self.assertEqual(service.pending(self.store, cid)['reward_percent'], 70)
@@ -1442,7 +1488,7 @@ class Journey(base.ShopFixture):
                     s.send_npc_info(npc)
                     info = next(p for _, p in self.frames if p.get('name') == target)
                     self.assertEqual(info['res'], ny27_quests.BUNKER_DOOR_RES)
-                    self.assertEqual(info['give_quests'], [19526, 19527, 19559])
+                    self.assertEqual(info['give_quests'], [19526, 19527, 19559, 19525])
                     if assemble:
                         for index, m in enumerate(team):
                             m.pos = adjacent[index]
@@ -1499,6 +1545,10 @@ class Journey(base.ShopFixture):
             for member in team[1:-1]:
                 member.cmd_q_co(take(member, 19527))
             last = take(team[-1], 19527)
+            self.frames.clear()
+            with patch.object(service.time, 'monotonic', return_value=offer.deadline - 30):
+                service.remind(self.rt, offer)
+            self.assertTrue(any(c == 'medicineNotice' and '30 сек.' in p['message'] for c, p in self.frames))
             with patch.object(service, 'time', SimpleNamespace(time=lambda: self.now,
                                                                monotonic=lambda: offer.deadline - .1)):
                 lead.cmd_q_co(expired)
@@ -1524,8 +1574,8 @@ class Journey(base.ShopFixture):
             lead.cmd_q_ca(dict(q_id=old['q_id']))
             old = take(lead, 19526)
             team[1].cmd_q_co(early)
-            self.assertIsNotNone(self.store.quest(early['q_id']))
-            team[1].cmd_q_ca(dict(q_id=early['q_id']))
+            self.assertIsNone(self.store.quest(early['q_id']))
+            self.assertTrue(self.store.quest(old['q_id']))
             for s in team[1:]:
                 s.cmd_q_co(take(s, 19527))
             self.assertIsNone(self.store.quest(signup['q_id']))
@@ -1561,6 +1611,20 @@ class Journey(base.ShopFixture):
                     self.assertIsNotNone(self.store.quest(req['q_id']))
                     self.assertTrue(all(m.loc.id == arena.OASIS for m in team))
                 ready_offer = lead.bunker_offer
+                member = team[-1]
+                self.frames.clear()
+                member.cmd_q_status(dict(q_type=19527))
+                self.assertEqual(self.frames[-1][1]['status'], 0)
+                take(member, 19527, False)
+                self.assertIs(member.bunker_ready, ready_offer)
+                member.cmd_userMsg({'entry': '/отбой'})
+                self.assertEqual(service.waiting(ready_offer, team), [member.nick])
+                lead.cmd_q_co(req)
+                self.assertIsNotNone(self.store.quest(req['q_id']))
+                member.cmd_q_co(take(member, 19527))
+                self.assertFalse(service.waiting(ready_offer, team))
+                self.assertTrue(any(c == 'medicineNotice' and 'Сдай задание «На штурм' in p['message']
+                                    for c, p in self.frames))
                 with patch.object(service, 'time', SimpleNamespace(monotonic=lambda: ready_offer.deadline)):
                     service.expire_offer(self.rt, ready_offer)
                     self.assertIsNotNone(self.store.quest(req['q_id']))
@@ -1582,29 +1646,43 @@ class Journey(base.ShopFixture):
                 fight = lead.room.ny_fight
                 rc = lead.room.combat
                 fight.step(rc, combat.now())
-                for wave in range(3):
-                    self.assertEqual(len(rc.mobs), 6)
-                    order = list(rc.mobs.values())
-                    if attempt == 0:
-                        order.reverse()
-                    for mob in order:
-                        boss = mob is fight.mob
-                        if boss:
-                            if cancel:
-                                team[-1].cmd_q_ca(dict(q_id=fight.missions[team[-1].char_id]))
-                            for s in team:
-                                damage = 1 if low_contribution and s is team[-1] else mob.hp_max // 10
-                                rc.apply_damage(s.combat, mob, damage, 0)
-                        rc.apply_damage(lead.combat, mob, mob.hp, mob.sp)
-                        rc.kill(mob, lead.combat)
-                        if boss and attempt == 0:
-                            self.assertFalse(fight.done)
-                            self.assertEqual(len(rc.mobs), 5)
-                            self.assertIsNone(service.pending(self.store, lead.char_id))
-                    if wave < 2:
-                        fight.step(rc, fight.waves.next_at - .1)
-                        self.assertFalse(rc.mobs)
-                        fight.step(rc, fight.waves.next_at)
+                if size == 2 and attempt == 0:
+                    lead.pos = 645
+                    lead.cmd_chWorld({'to': 1})
+                    lead.cmd_lenter({})
+                    self.assertEqual(lead.loc.id, arena.OASIS)
+                    self.assertNotIn(lead.char_id, fight.fallen_members)
+                    self.assertFalse(service.available(lead, self.store, 19526))
+                    lead.cmd_q_co(take(lead, 19525))
+                    lead.cmd_lenter({})
+                    self.assertIs(lead.room, rc.room)
+                    self.assertIs(lead.combat.rc, rc)
+                    self.assertIn(lead.char_id, rc.room.bunker_returned)
+                self.check_bunker_disengage(rc, team)
+                order = list(rc.mobs.values())
+                if attempt == 0:
+                    order.reverse()
+                for mob in order:
+                    boss = mob is fight.mob
+                    if boss:
+                        if cancel:
+                            team[-1].cmd_q_ca(dict(q_id=fight.missions[team[-1].char_id]))
+                        for s in team:
+                            damage = 1 if low_contribution and s is team[-1] else mob.hp_max // 10
+                            rc.apply_damage(s.combat, mob, damage, 0)
+                    rc.apply_damage(lead.combat, mob, mob.hp, mob.sp)
+                    if boss:
+                        rc.after_hostile(lead.combat, mob)
+                    rc.kill(mob, lead.combat)
+                    if boss and attempt == 0:
+                        self.assertFalse(fight.done)
+                        self.assertEqual(len(rc.mobs), len(order) - 1 + 2 * (len(team) + 1))
+                        self.assertIsNone(service.pending(self.store, lead.char_id))
+                self.assertFalse(fight.done)
+                self.assertEqual(len(rc.mobs), 2 * (len(team) + 1))
+                for mob in list(rc.mobs.values()):
+                    rc.apply_damage(lead.combat, mob, mob.hp, mob.sp)
+                    rc.kill(mob, lead.combat)
                 self.assertTrue(fight.done)
                 if low_contribution:
                     last = team[-1]
@@ -2077,7 +2155,7 @@ class Journey(base.ShopFixture):
             origin = (s.loc.id, s.pos, s.gx, s.gy)
             import travel
             from itertools import product
-            cases = product(sorted(arena.BUNKER_IDS), ('button', 'a', 'b', 'W', 'death', 'timeout'))
+            cases = product(sorted(arena.BUNKER_IDS), ('button', 'a', 'stale', 'death', 'timeout'))
             for index, (bunker, action) in enumerate(cases):
                 self.now = ny.OPEN
                 key = (bunker, index)
@@ -2099,6 +2177,12 @@ class Journey(base.ShopFixture):
                         s.cmd_chWorld({})
                     self.assertEqual(s.loc.id, bunker)
                     self.frames.clear()
+                    if action == 'stale':
+                        s.pos = 937
+                        s.cmd_chWorld({'to': 1})
+                        self.assertEqual(s.loc.id, bunker)
+                        self.frames.clear()
+                        action = 'a'
                     if action != 'button':
                         s.pos = next(cell for cell, side in travel.exit_sides(s.loc).items() if side == action)
                     s.cmd_chWorld({'to': int(action != 'button')})
@@ -2343,6 +2427,34 @@ class Journey(base.ShopFixture):
 
         asyncio.run(exercise())
 
+    def test_season_journal_full(self):
+        import ny27_quests as story
+        import quests
+
+        async def exercise():
+            s = self.player(self.cid, rescued=False, at_tree=True)
+            ordinary = [q for q in quests.QUESTS.values()
+                        if q.type not in story.TYPES and not s.log_exempt(q)]
+            ids = [self.store.take_quest(self.cid, q.type, q.fresh_progress(), False)
+                   for q in ordinary[:self.server.QUEST_LOG_CAPACITY]]
+            eid = next(i for i, n in s.room.npcs.items() if n.type_id == story.TREE)
+            s.pos = s.room.npcs[eid].cell - 1
+            request = dict(mob=eid, q_idx=quests.given_by(story.TREE).index(story.INTRO))
+            for gateway in (False, True):
+                self.frames.clear()
+                with patch.object(s, 'via_gateway', gateway):
+                    s.cmd_q_st(request)
+                self.assertEqual([cmd for cmd, _ in self.frames], ['cmdAck'])
+                ack = self.frames[0][1]
+                self.assertEqual(ack['res'], 5 if gateway else 3)
+                if not gateway:
+                    self.assertIn('Журнал заданий полон', ack['loot_error'])
+                self.assertFalse(self.store.has_quest(self.cid, story.INTRO))
+            self.store.drop_quest(ids[0], self.cid)
+            s.cmd_q_st(request)
+            self.assertTrue(self.store.has_quest(self.cid, story.INTRO))
+        asyncio.run(exercise())
+
     def test_storybook(self):
         import ny27_quests as story
         import quests
@@ -2383,7 +2495,8 @@ class Journey(base.ShopFixture):
                                 handler(request)
                                 ack, = [p for c, p in self.frames if c == 'cmdAck']
                                 self.assertEqual(ack['res'], 4 if gateway else 3)
-                                self.assertIn('страницы пропадут', ack['loot_error'])
+                                self.assertIn('уже собрали книгу', ack['loot_error'])
+                                self.assertEqual('страницы пропадут' in ack['loot_error'], handler == other.cmd_q_co)
                                 notices = [p['message'] for c, p in self.frames if c == 'medicineNotice']
                                 self.assertEqual(notices, [ack['loot_error']] if gateway else [])
                                 self.assertFalse(any(c == 'userMsg' for c, _ in self.frames))
@@ -2392,6 +2505,12 @@ class Journey(base.ShopFixture):
                     other.cmd_q_ca(dict(q_id=second['q_id']))
                     self.assertTrue(set(ny.BOOK_PAGES).isdisjoint(other.inv.bag_pieces()))
                     self.assertEqual(other.inv.bag_pieces()[ny.STORYBOOK], 1)
+                    self.frames.clear()
+                    other.cmd_q_st(dict(mob=second['mob'], q_idx=idx))
+                    ack, = [p for c, p in self.frames if c == 'cmdAck']
+                    self.assertIn('уже собрали книгу', ack['loot_error'])
+                    self.assertNotIn('отмене', ack['loot_error'])
+                    self.assertFalse(self.store.has_quest(peer, story.BOOK_BIND))
             self.assertEqual(s.inv.bag_pieces()[ny.STORYBOOK], 2)
             self.assertTrue(set(ny.BOOK_PAGES).isdisjoint(s.inv.bag_pieces()))
             self.assertEqual(story.book_gold(s.skill_level()), 200)

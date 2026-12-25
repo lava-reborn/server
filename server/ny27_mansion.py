@@ -479,13 +479,21 @@ class Mansion(arena.Fight):
             self.private_drops.add(row['uniq'])
             self.page_drops[row['uniq']] = row['type_id']
             rc.add_to_bag(mob.cell, [row], until)
-        hint = remaining_hint(self, rc)
-        if not self.upstairs and self.done:
-            hint = ' Забери подарки из мешков и подойди к переходу на второй этаж.'
-        elif self.cleared == ALL:
-            hint = ' Собери подарки и отнеси их Деду Морозу. За пропущенными вернись через люк.'
-        if self.done and any(u in self.page_drops for bag in rc.loot.values() for u in bag.uniqs):
-            hint += ' Перед уходом забери страницы из мешков на этом этаже.'
+        if not self.done:
+            for player in rc.room.players:
+                player.answer(remaining_hint(self, rc).strip())
+            return True
+
+        # A defeated guard leaves a bag. Only a pickup counts towards the quest.
+        if self.cleared == ALL:
+            hint = 'Забери подарки из мешков. Когда соберёшь все 10, вернись к Деду Морозу.'
+            short = 'Проверь мешки и вернись к Деду Морозу.'
+        else:
+            hint = 'Забери подарки из мешков и поднимись на второй этаж. Оба перехода внизу карты.'
+            short = 'Забери подарки и поднимись на второй этаж.'
+        if any(u in self.page_drops for bag in rc.loot.values() for u in bag.uniqs):
+            hint += ' В мешках остались страницы.'
         for player in rc.room.players:
-            player.answer(f'Побеждено {self.cleared.bit_count()}/10.' + hint)
+            player.answer(hint + ' За пропущенными подарками можно вернуться через люк.')
+            player.send('medicineNotice', message=short)
         return True

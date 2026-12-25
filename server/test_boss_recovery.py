@@ -30,7 +30,8 @@ class BossRecovery(unittest.TestCase):
         rc, mob, frames = self.fixture(4945, run.bunker[0])
         rc.mobs = {mob.eid: mob}
         prepare_guard(run, mob, 'barmaley')
-        mob.ap = 30
+        self.assertEqual((mob.hp_max, mob.hp), (10000, 5100))
+        mob.hp, mob.ap = 100, 30
         rc.regen_mob(mob, 160)
         self.assertEqual((mob.hp, mob.sp), (100, 201))
         mob.homing = True
@@ -39,10 +40,10 @@ class BossRecovery(unittest.TestCase):
         self.assertEqual((mob.hp, mob.sp), (100, mob.sp_max))
         self.assertEqual(mob.capture_harm, {123: 50})
         self.assertTrue(try_bunker_medkit(rc, mob, 161))
-        self.assertEqual(mob.hp, 600)
+        self.assertEqual(mob.hp, 1100)
         rc.regen_mob(mob, 3600)
         rc.mob_recover(mob)
-        self.assertEqual(mob.hp, 600)
+        self.assertEqual(mob.hp, 1100)
         self.assertFalse(try_bunker_medkit(rc, mob, 3601))
         self.assertEqual(len(frames), 3)
 
@@ -57,15 +58,16 @@ class BossRecovery(unittest.TestCase):
         rc.room.broadcast = lines.append
         prepare_guard(run, boss, 'barmaley')
         original = vars(boss.stats).copy()
-        boss.hp, boss.ap = 1502, 30
+        phase_hp = boss.hp_max * 30 // 100
+        boss.hp, boss.ap = phase_hp + 2, 30
         with patch.object(combat.boss_switch, 'tracks_damage', return_value=False):
             rc.apply_damage(other, boss, 1, 0)
             self.assertFalse(boss.barmaley_phase)
             rc.apply_damage(other, boss, 1, 0)
             self.assertTrue(boss.barmaley_phase)
             self.assertTrue(try_bunker_medkit(rc, boss, 10))
-            self.assertEqual(boss.hp, 2250)
-            rc.apply_damage(other, boss, 750, 0)
+            self.assertEqual(boss.hp, phase_hp + 1500)
+            rc.apply_damage(other, boss, 1500, 0)
             self.assertTrue(try_bunker_medkit(rc, boss, 40))
         self.assertEqual(len(lines), 1)
         self.assertEqual(lines[0][1]['ny_color'], 0xff0000)
@@ -91,6 +93,8 @@ class BossRecovery(unittest.TestCase):
         for role in ('rookie', 'wolf'):
             rc, mob, _ = self.fixture(4945, run.bunker[0])
             prepare_guard(run, mob, role)
+            self.assertEqual(mob.hp, 1)
+            mob.hp = 100
             rc.regen_mob(mob, 160)
             self.assertGreater(mob.hp, 100)
             rc.mob_recover(mob)

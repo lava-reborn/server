@@ -450,11 +450,11 @@ def restore_quest_items(inv, store, cid):
 def book_limit(store, sess, q):
     aid = sess.account['id'] if getattr(sess, 'account', None) else store.character(sess.char_id)['account_id']
     if q == BOOK_GOLD and ledger.claimed(store.db, aid, BOOK_GOLD_KEY):
-        return 'Золото за книгу уже получено на этом аккаунте в этом сезоне. При отмене книга останется в рюкзаке.'
+        return 'В этом сезоне на аккаунте уже получили золото за книгу.'
     if ledger.claimed(store.db, aid, ledger.book_day_key(q == BOOK_BIND, time.time())):
         if q == BOOK_BIND:
-            return 'Сегодня на этом аккаунте уже собрали книгу. При отмене задания страницы пропадут.'
-        return 'Сегодня на этом аккаунте уже сдали книгу. При отмене книга останется в рюкзаке.'
+            return 'Сегодня на этом аккаунте уже собрали книгу.'
+        return 'Сегодня на этом аккаунте уже сдали книгу.'
 
 
 def available(sess, store, q, state=None):
@@ -607,6 +607,8 @@ def contact(sess, npc_id, q):
         return bool(entry and (sess.loc.id, entry[1]) in YAGA_CONTACTS[q])
     if q == MANSION_ENTRY:
         return bool(entry and sess.loc.id == MANSION_TOWN and entry[1] == MANSION_HATCH)
+    if q == BUNKER_RETURN:
+        return bool(entry and sess.loc.id == ny.SNOW_MAIDEN_OASIS and entry[1] in (SNEGUROCHKA, BUNKER_GATE))
     if q in (BUNKER_LEAD, BUNKER_READY, BUNKER_SOLO):
         return bool(entry and sess.loc.id == ny.SNOW_MAIDEN_OASIS and entry[1] == BUNKER_GATE)
     if q in (TO_OASIS, DAILY_TURN):

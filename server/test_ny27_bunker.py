@@ -1,6 +1,6 @@
 import unittest
 
-from ny27_bunker import BunkerRun, ENTRY_HINT, ROLE_RESOURCES, WAVES, WaveProgress, wave_positions
+from ny27_bunker import BunkerRun, ROLE_RESOURCES, guard_positions
 
 
 class BunkerTest(unittest.TestCase):
@@ -49,104 +49,45 @@ class BunkerTest(unittest.TestCase):
                 self.assertEqual(reward.snowflakes, 2)
                 self.assertEqual(reward.afro, BunkerReward(2, level, percent).afro)
 
-    def test_bunker_waves(self):
+    def test_bunker_posts_and_reinforcements(self):
         from collections import Counter
-        self.assertEqual([Counter(wave) for wave in WAVES], [
-            Counter(rookie=6),
-            Counter(rookie=4, wolf=2),
-            Counter(rookie=3, wolf=2, barmaley=1),
-        ])
-        self.assertEqual([[ROLE_RESOURCES[role] for role in wave] for wave in WAVES], [
-            ['mob-m18'] * 6,
-            ['mob-m18'] * 4 + ['mob-m20'] * 2,
-            ['mob-m18'] * 3 + ['mob-m20'] * 2 + ['band_leader'],
-        ])
-        self.assertIn('3 волны', ENTRY_HINT)
-        self.assertIn('18 противников', ENTRY_HINT)
-
-    def test_wave_delay(self):
-        self.assertIn('10 секунд', ENTRY_HINT)
-        state = WaveProgress()
-        self.assertIsNone(state.advance(99))
-        for wave, now in ((1, 100), (2, 150)):
-            state.cleared(wave, now)
-            state.cleared(wave, now + 5)
-            self.assertIsNone(state.advance(now + 9.999))
-            self.assertEqual(state.advance(now + 10), WAVES[wave])
-            state.cleared(wave, now + 10)
-            self.assertIsNone(state.advance(now + 21))
-        state.cleared(3, 200)
-        self.assertIsNone(state.next_at)
-        self.assertIsNone(state.advance(220))
-
-    def test_wave_positions(self):
-        from types import SimpleNamespace
-        from progression import hex_neighbours
-        anchors = [y * 64 + x for x, y in (
-            (40, 10), (46, 19), (50, 25), (7, 29), (13, 34), (17, 37),
-            (40, 63), (47, 66), (52, 71), (49, 86), (19, 89), (28, 90),
-            (32, 91), (56, 92), (62, 99), (26, 112), (33, 114), (38, 118))]
-        loc = SimpleNamespace(id=970, width=64, height=128, obstacles=set(),
-                              entries=[], spawns=[(c, 0) for c in reversed(anchors)])
-        for wave in range(1, 4):
-            group = anchors[(wave - 1) * 6:wave * 6]
-            self.assertEqual(wave_positions(loc, wave, []), tuple(group))
-            players = group[:5]
-            cells = wave_positions(loc, wave, players, [group[5]])
-            self.assertEqual(len(set(cells)), 6)
-            self.assertNotIn(group[5], cells)
-            for cell in players:
-                self.assertNotIn(cell, cells)
-                self.assertTrue(set(cells).isdisjoint(hex_neighbours(cell, 64, 128)))
-
-    def test_all_bunker_routes_and_displaced_guards(self):
-        from itertools import combinations
         import progression
         import travel
         import world
         from ny27_bunker import BUNKER_IDS
         for bunker in BUNKER_IDS:
             loc = world.location(bunker)
+            exits = travel.exit_sides(loc)
+            self.assertEqual(exits, {645: 'a', 646: 'a'})
             queue = [loc.entry_cell()]
             reached = set(queue)
             for cell in queue:
                 for other in progression.hex_neighbours(cell, loc.width, loc.height):
-                    if other not in reached and other not in loc.obstacles:
+                    if other not in reached and other not in loc.obstacles and other not in exits:
                         reached.add(other)
                         queue.append(other)
-            exits = travel.exit_sides(loc)
-            self.assertEqual(set(exits.values()), {'a', 'b', 'W'})
-            self.assertTrue(set(exits) <= reached)
-            anchors = sorted(cell for cell, _ in loc.spawns)
-            self.assertTrue(set(anchors) <= reached)
-            for wave in range(1, 4):
-                group = anchors[(wave - 1) * 6:wave * 6]
-                for size in range(6):
-                    for players in combinations(group, size):
-                        positions = wave_positions(loc, wave, players)
-                        self.assertEqual(len(set(positions)), 6)
-                        self.assertTrue(set(positions) <= reached)
-                        for cell in players:
-                            self.assertNotIn(cell, positions)
-                            self.assertTrue(set(positions).isdisjoint(
-                                progression.hex_neighbours(cell, loc.width, loc.height)))
-
-    def test_wave_waits_for_space(self):
-        from types import SimpleNamespace
-        loc = SimpleNamespace(id=968, width=8, height=12, obstacles=set(),
-                              entries=[], spawns=[(n * 8 + x, 0) for n in (1, 5, 9)
-                                                  for x in range(6)])
-        state = WaveProgress()
-        self.assertIn('10 секунд', state.cleared(1, 0))
-        self.assertIsNone(state.cleared(1, 1))
-        self.assertIsNone(state.spawn_if_ready(9, loc, []))
-        self.assertIsNone(state.spawn_if_ready(10, loc, [], range(96)))
-        self.assertEqual(state.wave, 1)
-        self.assertEqual(len(state.spawn_if_ready(11, loc, [])), 6)
-        self.assertIsNone(state.spawn_if_ready(12, loc, []))
-        self.assertIn('Бармалей', state.cleared(2, 20))
-        self.assertEqual(state.spawn_if_ready(30, loc, [])[-1][0], 'barmaley')
-        self.assertIsNone(state.cleared(3, 40))
+            for cell in exits:
+                self.assertTrue(set(progression.hex_neighbours(cell, loc.width, loc.height)) & reached)
+            previous = set()
+            for size in range(1, 6):
+                team = queue[:size]
+                posts = guard_positions(loc, size, team)
+                self.assertTrue(previous <= set(posts))
+                previous = set(posts)
+                self.assertEqual(Counter(role for role, _ in posts),
+                                 dict(rookie=14 + 4 * size, wolf=4 + 2 * size, barmaley=1))
+                used = set(team)
+                for wave in (None, 0, 1):
+                    group = posts if wave is None else guard_positions(loc, size, team, used, reserve=wave)
+                    if wave is not None:
+                        self.assertEqual(len(group), size + 1)
+                    for role, cell in group:
+                        self.assertIn(role, ROLE_RESOURCES)
+                        self.assertIn(cell, reached)
+                        self.assertNotIn(cell, used)
+                        used.add(cell)
+                self.assertEqual(len(used) - size, 21 + 8 * size)
+                self.assertIsNone(guard_positions(loc, size, team, reached, reserve=0))
 
     def test_levels_and_order(self):
         for low in range(5, 20):
@@ -174,7 +115,7 @@ class BunkerTest(unittest.TestCase):
                 self.assertEqual(run.personal_reward(cid), (18 if cid == 0 else 14, percent))
                 self.assertIn(f'— {percent}% от базовых', run.confirmation(cid))
                 self.assertIn('не делится', run.confirmation(cid))
-                self.assertIn(f'Здоровье противников — {size * 50}%', run.confirmation(cid))
+                self.assertIn(f'Здоровье охраны — {run.guard_hp_percent}%, Бармалея — {size * 100}%', run.confirmation(cid))
             with self.assertRaises(KeyError):
                 run.confirmation(99)
 
@@ -233,6 +174,26 @@ class BunkerTest(unittest.TestCase):
             self.assertFalse(try_bunker_medkit(rc, mob, 7))
         self.assertEqual(len(updates), 2)
 
+    def test_barmaley_double_health_all_tiers_and_party_sizes(self):
+        import mobs
+        from copy import copy
+        from types import SimpleNamespace
+        from ny27_bunker import prepare_guard
+
+        for level in range(6, 19):
+            row = mobs.LEVELS[str(level)]
+            for size, previous in enumerate((60, 100, 150, 200, 250), 1):
+                run = BunkerRun.from_roster(dict.fromkeys(range(1, size + 1), level))
+                stats = copy(mobs.stats(4945))
+                stats.hp_max, stats.sp_max = row['hp'] * 3, row['sp'] * 3
+                boss = SimpleNamespace(stats=stats, hp=stats.hp_max, sp=stats.sp_max)
+                hp = 2 * ((stats.hp_max * previous + 50) // 100)
+                sp = (stats.sp_max * 60 + 50) // 100 if size == 1 else stats.sp_max
+                for _ in range(2):
+                    prepare_guard(run, boss, 'barmaley')
+                    self.assertEqual((boss.hp, boss.stats.hp_max, boss.sp, boss.stats.sp_max), (hp, hp, sp, sp))
+                self.assertIn(f'Бармалея — {previous * 2}%', run.confirmation(1))
+
     def test_guard_equipment_does_not_change_shared_stats(self):
         import world
         if not world.RES:
@@ -246,7 +207,7 @@ class BunkerTest(unittest.TestCase):
         for level in (6, 9, 13, 17, 18):
             run = BunkerRun.from_roster({1: level, 2: level})
             for role, weapon in [('rookie', run.rookie_weapon), ('wolf', run.wolf_weapon)]:
-                mob = SimpleNamespace(stats=source)
+                mob = SimpleNamespace(stats=source, hp=source.hp_max)
                 prepare_guard(run, mob, role)
                 self.assertEqual(mob.stats.weapon_type_id, weapon['weapon_type_id'])
                 self.assertEqual(mob.stats.weapon_class, weapon['weapon_class'])
@@ -278,7 +239,7 @@ class BunkerTest(unittest.TestCase):
         previous = 0
         for level in range(6, 19):
             run = BunkerRun.from_roster({1: level, 2: level})
-            mob = SimpleNamespace(stats=source)
+            mob = SimpleNamespace(stats=source, hp=source.hp_max)
             prepare_guard(run, mob, 'barmaley')
             st = mob.stats
             self.assertEqual(st.weapon_type_id, run.barmaley_weapon['weapon_type_id'])
@@ -345,7 +306,11 @@ class BunkerTest(unittest.TestCase):
                 mob = SimpleNamespace(stats=source, hp=source.hp_max)
                 prepare_guard(run, mob, role)
                 st = mob.stats
+                if role != 'barmaley':
+                    percent = {2: 85, 3: 100, 4: 110, 5: 120}[size]
                 expected = (source.hp_max * percent + 50) // 100
+                if role == 'barmaley':
+                    expected *= 2
                 self.assertEqual((mob.hp, st.hp_max), (expected, expected))
                 multiplier = {2: 100, 3: 110, 4: 120, 5: 125}[size]
                 self.assertEqual(run.damage_percent, multiplier)

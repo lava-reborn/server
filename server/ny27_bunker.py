@@ -5,7 +5,9 @@ RECONNECT_SECONDS = 300
 MIN_LEVEL, MAX_LEVEL, MAX_GAP = 6, 18, 4
 SOLO_REWARD = 70
 REWARD_PERCENT = {1: SOLO_REWARD, 2: 100, 3: 110, 4: 120, 5: 125}
-HP_PERCENT = {1: 50, 2: 100, 3: 150, 4: 200, 5: 250}
+GUARD_HP_PERCENT = {1: 60, 2: 85, 3: 100, 4: 110, 5: 120}
+BARMALEY_HP_FACTOR = 2
+HP_PERCENT = {1: 60, 2: 100, 3: 150, 4: 200, 5: 250}
 DAMAGE_PERCENT = {1: 65, 2: 100, 3: 110, 4: 120, 5: 125}
 # Archived NY_ADMINBUNKER layouts. Level bands are specific to this season.
 BUNKERS = (
@@ -27,12 +29,22 @@ def clearing_key(level):
     return (ny.SNOW_MAIDEN_OASIS, row[2]) if row else ny.SNOW_MAIDEN_OASIS
 
 
-# Adaptation for the four single-map bunkers. Roles are not archived mob IDs.
-WAVES = (
-    ('rookie',) * 6,
-    ('rookie',) * 4 + ('wolf',) * 2,
-    ('rookie',) * 3 + ('wolf',) * 2 + ('barmaley',),
+# Maxibunker uses the same hex grid in all four level bands.
+ALERT_RADIUS = 12
+BOSS_CELL = (38, 118)
+# Each row adds four rookies and two wolves for one additional participant.
+POSTS = (
+    (((7, 29), (13, 34), (17, 37), (27, 16), (34, 14), (40, 10),
+      (46, 19), (50, 25), (30, 46), (34, 51), (10, 64), (17, 62),
+      (40, 63), (47, 66), (15, 91), (19, 89), (49, 86), (56, 92)),
+     ((24, 50), (52, 71), (32, 91), (26, 112), (33, 114), (43, 114))),
+    (((11, 25), (43, 22), (22, 59), (51, 91)), ((35, 44), (39, 109))),
+    (((29, 11), (13, 42), (54, 65), (22, 97)), ((16, 68), (48, 102))),
+    (((20, 39), (35, 57), (10, 94), (40, 90)), ((52, 18), (30, 119))),
+    (((23, 17), (20, 51), (43, 75), (53, 98)), ((12, 32), (31, 86))),
 )
+# Approach lanes by the tank building and the eastern wall.
+RESERVES = ((29, 86), (59, 78))
 # Visual resources only. Do not inherit the trader's or event bosses' NPC IDs.
 ROLE_RESOURCES = {
     'rookie': 'mob-m18',
@@ -63,11 +75,6 @@ BARMALEY_MEDKITS = {
 }
 BARMALEY_HEAL_DELAY = 30
 WOLF_ARMOR_MULTIPLIER = 1.15
-WAVE_DELAY = 10
-WAVE_HINT = (f'В бункере {len(WAVES)} волны, всего {sum(map(len, WAVES))} противников. '
-             f'После победы над последним противником до следующей волны — {WAVE_DELAY} секунд. '
-             'Смена волны не восполняет HP и SP. Обычная регенерация действует. Возьми свои аптечки. '
-             'Бармалей появится в последней волне.')
 CLOSING_NOTICE = ('Новые походы закрыты. Завершите бой до 00:00 МСК. '
                   'В полночь все участники покинут бункер.')
 
@@ -77,45 +84,38 @@ def entry_open(now):
     return ny.enabled('quests', now) and now < ny.BUNKER_LAST_ENTRY
 
 
-ENTRY_HINT = (
-    f'{WAVE_HINT} '
-    f'В одиночку или отрядом из 2–{max(REWARD_PERCENT)} бойцов с одной поляны. '
-    'Новые походы доступны до 28 февраля, 23:30 МСК. Бой нужно закончить до 00:00 МСК. '
-    'Вход в бункер у двери рядом со Снегурочкой. '
-    'Сложность зависит от уровня старшего участника и размера отряда. '
-    'У каждого своя награда по его уровню. Добыча между участниками не делится.'
-)
-
-
-def wave_positions(loc, wave, players, occupied=()):
-    """Return a complete placement in role order or None to retry on the next tick."""
+def guard_positions(loc, size, players, occupied=(), *, reserve=None):
+    """Keep authored posts fixed. Move blocked posts to the nearest free hex."""
     from progression import hex_neighbours
+    import travel
 
-    if loc.id not in BUNKER_IDS or not 1 <= wave <= len(WAVES):
-        raise ValueError('Unknown bunker or wave')
+    if loc.id not in BUNKER_IDS or size not in REWARD_PERCENT:
+        raise ValueError('Unexpected bunker or party size')
     width, height = loc.width, loc.height
-    anchors = sorted(cell for cell, _ in loc.spawns)
-    if len(anchors) != sum(map(len, WAVES)) or len(set(anchors)) != len(anchors):
-        raise ValueError('Unexpected bunker layout')
-    start = sum(map(len, WAVES[:wave - 1]))
-    end = start + len(WAVES[wave - 1])
-    # Divide the floor midway between consecutive groups of six archive points.
-    def boundary(i):
-        return (anchors[i - 1] // width + anchors[i] // width) // 2 + 1
-
-    top = boundary(start) if start else 0
-    bottom = boundary(end) if end < len(anchors) else height
-    blocked = set(occupied).union(loc.entries)
+    if reserve is None:
+        posts = [(role, point) for row in POSTS[:size]
+                 for role, points in zip(('rookie', 'wolf'), row) for point in points]
+        posts.append(('barmaley', BOSS_CELL))
+    else:
+        posts = [('wolf' if i == size else 'rookie', RESERVES[(reserve + i) % len(RESERVES)])
+                 for i in range(size + 1)]
+    anchors = [y * width + x for _, (x, y) in posts]
+    exits = travel.exit_sides(loc)
+    blocked = set(loc.entries).union(exits, occupied)
     for player in players:
         blocked.add(player)
         blocked.update(hex_neighbours(player, width, height))
-    positions = [None if cell in blocked or cell in loc.obstacles else cell
-                 for cell in anchors[start:end]]
-    blocked.update(cell for cell in positions if cell is not None)
+    positions = []
+    for cell in anchors:
+        if cell in blocked or cell in loc.obstacles:
+            positions.append(None)
+        else:
+            positions.append(cell)
+            blocked.add(cell)
     for i, cell in enumerate(positions):
         if cell is not None:
             continue
-        queue = [anchors[start + i]]
+        queue = [anchors[i]]
         seen = set(queue)
         for candidate in queue:
             if candidate not in blocked and candidate not in loc.obstacles:
@@ -123,12 +123,12 @@ def wave_positions(loc, wave, players, occupied=()):
                 blocked.add(candidate)
                 break
             for n in hex_neighbours(candidate, width, height):
-                if top <= n // width < bottom and n not in seen and n not in loc.obstacles:
+                if n not in seen and n not in loc.obstacles and n not in exits:
                     seen.add(n)
                     queue.append(n)
         else:
             return None
-    return tuple(positions)
+    return tuple((role, cell) for (role, _), cell in zip(posts, positions))
 
 
 def prepare_guard(run, mob, role):
@@ -157,12 +157,15 @@ def prepare_guard(run, mob, role):
     if len(run.members) == 1:
         st.sp_max = max(1, (st.sp_max * run.hp_percent + 50) // 100)
         mob.sp = min(mob.sp, st.sp_max)
-    if run.hp_percent != 100:
+    percent = run.hp_percent if role == 'barmaley' else run.guard_hp_percent
+    if percent != 100 or role == 'barmaley':
         # Keep any existing damage. Repeated preparation exits above.
         old_max = st.hp_max
-        st.hp_max = (old_max * run.hp_percent + 50) // 100
+        st.hp_max = (old_max * percent + 50) // 100
+        if role == 'barmaley':
+            st.hp_max *= BARMALEY_HP_FACTOR
         if mob.hp > 0:
-            mob.hp += st.hp_max - old_max
+            mob.hp = max(1, mob.hp + st.hp_max - old_max)
     mob.stats = st
     mob.bunker_medkit = role == 'wolf'
     if role == 'barmaley':
@@ -232,23 +235,27 @@ def fallen_connection(sess, *, loaded=False):
         del deadlines[sess.char_id]
 
 
-def note_death(rc, sess):
-    """The live encounter owns the allowance. A voluntary exit grants nothing."""
-    from weakref import ref
-    room = rc.room
+def remember_return(room, sess):
+    """A door exit grants a route back, never fallen-player reward eligibility."""
+    from weakref import ref, WeakValueDictionary
     fight = getattr(room, 'ny_fight', None)
-    if (room.loc.id in BUNKER_IDS and fight and fight.started and not fight.done
-            and sess in room.players and sess.char_id in fight.levels):
+    if (room.loc.id not in BUNKER_IDS or not fight or not fight.started or fight.done
+            or sess not in room.players or sess.char_id not in fight.levels):
+        return None
+    sess.bunker_death = ref(room)
+    manager = fight.runtime.rooms
+    if not hasattr(manager, 'bunker_fallen'):
+        manager.bunker_fallen = WeakValueDictionary()
+    manager.bunker_fallen[sess.char_id] = room
+    return fight
+
+
+def note_death(rc, sess):
+    fight = remember_return(rc.room, sess)
+    if fight:
         fight.fallen_members.add(sess.char_id)
-        sess.bunker_death = ref(room)
         if sess.closed or sess.resume_loading or getattr(sess, '_bunker_deadline', None) is not None:
             fallen_connection(sess)
-        # A death during disconnection disposes of the socket session immediately.
-        from weakref import WeakValueDictionary
-        manager = fight.runtime.rooms
-        if not hasattr(manager, 'bunker_fallen'):
-            manager.bunker_fallen = WeakValueDictionary()
-        manager.bunker_fallen[sess.char_id] = room
 
 
 def restore_death(manager, cid):
@@ -323,35 +330,6 @@ def try_bunker_medkit(rc, mob, now):
     mob.busy_until = now + 1
     rc.push_vitals(mob)
     return True
-
-
-@dataclass
-class WaveProgress:
-    """One per encounter. Use the same monotonic clock for kills and ticks."""
-    wave: int = 1
-    next_at: float | None = None
-
-    def cleared(self, wave, now):
-        if wave == self.wave and wave < len(WAVES) and self.next_at is None:
-            self.next_at = now + WAVE_DELAY
-            if wave + 1 == len(WAVES):
-                return f'Через {WAVE_DELAY} секунд на юге бункера появится Бармалей с охраной.'
-            return f'Через {WAVE_DELAY} секунд из южных коридоров подойдёт подкрепление.'
-
-    def spawn_if_ready(self, now, loc, players, occupied=()):
-        if self.next_at is None or now < self.next_at:
-            return None
-        cells = wave_positions(loc, self.wave + 1, players, occupied)
-        if cells is None:
-            return None
-        return tuple(zip(self.advance(now), cells))
-
-    def advance(self, now):
-        if self.next_at is None or now < self.next_at:
-            return None
-        self.next_at = None
-        self.wave += 1
-        return WAVES[self.wave - 1]
 
 
 TICKET_WINS = (5, 10, 15)
@@ -508,6 +486,10 @@ class BunkerRun:
         return HP_PERCENT[len(self.members)]
 
     @property
+    def guard_hp_percent(self):
+        return GUARD_HP_PERCENT[len(self.members)]
+
+    @property
     def damage_percent(self):
         return DAMAGE_PERCENT[len(self.members)]
 
@@ -544,13 +526,13 @@ class BunkerRun:
         personal, percent = self.personal_reward(cid)
         description = (
             f'{self.bunker[1]}. В отряде {size} чел. Сложность похода рассчитана по уровню старшего участника ({highest}) с учётом размера отряда. '
-            f'Здоровье противников — {self.hp_percent}% от базового. '
+            f'Здоровье охраны — {self.guard_hp_percent}%, Бармалея — {self.hp_percent * BARMALEY_HP_FACTOR}%. '
             f'Урон — {self.damage_percent}% от базового. Броня от численности не зависит. '
         )
         if size == 1:
             if rewarded:
                 return 'Сегодня награда уже начислена. Сброс в 00:00 МСК.'
-            return (f'{self.bunker[1]}. Одиночный поход. Здоровье противников — {self.hp_percent}%. '
+            return (f'{self.bunker[1]}. Одиночный поход. Здоровье охраны — {self.guard_hp_percent}%, Бармалея — {self.hp_percent * BARMALEY_HP_FACTOR}%. '
                     f'Урон — {self.damage_percent}%. {bunker_afro(personal, percent)} афро, '
                     f'патронов — {BunkerReward(0, personal, percent).ammo.rounds}, 2 аптечки. '
                     'За первую победу — сыворотка. За 3, 5, 10 и 15 побед загляни к Снегурочке.')

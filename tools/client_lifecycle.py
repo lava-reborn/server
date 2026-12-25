@@ -459,6 +459,19 @@ def __lcQuestAck():
         this.__lcWaitingID = None
     this.__lcUpdateOrig()
 
+def __lcBossColor():
+    info = this.player.playerInfo
+    this.__lcBarmaley = this.player.isMob and info.persType == 4945 and info.name == "Бармалей"
+    if this.__lcBarmaley:
+        this.relation = "enemy"
+    else:
+        this.__lcColorOrig()
+
+def __lcDamageNumber(clip, duration):
+    if this.__lcBarmaley:
+        clip._y = 0 - 18
+    this.__lcDamageOrig(clip, duration)
+
 def __lcTreeCaption(panel):
     if panel.player.playerInfo.persType == 6538:
         # placeWalker anchors CharInfo 100 px above the feet. The star is
@@ -1053,6 +1066,8 @@ def patches(Asm, undef):
         (('core', 'quests', 'QuestInspector'), 'q_di_del_obj', '__lcDeliverOrig', '__lcDeliverProgress'),
         (('core', 'quests', 'QuestInspector'), 'updateCall', '__lcUpdateOrig', '__lcQuestAck'),
         (('core', 'quests', 'QuestInspector'), 'questStatus', '__lcStatusOrig', '__lcStatusDispatch'),
+        (('core', 'location', 'CharInfo'), 'checkColor', '__lcColorOrig', '__lcBossColor'),
+        (('core', 'location', 'CharInfo'), 'animationNum', '__lcDamageOrig', '__lcDamageNumber'),
         (('core', 'location', 'CharInfo'), 'setNPCMark', '__lcNPCMarkOrig', '__lcNPCMark'),
         (('core', 'location', 'DisplayMM'), 'questUpdate', '__lcMiniUpdateOrig', '__lcMiniUpdate'),
         (('gpui', 'MiniMapPan'), 'init', '__lcMiniInitOrig', '__lcMiniInit'),

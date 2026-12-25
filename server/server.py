@@ -2172,7 +2172,7 @@ class Session:
 
     def rejoin_bunker(self):
         instance = ny27_bunker.return_room(self)
-        if not instance or not ny27_runtime.ready(self) or not ny27_runtime.at_oasis(self):
+        if not instance or not ny27_runtime.ready(self) or not ny27_runtime.at_bunker_return(self):
             return
         self.ny_origin = (self.loc.id, self.live_cell(), self.gx, self.gy)
         self.ny_key = instance.ny_fight.key
@@ -2352,6 +2352,8 @@ class Session:
         self._accepted_place = (self.loc.id, self.pos, self.gx, self.gy, self.on_map)
         if getattr(self, 'bunker_death', None) and not self.on_map and self.loc.id == ny27_arena.OASIS:
             ny27_bunker.fallen_connection(self, loaded=True)
+            if ny27_bunker.return_room(self):
+                bunker_service.notify(self, 'Отряд ещё в бою. У двери выбери «Вернуться к отряду».')
         if not self.on_map and self.loc.id in ny27_arena.BUNKER_IDS:
             self.cancel_bunker_load_timer()
             self._bunker_deadline = None
@@ -2421,7 +2423,12 @@ class Session:
             fight = getattr(self.room, 'ny_fight', None)
             if not getattr(fight, 'done', False) and self.combat.refuse_leave():
                 return
-            mansion_door = self.in_mansion() and int(p.get('to', 0) or 0) == 1
+            through_exit = int(p.get('to', 0) or 0) == 1
+            if (through_exit and self.loc.id in ny27_arena.BUNKER_IDS
+                    and travel.side_at(self.loc, self.live_cell()) != 'a'):
+                self.send('cmdAck', res=RES_NO_WAY)
+                return
+            mansion_door = self.in_mansion() and through_exit
             if mansion_door and getattr(fight, 'upstairs', False):
                 # A delayed repeat of the downstairs request cannot evict the player.
                 if travel.side_at(self.loc, self.live_cell()) != 'b':
@@ -2441,6 +2448,7 @@ class Session:
             if self.in_mansion():
                 self.return_from_ny_fight()
             else:
+                ny27_bunker.remember_return(self.room, self)
                 self.return_from_bunker()
             return
         through_exit = not self.on_map and int(p.get("to", 0) or 0) == 1
@@ -2809,6 +2817,9 @@ class Session:
             self.answer("На плантации Эдем доступны только чат локации и клановый чат.")
             return
         self.send("cmdAck", res=0)
+        if text.casefold() == '/отбой':
+            bunker_service.withdraw(NY, self)
+            return
         if text.casefold().split(None, 1)[:1] == ['/нг']:
             if not self.local_ny_commands():
                 return
@@ -5196,8 +5207,7 @@ class Session:
         had_transmutation = bool(self.char_id and STORE.has_quest(
             self.char_id, transmutation.TRANSMUTATION))
         try:
-            previous = (getattr(self, 'bunker_offer', None), getattr(self, 'bunker_request', None),
-                        getattr(self, 'bunker_ready', None) is not None)
+            previous = (getattr(self, 'bunker_offer', None), getattr(self, 'bunker_request', None))
             self._new_mandarins = None
             self._bunker_signup = False
             if self.quest_write(self.take_quest, p):
@@ -5222,13 +5232,29 @@ class Session:
         if self.via_gateway:
             self.send("medicineNotice", message=reason)
 
-    def quest_unavailable(self, quest):
-        if quest.type in (ny27_quests.BUNKER_LEAD, ny27_quests.BUNKER_READY, ny27_quests.BUNKER_SOLO):
+    def quest_unavailable(self, quest, *, hand_in=False):
+        if quest.type == ny27_quests.BUNKER_READY and getattr(self, 'bunker_ready', None):
+            self.season_quest_refusal('Ты уже готов. Жди командира у двери.')
+        elif quest.type in (ny27_quests.BUNKER_LEAD, ny27_quests.BUNKER_READY, ny27_quests.BUNKER_SOLO):
             self.season_quest_refusal('Условия входа изменились. Проверь состав отряда и снова подойди к двери.')
         elif quest.type in ny27_quests.TYPES:
             reason = None
-            if quest.type in ny27_quests.BOOK_NPCS and ny27_quests.ny.enabled('quests'):
+            if not ny27_quests.ny.enabled('quests'):
+                reason = 'Сейчас новогодние задания недоступны.'
+            elif quest.type in ny27_quests.BOOK_NPCS:
                 reason = ny27_quests.book_limit(STORE, self, quest.type)
+                if reason and hand_in:
+                    reason += (' При отмене задания страницы пропадут.' if quest.type == ny27_quests.BOOK_BIND
+                               else ' При отмене книга останется в рюкзаке.')
+            elif quest.type == ny27_quests.MANSION_ENTRY and self.loc.id == ny27_quests.MANSION_TOWN:
+                reason = ny27_runtime.mansion.entry_error(STORE, self, time.time())
+            elif quest.type == ny27_quests.DAILY_TURN:
+                reason = ny27_quests.ledger.calendar_block(
+                    STORE.db, self.account['id'], ny27_quests.ledger.day_of(time.time()))
+            elif quest.type == ny27_quests.BUNKER_CLAIM and bunker_service.rewarded_today(STORE, self):
+                reason = 'Сегодня победа уже засчитана на аккаунте. Сброс в 00:00 МСК.'
+            if not hand_in and not reason and STORE.has_quest(self.char_id, quest.type):
+                reason = 'Задание уже есть в журнале.'
             self.season_quest_refusal(reason or 'Сейчас задание недоступно.')
         else:
             self.send("cmdAck", res=RES_NOT_AVAILABLE)
@@ -5320,7 +5346,11 @@ class Session:
         ordinary = sum(1 for r in log_rows if not self.log_exempt(quests.get(r["type"])))
         if len(log_rows) >= CLIENT_QUEST_LOG_CAPACITY or (
                 not self.log_exempt(quest) and ordinary >= QUEST_LOG_CAPACITY):
-            self.send("cmdAck", res=RES_LOG_FULL)
+            # Web has a dedicated journal message for 5. Flash treats it as an invalid name.
+            if quest.type in ny27_quests.TYPES and not self.via_gateway:
+                self.season_quest_refusal('Журнал заданий полон. Заверши или отмени одно из заданий.')
+            else:
+                self.send("cmdAck", res=RES_LOG_FULL)
             return
         if not QUEST_ITEMS_PAST_WEIGHT and self.over_weight(quest.start_obj):
             self.send("cmdAck", res=RES_OVERLOAD)
@@ -5520,7 +5550,7 @@ class Session:
         if quest.type in ny27_quests.TYPES and (
                 not ny27_quests.contact(self, p.get("mob"), quest.type)
                 or not ny27_quests.available(self, STORE, quest.type)):
-            self.quest_unavailable(quest)
+            self.quest_unavailable(quest, hand_in=True)
             return
         if not self.quest_npc_reachable(p.get("mob")):
             return
@@ -5580,7 +5610,7 @@ class Session:
             self.send("cmdAck", res=0)
             return q_id, quest, snapshot
         if quest.type == ny27_quests.BUNKER_RETURN:
-            if not ny27_runtime.ready(self) or not ny27_runtime.at_oasis(self):
+            if not ny27_runtime.ready(self) or not ny27_runtime.at_bunker_return(self):
                 self.send("cmdAck", res=RES_NOT_AVAILABLE)
                 return
             # This service neither awards loot nor records another completed daily.
@@ -6252,7 +6282,10 @@ class Session:
         self.enter_location()
 
     def cmd_q_ca(self, p):
-        self.quest_write(self.cancel_quest, p)
+        offer = getattr(self, 'bunker_offer', None)
+        if (self.quest_write(self.cancel_quest, p) and offer
+                and offer.qid == int(p.get('q_id', 0)) and not STORE.quest(offer.qid)):
+            bunker_service.clear_offer(NY, offer, cancelled=True)
 
     def cancel_quest(self, p):
         """Drop a quest from the journal; nothing is recorded of it.

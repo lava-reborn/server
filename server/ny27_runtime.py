@@ -31,6 +31,10 @@ def at_mansion_hatch(s):
     return s.loc.id == quests.MANSION_TOWN and rewards.near(s, quests.MANSION_HATCH)
 
 
+def at_bunker_return(s):
+    return at_oasis(s) or (s.loc.id == arena.OASIS and rewards.near(s, quests.BUNKER_GATE))
+
+
 def at_oasis(s):
     return s.loc.id == arena.OASIS and rewards.near(s, quests.SNEGUROCHKA)
 
@@ -186,6 +190,9 @@ class Runtime:
             elif route == 'frost':
                 self.bot.finish(now)
             raise
+        if route == 'santas':
+            return ('Второй этаж. Обыщи мешки охраны и Злобного Санты.' if fight.upstairs else
+                    'Первый этаж. Победи охрану и забери подарки из мешков.')
         return 'Испытание началось.'
 
     def command(self, s, args):

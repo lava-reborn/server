@@ -2712,7 +2712,13 @@ def fn_ny_visual():
     a.var("p").member("ny_color").var("p").member("ny_line").push(2)
     a.var("info").push("showPhrase").op("callmethod").op("pop")
     # Native phrases truncate at 20 characters and disappear after 2 seconds.
-    a.var("info").member("phraseTextField").push("text").var("p").member("ny_line").op("setmember")
+    # Replacing .text resets the native colour, font and alignment.
+    a.push("phrase").var("info").member("phraseTextField").op("definelocal")
+    a.push("fmt", 0).var("phrase").push("getTextFormat").op("callmethod").op("definelocal")
+    a.var("phrase").push("text").var("p").member("ny_line").op("setmember")
+    a.var("fmt").push(1).var("phrase").push("setTextFormat").op("callmethod").op("pop")
+    # Leave room for the name and floating damage after the full line wraps.
+    a.var("phrase").push("_y", -62).var("phrase").member("_height").op("subtract").op("setmember")
     a.var("info").member("removePhraseInterval").push(1).var("_global").push("clearInterval").op("callmethod").op("pop")
     a.var("info").push("removePhraseInterval", 3000, "removePhrase").var("info").push(3)
     a.var("_global").push("setInterval").op("callmethod").op("setmember")

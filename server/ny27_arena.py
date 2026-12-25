@@ -157,14 +157,19 @@ class Fight:
     def despawn(self, rc, mob):
         if mob is self.mob:
             self.mob = None
-        if mob.aim:
-            mob.aim.cancel()
-        mob.alive = False
-        if getattr(rc.room, 'motion', None):
-            rc.room.motion.forget(mob)
+        falling = self.route in ('bunker', 'santas') and mob.hp <= 0
+        if falling:
+            rc.retire_event_mob(mob)
+        else:
+            if mob.aim:
+                mob.aim.cancel()
+            mob.alive = False
+            if getattr(rc.room, 'motion', None):
+                rc.room.motion.forget(mob)
         rc.mobs.pop(mob.eid, None)
         rc.room.npcs.pop(mob.eid, None)
-        rc.room.broadcast(('lch', dict(lostUser=mob.eid)))
+        if not falling:
+            rc.room.broadcast(('lch', dict(lostUser=mob.eid)))
         rc.calm()
 
     def finish(self, room):
