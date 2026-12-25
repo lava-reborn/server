@@ -1620,9 +1620,14 @@ class Journey(base.ShopFixture):
                 take(member, 19527, False)
                 self.assertIs(member.bunker_ready, ready_offer)
                 self.assertFalse(service.waiting(ready_offer, team))
-                with patch.object(service, 'time', SimpleNamespace(monotonic=lambda: ready_offer.deadline)):
+                with patch.object(service, 'time', SimpleNamespace(time=lambda: self.now,
+                                                                  monotonic=lambda: ready_offer.deadline)):
                     service.expire_offer(self.rt, ready_offer)
                     self.assertIsNotNone(self.store.quest(req['q_id']))
+                    with patch.object(party, 'roster_revision', party.roster_revision + 1), \
+                            patch.object(member, 'bunker_ready', None):
+                        with self.assertRaisesRegex(ValueError, 'отменить «На штурм бункера»'):
+                            service.assembly(self.rt, lead)
                 lead.cmd_q_co(req)
                 expected = 970 if level <= 8 else 971 if level <= 12 else 969 if level <= 16 else 968
                 self.assertEqual(lead.loc.id, expected, self.frames[-6:])

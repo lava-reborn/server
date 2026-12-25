@@ -205,13 +205,15 @@ def assembly(rt, s):
     players, run = roster(rt, party, gathering=None if s.char_id == party.leader else s)
     record = getattr(players[0], 'bunker_offer', None)
     if record:
-        if time.monotonic() >= record.deadline and waiting(record, players):
-            raise ValueError('Время сбора истекло. Командиру нужно начать новый сбор у двери.')
         row = rt.store.quest(record.qid)
         if (record.party is party and record.revision == party.roster_revision
                 and tuple(party.members) == record.ids and record.run == run
                 and row and row['char_id'] == party.leader and row['type'] == quests.BUNKER_LEAD):
+            if time.monotonic() >= record.deadline and waiting(record, players):
+                raise ValueError('Время сбора истекло. Командиру нужно начать новый сбор у двери.')
             return record, players, run
+    if not rt.store.has_quest(party.leader, quests.BUNKER_LEAD):
+        raise ValueError('Командиру нужно взять «На штурм бункера» у двери.')
     raise ValueError('Сбор изменился. Командиру нужно отменить «На штурм бункера» и снова взять задание у двери.')
 
 
