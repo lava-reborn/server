@@ -68,9 +68,7 @@ SNOW_PRICE = 50
 
 def exchange_open(store, cid, aid):
     # A full hero can read and accept the quest. Only a hand-in reserves the account reward.
-    import ny27_rewards as rewards
-    return (ny.enabled('quests') and ny.enabled('exchange') and not ledger.claimed(store.db, aid, FREE)
-            and rewards.balance(rewards.keys(store.db, aid, cid)) >= SNOW_PRICE)
+    return ny.enabled('quests') and ny.enabled('exchange') and not ledger.claimed(store.db, aid, FREE)
 
 
 def exchange_error(store, cid, aid=None):
@@ -82,9 +80,7 @@ def exchange_error(store, cid, aid=None):
     reason = eligibility(store, cid, aid, FREE)
     if reason:
         return reason
-    if rewards.balance(rewards.keys(store.db, aid, cid)) < SNOW_PRICE:
-        return 'Этому персонажу нужно 50 снежинок.'
-    return None
+    return rewards.snow_shortage(store.db, aid, cid, SNOW_PRICE)
 
 
 def reserve_exchange(store, cid):

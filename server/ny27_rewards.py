@@ -45,6 +45,13 @@ def limit_reached(db, aid, kind):
     return row['used'] >= limit
 
 
+def snow_shortage(db, aid, cid, price):
+    have = balance(keys(db, aid, cid))
+    if have < price:
+        return f'Не хватает снежинок. Нужно {price}, у тебя {have}.'
+    return None
+
+
 def spend_snow(store, cid, level, kind):
     """The character lock and account lock serialize repeated seasonal exchanges."""
     aid = ledger.account(store.db, cid)

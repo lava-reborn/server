@@ -34,6 +34,19 @@ def __bfSetInit(obj):
     return this.__bfSetInitOrig(obj)
 
 def __bfAnnotationRow(title, value):
+    # Native HealItem emits all five stat lines even for single-stat items.
+    if title == "Плюсы" and this.item and this.item.rootID == 2 and value:
+        rows = value.split("\\r")
+        kept = []
+        i = 0
+        while i < len(rows):
+            row = rows[i]
+            if row and row.substring(len(row) - 2) != " 0":
+                kept.push(row)
+            i = i + 1
+        if not len(kept):
+            return
+        value = kept.join("\\r")
     if this.item and this.item.bonus_5_carry_kg and title and title.indexOf("<B>Комплект из 5 предметов</B>") >= 0:
         title = title + "<BR> Переносимый вес"
         value = value + "<BR>+" + String(this.item.bonus_5_carry_kg) + " кг"

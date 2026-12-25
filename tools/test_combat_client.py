@@ -57,6 +57,17 @@ class CombatClient(unittest.TestCase):
                                              'Медицина 2\rПромышленность 3\r')])
                     self.assertEqual(get(skills, 1), level)
 
+    def test_heal_annotation_hides_only_zero_stat_rows(self):
+        for root, amounts in ((2, [0, 0, 0, 0, 10]), (2, [10]*5), (2, [0]*5),
+                              (2, [5, 0, -2, 0, 0]), (1, [0, 0, 0, 0, 10])):
+            panel, rows = self.annotation()
+            panel['item'] = dict(rootID=root)
+            lines = [f'- к {key} {n}' for key, n in zip(
+                ('силе', 'ловкости', 'телосложению', 'восприятию', 'интеллекту'), amounts)]
+            self.call('__bfAnnotationRow', panel, 'Плюсы', '\r'.join(lines))
+            kept = [line for line, n in zip(lines, amounts) if n or root != 2]
+            self.assertEqual(rows, [('Плюсы', '\r'.join(kept))] if kept else [])
+
     def test_level_row_remains_when_native_combat_skill_row_becomes_empty(self):
         panel, rows, skills, titles, _ = self.level_card(0, 4)
         text = self.call('__bfLevelRead', panel, skills, titles)

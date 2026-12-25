@@ -5554,6 +5554,13 @@ class Session:
             return
         if not self.quest_npc_reachable(p.get("mob")):
             return
+        if quest.type in ny27_quests.SNOW_EXCHANGES:
+            kind = ny27_quests.SNOW_EXCHANGES[quest.type]
+            price = ny27_rewards.EXCHANGES[kind][0]
+            reason = ny27_rewards.snow_shortage(STORE.db, self.active['account_id'], self.char_id, price)
+            if reason:
+                self.season_quest_refusal(reason)
+                return
         if quest.type == ny27_quests.MANSION_ENTRY:
             if (p.get('obj_idx', 0) != 0 or not ny27_runtime.ready(self)
                     or not ny27_runtime.at_mansion_hatch(self) or self.resume_loading

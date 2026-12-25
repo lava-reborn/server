@@ -14,20 +14,28 @@ class WeeklyRegistration(unittest.TestCase):
     finish = Residence.finish
     status = Residence.status
 
-    def fund(self, afro=3000000):
+    def fund(self, afro=1000000):
         self.ch.afro = afro
         self.ch.save(self.store)
 
     def test_said_offers_afro_service_without_daily_quota_or_gold_fee(self):
         q = quests.get(residence.WEEKLY_REGISTRATION)
         self.assertEqual((q.give, q.take), ([44], [44]))
-        self.assertEqual((q.cost_afro, q.cost_gold), (2500000, 0))
+        self.assertEqual((q.cost_afro, q.cost_gold), (500000, 0))
         self.assertTrue(q.repeatable and q.service)
         self.assertFalse(q.per_day or self.s.counts_daily(q))
         self.assertTrue(self.s.quest_available(q))
         self.s.cmd_q_st(dict(mob=100, q_idx=quests.given_by(44).index(q.type)))
         self.assertTrue(self.store.has_quest(self.cid, q.type))
         self.assertEqual(self.store.money(self.cid), (1000000, 10000))
+
+    def test_exact_weekly_price_matches_said(self):
+        q = quests.get(residence.WEEKLY_REGISTRATION)
+        self.assertIn('500 000 афро', q.texts[1])
+        self.assertNotIn('2 500 000', q.texts[1])
+        self.fund(500000)
+        self.assertEqual(self.finish(self.ready(q.type)), [0])
+        self.assertEqual(self.store.money(self.cid), (0, 10000))
 
     def test_payment_grants_exactly_seven_days_and_duplicate_cannot_charge(self):
         self.fund()
@@ -48,15 +56,15 @@ class WeeklyRegistration(unittest.TestCase):
             self.assertTrue(self.s.quest_available(quests.get(2130)))
 
     def test_insufficient_afro_and_distance_refuse_without_using_gold(self):
-        self.fund(2499999)
+        self.fund(499999)
         qid = self.ready(residence.WEEKLY_REGISTRATION)
         self.assertNotEqual(self.finish(qid), [0])
-        self.assertEqual(self.store.money(self.cid), (2499999, 10000))
+        self.assertEqual(self.store.money(self.cid), (499999, 10000))
         self.assertEqual(self.store.character(self.cid)['premium'], 0)
-        self.fund(2500000)
+        self.fund(500000)
         self.s.pos = 399
         self.assertNotEqual(self.finish(qid), [0])
-        self.assertEqual(self.store.money(self.cid), (2500000, 10000))
+        self.assertEqual(self.store.money(self.cid), (500000, 10000))
         self.assertEqual(self.store.character(self.cid)['premium'], 0)
 
     def test_weekly_blocks_monthly_until_exact_expiry_without_charging_gold(self):
@@ -89,10 +97,10 @@ class WeeklyRegistration(unittest.TestCase):
             self.assertNotEqual(self.finish(self.ready(residence.WEEKLY_REGISTRATION)), [0])
             saved = self.store.character(self.cid)
             self.assertEqual((saved['afro'], saved['gold'], saved['premium'], saved['premium_until']),
-                             (3000000, 10000, level, deadline))
+                             (1000000, 10000, level, deadline))
 
     def test_exact_expiry_allows_a_new_paid_week_without_extending_active_status(self):
-        self.fund(5000000)
+        self.fund(1000000)
         stamp = 2000000000
         with patch.object(residence.time, 'time', return_value=stamp):
             self.assertEqual(self.finish(self.ready(residence.WEEKLY_REGISTRATION)), [0])
@@ -116,7 +124,7 @@ class WeeklyRegistration(unittest.TestCase):
             self.assertNotEqual(self.finish(qid), [0])
         saved = self.store.character(self.cid)
         self.assertEqual((saved['afro'], saved['gold'], saved['premium'], saved['premium_until']),
-                         (3000000, 10000, 0, None))
+                         (1000000, 10000, 0, None))
         self.assertIsNotNone(self.store.quest(qid))
         self.assertFalse(self.store.quest_done(self.cid, residence.WEEKLY_REGISTRATION))
 

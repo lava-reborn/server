@@ -552,17 +552,8 @@ def available(sess, store, q, state=None):
         if q == PERMIT_EXCHANGE and not residence.allowed(sess.character(), residence.PERMIT):
             return False
         kind = SNOW_EXCHANGES[q]
-        price = rewards.EXCHANGES[kind][0]
         aid = sess.account['id'] if getattr(sess, 'account', None) else store.character(sess.char_id)['account_id']
-        if rewards.limit_reached(store.db, aid, kind):
-            return False
-        # Only the short-lived NPC status snapshot is shared. Hand-in always
-        # validates the live balance and account limits inside its transaction.
-        if state is None:
-            return rewards.balance(rewards.keys(store.db, aid, sess.char_id)) >= price
-        if not hasattr(state, 'ny_snow_balance'):
-            state.ny_snow_balance = rewards.balance(rewards.keys(store.db, aid, sess.char_id))
-        return state.ny_snow_balance >= price
+        return not rewards.limit_reached(store.db, aid, kind)
     if q == CERT_EXCHANGE:
         import ny27_certificate as cert
         if state is not None and getattr(sess, 'account', None):
