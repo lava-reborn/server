@@ -74,7 +74,7 @@ class Schedule:
             for camp in FIELD_PROFILES.keys() - states.keys():
                 self.db.execute('INSERT INTO ny27_camp_santas(camp,revision,deadline)'
                                 ' VALUES (?,0,?) ON CONFLICT(camp) DO NOTHING',
-                                (camp, self._next(math.ceil(now))))
+                                (camp, math.floor(now)))
                 states[camp] = self.current(camp)
         return states
 
@@ -118,7 +118,9 @@ class Schedule:
             return None
         if not killed and (in_combat or now < min(state.deadline, ny.CLOSE)):
             return None
-        return self._advance(state, self._next(math.ceil(now)))
+        # A living elf changes patrol on the next tick. A kill still earns the full cooldown.
+        deadline = self._next(math.ceil(now)) if killed else math.ceil(now)
+        return self._advance(state, deadline)
 
 
 def toy_owner(mob, killer):

@@ -340,3 +340,7 @@ class BunkerTest(unittest.TestCase):
         for size in (0, 6, 10):
             with self.assertRaises(ValueError):
                 BunkerRun.from_roster(dict.fromkeys(range(size), 10))
+
+if __name__ == '__main__':
+    from testkit import run_cases
+    run_cases(BunkerTest)

@@ -5603,27 +5603,26 @@ class Session:
             return q_id, quest
         if quest.type in (ny27_quests.DAILY_TURN, ny27_quests.DAILY_CLAIM):
             import ny27_gifts
-            if p.get("obj_idx", 0) != 0 or not ny27_runtime.ready(self):
-                self.send("cmdAck", res=RES_NOT_AVAILABLE)
+            # The tree's quest tab shares its NPC with the open shop.
+            trader_id = int(p['mob']) if quest.type == ny27_quests.DAILY_CLAIM else None
+            if p.get("obj_idx", 0) != 0 or not ny27_runtime.ready(self, trader_id=trader_id):
+                self.season_quest_refusal('Заверши бой или закрой другую торговлю и повтори сдачу.')
                 return
             if quest.type == ny27_quests.DAILY_TURN:
                 with ny27_rewards.item_updates(self, STORE, (ny27_runtime.ny.SNOWFLAKE, ny27_runtime.ny.STOLEN_GIFT)):
                     level = ny27_runtime.mansion.attempt_level(STORE, self.char_id, self.skill_level())
                     if self.inv.bag_pieces().get(ny27_runtime.ny.STOLEN_GIFT, 0) < 10:
-                        self.send("cmdAck", res=RES_NOT_AVAILABLE)
+                        self.season_quest_refusal('Собери 10 подарков в особняке и вернись к Деду Морозу.')
                         return
                     error = ny27_arena.turn_in_locked(STORE, self.char_id, level, include_past=True)
-                ok = error is None
-                if error:
-                    self.answer(error)
             else:
                 result = ny27_gifts.command(self, [], True, quest=True)
-                ok = result is True
-                if not ok:
-                    self.answer(result)
-            if ok:
-                STORE.drop_quest(q_id, self.char_id)
-            self.send("cmdAck", res=0 if ok else RES_NOT_AVAILABLE)
+                error = None if result is True else result
+            if error:
+                self.season_quest_refusal(error)
+                return
+            STORE.drop_quest(q_id, self.char_id)
+            self.send("cmdAck", res=0)
             return
         if quest.type in (ny27_quests.BUNKER_LEAD, ny27_quests.BUNKER_READY, ny27_quests.BUNKER_CLAIM, ny27_quests.BUNKER_SOLO):
             if p.get("obj_idx", 0) != 0:

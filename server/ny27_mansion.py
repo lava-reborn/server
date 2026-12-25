@@ -50,7 +50,9 @@ def tune_encounter(mob, level, upstairs, boss):
     yard_pool, yard_damage, floor_pool, floor_damage, boss_pool = FLOOR_BALANCE[level]
     st = mob.stats
     pool = boss_pool if boss else floor_pool if upstairs else yard_pool
-    st.hp_max = mob.hp = round(st.hp_max * pool / 100)
+    # The high-level Santa needs a larger health pool, not extra stamina.
+    hp_pool = pool * 2 if boss and level >= 15 else pool
+    st.hp_max = mob.hp = round(st.hp_max * hp_pool / 100)
     st.sp_max = mob.sp = round(st.sp_max * pool / 100)
     if boss:
         return
@@ -114,7 +116,11 @@ def mission(store, cid):
 
 def attempt_level(store, cid, fallback):
     task = mission(store, cid)
-    return json.loads(task['progress_json']).get('mansion_level', fallback) if task else fallback
+    return mission_level(task, fallback) if task else fallback
+
+
+def mission_level(task, fallback):
+    return json.loads(task['progress_json']).get('mansion_level', fallback)
 
 
 def reset_attempt(store, sess):
@@ -140,14 +146,15 @@ def reset_attempt(store, sess):
 def entry_error(store, player, now):
     if not ny.enabled('quests', now) or now >= ny.LAST_ENTRY:
         return 'Вход в особняк закрыт.'
-    if not tier(attempt_level(store, player.char_id, player.skill_level())):
+    task = mission(store, player.char_id)
+    if not task:
+        return 'Возьми у Деда Мороза задание «Похищенные подарки».'
+    if not tier(mission_level(task, player.skill_level())):
         return 'Особняк доступен с 6-го по 18-й уровень.'
     day = ledger.day_of(now)
     blocked = ledger.calendar_block(store.db, player.account['id'], day)
     if blocked:
         return blocked
-    if not mission(store, player.char_id):
-        return 'Возьми у Деда Мороза задание «Похищенные подарки».'
     if ledger.overdue_days(store, player.char_id, now) or not 0 <= arena.gifts(store, player.char_id, day) < 10:
         return 'Отнеси подарки Деду Морозу.'
 

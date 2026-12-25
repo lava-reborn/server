@@ -37,7 +37,7 @@ SPAWNS = {BOOK_PIER: ((30, 60, TREE), (27, 60, SNOWMAN), (33, 61, FROST), (38, 6
           445: ((53, 58, TREE), (49, 59, SNOWMAN), (56, 59, FROST)),
           446: ((31, 40, TREE), (27, 36, SNOWMAN), (34, 41, FROST)),
           ny.SNOW_MAIDEN_OASIS: ((36, 68, BUNKER_GATE),),
-          36: ((38, 73, 426), (34, 49, 6547))}
+          36: ((20, 53, 426), (30, 48, 6547))}
 TREE_LOCATIONS = frozenset(loc for loc, group in SPAWNS.items() if any(t == TREE for _, _, t in group))
 CERT_EXCHANGE = 19524
 BUNKER_RETURN = 19525
@@ -605,7 +605,7 @@ def available(sess, store, q, state=None):
         aid = sess.account['id'] if getattr(sess, 'account', None) else store.character(sess.char_id)['account_id']
         return not ledger.claimed(store.db, aid, toy_day_key(time.time()))
     if q in BOOK_NPCS:
-        if loc_id not in TREE_LOCATIONS or (q == BOOK_AFRO and loc_id != BOOK_PIER):
+        if loc_id not in TREE_LOCATIONS:
             return False
         return (not book_limit(store, sess, q)
                 and (q != BOOK_GOLD or store.account_quest_claimed(sess.char_id, (RESCUE,))))
@@ -705,7 +705,7 @@ def contact(sess, npc_id, q):
         return bool(entry and sess.loc.id == 36 and entry[1] == TOY_CHILD)
     if q in BOOK_NPCS:
         return bool(entry and entry[1] == BOOK_NPCS[q] and
-                    (sess.loc.id == BOOK_PIER if q == BOOK_AFRO else sess.loc.id in TREE_LOCATIONS)
+                    sess.loc.id in TREE_LOCATIONS
                     and (q != BOOK_GOLD or sess.inv.store.account_quest_claimed(sess.char_id, (RESCUE,))))
     if q == MASQUERADE:
         return bool(entry and sess.loc.id == 41 and entry[1] == MASK_BOY)

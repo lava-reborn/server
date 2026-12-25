@@ -278,6 +278,9 @@ class Journey(base.ShopFixture):
                 self.assertGreater(min(mob.hp, mob.sp), 0)
                 if is_boss:
                     self.assertEqual(mob.stats.weapon_type_id, gun)
+                    if level >= 15:
+                        self.assertEqual(mob.hp, {15: 1447, 16: 1663, 17: 1901, 18: 2160}[level])
+                        self.assertEqual(mob.sp, round(native.sp_max * mansion.FLOOR_BALANCE[level][-1] / 100))
                 else:
                     self.assertEqual(mob.stats.weapon_type_id, reference.weapon_type_id)
                     self.assertEqual(mob.stats.plain_weapon, upstairs)
@@ -1110,6 +1113,34 @@ class Journey(base.ShopFixture):
             self.assertFalse(ledger.boxes(self.store, self.cid))
         asyncio.run(exercise())
 
+    def test_tree_trade_tab_claim_once(self):
+        import ny27_quests as story
+        import ny27_rewards
+        import quests
+
+        async def exercise():
+            s = self.player(self.cid, rescued=False)
+            for town in sorted(story.TREE_LOCATIONS):
+                self.now += 86400
+                self.assertTrue(ny27_rewards.award(self.store, self.cid, 10, 'santas'))
+                s.go_to(town)
+                s.cmd_lenter({})
+                eid = next(k for k, npc in s.room.npcs.items() if npc.type_id == story.TREE)
+                s.pos = s.room.npcs[eid].cell - 1
+                s.cmd_ss_create(dict(s_type=1, target=eid))
+                self.assertTrue(s.inv.trade_present(s.room))
+                s.cmd_q_st(dict(mob=eid, q_idx=quests.given_by(story.TREE).index(story.DAILY_CLAIM)))
+                row = next(r for r in self.store.quests(self.cid) if r['type'] == story.DAILY_CLAIM)
+                request = dict(mob=eid, q_id=row['q_id'], obj_idx=0)
+                s.cmd_q_co(request)
+                self.assertIsNone(self.store.quest(row['q_id']), self.frames[-3:])
+                self.assertFalse(ledger.boxes(self.store, self.cid))
+                bag = s.inv.bag_pieces()
+                s.cmd_q_co(request)
+                self.assertEqual(s.inv.bag_pieces(), bag)
+                s.cmd_ss_upd(dict(s_status=0, obj='0'))
+        asyncio.run(exercise())
+
     def test_daily_gift_at_tree(self):
         import ny27_rewards
         async def exercise():
@@ -1837,7 +1868,9 @@ class Journey(base.ShopFixture):
                             s.cmd_q_co(prize)
                         self.assertIsNone(service.pending(self.store, s.char_id), self.frames[-4:])
                         self.assertEqual(self.store.money(s.char_id)[0], afro_before + payout)
+                        received = [dict(r) for r in s.inv.rows()]
                         s.cmd_q_co(prize)
+                        self.assertEqual(received, [dict(r) for r in s.inv.rows()])
                         self.assertEqual(self.store.money(s.char_id)[0], afro_before + payout)
                     take(s, 19528, False)
                     import ny27_rewards
@@ -2324,8 +2357,11 @@ class Journey(base.ShopFixture):
                     s.go_to(loc, pos=world.location(loc).entries[0])
                     s.cmd_lenter({})
                     if loc == 36:
-                        # Keep the letter recipient clear of the roof and the original Nazir.
-                        for npc, x, y in ((48, 34, 72), (426, 38, 73), (6547, 34, 49), (423, 44, 82)):
+                        # Salim stands by the door left of Said. Keep both original residents in place.
+                        for npc, x, y in ((48, 34, 72), (44, 24, 52), (426, 20, 53),
+                                          (6547, 30, 48), (423, 53, 84)):
+                            self.assertNotIn(y * s.loc.width + x, s.loc.obstacles)
+                            self.assertNotIn(y * s.loc.width + x, s.loc.entries)
                             self.assertEqual([n.cell for n in s.room.npcs.values() if n.type_id == npc],
                                              [y * s.loc.width + x])
                 (eid, cell), = [(i, n.cell) for i, n in s.room.npcs.items() if n.type_id == tid]
@@ -2416,7 +2452,8 @@ class Journey(base.ShopFixture):
                     self.assertEqual(status(story.RESCUE), level >= 6)
                     self.assertEqual(status(story.TO_OASIS), 6 <= level <= 18)
                     self.assertEqual(status(story.BOOK_BIND), level >= 6)
-                    self.assertEqual(status(story.BOOK_AFRO), level >= 6 and town == story.BOOK_PIER)
+                    self.assertEqual(status(story.BOOK_AFRO), level >= 6)
+                    self.assertTrue(story.contact(s, frost, story.BOOK_AFRO))
                     self.assertFalse(status(story.BOOK_GOLD))
                     if level == 5:
                         for kind in (story.TO_OASIS, story.BOOK_BIND):

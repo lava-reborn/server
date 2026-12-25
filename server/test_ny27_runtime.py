@@ -53,11 +53,9 @@ class RuntimeTests(base.ShopFixture):
 
     def test_field_schedule_persists_each_camp_and_ignores_stale_callbacks(self):
         clock = self.rt.camp_schedule
-        with patch.object(clock.rng, 'randint', side_effect=[1500, 2100] + [1800] * (len(runtime.camps.FIELD_PROFILES) - 2)) as roll:
-            states = clock.load(self.now)
-            self.assertEqual(len(states), 14)
-            self.assertEqual({s.deadline-self.now for s in states.values()}, {1500, 1800, 2100})
-            self.assertEqual(roll.call_count, 14)
+        states = clock.load(self.now)
+        self.assertEqual(len(states), 14)
+        self.assertTrue(all(s.deadline == self.now for s in states.values()))
         first = states[80]
         choices = {80: [55], 82: [123], 83: []}
         self.assertIsNone(clock.spawn_due(first, first.deadline-1, choices))
@@ -73,9 +71,8 @@ class RuntimeTests(base.ShopFixture):
         self.assertIsNone(restarted.spawn_due(active, active.deadline, choices))
         self.assertIsNone(restarted.finish(active, active.deadline-1))
         self.assertIsNone(restarted.finish(active, active.deadline, in_combat=True))
-        with patch.object(restarted.rng, 'randint', return_value=2100):
-            ended = restarted.finish(active, active.deadline+90)
-        self.assertEqual(ended.deadline, active.deadline+90+2100)
+        ended = restarted.finish(active, active.deadline+90)
+        self.assertEqual(ended.deadline, active.deadline+90)
         self.assertFalse(ended.active)
         self.assertIsNone(restarted.finish(active, active.deadline+91, killed=True))
         self.assertEqual(clock.current(80), ended)
@@ -84,7 +81,9 @@ class RuntimeTests(base.ShopFixture):
         async def exercise():
             fields = self.rt.field_camps
             fields.tick(self.now)
+            self.assertEqual(set(fields.live), set(runtime.camps.FIELD_PROFILES))
             fields.tick(self.now + 2100)
+            fields.tick(self.now + 2101)
             self.assertEqual(set(fields.live), set(runtime.camps.FIELD_PROFILES))
             for camp, (rc, santa) in fields.live.items():
                 with self.subTest(camp=camp):
@@ -141,7 +140,7 @@ class RuntimeTests(base.ShopFixture):
 
         async def exercise():
             fields = self.rt.field_camps
-            fields.tick(self.now)
+            fields._index()
             for key, mine in mines.items():
                 for loc in mine.floors:
                     candidates = fields._candidates(key, loc)
@@ -167,8 +166,6 @@ class RuntimeTests(base.ShopFixture):
         async def exercise():
             fields = self.rt.field_camps
             fields.tick(self.now)
-            self.now += 2100
-            fields.tick(self.now)
             for key, mine in runtime.camps.MINES.items():
                 rc, elf = fields.live[key]
                 miner = elf.replaced_mob
@@ -191,6 +188,32 @@ class RuntimeTests(base.ShopFixture):
                 self.assertNotIn(elf.eid, rc.mobs)
         asyncio.run(exercise())
 
+    def test_default_release_elf_routes(self):
+        async def exercise():
+            fields = self.rt.field_camps
+            fields._index()
+            for camp, level in zip((80, 81, 84, 85, 88, 92, 93, 98, 132, 168, 263),
+                                   (2, 4, 6, 8, 10, 12, 14, 16, 18, 18, 18), strict=True):
+                self.assertEqual(mansion.CAMP_SANTA_PROFILES[camp].level, level)
+                self.assertEqual(len(fields.locations[camp]), 8)
+                for loc in fields.locations[camp]:
+                    self.assertNotEqual(camp, loc)
+                    cell = world.cell_of(loc) or world.unpack(loc)
+                    self.assertEqual(world.location_at(*cell), loc)
+                    self.assertTrue(fields._candidates(camp, loc), (camp, loc))
+            fields.tick(ny.OPEN - 1)
+            self.assertFalse(fields.live)
+            fields.tick(ny.midnight(2027, 1, 26) + 0.5)
+            self.assertEqual(set(fields.live), set(runtime.camps.FIELD_PROFILES))
+            fields.tick(ny.CLOSE)
+            self.assertFalse(fields.live)
+
+        with patch.dict(ny.os.environ):
+            for key in list(ny.os.environ):
+                if key.startswith('LAVA_NY27_'):
+                    del ny.os.environ[key]
+            asyncio.run(exercise())
+
     def test_field_return_in_all_camps(self):
         import battle_balance
         import names
@@ -201,6 +224,8 @@ class RuntimeTests(base.ShopFixture):
             fields.tick(self.now)
             self.now += 2100
             with patch.object(runtime.camps.log, 'exception', side_effect=AssertionError):
+                fields.tick(self.now)
+                self.now += 1
                 fields.tick(self.now)
             self.assertEqual(set(fields.live), set(runtime.camps.FIELD_PROFILES))
             for camp, (rc, santa) in list(fields.live.items()):
@@ -243,8 +268,11 @@ class RuntimeTests(base.ShopFixture):
             self.assertIs(rc.mobs[old.eid], old)
             self.assertTrue(old.alive)
             self.assertNotIn(santa.eid, rc.room.npcs)
-            self.assertFalse(fields.live)
+            self.assertNotIn(85, fields.live)
+            self.assertEqual(set(fields.live), set(runtime.camps.FIELD_PROFILES) - {85})
             self.now += 2100
+            fields.tick(self.now)
+            self.now += 1
             fields.tick(self.now)
             self.assertEqual(len(fields.live), 14)
             rc, santa = fields.live[85]
@@ -274,6 +302,8 @@ class RuntimeTests(base.ShopFixture):
             fields = self.rt.field_camps
             fields.tick(self.now)
             self.now += 2100
+            fields.tick(self.now)
+            self.now += 1
             fields.tick(self.now)
             restarted = runtime.Runtime(self.map, rooms.Rooms(world.mob_types()), self.rt.online, self.store)
             fresh = restarted.field_camps

@@ -121,3 +121,7 @@ class Budget(unittest.TestCase):
                     self.assertFalse(gifts.stock(41))
             with patch.object(inventory, 'BASE_PURCHASE', dict(pmod=1)):
                 self.assertFalse(gifts.stock(41))
+
+if __name__ == '__main__':
+    from testkit import run_cases
+    run_cases(Budget)

@@ -3602,6 +3602,32 @@ class Fighter:
 
 # --- one room -------------------------------------------------------------
 
+def show_mob_death(room, mob):
+    if getattr(room, 'motion', None) is not None:
+        room.motion.advance()
+    cell = (mob.walk_cell(now()) if getattr(mob, 'walk', None) is not None
+            and getattr(room, 'motion', None) is None else mob.cell)
+    mob.cell, mob.walk = cell, None
+    room.broadcast(("actionCancel", dict(id=mob.eid, pos=cell, stop_aim=1)))
+    if getattr(room, 'motion', None) is not None:
+        room.motion.forget(mob)
+    mob.alive = False
+    mob.target = None
+    mob.spit_target = None
+    mob.spit_next_at = None
+    if mob.aim is not None:
+        mob.aim.cancel()
+        mob.aim = None
+    # lch;dead plays the death animation and clears the figure's nick and
+    # focus; the corpse stays until lostUser (DisplayLocScene.dead).
+    room.broadcast(("lch", dict(dead=mob.eid)))
+
+def fade_mob(room, eid, witnesses):
+    for sess in witnesses:
+        if sess in room.players:
+            rooms.send_to(sess, "lch", dict(lostUser=eid))
+
+
 class RoomCombat:
     """War state and target-resolution policies shared by players and mobs.
 
@@ -4510,36 +4536,11 @@ class RoomCombat:
                 side.hit_exchanged(t)
 
     # --- death, corpse, bag, respawn ----------------------------------------------------
-    def show_mob_death(self, mob):
-        if getattr(self.room, 'motion', None) is not None:
-            self.room.motion.advance()
-        cell = (mob.walk_cell(now()) if getattr(mob, 'walk', None) is not None
-                and getattr(self.room, 'motion', None) is None else mob.cell)
-        mob.cell, mob.walk = cell, None
-        self.room.broadcast(("actionCancel", dict(id=mob.eid, pos=cell, stop_aim=1)))
-        if getattr(self.room, 'motion', None) is not None:
-            self.room.motion.forget(mob)
-        mob.alive = False
-        mob.target = None
-        mob.spit_target = None
-        mob.spit_next_at = None
-        if mob.aim is not None:
-            mob.aim.cancel()
-            mob.aim = None
-        # lch;dead plays the death animation and clears the figure's nick and
-        # focus; the corpse stays until lostUser (DisplayLocScene.dead).
-        self.room.broadcast(("lch", dict(dead=mob.eid)))
-
-    def fade_mob(self, eid, witnesses):
-        for sess in witnesses:
-            if sess in self.room.players:
-                rooms.send_to(sess, "lch", dict(lostUser=eid))
-
     def retire_event_mob(self, mob):
         # Remove it from combat now. Only its witnesses keep the falling figure.
-        self.show_mob_death(mob)
+        show_mob_death(self.room, mob)
         asyncio.get_running_loop().call_later(
-            pace.paced(CORPSE_DELAY), self.fade_mob, mob.eid, tuple(self.room.players))
+            pace.paced(CORPSE_DELAY), fade_mob, self.room, mob.eid, tuple(self.room.players))
 
     def kill(self, victim, killer, *, blueprint_killer_level=None, killing_weapon_type=None):
         if eden_harvest.native_kill(self, victim, killer):
@@ -4595,7 +4596,7 @@ class RoomCombat:
         # corpse fades. Melee kills intentionally keep a random A-OT calibre.
         mob.box_player_kill = bool(killer is not None and killer.is_player)
         mob.box_weapon_type = killing_weapon_type if mob.box_player_kill else None
-        self.show_mob_death(mob)
+        show_mob_death(self.room, mob)
         # Arm cleanup before any database callback. Quest counters are
         # secondary and must never prevent loot, capture or corpse cleanup.
         # Keep the original killer until quest-loot preparation succeeds.
@@ -4960,7 +4961,7 @@ class RoomCombat:
                           mob.eid, self.room.loc.title)
         self.room.npcs.pop(mob.eid, None)
         mob._corpse_done = True
-        self.fade_mob(mob.eid, witnesses)
+        fade_mob(self.room, mob.eid, witnesses)
         if getattr(mob, 'camp_santa', None) is not None:
             import ny27_camps
             mob.away = True

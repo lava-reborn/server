@@ -21,9 +21,11 @@ PID = 2000000027
 GROUP = 'Нужно 3–5 аккаунтов, уровни 6–18, разброс до 2. На каждом аккаунте нужно спасти Деда Мороза. Подойдите всей группой.'
 
 
-def ready(s):
+def ready(s, *, trader_id=None):
     return (s and s.char_id and not s.closed and not s.combat.dead
-            and getattr(s, 'training_effects', None) is None and not s.inv.trade
+            and getattr(s, 'training_effects', None) is None
+            and (not s.inv.trade or (trader_id is not None and s.inv.trade.npc_id == trader_id
+                                    and s.inv.trade_present(s.room)))
             and not s.combat.in_combat())
 
 

@@ -344,8 +344,9 @@ def deliberate(t):
     if t in items.HEAD_SOUVENIRS:
         p.update(weight=10, cost=1500, armor_class=0, slot_type=items.SLOT_HEAD,
                  max_break_abs=500, need_attribs_m=4, need_attribs=[5])
-        if t == 1008:
-            p.update(exchang=0, sell_mod=0, desc=items.DESC_ID_OFFSET + t)
+        p["desc"] = items.DESC_ID_OFFSET + t
+        if t == items.FROST_HAT:
+            p.update(exchang=0, sell_mod=0)
     if t == 4744:
         p.update(exchang=0, cost=0, sell_mod=0, desc=items.DESC_ID_OFFSET + t,
                  min_h_rest=0, max_h_rest=0, min_st_rest=0, max_st_rest=0,
