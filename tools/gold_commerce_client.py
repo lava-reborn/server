@@ -499,9 +499,9 @@ def __gcBuy(item, count):
         n = count
         if n == None:
             n = item.getProp("size")
-    elif item.rootID == 2 and count != None:
+    elif (item.rootID == 2 or (item.typeID >= 60140 and item.typeID <= 60144)) and count != None:
         n = count
-    if not n or n <= 0 or isNaN(n) or n != Math.floor(n) or (item.rootID == 2 and n > 10):
+    if not n or n <= 0 or isNaN(n) or n != Math.floor(n) or ((item.rootID == 2 or (item.typeID >= 60140 and item.typeID <= 60144)) and n > 10):
         this.applyTransfer(False)
         return
     total = _global.__gcBuyTotal(price, n, pan.trader.pmod, item.rootID, True)
@@ -536,6 +536,17 @@ def __gcBuyAnswer(event):
     item = pending.item
     if item.typeID != pending.type or item.tradeID != pending.index or item.getProp("g_cost") != pending.price or pan.trader.type_list[pending.index] != pending.type:
         this.applyTransfer(False)
+        return
+    if pending.type >= 60140 and pending.type <= 60144:
+        index = pending.index.toString(16)
+        message = new(lol.server.mess.CSM_SSUpdate, lol.core.player.Trade.UPD_BUY_GOLD, new(lol.data.BigUINT, new(lol.data.BigUINTCluster, index)), pending.n)
+        message.addProp("confirmation", "@КУПИТЬ@")
+        message.addProp("gift_type", pending.type)
+        message.addProp("gift_total", _global.__gcBuyTotal(pending.price, pending.n, pending.pmod, item.rootID, True))
+        if this.XMC.Send(message):
+            lol.server.XMLCCallStack.addCall("cmdAck", this, this.transferAck)
+        else:
+            this.applyTransfer(False)
         return
     # Native purchase preserves money, weight and stock rules and the ACK queue.
     return this.__gcBuyOrig(item, pending.n)

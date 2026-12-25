@@ -28,9 +28,14 @@ def client_paths():
     paths.update(read_entries(str(ROOT / 'client/extra.txt'), 'lava-extra 1'))
     paths.update(p.relative_to(ROOT / 'client/files').as_posix()
                  for p in (ROOT / 'client/files').rglob('*') if p.is_file())
-    # The builder creates these copies only from an existing original icon.
-    for target, original in own_items.icons(items.catalogue()).items():
-        if original not in original_paths:
+    # Match client/build.py: custom SWFs replace the source copy entirely.
+    mine = own_items.load()
+    catalogue = items.catalogue()
+    custom = {own_items.icon_path(root, name)
+              for tid, (root, name) in own_items.rows(own_items.originals(catalogue), mine).items()
+              if own_items.custom_icon(mine[tid]) is not None}
+    for target, original in own_items.icons(catalogue, mine).items():
+        if target not in custom and original not in original_paths:
             raise ValueError('Missing own-item icon source: ' + original)
         paths.add(target)
     return paths

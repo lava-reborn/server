@@ -6,8 +6,8 @@ the gunsmiths, the decoder and the whetstone -- and its plant: the owner's
 («Добавь каждому продавцу нужные предметы»).
 
 In process:
-  1. the things: the bus tickets of Нур-ад-Дин and Веласкес, 0.25 G and
-     0.10 G in gold alone, each no dearer than the fare of its ride (276,
+  1. the things: the bus tickets of Нур-ад-Дин and Веласкес, 0.05 G and
+     0.01 G in gold alone, each no dearer than the fare of its ride (276,
      277), the lottery tickets [16], [18], [19] and their [G] copies, each
      named by the original at its article's price, the gold ones gold
      things no stall buys back; the sharpened Мачете (G) by their articles;
@@ -246,15 +246,15 @@ def level_of_bp(t):
 
 # --- 1. the things ----------------------------------------------------------------------
 print("the things")
-check("the bus tickets of Абу-Хамед's ride: «Билет в Абу-Хамед из Донголы» 0.25 G and «Билет"
-      " в Донголу из Абу-Хамеда» 0.10 G, gold alone, their articles' (no afro price there)",
+check("the bus tickets of Абу-Хамед's ride: «Билет в Абу-Хамед из Донголы» 0.05 G and «Билет"
+      " в Донголу из Абу-Хамеда» 0.01 G, gold alone, matching direct fares",
       [(shown(t), price(t)) for t in (TICKET_FROM_DONGOLA, TICKET_TO_DONGOLA)],
-      [("Билет в Абу-Хамед из Донголы", (0, 25)), ("Билет в Донголу из Абу-Хамеда", (0, 10))])
+      [("Билет в Абу-Хамед из Донголы", (0, 5)), ("Билет в Донголу из Абу-Хамеда", (0, 1))])
 check("  ..each the fare of its ride for gold, so no ticket is dearer than the ride: Нур-ад-Дин's"
       " 276 and Веласкес's 277 (data/quests.json cost_gold)",
       [(price(t)[1], quests.get(q).cost_gold) for t, q in ((TICKET_FROM_DONGOLA, 276),
                                                            (TICKET_TO_DONGOLA, 277))],
-      [(25, 25), (10, 10)])
+      [(5, 5), (1, 1)])
 check("  ..named by the original's tickets' run, the one to Донгола with its article's words"
       " (6906, Абри's ticket to Донгола's: build_orig_items rule 7o)",
       (orig(TICKET_FROM_DONGOLA), orig(TICKET_TO_DONGOLA), names.ALL.get(
@@ -789,18 +789,18 @@ async def main():
 
     stall, opened = open_stall(sess, DONGOLA_STATION, NUR)
     check("Нур-ад-Дин (Донгола's station): his window the ticket to Абри and both of Абу-Хамед's"
-          " ride; the ticket to Абу-Хамед for its 0.25 ounces in gold, for afro refused, not"
+          " ride; the ticket to Абу-Хамед for its 0.05 ounces in gold, for afro refused, not"
           " bought back",
           (stall, opened, buy(sess, stall, TICKET_FROM_DONGOLA, BUY),
            buy(sess, stall, TICKET_FROM_DONGOLA, GOLD), sell(sess, TICKET_FROM_DONGOLA)),
           ([TICKET_TO_ABRI, TICKET_FROM_DONGOLA, TICKET_TO_DONGOLA], [0], (REFUSED, [], 0, 0),
-           ([0], [TICKET_FROM_DONGOLA], 0, 25), (REFUSED, True, 0, 0)))
+           ([0], [TICKET_FROM_DONGOLA], 0, 5), (REFUSED, True, 0, 0)))
     close_stall(sess)
 
     stall, opened = open_stall(sess, STATION, VELASQUEZ)
-    check("Веласкес (Абу-Хамед's station): his window the ticket to Донгола, 0.10 ounces",
+    check("Веласкес (Абу-Хамед's station): his window the ticket to Донгола, 0.01 ounces",
           (stall, opened, buy(sess, stall, TICKET_TO_DONGOLA, GOLD)),
-          ([TICKET_TO_DONGOLA], [0], ([0], [TICKET_TO_DONGOLA], 0, 10)))
+          ([TICKET_TO_DONGOLA], [0], ([0], [TICKET_TO_DONGOLA], 0, 1)))
     close_stall(sess)
 
     stall, opened = open_stall(sess, STATION, MARAT)

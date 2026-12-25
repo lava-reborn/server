@@ -1072,12 +1072,12 @@ class Laborant(unittest.TestCase):
         self.assertEqual((self.s.inv.rows(), self.store.money(self.cid)), before)
         self.assertEqual(self.store.mail_inbox(self.other), [])
         self.assertEqual(self.store.auction_count(self.cid, self.now), 0)
-        # The bought kit keeps its existing non-exchange article flag;
-        # the new personal-reward/ground/death restrictions do not bind it.
+        # The purchased kit is also a bound quest input. Ground transfers
+        # must follow the same restriction as mail and barter.
         self.assertNotIn(1573, items.PERSONAL_QUEST_REWARDS)
         self.assertFalse(barter.tradable(1573))
         self.assertFalse(mail.postable(1573))
-        self.assertFalse(quests.not_on_ground(1573))
+        self.assertTrue(quests.not_on_ground(1573))
         self.assertFalse(combat.drops_on_death(1573))  # its pre-existing quest flag
         self.assertEqual((items.params_of(1573)["cost"], items.params_of(1573)["quest"]),
                          (250000, 1))

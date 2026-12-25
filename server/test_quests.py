@@ -445,9 +445,10 @@ try:
     check("dropping is acknowledged", c.frames()[0], "cmdAck;res=0;")
     c.send("q_ca;q_id=2;")
     got = c.frames()
-    check("dropping twice is refused",
-          [f.split(";")[0] for f in got] == ["cmdAck"] and "res=0;" not in got[0],
-          True)
+    # Flash clears stale entries only on success. A replay must not refund
+    # or remove anything a second time, nor send a second inventory update.
+    check("repeating a cancellation only acknowledges the stale entry",
+          got, ["cmdAck;res=0;"])
     c.send("q_list;")
     check("dropped quest leaves the log", c.frames()[0], "q_list;q_id=|;q_types=|;")
 

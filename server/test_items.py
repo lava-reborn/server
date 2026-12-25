@@ -22,6 +22,7 @@ import craft
 import events
 import effects
 import items
+import new_year
 import residence_gear
 import names
 import production
@@ -269,8 +270,8 @@ check("a record that is another article's: its own article's price",
 # [14] 2400 and [G][14] 3 G, their articles'; the ticket from Абри 100, the
 # fare of the same ride (DESIGNED, server/test_dongola_trade.py). And
 # Абу-Хамед's (2026-10-14): the lottery tickets [16] 3000, [18] 3700, [19] 4730
-# and their [G] 3 G, 3.5 G, 4.5 G, the bus tickets from Донгола 0.25 G and to it
-# 0.10 G -- their articles', in gold alone (server/test_abuhamed_trade.py).
+# and their [G] 3 G, 3.5 G, 4.5 G, the bus tickets from Донгола 0.05 G and to it
+# 0.01 G -- direct fares, in gold alone (server/test_abuhamed_trade.py).
 check("  ..explicit retail overrides: city goods and the stronger released buff tiers",
       ({t: items.params_of(t)["cost"] for t in items.OWN_ARTICLE_PRICE if t != 1307},
        {t: (items.params_of(t)["cost"], items.params_of(t)["g_cost"])
@@ -281,7 +282,7 @@ check("  ..explicit retail overrides: city goods and the stronger released buff 
             + [(t, 100) for t in (7025, 7026, 7027, 7028, 7029, 7036, 7037, 7038, 7039, 7040,
                                   7041, 7042)]),
        {2649: (0, 200), 2650: (0, 250), 2651: (0, 300), 2654: (0, 300), 2655: (0, 350),
-        3575: (0, 450), 1567: (0, 25), 1639: (0, 10), 6294: (0, 10), 6295: (0, 100),
+        3575: (0, 450), 1567: (0, 5), 1639: (0, 1), 6294: (0, 10), 6295: (0, 100),
         6296: (0, 1000), 4935: (0, 200), 4936: (0, 220), 4956: (0, 220),
          3826: (0, 150)}))
 
@@ -298,12 +299,60 @@ def deliberate(t):
     (production.item_numbers), a price of the server's (GOLD_PRICE_ONLY,
     ARTICLE_GOLD_PRICE, OWN_ARTICLE_PRICE, GOLD_INGOTS), a trophy's exchange, and the quest flag
     of a thing a quest lends or a place keeps (quests.lent, events.kept)."""
+    if t in (60121, 60129, 60152, *range(60140, 60145)):
+        prices = {60121: 3000, 60140: 55, 60141: 85, 60142: 115, 60143: 175, 60144: 230}
+        gift = 60140 <= t <= 60144
+        _, native = items.static_info(39679)
+        return 'ss_si_heal', dict(native, type=t, name=items.STRING_ID_OFFSET + t,
+                         desc=items.DESC_ID_OFFSET + t, cost=0, g_cost=prices.get(t, 0),
+                         weight=0, exchang=int(gift), quest=int(not gift), max_count=1,
+                         action_map=items.ACT_USE_IDLE, sell_mod=0, use_count=1,
+                         min_h_rest=0, max_h_rest=0, min_st_rest=0, max_st_rest=0,
+                         heal_time=0, heal_cost=0, effects=[], effects_prob=[])
+    if t in new_year.PARCELS:
+        base, price = new_year.PARCELS[t][0], 0
+        cmd, native = items.designed_info(36615) if t == 36615 else items.static_info(base)
+        return cmd, dict(native, type=t, name=items.STRING_ID_OFFSET + t,
+                         desc=items.DESC_ID_OFFSET + t, cost=0, g_cost=price,
+                         exchang=0, quest=1,
+                         max_count={60134: 20, 60135: 1000, 60138: 20, 60153: 1000, 36615: 6}.get(t, 1),
+                         weight=250 if t == 60134 else 0,
+                         action_map=native.get("action_map", 0))
+    if t in new_year.DOSES:
+        dose = new_year.DOSES[t]
+        cmd, native = items.static_info(dose.base)
+        expected = dict(native, type=t, name=items.STRING_ID_OFFSET + t,
+                        desc=items.DESC_ID_OFFSET + t, cost=dose.afro, g_cost=dose.gold,
+                        exchang=0, quest=1, use_count=1, max_count=1,
+                        buff_level=0, bonus_act_time=60 * dose.minutes, effects=[effects.FIRST + t])
+        field = {'hp': 'bonus_hp', 'sp': 'bonus_st', 'od': 'bonus_od'}.get(dose.stat)
+        if field:
+            expected[field] = dose.value
+        if t == 60133:
+            expected.update(bonus_hp=35, bonus_st=70)
+        masks = {'str': 1, 'dex': 2, 'sta': 4, 'per': 8, 'int': 16}
+        if dose.stat in masks:
+            expected.update({stat + '_bonus': 10 if stat == dose.stat else 0 for stat in masks})
+            expected.update(bonus_attribs_m=masks[dose.stat], bonus_attribs=[10])
+        return cmd, expected
     modified = expected_modification(t)
     if modified is not None:
         return modified
     cmd, p = items.designed_info(t)
     p = dict(p)
     root = cat[t][0]
+    if t in items.HEAD_SOUVENIRS:
+        p.update(weight=10, cost=1500, armor_class=0, slot_type=items.SLOT_HEAD,
+                 max_break_abs=500, need_attribs_m=4, need_attribs=[5])
+        p["desc"] = items.DESC_ID_OFFSET + t
+        if t == items.FROST_HAT:
+            p.update(exchang=0, sell_mod=0)
+    if t == 4744:
+        p.update(exchang=0, cost=0, sell_mod=0, desc=items.DESC_ID_OFFSET + t,
+                 min_h_rest=0, max_h_rest=0, min_st_rest=0, max_st_rest=0,
+                 heal_time=0, heal_cost=0, bonus_prob=100, bonus_act_time=600,
+                 str_bonus=10, dex_bonus=10, sta_bonus=10, per_bonus=10, int_bonus=10,
+                 effects=[94744], effects_prob=[100], buff_level=0, need_skills_m=0, need_skills=[])
     if root == items.TROPHY:
         p["exchang"] = 1
     if root == items.TRASH and not p.get("desc") and t in items._orig_described():
@@ -682,7 +731,7 @@ def expected_item_description(t, original):
     if t == 1572:
         original = 'Под воздействием греющего излучения раны быстро затягиваются'
     if t in (3789, 3826):
-        original = ('Удваивает количество выпавшего мусора и утраивает количество патронов с мобов. '
+        original = ('Утраивает количество выпавшего мусора и патронов с мобов. '
                     'Для золотых ценностей, оружия, частей сетов и подсумков '
                     'повышает шанс выпадения максимум в 2 раза, но не выше 100%. '
                     'Количество ценностей и снаряжения не меняется. '

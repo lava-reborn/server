@@ -77,6 +77,61 @@ class Residence(unittest.TestCase):
             self.assertIn('кроме наград за задания', text)
         self.assertEqual(self.ch.premium_level(),2)
 
+    def test_winter_rental_calendar_and_desks(self):
+        import new_year as ny
+        with patch.dict(os.environ, LAVA_NY27_RENTALS='1'):
+            for npc in [*transport.LESSORS, 999999]:
+                basic = transport.offered_by(npc, 36, ny.OPEN-1)
+                self.assertEqual(transport.offered_by(npc, 36, ny.CLOSE), basic)
+                self.assertEqual(transport.offered_by(npc, ny.SNOW_MAIDEN_OASIS, ny.OPEN), basic)
+                self.assertEqual(transport.offered_by(npc, 36, ny.OPEN), [40, 41, 14] + basic)
+            for vehicle, cost, bonus in ((40, 82500, 275), (41, 90000, 300), (14, 130000, 325)):
+                self.assertEqual(transport.price(vehicle, 1), (cost, 0))
+                self.assertEqual(transport.si_frame(vehicle)['premium'], 0)
+                self.assertEqual((transport.si_frame(vehicle)['speed_mod'] - 1) * 100, bonus)
+                self.assertEqual(transport.speed_mod(vehicle), 1 + bonus / 100)
+                self.assertLess(transport.speed_mod(vehicle), transport.speed_mod(7))
+                self.assertIn(transport.si_frame(vehicle)['res'], transport.ICONS)
+
+    def test_reindeer_rental_and_icon(self):
+        import new_year as ny
+        self.assertEqual(transport.si_frame(14)['res'], 11)
+        self.assertEqual(transport.si_frame(11)['res'], 9)
+        self.ch.afro = 119 * 130000 + 100000
+        self.ch.save(self.store)
+        with patch.dict(os.environ, LAVA_NY27_RENTALS='1'), patch.object(time, 'time', return_value=ny.OPEN) as clock:
+            self.s.loc.id = 36
+            self.assertEqual(self.rent(14, 119), [0])
+            self.assertEqual(self.ch.afro, 100000)
+            clock.return_value = ny.CLOSE
+            self.assertNotEqual(self.rent(14), [0])
+            self.assertEqual(self.ch.afro, 100000)
+            self.assertEqual(self.s.transport, (14, ny.OPEN + 119*86400))
+
+    def test_winter_rental_limit_and_extension(self):
+        import new_year as ny
+        self.ch.afro = 30000000
+        self.ch.save(self.store)
+        with patch.dict(os.environ, LAVA_NY27_RENTALS='1'), patch.object(time, 'time', return_value=ny.OPEN) as clock:
+            self.s.loc.id = ny.SNOW_MAIDEN_OASIS
+            self.assertNotEqual(self.rent(40), [0])
+            self.s.loc.id = 36
+            self.assertNotEqual(self.rent(41, 121), [0])
+            self.assertEqual(self.rent(40, 119), [0])
+            self.assertEqual(self.rent(40), [0])
+            self.assertNotEqual(self.rent(40), [0])
+            self.assertEqual(self.s.transport, (40, ny.OPEN + 120*86400))
+            self.assertEqual(self.ch.afro, 30000000 - 120*82500)
+            self.assertEqual(self.rent(41), [0])
+            self.assertEqual(self.s.transport, (41, ny.OPEN + 86400))
+            clock.return_value = ny.CLOSE-1
+            self.assertEqual(self.rent(41, 120), [0])
+            saved = (self.s.transport, self.ch.afro)
+            clock.return_value = ny.CLOSE
+            self.assertNotEqual(self.rent(40), [0])
+            self.assertEqual((self.s.transport, self.ch.afro), saved)
+            self.assertTrue(transport.valid_days(365))
+
     def test_said_quotes_status_rentals_in_afro(self):
         for kind in (2129, 18487, 2130):
             with self.subTest(kind=kind):

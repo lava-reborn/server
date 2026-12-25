@@ -34,6 +34,19 @@ def __bfSetInit(obj):
     return this.__bfSetInitOrig(obj)
 
 def __bfAnnotationRow(title, value):
+    # Native HealItem emits all five stat lines even for single-stat items.
+    if title == "Плюсы" and this.item and this.item.rootID == 2 and value:
+        rows = value.split("\\r")
+        kept = []
+        i = 0
+        while i < len(rows):
+            row = rows[i]
+            if row and row.substring(len(row) - 2) != " 0":
+                kept.push(row)
+            i = i + 1
+        if not len(kept):
+            return
+        value = kept.join("\\r")
     if this.item and this.item.bonus_5_carry_kg and title and title.indexOf("<B>Комплект из 5 предметов</B>") >= 0:
         title = title + "<BR> Переносимый вес"
         value = value + "<BR>+" + String(this.item.bonus_5_carry_kg) + " кг"
@@ -56,6 +69,8 @@ def __bfAnnotationRow(title, value):
     return this.__bfAnnotationRowOrig(title, value)
 
 def __bfEffectRows(panel, effect):
+    if effect.work_time == None or isNaN(effect.work_time):
+        return
     panel.addItem("Время действия", lol.gpui.Annotation.getTextDuration(effect.work_time))
     if effect.update_delta and not isNaN(effect.update_delta):
         panel.addItem("Интервал активации", lol.gpui.Annotation.getTextDuration(effect.update_delta))
@@ -98,6 +113,22 @@ def __bfEffectAnnotation(effect):
             i = i + 1
     _global.__bfEffectRows(this, effect)
 
+def __bfEffectStringUpdate(obj):
+    this.__bfEffectStringOrig(obj)
+    panel = lol.gpui.AnnotationManager.annotationSec
+    pending = panel.__bfPending
+    if not pending or not this.inited:
+        return
+    # The native callback may run inside clone(), before bonus arrays
+    # have been parsed. Redraw once on the next frame of this tooltip.
+    i = 0
+    while i < len(pending[0]):
+        if pending[0][i] == this:
+            panel.__bfPending = None
+            panel.doLater("showEffectsInfo", pending)
+            return
+        i = i + 1
+
 def __bfEffectsInfo(effects, effects_prob, full, mine):
     # Retain native title/icon/layout lifecycle for the list of item effects.
     this._fullAnnotation = full
@@ -111,6 +142,7 @@ def __bfEffectsInfo(effects, effects_prob, full, mine):
     this.cont_mc._x = 13
     style = new(TextFormat)
     style.bold = True
+    this.__bfPending = None
     this.name_txt.htmlText = "ЭФФЕКТЫ"
     this.name_txt.setTextFormat(style)
     this.arrItem = []
@@ -118,7 +150,10 @@ def __bfEffectsInfo(effects, effects_prob, full, mine):
     i = 0
     while i < len(effects):
         effect = effects[i]
-        if effect:
+        if effect and (kind(effect.name) != "string" or not effect.name or not effect.res_icon
+                       or not effect.work_time or isNaN(effect.work_time)):
+            this.__bfPending = [effects, effects_prob, full, mine]
+        elif effect:
             title = this.cont_mc.attachMovie("effect_title", "effect_title", this.cont_mc.getNextHighestDepth())
             line = this.cont_mc.attachMovie("annotation_line", "annotation_line", this.cont_mc.getNextHighestDepth())
             title.effect_name.autoSize = True
@@ -131,12 +166,17 @@ def __bfEffectsInfo(effects, effects_prob, full, mine):
             icon = lol.services.SSEmulator.getEffectIcon(effect.res_icon)
             title.effect_icon = lol.display.DisplaySprite.create(title, String(i) + "_effect_icon", 0)
             title.effect_icon.autoSize = False
-            title.effect_icon.display(String(i) + "_effect_icon", icon)
+            title.effect_icon.display("fx_tooltip_" + String(effect.res_icon), icon)
             this.arrItem.push(title)
             this.arrLine.push(line)
             _global.__bfEffectRows(this, effect)
         i = i + 1
-    this.doLater("align")
+    # Do not expose a blank card or hide already resolved effects.
+    if len(this.arrItem):
+        this._alpha = 100
+        this.doLater("align")
+    else:
+        this._alpha = 0
 
 def __bfNPCInfo(obj):
     # These two native flag types belong only to restored clan bases.
@@ -184,6 +224,9 @@ def __bfInfoUpdate(obj):
 def __bfClanCaption():
     this.__bfClanCaptionOrig()
     _global.__bfBaseCaption(this)
+    # Native clanNameUpdate resets the text position without refreshing the quest marker.
+    if _global.__lcTreeCaption:
+        _global.__lcTreeCaption(this)
 
 def __bfSyncAP(obj):
     if obj.param.amax != None:
@@ -727,6 +770,7 @@ def patches(Asm, undef, *, training=False):
         (('gpui','Annotation'), 'readArray', '__bfLevelReadOrig', '__bfLevelRead'),
         (('gpui','Annotation'), 'addItem', '__bfAnnotationRowOrig', '__bfAnnotationRow'),
         (('gpui','Annotation'), 'effectAnnotation', '__bfEffectAnnotationOrig', '__bfEffectAnnotation'),
+        (('core','effects','Effect'), 'stringUpdate', '__bfEffectStringOrig', '__bfEffectStringUpdate'),
         (('gpui','Annotation'), 'showEffectsInfo', '__bfEffectsInfoOrig', '__bfEffectsInfo'),
         (('core','player','NPC'), 'userInfo', '__bfNPCInfoOrig', '__bfNPCInfo'),
         (('core','player','Gamer'), 'proposeContact', '__bfFlagContactOrig', '__bfFlagContact'),

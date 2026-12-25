@@ -63,6 +63,8 @@ ROOT = os.path.dirname(HERE)
 
 DB = os.path.join(tempfile.mkdtemp(), "stall_bands.db")
 os.environ["LAVA_DB"] = DB
+# This suite pins regular stock. Seasonal additions have dedicated tests.
+os.environ["LAVA_NY27_SALES"] = "0"
 os.environ["LAVA_CHEATS"] = "1"
 for _knob in ("LAVA_LOC", "LAVA_START"):
     os.environ.pop(_knob, None)

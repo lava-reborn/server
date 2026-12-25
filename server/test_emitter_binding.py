@@ -8,6 +8,7 @@ import gold_trade
 import inventory
 import items
 import mail
+import new_year
 from test_release_battle import BattleFixes
 from testkit import run_cases
 
@@ -60,7 +61,7 @@ class EmitterBinding(unittest.IsolatedAsyncioTestCase):
             else:
                 self.assertGreater(params['cost'], 0)
 
-    async def test_personal_item_cannot_be_put_into_ground_bag_but_can_be_deleted(self):
+    async def test_personal_item_cannot_be_dropped_and_seasonal_hat_cannot_be_deleted(self):
         fighter = self.s.combat
         fighter.loot = fighter.cell
         for kind in sorted(items.PERSONAL_EQUIPMENT):
@@ -73,8 +74,12 @@ class EmitterBinding(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(fighter.cell, self.case.rc.loot)
             self.frames.clear()
             self.s.inv.use_delete(dict(obj=inventory.oid_of(row)))
-            self.assertEqual(self.ack(), [0])
-            self.assertIsNone(self.store.item(row['uniq']))
+            if kind == new_year.FROST_HAT:
+                self.assertEqual(self.ack(), [inventory.RES_REFUSED])
+                self.assertEqual(self.store.item(row['uniq']), before)
+            else:
+                self.assertEqual(self.ack(), [0])
+                self.assertIsNone(self.store.item(row['uniq']))
 
     async def test_legacy_ground_item_cannot_be_claimed_singly_or_with_take_all(self):
         fighter = self.s.combat

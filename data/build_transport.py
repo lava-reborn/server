@@ -41,8 +41,8 @@ WHAT IS DESIGNED, AND WHY
    art was visually inspected on 2026-10-28 using the original SWFs:
    donkey=5, camel=1, motorcycle=6, UAZ=2, Hummer=3, buggy=4, Larva=7.
    ICON_RES stores that verified correspondence separately from ASSIGNMENT.
-   Other, unavailable vehicles retain their previous image assignment;
-   their art is not newly verified by this rental-yard fix.
+   The reindeer uses 11.swf and the IS-2 uses 9.swf. Other unavailable
+   vehicles retain their previous image assignment.
 2. **Северный олень** has an empty parameter table on the wiki (event
    transport, "Базовая цена 0 G"). Its description is word for word the
    T-34's, so it is given the T-34's numbers and no price.
@@ -96,7 +96,7 @@ ASSIGNMENT = [
 
 # Visually verified original transport SWFs, independent of saved vehicle IDs.
 # See releases/2026-10-27/TRANSPORT_ICONS.md. Never renumber ASSIGNMENT to fix art.
-ICON_RES = {1: 5, 2: 1, 3: 6, 4: 2, 5: 3, 6: 4, 7: 7}
+ICON_RES = {1: 5, 2: 1, 3: 6, 4: 2, 5: 3, 6: 4, 7: 7, 11: 9, 14: 11}
 
 # Pages of the category that describe no vehicle.
 SKIP = {"Квесты на перемещение"}

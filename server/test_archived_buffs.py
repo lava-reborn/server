@@ -368,6 +368,7 @@ class ArchivedBuffs(unittest.IsolatedAsyncioTestCase):
         self.assertIn('experience_down', manager.active)
 
 
+@patch.dict('os.environ', LAVA_NY27_SALES='0')  # Baseline catalogue, independent of the wall date.
 class GofusStock(unittest.TestCase):
     def test_nubian_doctor_has_lowest_gold_pair_and_keeps_starter_afro_at_assistant(self):
         import rooms
@@ -495,6 +496,7 @@ class GofusStock(unittest.TestCase):
         self.assertNotIn(3561, items.stock_for(1013, 58))
 
 
+@patch.dict('os.environ', LAVA_NY27_SALES='0')  # Baseline catalogue, independent of the wall date.
 class GofusTrade(unittest.TestCase):
     setUp = trade_fixtures.GoldCommerce.setUp
 
@@ -524,6 +526,7 @@ class GofusTrade(unittest.TestCase):
                     self.store.delete_item(rows[0]['uniq'])
 
 
+@patch.dict('os.environ', LAVA_NY27_SALES='0')  # Baseline catalogue, independent of the wall date.
 class BaseConsumableTrade(unittest.TestCase):
     setUp = trade_fixtures.GoldCommerce.setUp
 

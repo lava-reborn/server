@@ -345,15 +345,71 @@ class ClientActions(unittest.TestCase):
             execute(w.fn_scene_cancel_aim().assemble(), dict(this=NS(getWalker=lambda _: walker), obj=NS(id=42)))
             self.assertEqual(walker.behavior, behavior)
 
+    def test_ny_hats_use_native_frames_at_name_height(self):
+        styles = ("zayac_hat", "sneg_hat", "idea_hat", "moroz_hat", "siski_blyza",
+                  "nimb_hat", "crazy_hat", "olen_hat", "chert_hat", "cherep_hat",
+                  "krok_hat", None, "plusadin_hat", "yroven_hat", "inlove_hat",
+                  "stlamantin_hat", "male_hat", "female_hat")
+        actions = w.fn_ny_visual().assemble()
+        for frame, style in enumerate(styles, 1):
+            events = []
+            hat = NS(gotoAndStop=events.append, _xscale=100, _yscale=100)
+            def attach(symbol, name, depth):
+                events.append((symbol, name, depth))
+                return hat
+            info = NS(getNextHighestDepth=lambda: 7, attachMovie=attach, info_txt=NS(_y=-30-frame),
+                      **{'__nyIcon': NS(removeMovieClip=lambda: events.append('clear'))})
+            execute(actions, dict(this=NS(helperObjects={1: info}),
+                                  obj=NS(ny=NS(ny_actor=1, ny_style=style or '-'))))
+            if style:
+                self.assertEqual(events, ['clear', ('NY_mc', '__nyIcon', 7), frame], style)
+                self.assertEqual((hat._y, hat._xscale, hat._yscale), (info.info_txt._y, 100, 100))
+            else:
+                self.assertEqual(events, ['clear'])
+
+    def test_ny_quest_mask_keeps_external_art(self):
+        style, centre, bottom = 'helm_Maska_NY_M_LVL_10_Q_mod10Q', 102.5, 66
+        loaded = []
+        child = NS(loadMovie=loaded.append)
+        parent = NS(createEmptyMovieClip=lambda name, depth: child)
+        info = NS(getNextHighestDepth=lambda: 7, createEmptyMovieClip=lambda name, depth: parent,
+                  **{'__nyIcon': NS(removeMovieClip=lambda: None)})
+        emulator = NS(localPath='res/', PATHTYPE=0, WEB=1)
+        execute(w.fn_ny_visual().assemble(), dict(
+            this=NS(helperObjects={1: info}), obj=NS(ny=NS(ny_actor=1, ny_style=style)),
+            lol=NS(services=NS(SSEmulator=emulator))))
+        self.assertEqual(loaded, ['res/classes/WearItem/' + style + '/ico.swf'])
+        self.assertEqual(parent._xscale, parent._yscale)
+        self.assertAlmostEqual(parent._x + centre * parent._xscale / 100, 0, delta=.5)
+        self.assertAlmostEqual(parent._y + bottom * parent._yscale / 100, -44, delta=.5)
+
+    def test_boss_phrase_restores_native_format_and_clears_damage(self):
+        line = 'Волки! Покажите им, кто здесь хозяин!'
+        fmt = NS(color=0xff0000, align='center')
+        applied = []
+        field = NS(getTextFormat=lambda: fmt, setTextFormat=applied.append, _height=32)
+        info = NS(phraseTextField=field, showPhrase=lambda msg, color: self.assertEqual((msg, color), (line, fmt.color)),
+                  removePhraseInterval=1)
+        execute(w.fn_ny_visual().assemble(), dict(
+            this=NS(helperObjects={1: info}), obj=NS(ny=NS(ny_actor=1, ny_line=line, ny_color=fmt.color)),
+            _global=NS(clearInterval=lambda i: None, setInterval=lambda *args: 2)))
+        self.assertEqual((field.text, applied, field._y, info.removePhraseInterval), (line, [fmt], -94, 2))
+
     def test_scene_aim_listener_lifecycle(self):
         calls = []
         handler = lambda obj: None
         scene = NS(currentLocation=NS(addEventListener=lambda *a: calls.append(('add', a)), removeEventListener=lambda *a: calls.append(('remove', a))))
         scene.orig = lambda: calls.append(('original', ()))
-        env = dict(this=scene, _global=NS(__sceneCancelAim=handler))
+        visual = lambda obj: None
+        env = dict(this=scene, _global=NS(**{'__sceneCancelAim': handler, '__nyVisual': visual}))
         execute(w.fn_scene_action_listener('orig').assemble(), env)
         execute(w.fn_scene_action_listener('orig', remove=True).assemble(), env)
-        self.assertEqual([c[0] for c in calls], ['original', 'add', 'remove', 'original'])
-        self.assertEqual(calls[1][1], calls[2][1])
+        self.assertEqual([c[0] for c in calls],
+                         ['original', 'add', 'add', 'remove', 'remove', 'original'])
+        expected = [('nyVisual', scene, visual), ('cancelAim', scene, handler)]
+        self.assertEqual([args for _, args in calls[1:3]], expected)
+        self.assertEqual([args for _, args in calls[3:5]], expected)
+
+
 if __name__ == '__main__':
     run_cases(ClientActions)

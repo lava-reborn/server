@@ -2,6 +2,75 @@
 from avm_codegen import Compiler
 
 SOURCE = '''
+def __qwRewards(objects, counts, mode):
+    kind = this.currentQuest.typeID
+    if kind < 19500 or kind > 19569 or len(objects) < 2:
+        return this.__qwRewardsOrig(objects, counts, mode)
+    # AS2 Quest.createRewardItems reverses prototypes only. Keep the matching
+    # quantity with each icon and preserve native layout and hover annotations.
+    quantities = counts.slice()
+    quantities.reverse()
+    pane = this.questPan.content
+    depth = pane.getNextHighestDepth()
+    this.__qwRewardsOrig(objects, quantities, mode)
+    title = pane["questdescriptionText" + depth]
+    title.description_txt.htmlText = "<b>Вы получите:</b> "
+    i = 0
+    while i < len(objects):
+        icon = this.cont["item" + i]
+        icon.removeEventListener(lol.gpui.ItemContainer.SELECT, this, this.selectRewItem)
+        i = i + 1
+    this.currentItem = {"id": 0}
+
+def __qwRequestSI(kind):
+    # The journal and the NPC window can open the same quest in one frame.
+    # Both listen to questLoaded. Only enqueue one request per pending type.
+    if kind >= 19500 and kind <= 19569:
+        quest = this.questCollection[kind]
+        if quest:
+            if quest.__qwPending or quest.initialized:
+                return
+            quest.__qwPending = True
+    return this.__qwRequestSIOrig(kind)
+
+def __qwInitQuest(obj, mission):
+    # A revised reward preview is not a response to a new queued request.
+    kind = obj.param.type
+    if kind >= 19500 and kind <= 19569:
+        quest = this.questCollection[kind]
+        # The native window draws immediately on questLoaded. Supply the
+        # catalogue root before the asynchronous item details arrive so the
+        # prototype already exposes typeID to ItemContainer.attachIcon.
+        rewards = obj.param.rew_obj
+        i = 0
+        while i < len(rewards):
+            tid = rewards[i]
+            row = lol.local.SBase.getInstance().getItem(tid)
+            if row:
+                factory = lol.core.objects.ItemFactory
+                proto = factory.createPrototype(tid, row.rootID)
+                # A mission may already have requested this type without a
+                # root. Keep its listeners and the in-flight request.
+                if proto and not proto.item:
+                    itemClass = factory.getClass(row.rootID)
+                    proto.item = new(itemClass, 0, tid, row.rootID)
+            i = i + 1
+        if quest and quest.initialized:
+            if kind == 19530:
+                quest.initGDSLStringData(obj)
+            quest.rew_obj = obj.param.rew_obj
+            quest.num_rew_obj = obj.param.num_rew_obj
+            quest.rew_gold = obj.param.rew_gold
+            quest.rew_afro = obj.param.rew_afro
+            quest.createRewardItems(quest.rew_obj)
+            return quest
+        # initialize synchronously notifies listeners before setting initialized.
+        result = this.__qwInitQuestOrig(obj, mission)
+        if quest:
+            quest.__qwPending = False
+        return result
+    return this.__qwInitQuestOrig(obj, mission)
+
 def __qwGlobalError(obj):
     # ErrorReport's cmdAck listener is registered before XMLCCallStack. Its
     # shared 1..5 codes are login errors, not quest refusal meanings. Read
@@ -12,13 +81,21 @@ def __qwGlobalError(obj):
         stacks = lol.server.XMLCCallStack.callList
         stack = stacks and stacks["cmdAck"]
         head = stack and stack.commandList[0]
-        inspector = lol.core.quests.QuestInspector.sInstance
-        if head and inspector and head.handler == inspector and head.handlerFunc == inspector.takeAck:
+        # TradeInterface owns the alert and rollback for a pending purchase.
+        if obj.param.ny_reason and head and head.handler and head.handler.transferAck and head.handlerFunc == head.handler.transferAck:
             return
+        inspector = lol.core.quests.QuestInspector.sInstance
+        if head and inspector and head.handler == inspector:
+            if head.handlerFunc == inspector.takeAck:
+                return
+            if head.handlerFunc == inspector.getAck and obj.param.res >= 1 and obj.param.res <= 5:
+                return
         # XMLConnection tags real replies. Local ErrorReport.callReport
         # (including timeouts) only supplies param. Keep login codes native.
         if obj.param.res == 3:
             text = obj.param.loot_error
+            if obj.param.ny_reason:
+                text = obj.param.ny_reason
             if not text and obj.type == "cmdAck":
                 master = lol.core.Master.getInstance()
                 if master.currentState == lol.core.Master.LOCAL_STATE or master.currentState == lol.core.Master.GLOBAL_STATE:
@@ -39,7 +116,9 @@ def __qwHandInAck(obj):
     this.closedQuest = None
     code = obj.param.res
     text = "Задание не сдано. Проверьте сообщения сервера и повторите попытку."
-    if code == 1:
+    if obj.param.loot_error:
+        text = obj.param.loot_error
+    elif code == 1:
         text = "Задание не найдено. Обновите список заданий."
     elif code == 2:
         text = "Сдать задание можно только его получателю."
@@ -56,21 +135,28 @@ def __qwHandInAck(obj):
     elif code == 44:
         text = "Вы сдали максимальное количество ежедневных заданий за день."
     lol.core.SceneShifter.newServiceMessage(text, lol.gpui.ServiceMessage.QUEST_MESSAGE)
-    this.showRewardMessage()
+    this.rewardItemArr = []
     this.dispatchEvent({"type":lol.core.quests.QuestEvent.UPDATE, "handInFailed":True})
 
-def __qwTakeAck(obj):
-    if not this.__qwAlive:
-        return
-    this.__qwInitial = False
-    if obj.handInFailed:
-        inspector = this.questInspector
-        inspector.removeEventListener(lol.core.quests.QuestEvent.UPDATE, this, this.takeAck)
-        inspector.addEventListener(lol.core.quests.QuestEvent.UPDATE, this, this.questsUpdate)
-        this.takeQuestName = None
-        this.rebuildQuestList()
-        return
-    return this.__qwTakeAckOrig(obj)
+def __qwAcceptAck(obj):
+    if obj.param.res == 0:
+        return this.__qwAcceptAckOrig(obj)
+    # Native getAck only sends UPDATE on success. A stale getAck listener
+    # would announce the rejected quest on the next unrelated update.
+    code = obj.param.res
+    if code >= 1 and code <= 5:
+        text = "Задание сейчас недоступно."
+        if obj.param.loot_error:
+            text = obj.param.loot_error
+        elif code == 1:
+            text = "Задание не найдено. Обнови список заданий."
+        elif code == 2:
+            text = "Обратись к тому, кто выдаёт задание."
+        elif code == 5:
+            text = "Журнал заданий заполнен. Заверши или отмени одно из заданий."
+        lol.core.SceneShifter.newServiceMessage(text, lol.gpui.ServiceMessage.QUEST_MESSAGE)
+    this.gived_quest = None
+    this.dispatchEvent({"type":lol.core.quests.QuestEvent.UPDATE, "acceptFailed":True})
 
 def __qwInit():
     if this.__qwDisposed:
@@ -184,9 +270,50 @@ def npc_list(Asm):
 
 def patches(Asm, undef):
     source = SOURCE
-    specs = [('init', '__qwInit'), ('kill', '__qwKill'),
-             ('questsStatusUpdate', '__qwStatus'), ('takeAck', '__qwTakeAck')]
-    for method in ('getQuest', 'takeQuest', 'back', 'selectQuest', 'getAck', 'questsUpdate', 'ReopenDescription'):
+    specs = [('buildRewardItems', '__qwRewards'), ('init', '__qwInit'), ('kill', '__qwKill'),
+             ('questsStatusUpdate', '__qwStatus')]
+    # Both buttons replace the same UPDATE listener and wait on the inspector's
+    # cmdAck queue. Leave other handlers (including purchases) untouched.
+    for action, failed in (('get', 'acceptFailed'), ('take', 'handInFailed')):
+        helper = '__qw' + action.capitalize()
+        specs.extend([(action + 'Quest', helper + 'Quest'), (action + 'Ack', helper + 'Ack')])
+        selection = 'this.currentQuest' if action == 'get' else 'this.currentQuestTask'
+        check = '' if action == 'get' else '''
+        if not inspector.currentQuests[this.currentQuestTask.qID]:
+            return'''
+        source += f'''
+def {helper}Quest(obj):
+    if not this.__qwAlive:
+        return
+    inspector = this.questInspector
+    if {selection} and inspector:{check}
+        stacks = lol.server.XMLCCallStack.callList
+        pending = stacks and stacks["cmdAck"]
+        if pending:
+            queue = pending.commandList
+            i = 0
+            while i < len(queue):
+                call = queue[i]
+                if call.handler == inspector and (call.handlerFunc == inspector.takeAck or call.handlerFunc == inspector.getAck):
+                    return
+                i = i + 1
+    this.__qwInitial = False
+    return this.{helper}QuestOrig(obj)
+
+def {helper}Ack(obj):
+    if not this.__qwAlive:
+        return
+    this.__qwInitial = False
+    if obj.{failed}:
+        inspector = this.questInspector
+        inspector.removeEventListener(lol.core.quests.QuestEvent.UPDATE, this, this.{action}Ack)
+        inspector.addEventListener(lol.core.quests.QuestEvent.UPDATE, this, this.questsUpdate)
+        this.{action}QuestName = None
+        this.rebuildQuestList()
+        return
+    return this.{helper}AckOrig(obj)
+'''
+    for method in ('back', 'selectQuest', 'questsUpdate', 'ReopenDescription'):
         helper = '__qw' + method[0].upper() + method[1:]
         source += f'''
 def {helper}(obj):
@@ -201,10 +328,16 @@ def {helper}(obj):
     wraps = tuple(
         (('gpui', 'QuestInterface'), method, helper + 'Orig', *bodies[helper])
         for method, helper in specs)
+    wraps += ((('core', 'quests', 'QuestInspector'), 'requestSI', '__qwRequestSIOrig',
+               *bodies['__qwRequestSI']),)
+    wraps += ((('core', 'quests', 'QuestInspector'), 'initQuest', '__qwInitQuestOrig',
+               *bodies['__qwInitQuest']),)
     wraps += ((('core', 'player', 'NPC'), 'userInfo', '__qwEdenNPCOrig',
                *bodies['__qwEdenNPC']),)
     wraps += ((('core', 'quests', 'QuestInspector'), 'requestAllNPC', '__qwRefreshNPCsOrig',
                *bodies['__qwRefreshNPCs']),)
+    wraps += ((('core', 'quests', 'QuestInspector'), 'getAck', '__qwAcceptAckOrig',
+               *bodies['__qwAcceptAck']),)
     wraps += ((('core', 'quests', 'QuestInspector'), 'takeAck', '__qwHandInAckOrig',
                *bodies['__qwHandInAck']),)
     wraps += ((('utils', 'ErrorReport'), 'reportError', '__qwGlobalErrorOrig',

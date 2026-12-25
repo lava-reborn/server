@@ -24,6 +24,34 @@ def character():
 
 
 class PvPCriticalBalance(unittest.TestCase):
+    def test_vaccine_direct_points(self):
+        def player():
+            ch = character()
+            return NS(is_player=True, character=lambda: ch, crit_evade_ranged=lambda: 40,
+                      sess=NS(effects=NS(active={}, clock=lambda: 1)))
+        a, b = player(), player()
+        weapon = NS(base_crit=40, crit=40)
+        def chance(optimal=True):
+            return balance.ranged_critical_chance(a, b, weapon, optimal, ordinary=True)
+        base = chance()
+        a.sess.effects.active['barmaley_vaccine'] = NS(deadline=601)
+        self.assertAlmostEqual(chance(), base + 25)
+        self.assertEqual(chance(False), 0)
+        self.assertEqual(balance.critical_chance(a, NS(is_player=False), 40), 65)
+        with patch.object(combat, 'roll_fractional') as roll:
+            balance.melee_critical(a, b, 0, ordinary=True)
+            boosted = roll.call_args.args[0]
+            b.sess.effects.active['barmaley_vaccine'] = NS(deadline=601)
+            balance.melee_critical(a, b, 0, ordinary=True)
+            self.assertAlmostEqual(boosted - roll.call_args.args[0], 25)
+        self.assertAlmostEqual(chance(), base)
+        a.sess.effects.active.clear()
+        self.assertEqual(chance(), 3)
+        weapon.base_crit = weapon.crit = 80
+        self.assertAlmostEqual(chance(), balance.pvp_critical_chance(80, 40) - 25)
+        b.sess.effects.active['barmaley_vaccine'].deadline = 1
+        self.assertAlmostEqual(chance(), balance.pvp_critical_chance(80, 40))
+
     def test_floor_ceiling_and_non_optimal_distance(self):
         for cp in (0, 5, 20, 100, 10000):
             for ce in (0, 5, 20, 100, 10000):
@@ -50,7 +78,13 @@ class PvPCriticalBalance(unittest.TestCase):
         self.assertLess(balance.pvp_critical_chance(5, 5), balance.pvp_critical_chance(40, 40))
         for rating in (0, 5, 40, 100, 1000):
             self.assertAlmostEqual(balance.pvp_critical_chance(rating, rating, 30, 4),
-                                   balance.pvp_critical_chance(rating + 7.5, rating + 20/7))
+                                   balance.pvp_critical_chance(rating + 15, rating + 60/17))
+
+    def test_moderate_temporary_ratings(self):
+        chance = balance.pvp_critical_chance
+        for bonus, effective in ((10, 7.5), (20, 12), (30, 15), (50, 18.75)):
+            self.assertAlmostEqual(chance(40, 40, bonus), chance(40 + effective, 40))
+            self.assertAlmostEqual(chance(40, 40, 0, bonus), chance(40, 40 + effective))
 
     def test_fractional_percent_roll_preserves_sub_percent_improvements(self):
         for draw, chance, expected in ((.25, 25, False), (.25, 25.01, True),
@@ -77,12 +111,12 @@ class PvPCriticalBalance(unittest.TestCase):
         self.assertGreater(chance - omega, 1)
         self.assertGreater(balance.pvp_critical_chance(100, 80, 4), chance)
         self.assertLess(balance.pvp_critical_chance(100, 80, 0, 4), chance)
-        self.assertLess(alpha, balance.pvp_critical_chance(110, 80))
-        self.assertGreater(omega, balance.pvp_critical_chance(100, 110))
+        self.assertAlmostEqual(alpha, balance.pvp_critical_chance(115, 80))
+        self.assertAlmostEqual(omega, balance.pvp_critical_chance(100, 95))
 
     def test_permanent_growth_has_full_weight_and_temporary_power_tapers(self):
         base = balance.pvp_critical_chance(100, 80)
-        trained = balance.pvp_critical_chance(110, 80)
+        trained = balance.pvp_critical_chance(130, 80)
         pill = balance.pvp_critical_chance(100, 80, 30)
         strongest = balance.pvp_critical_chance(100, 80, 100000)
         self.assertGreater(trained, base)

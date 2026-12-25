@@ -35,12 +35,16 @@ class QuestWindow(unittest.TestCase):
             self.assertEqual(events[-1], dict(type='update', handInFailed=True))
         self.assertEqual(native, [])
         self.assertEqual(len(removed), 8)
+        self.assertFalse(shown)
         success = dict(param=dict(res=0), data=17)
         callback.invoke(inspector, [success])
         self.assertEqual(native, [success])
         self.assertEqual(len(reports), 8)
+        detail = 'В бункер могут войти не больше 5 бойцов.'
+        callback.invoke(inspector, [dict(param=dict(res=3, loot_error=detail), data=17)])
+        self.assertEqual(reports[-1], detail)
 
-    def test_global_login_error_report_is_suppressed_only_for_pending_quest_hand_in(self):
+    def test_global_login_error_report_is_suppressed_only_for_pending_quest_writes(self):
         native = []
         handler = object()
         inspector = dict(takeAck=handler)
@@ -57,12 +61,26 @@ class QuestWindow(unittest.TestCase):
         callback.invoke(reporter, [failed])
         self.assertEqual(native, [])
         self.assertEqual(list(queue), [head])
+        inspector['getAck'] = object()
+        queue[0] = dict(handler=inspector, handlerFunc=inspector['getAck'])
+        for code in range(1, 6):
+            callback.invoke(reporter, [dict(param=dict(res=code))])
+        self.assertFalse(native)
+        callback.invoke(reporter, [dict(param=dict(res=21))])
+        self.assertEqual(native.pop()['param']['res'], 21)
         for change in (dict(handler=object()), dict(handlerFunc=object())):
             queue[0] = dict(head, **change)
             callback.invoke(reporter, [failed])
         queue.clear()
         callback.invoke(reporter, [failed])
         self.assertEqual(native, [failed] * 3)
+        transfer = object()
+        queue.append(dict(handler=dict(transferAck=transfer), handlerFunc=transfer))
+        for code in (3, 17):
+            callback.invoke(reporter, [dict(param=dict(res=code, ny_reason='Подтвердите покупку.'))])
+        self.assertEqual(native, [failed] * 3)
+        self.assertEqual(len(queue), 1)
+        queue.clear()
         native.clear()
         for code in (12, 17, 4):
             callback.invoke(reporter, [dict(param=dict(res=code, attack_retry=1))])
@@ -88,6 +106,8 @@ class QuestWindow(unittest.TestCase):
         reporter['__qwGlobalErrorOrig'] = dict(apply=lambda view, args: reports.append(view))
         callback.invoke(reporter, [dict(param=dict(res=3, loot_error='Предмет недоступен.'))])
         callback.invoke(reporter, [reply])
+        callback.invoke(reporter, [dict(param=dict(res=3, ny_reason='Подтвердите использование.'))])
+        self.assertEqual(reports[2]['reportList'][3]['text'], 'Подтвердите использование.')
         self.assertEqual(native, [reply, timeout])
         self.assertEqual(reports[1]['reportList'][3]['text'], 'Сейчас это действие недоступно.')
         self.assertEqual(reports[0]['reportList'][3], dict(text='Предмет недоступен.', viewType='up'))
@@ -215,7 +235,7 @@ class QuestWindow(unittest.TestCase):
         self.env = dict(lol=dict(core=dict(quests=dict(QuestEvent=dict(UPDATE='update')))))
         self.functions = {method: Function(params, body.assemble(), self.env)
                           for path, method, keep, params, body in patches(w.Asm, w.UNDEF)['wraps']
-                          if path == ('gpui', 'QuestInterface')}
+                          if path == ('gpui', 'QuestInterface') or method in ('requestSI', 'initQuest')}
         self.panel = dict(currentStatus='list',
                           questInspector=dict(removeEventListener=lambda *a:self.events.append(('remove', a))),
                           getAck='get-listener', takeAck='take-listener',
@@ -226,6 +246,72 @@ class QuestWindow(unittest.TestCase):
 
     def call(self, method, *args):
         return self.functions[method].invoke(self.panel, args)
+
+    def test_season_book_then_maiden_single_flight_and_early_icon(self):
+        seen = []
+        proto = dict(createPrototype=lambda tid, root: seen.append((tid, root)))
+        self.env['lol']['local'] = dict(SBase=dict(getInstance=lambda: dict(
+            getItem=lambda tid: dict(rootID=4))))
+        self.env['lol']['core']['objects'] = dict(ItemFactory=proto)
+        rows = {kind: dict(initialized=False, initGDSLStringData=lambda obj: seen.append('description'),
+                           createRewardItems=lambda ids: seen.append('refresh'))
+                for kind in range(19500, 19570)}
+        def init(obj, mission):
+            kind = obj['param']['type']
+            self.functions['requestSI'].invoke(inspector, [kind])
+            rows[kind]['initialized'] = True
+            seen.append(('loaded', kind))
+        inspector = dict(questCollection=rows, __qwInitQuestOrig=init,
+                         __qwRequestSIOrig=lambda kind: seen.append(kind))
+        for kind in [19547, 19545, 19520] + sorted(set(rows) - {19547, 19545, 19520}):
+            seen.clear()
+            for _ in range(2):
+                self.functions['requestSI'].invoke(inspector, [kind])
+            self.assertEqual(seen, [kind])
+            msg = dict(param=dict(type=kind, rew_obj=Arr([60151] if kind == 19545 else [])))
+            self.functions['initQuest'].invoke(inspector, [msg, {}])
+            self.assertEqual(seen, [kind] + ([(60151, 4)] if kind == 19545 else []) + [('loaded', kind)])
+            self.functions['initQuest'].invoke(inspector, [msg, {}])
+            self.assertEqual(seen[-1], 'refresh')
+            self.assertEqual(seen.count('description'), int(kind == 19530))
+            self.assertEqual(seen.count(('loaded', kind)), 1)
+
+    def test_pending_reward_keeps_prototype_and_uses_catalogue_root(self):
+        for tid, root in ((60151, 4), (60152, 2)):
+            cached = dict(listener='mission')
+            created = []
+            def construct(oid, kind, category):
+                created.append((oid, kind, category))
+                return dict(typeID=kind, rootID=category)
+            factory = dict(createPrototype=lambda kind, category: cached, getClass=lambda category: construct)
+            self.env['lol']['local'] = dict(SBase=dict(getInstance=lambda: dict(
+                getItem=lambda kind: dict(rootID=root))))
+            self.env['lol']['core']['objects'] = dict(ItemFactory=factory)
+            quest = dict(initialized=True, createRewardItems=lambda ids: self.assertEqual(
+                cached['item'], dict(typeID=tid, rootID=root)))
+            inspector = dict(questCollection={19545: quest})
+            for _ in range(2):
+                self.functions['initQuest'].invoke(inspector, [dict(param=dict(
+                    type=19545, rew_obj=Arr([tid]))), {}])
+            self.assertEqual(created, [(0, tid, root)])
+            self.assertEqual(cached['listener'], 'mission')
+
+    def test_bundle_uses_native_cards_without_selecting_one(self):
+        seen = []
+        self.env['lol']['gpui'] = dict(ItemContainer=dict(SELECT='select'))
+        heading = {}
+        pane = dict(getNextHighestDepth=lambda: 3, questdescriptionText3=dict(description_txt=heading))
+        self.panel.update(currentQuest=dict(typeID=19550), questPan=dict(content=pane),
+                          cont={'item' + str(i): dict(removeEventListener=lambda *a:seen.append(a[0]))
+                                for i in range(3)},
+                          __qwRewardsOrig=lambda obj, counts, mode:seen.append(list(counts)))
+        self.call('buildRewardItems', Arr([3, 2, 1]), Arr([4, 2, 5]), 'take')
+        self.assertEqual(seen, [[5, 2, 4], 'select', 'select', 'select'])
+        self.assertEqual(self.panel['currentItem']['id'], 0)
+        self.assertIn('Вы получите', heading['htmlText'])
+        self.panel['currentQuest']['typeID'] = 1
+        self.call('buildRewardItems', Arr([2, 1]), Arr([4, 2]), 'take')
+        self.assertEqual(seen[-1], [4, 2])
 
     def test_initial_singleton_may_open_but_later_status_only_refreshes_list(self):
         self.call('init')
@@ -238,6 +324,62 @@ class QuestWindow(unittest.TestCase):
         self.call('init')
         self.call('questsStatusUpdate', dict(quests=Arr([dict(quest=1)])))
         self.assertEqual(self.events, ['list'])
+
+    def test_accept_and_hand_in_share_one_pending_write_and_retry_after_refusal(self):
+        queue = Arr([])
+        self.env['lol']['server'] = dict(XMLCCallStack=dict(callList=dict(cmdAck=dict(commandList=queue))))
+        inspector = self.panel['questInspector']
+        reports = []
+        self.env['lol']['core']['SceneShifter'] = dict(newServiceMessage=lambda text, kind: reports.append(text))
+        self.env['lol']['gpui'] = dict(ServiceMessage=dict(QUEST_MESSAGE='quest'))
+        task = dict(qID=7)
+        inspector.update(currentQuests={7: task}, getAck='accept', takeAck='hand-in',
+                         addEventListener=lambda *args: self.events.append('restored'),
+                         dispatchEvent=lambda obj: self.call('getAck', obj),
+                         __qwAcceptAckOrig=lambda obj: self.events.append('accepted'))
+        self.panel.update(__qwAlive=True, currentQuest=dict(typeID=161), currentQuestTask=task,
+                          getQuestName='pending', questsUpdate='list',
+                          __qwGetQuestOrig=lambda obj: queue.append(dict(handler=inspector, handlerFunc='accept')),
+                          __qwTakeQuestOrig=lambda obj: self.fail('unexpected hand-in'),
+                          __qwGetAckOrig=lambda obj: self.fail('false success'))
+        self.call('getQuest', {})
+        self.call('getQuest', {})
+        self.call('takeQuest', {})
+        self.assertEqual(len(queue), 1)
+        spec = next(row for row in patches(w.Asm, w.UNDEF)['wraps']
+                    if row[0] == ('core', 'quests', 'QuestInspector') and row[1] == 'getAck')
+        ack = Function(spec[3], spec[4].assemble(), self.env)
+        queue.pop()
+        ack.invoke(inspector, [dict(param=dict(res=3, loot_error='Задание уже есть в журнале.'))])
+        self.assertEqual(reports, ['Задание уже есть в журнале.'])
+        self.assertIsNone(self.panel['getQuestName'])
+        self.assertEqual(self.events[-2:], ['restored', 'list'])
+        self.call('getQuest', {})
+        self.assertEqual(len(queue), 1)
+        queue.pop()
+        ack.invoke(inspector, [dict(param=dict(res=0))])
+        self.assertEqual(self.events[-1], 'accepted')
+
+    def test_hand_in_waits_for_native_ack_across_reopens(self):
+        queue = Arr([dict(handler='trade', handlerFunc='transferAck')])
+        self.env['lol']['server'] = dict(XMLCCallStack=dict(callList=dict(cmdAck=dict(commandList=queue))))
+        task = dict(qID=17)
+        inspector = self.panel['questInspector']
+        inspector.update(currentQuests={17: task}, takeAck='hand-in')
+        def send(obj):
+            queue.append(dict(handler=inspector, handlerFunc=inspector['takeAck'], data=17))
+        self.panel.update(__qwAlive=True, currentQuestTask=task, __qwTakeQuestOrig=send)
+        for _ in range(3):
+            self.call('takeQuest', {})
+            self.panel = self.panel.copy()
+        self.assertEqual(len(queue), 2)
+        queue.pop()  # A refusal allows retry.
+        self.call('takeQuest', {})
+        self.assertEqual(len(queue), 2)
+        queue.pop()
+        inspector['currentQuests'].clear()
+        self.call('takeQuest', {})
+        self.assertEqual(len(queue), 1)
 
     def test_actions_and_acks_do_not_reenable_passive_auto_open(self):
         for method in ('getQuest','takeQuest','back','selectQuest','getAck','takeAck','questsUpdate'):

@@ -123,6 +123,10 @@ try:
             got = (loc.title, loc.fn, loc.width, loc.height, loc.war, loc.pvp,
                    loc.obstacles, loc.entries, loc.spawns)
             expected_spawns = [(L.cell_num(x, y, W), t) for x, y, t in L.mob_slots(m)]
+            if lid == 36 and m["attrs"].get("fn") == "Vadihalfa2":
+                # Yasin stands in front of the warehouse barrels in the live map.
+                expected_spawns = [(L.cell_num(53, 84, W) if t == 423 else cell, t)
+                                   for cell, t in expected_spawns]
             if lid == 161 and m["attrs"].get("fn") == "DN_mine_entrance3":
                 # The runtime correction changes only the stray Magrib type;
                 # the resource file and all spawn cells stay unchanged.

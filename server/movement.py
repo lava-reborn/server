@@ -223,3 +223,20 @@ def get(room):
     if clock is None:
         clock = room.motion = Motion(room)
     return clock
+
+
+def stop_immobilized(target):
+    """Stop only movement, keeping accepted attack and healing callbacks."""
+    sess = target.sess
+    if getattr(sess, 'walk', None) is not None:
+        cell = sess.stop_walk()
+        sess.cancel_passage()
+        # moving=1 makes the existing client handler stop only the walker:
+        # no command callback is consumed and the heal/attack bar stays intact.
+        sess.send('actionCancel', pos=cell, moving=1)
+        if sess.room is not None:
+            sess.room.broadcast(('actionCancel', dict(id=target.eid, pos=cell)), exclude=sess)
+        target.c_ap()
+    else:
+        sess.cancel_passage()
+    sess.effects.send_list()

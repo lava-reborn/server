@@ -42,6 +42,40 @@ class ReFlashResources(unittest.TestCase):
         source['loadSource']=lambda url:self.calls.append(('sprite',url))
         return source
 
+    def test_costumes_use_real_stand_frame_for_empty_and_missing_actions(self):
+        for model in (96,97,98,99,125,127,"127",1):
+            for kind in ('player','mob'):
+                actions={}
+                for weapon in ('fist','knife','pistol','rifle'):
+                    actions[weapon]=dict(stand=dict(action='fist_stand',sequence=Arr(['1','2'])),
+                                         arm_out=dict(action='invalid',sequence=Arr([''])),
+                                         run=dict(action='fist_run',sequence=Arr(list(range(1,21)))))
+                af=dict(HR=dict(id=1),infoLoaded=True,pType=kind,persName=model,
+                        AnimationList=actions,__rfAFLoadedOrig=lambda obj:None)
+                self.call('__rfAFLoaded',af,dict(target=af['HR'],data=dict(status=0,
+                          firstChild=dict(nodeName='data',firstChild=dict(nodeName='fist')))))
+                for row in actions.values():
+                    if kind=='mob' or model==1:
+                        self.assertNotIn('arm_in',row)
+                        continue
+                    for action in ('arm_in','arm_out','use','pickup','standup','fire_damage'):
+                        self.assertEqual(row[action]['action'],'fist_stand')
+                        self.assertEqual(list(row[action]['sequence']),[1])
+                    self.assertEqual(len(row['run']['sequence']),20)
+                    self.assertEqual(max(row['run']['sequence']),16 if int(model)==127 else 20)
+
+    def test_costume_refresh_only_restarts_stopped_idle(self):
+        info=dict(setResID=None)
+        figure=dict(behavior='stand',startAnimation=lambda:self.calls.append(info['setResID']))
+        self.env['lol']['core']=dict(SceneShifter=dict(locationScreen=dict(
+            displayLoc=dict(playerList={7:figure}))))
+        equip=dict(id=7,thisPlayer=dict(playerInfo=info))
+        for model,pose in [(96,'stand'),(96,'stand'),(None,'stand'),(98,'run'),(99,'fire')]:
+            figure['behavior']=pose
+            equip['__rfCheckSetOrig']=lambda:info.update(setResID=model)
+            self.call('__rfCheckSet',equip)
+        self.assertEqual(self.calls,[96,None])
+
     def test_missing_player_model_waits_for_real_id_without_request(self):
         def start(model):
             factory = dict(pType='player', persName=model, HR=None,

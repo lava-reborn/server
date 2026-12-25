@@ -232,7 +232,7 @@ class CaravanValuableScanner(unittest.TestCase):
                                     multiplier=gap_factor * scanner, gold_multiplier=gap_factor,
                                     scanner_multiplier=scanner), wanted)
 
-    def test_live_loot_path_keeps_gap_cutoff_and_doubles_only_trash_count(self):
+    def test_live_loot_path_keeps_gap_cutoff_and_triples_only_trash_count(self):
         for mob_type in (1930, 1935):
             stats = mobs.stats(mob_type)
             valuable, chance, flag = mobs.loot_table(mob_type)[0]
@@ -243,7 +243,7 @@ class CaravanValuableScanner(unittest.TestCase):
                         killer_level=stats.level, multiplier=.9 * 3, gold_multiplier=.9,
                         scanner_multiplier=3)
                 self.assertEqual([(t, n) for t, n in loot if t == valuable], expected)
-                self.assertTrue(any(items.scanner_quantity_item(t) and n == 2
+                self.assertTrue(any(items.scanner_quantity_item(t) and n == 3
                                     for t, n in loot if items.root_of(t) == items.TRASH))
             self.assertEqual(mobs.loot_for(stats, FixedRandom(0), loc_id=100,
                 killer_level=stats.level + 5, multiplier=0, gold_multiplier=0,

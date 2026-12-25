@@ -15,7 +15,14 @@ def __bfMedQuantity():
     if not op:
         return this.__bfMedQuantityOrig()
     item = op.fromItem
-    if op.fromSlot == this.visavisBag_mc and op.toSlot == this.bag_mc and item.rootID == lol.core.objects.Item.HEAL_ITEM and not op.heapNum:
+    if item.typeID == 60121 and op.fromSlot == this.visavisBag_mc and op.toSlot == this.bag_mc:
+        op.heapNum = 1
+        dialog = lol.core.SceneShifter.openNewWindow("query").content
+        dialog.label = "Купить сертификат на специализацию за 30 G? Один раз на аккаунт. Передать нельзя."
+        dialog.addEventListener("click", this, this.checkAnswer)
+        return
+    gift = item.typeID != None and item.typeID >= 60140 and item.typeID <= 60144
+    if op.fromSlot == this.visavisBag_mc and op.toSlot == this.bag_mc and (item.rootID == lol.core.objects.Item.HEAL_ITEM or gift) and not op.heapNum:
         this.separateItem = item
         pan = this.createExchangePan(item, "Сколько штук купить?", this.trader.pmod, True, False)
         pan.maxValue = 10
@@ -23,6 +30,12 @@ def __bfMedQuantity():
         pan.addEventListener("close", this, this.exchangeCancel)
         return
     return this.__bfMedQuantityOrig()
+
+def __bfTradeBought(obj):
+    this.__bfTradeBoughtOrig(obj)
+    # Native Trade.applyTransfer restocks every purchase before emitting buy.
+    if obj.item.typeID == 60121:
+        this.trade.removeItem(this.trade.visavisBag, obj.item)
 
 def __bfMedBuy(item, count):
     points = item.getProp("bg_p_cost")
@@ -189,6 +202,7 @@ def __bfMedTick():
     if not (left > 0):
         if view:
             _global.__bfMedRemove(view)
+            _global.__bfFxLayout(view, 0, 0)
         if buffs:
             if not _global.__bfMedTimer:
                 _global.__bfMedTimer = setInterval(_global.__bfMedTick, 100)
@@ -228,6 +242,7 @@ def __bfMedTick():
     icon._y = icon._height * (view.debuff_length or 0)
     icon._alpha = 100
     icon._visible = True
+    _global.__bfFxLayout(view, 0, 0)
     seconds = Math.ceil(left / 1000)
     if icon.__bfSeconds != seconds:
         icon.__bfSeconds = seconds
@@ -264,8 +279,93 @@ def __bfMedNotify(cmd):
         _global.__bfMedDescription = cmd.params.description
         _global.__bfMedTick()
 
+def __bfFxColumn(view, icons, name, delta):
+    # The native FX mask is above the avatar. Keep only complete rows.
+    step = 40
+    i = 0
+    while i < len(icons):
+        step = Math.max(step, icons[i]._height or 0)
+        i = i + 1
+    rows = Math.max(1, Math.floor(view.__bfFxHeight / step))
+    start = Math.max(0, Math.min(len(icons) - rows, (view[name] or 0) + delta))
+    view[name] = start
+    i = 0
+    while i < len(icons):
+        icon = icons[i]
+        icon._y = (i - start) * step
+        icon._visible = i >= start and i < start + rows
+        i = i + 1
+    return len(icons) > rows
+
+def __bfFxLayout(view, dx, dy):
+    if not view or not view.master.gamer.effects:
+        return
+    manager = view.master.gamer.effects
+    positive = []
+    negative = []
+    i = 0
+    while i < manager.getFXArrayLength():
+        fx = manager.getEffect(i)
+        if fx:
+            if view.buff_MCs[fx.typeID]:
+                positive.push(view.buff_MCs[fx.typeID])
+            if view.debuff_MCs[fx.typeID]:
+                negative.push(view.debuff_MCs[fx.typeID])
+        i = i + 1
+    if view.__bfMedIcon and view.__bfMedIcon.__bfMedReady:
+        negative.push(view.__bfMedIcon)
+    entries = _global.__bfBuffEntries
+    i = 0
+    while entries and i < len(entries):
+        entry = entries[i]
+        if entry.view == view and entry.icon.__bfBuffReady:
+            negative.push(entry.icon)
+        i = i + 1
+    # Both the rows and the wheel use the mask bottom in canvas coordinates.
+    mask = view._parent._parent.fxPanMask
+    view.__bfFxHeight = (mask or view._parent.back_btn).getBounds(view).yMax
+    view.__bfBuffOverflow = _global.__bfFxColumn(view, positive, "__bfBuffTop", dx)
+    view.__bfDebuffOverflow = _global.__bfFxColumn(view, negative, "__bfDebuffTop", dy)
+
+def __bfFxWheel(delta):
+    view = this.view
+    if not delta or not view or view._xmouse < 0 or view._xmouse >= 79:
+        return
+    if view._ymouse < 0 or not view.__bfFxHeight or view._ymouse >= view.__bfFxHeight:
+        return
+    # Flash sends wheel deltas of varying magnitude. One event moves one row.
+    direction = 1
+    if delta > 0:
+        direction = 0 - 1
+    if view.__bfDebuffOverflow and (view._xmouse >= 35 or not view.__bfBuffOverflow):
+        _global.__bfFxLayout(view, 0, direction)
+    elif view.__bfBuffOverflow:
+        _global.__bfFxLayout(view, direction, 0)
+
+def __bfFxUnlisten(view):
+    if view.__bfWheel:
+        Mouse.removeListener(view.__bfWheel)
+        view.__bfWheel.view = None
+        view.__bfWheel = None
+
+def __bfShowFX(opened):
+    # showFX can replace fxCanvas at the same depth and path. Bind only
+    # after attachMovie returns and the native panel positions its content.
+    _global.__bfFxUnlisten(this.content)
+    this.__bfShowFXOrig(opened)
+    view = this.content
+    if opened and view:
+        view.__bfWheel = {"view":view, "onMouseWheel":_global.__bfFxWheel}
+        Mouse.addListener(view.__bfWheel)
+        _global.__bfFxLayout(view, 0, 0)
+
+def __bfFxSingle(obj):
+    this.__bfFxSingleOrig(obj)
+    _global.__bfFxLayout(this, 0, 0)
+
 def __bfMedInit():
     this.__bfMedInitOrig()
+    _global.__bfFxLayout(this, 0, 0)
     _global.__bfMedView = this
     this.onUnload = _global.__bfMedDetach
     _global.__bfMedTick()
@@ -274,8 +374,11 @@ def __bfMedEffects(obj):
     this.__bfMedEffectsOrig(obj)
     if _global.__bfMedView == this:
         _global.__bfMedTick()
+    else:
+        _global.__bfFxLayout(this, 0, 0)
 
 def __bfMedDetach():
+    _global.__bfFxUnlisten(this)
     _global.__bfMedRemove(this)
     if _global.__bfMedView == this:
         _global.__bfMedView = None
@@ -297,11 +400,14 @@ def patches(Asm, undef):
     for path,method,keep,helper in (
         (('core','objects','HealItem'),'initialize','__bfMedItemInitOrig','__bfMedItemInit'),
         (('gpui','TradeInterface'),'tryToSendTransferToServer','__bfMedQuantityOrig','__bfMedQuantity'),
+        (('gpui','TradeInterface'),'buy','__bfTradeBoughtOrig','__bfTradeBought'),
         (('core','player','Trade'),'buy','__bfMedBuyOrig','__bfMedBuy'),
         (('gpui','ItemContainer'),'showAmount','__bfMedAmountOrig','__bfMedAmount'),
         (('server','XMLConnection'),'sendNotification','__bfMedNotifyOrig','__bfMedNotify'),
+        (('gpui','EffectsPan'),'showFX','__bfShowFXOrig','__bfShowFX'),
         (('core','effects','DisplayFX'),'init','__bfMedInitOrig','__bfMedInit'),
         (('core','effects','DisplayFX'),'effectsUpdate','__bfMedEffectsOrig','__bfMedEffects'),
+        (('core','effects','DisplayFX'),'oneEffectUpdate','__bfFxSingleOrig','__bfFxSingle'),
         (('core','effects','DisplayFX'),'kill','__bfMedKillOrig','__bfMedKill'),
     ):
         params,body=bodies[helper]

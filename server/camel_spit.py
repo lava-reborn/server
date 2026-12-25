@@ -73,20 +73,8 @@ def immobilize(target, duration, t):
     if target.dead or t + movement.TIME_EPSILON < getattr(target, 'immobile_until', 0):
         return False
     target.immobile_until = t + duration
-    sess = target.sess
-    if getattr(sess, 'walk', None) is not None:
-        cell = sess.stop_walk()
-        sess.cancel_passage()
-        # moving=1 makes the existing client handler stop only the walker:
-        # no command callback is consumed and the heal/attack bar stays intact.
-        sess.send('actionCancel', pos=cell, moving=1)
-        if sess.room is not None:
-            sess.room.broadcast(('actionCancel', dict(id=target.eid, pos=cell)), exclude=sess)
-        target.c_ap()
-    else:
-        sess.cancel_passage()
-    sess.effects.send_list()
-    sess.answer('Плевок верблюда сковал ваши движения.', group=3)
+    movement.stop_immobilized(target)
+    target.sess.answer('Плевок верблюда сковал ваши движения.', group=3)
     return True
 
 

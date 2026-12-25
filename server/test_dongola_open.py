@@ -875,7 +875,7 @@ try:
     # --- the station of Донгола --------------------------------------------------------
     shown = infos(arrival)
     # Since 2026-10-14 (the owner's «сделай потом абу хамед в таком же формате») the
-    # station's driver drives to Абу-Хамед too, for 0,25 G or the ticket 1567, and sells
+    # station's driver drives to Абу-Хамед too, for 0,05 G or the ticket 1567, and sells
     # that ticket and the one back, 1639 (server/test_abuhamed_quests, the TRADE
     # package's stall).
     check("Донгола's station as the client is shown it: Нур-ад-Дин with the rides to"

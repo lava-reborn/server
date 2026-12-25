@@ -56,6 +56,27 @@ class MedicineCooldownClient(unittest.TestCase):
         self.assertEqual(pack['max_count'], 1)
         self.assertEqual(seen[-1]['use_count'], 20)
 
+    def test_certificate_single_confirmation_and_removal_on_success(self):
+        events, removed, bought = [], [], []
+        dialog = dict(addEventListener=lambda *args: events.append(args))
+        self.env['lol']['core']['SceneShifter'] = dict(openNewWindow=lambda name: {'query': dict(content=dialog)}[name])
+        item = dict(typeID=60121, rootID=2)
+        op = dict(fromSlot='stock', toSlot='bag', fromItem=item)
+        view = dict(currDDOperation=op, visavisBag_mc='stock', bag_mc='bag', checkAnswer='answer',
+                    trade=dict(visavisBag='stock', removeItem=lambda *args: removed.append(args)),
+                    __bfTradeBoughtOrig=bought.append)
+        self.call('__bfMedQuantity', view)
+        self.assertEqual(op['heapNum'], 1)
+        self.assertEqual(events, [('click', view, 'answer')])
+        self.assertIn('30 G', dialog['label'])
+        self.assertFalse(removed)
+        gift, coupon = dict(item=dict(typeID=60140)), dict(item=item)
+        self.call('__bfTradeBought', view, gift)
+        self.assertFalse(removed)
+        self.call('__bfTradeBought', view, coupon)
+        self.assertEqual(removed, [('stock', item)])
+        self.assertEqual(bought, [gift, coupon])
+
     def test_single_dose_trade_quantity_uses_existing_dialogue_once(self):
         self.env['lol']['core']['objects'] = dict(Item=dict(HEAL_ITEM=2))
         events, calls = [], []
@@ -72,6 +93,16 @@ class MedicineCooldownClient(unittest.TestCase):
         op['heapNum'] = 10
         self.call('__bfMedQuantity', view)
         self.assertEqual(calls, ['native'])
+
+    def test_tree_gift_quantity_window(self):
+        self.env['lol']['core']['objects'] = dict(Item=dict(HEAL_ITEM=2))
+        pan = dict(addEventListener=lambda *args: None)
+        op = dict(fromSlot='stock', toSlot='bag', fromItem=dict(rootID=6, typeID=60140))
+        view = dict(currDDOperation=op, visavisBag_mc='stock', bag_mc='bag', trader=dict(pmod=1),
+                    createExchangePan=lambda *args: pan, exchangeAck='ack', exchangeCancel='cancel',
+                    __bfMedQuantityOrig=lambda: self.fail('missing gift quantity'))
+        self.call('__bfMedQuantity', view)
+        self.assertEqual(pan['maxValue'], 10)
 
     def test_nonstackable_buff_uses_purchase_quantity_without_changing_stack_limit(self):
         self.env['lol']['core']['objects'] = dict(Item=dict(HEAL_ITEM=2))
@@ -126,9 +157,11 @@ class MedicineCooldownClient(unittest.TestCase):
         self.removed=[]
         self.hints=[]
         self.global_={}
+        self.listeners = []
         self.env=dict(_global=self.global_,getTimer=lambda:self.now,String=str,
+                      Mouse=dict(addListener=self.listeners.append, removeListener=lambda v: self.listeners.remove(v) if v in self.listeners else None),
                       isNaN=lambda n: n is None or math.isnan(float(n)),
-                      Math=dict(ceil=math.ceil,min=min,max=max),
+                      Math=dict(ceil=math.ceil,floor=math.floor,min=min,max=max),
                       setInterval=lambda fn,ms:self.timers.append((fn,ms)) or len(self.timers),
                       clearInterval=self.cleared.append,
                       lol=dict(core=dict(effects=dict(DisplayFX=dict(BUFF_WIDTH=44)),
@@ -156,9 +189,149 @@ class MedicineCooldownClient(unittest.TestCase):
             icon['removeMovieClip']=lambda:self.removed.append(icon)
             self.created.append(icon)
             return icon
-        return dict(core_mc=dict(attachMovie=attach,getNextHighestDepth=lambda:10),
+        mask = dict(getBounds=lambda view: dict(yMax=210))
+        return dict(_parent=dict(_parent=dict(fxPanMask=mask)),
+                    core_mc=dict(attachMovie=attach,getNextHighestDepth=lambda:10),
                     debuff_length=2,__bfMedInitOrig=lambda:None,
                     __bfMedEffectsOrig=lambda event:None,__bfMedKillOrig=lambda:None)
+
+    def open_panel(self, view, panel=None):
+        panel = {} if panel is None else panel
+        def show(opened):
+            if opened:
+                self.call('__bfMedInit', view)
+                panel['content'] = view
+            else:
+                panel['content'] = None
+        panel['__bfShowFXOrig'] = show
+        self.call('__bfShowFX', panel, True)
+        return panel
+
+    def wheel(self, delta):
+        self.assertEqual(len(self.listeners), 1)
+        listener = self.listeners[0]
+        listener['onMouseWheel'].invoke(listener, [delta])
+
+    def test_real_panel_replacement_and_thirteen_buffs(self):
+        def canvas():
+            view = self.new_view()
+            ids = [150100,150106,150131,150132,150112,150113,150114,
+                   150115,150118,150119,150124,150125,150133]
+            view.update(master=dict(gamer=dict(effects=dict(getFXArrayLength=lambda: len(ids),
+                        getEffect=lambda i: dict(typeID=ids[i])))), _xmouse=15, _ymouse=24,
+                        buff_MCs={k:dict(_height=42, timer=k) for k in ids}, debuff_MCs={})
+            return view
+        old = canvas()
+        panel = self.open_panel(old)
+        view = canvas()
+        self.open_panel(view, panel)
+        self.call('__bfMedDetach', old)
+        view['__bfFxSingleOrig'] = lambda event: None
+        icons = list(view['buff_MCs'].values())
+        for delta, top in [(-3,1),(-1,2),(-120,3),(120,2),(1,1),(3,0),(3,0)]:
+            self.wheel(delta)
+            self.call('__bfFxSingle', view, {})
+            self.assertEqual([i for i in icons if i['_visible']], icons[top:top+5])
+            self.assertEqual([i['_y'] for i in icons if i['_visible']], [0,42,84,126,168])
+        view['_xmouse'] = 53
+        for _ in range(12):
+            self.wheel(-3)
+        self.assertEqual([i for i in icons if i['_visible']], icons[-5:])
+        self.call('__bfShowFX', panel, False)
+        self.assertFalse(self.listeners)
+        self.open_panel(canvas(), panel)
+        self.wheel(-3)
+        self.assertEqual(panel['content']['__bfBuffTop'], 1)
+        self.call('__bfMedKill', panel['content'])
+        self.assertFalse(self.listeners)
+
+    def test_effect_mask_controls_capacity_and_empty_wheel_area(self):
+        view = self.view
+        height = 235
+        mask = view['_parent']['_parent']['fxPanMask']
+        mask['getBounds'] = lambda canvas: dict(yMax=height)
+        ids = list(range(16))
+        buffs = {i: dict(_height=43) for i in ids[:8]}
+        debuffs = {i: dict(_height=43) for i in ids[8:]}
+        view.update(master=dict(gamer=dict(effects=dict(getFXArrayLength=lambda: len(ids),
+                    getEffect=lambda i: dict(typeID=ids[i])))), _xmouse=10, _ymouse=223,
+                    buff_MCs=buffs, debuff_MCs=debuffs)
+        self.open_panel(view)
+        self.assertEqual(sum(c['_visible'] for c in buffs.values()), 5)
+        for x, tops in [(10, (1, 0)), (55, (1, 1))]:
+            view['_xmouse'] = x
+            self.wheel(-3)
+            self.assertEqual((view['__bfBuffTop'], view['__bfDebuffTop']), tops)
+        view['_ymouse'] = height
+        self.wheel(-3)
+        self.assertEqual(view['__bfDebuffTop'], 1)
+        for height, rows in [(196, 4), (270, 6)]:
+            self.call('__bfFxLayout', None, view, 0, 0)
+            self.assertEqual(sum(c['_visible'] for c in buffs.values()), rows)
+        self.call('__bfMedKill', view)
+
+    def test_effect_scroll_overflow_and_removal(self):
+        view = self.view
+        ids = list(range(60000, 60017))
+        clips = {tid: dict(_height=40) for tid in ids}
+        view.update(master=dict(gamer=dict(effects=dict(getFXArrayLength=lambda: len(ids),
+                    getEffect=lambda i: dict(typeID=ids[i])))), _xmouse=10, _ymouse=18,
+                    buff_MCs=clips, debuff_MCs={}, debuff_length=0)
+        self.open_panel(view)
+        self.assertEqual(len(self.listeners), 1)
+        def shown():
+            return [i for i in ids if clips[i]['_visible']]
+        self.assertEqual(shown(), ids[:5])
+        view['_xmouse'] = 100
+        self.wheel(-3)
+        self.assertEqual(shown(), ids[:5])
+        view['_xmouse'] = 10
+        for _ in range(20):
+            self.wheel(-3)
+        self.assertEqual(shown(), ids[-5:])
+        self.wheel(3)
+        self.assertEqual(shown(), ids[-6:-1])
+        del ids[3:]
+        self.call('__bfMedEffects', view, {})
+        self.assertEqual(shown(), ids)
+        self.assertEqual([clips[i]['_y'] for i in ids], [0, 40, 80])
+        self.call('__bfMedKill', view)
+        self.assertFalse(self.listeners)
+
+    def test_two_columns_with_expiring_cooldowns(self):
+        self.env['lol']['utils'] = dict(StringCollector=dict(
+            getInstance=lambda: dict(getString=lambda key: dict(string='Ментостимулятор'))))
+        for size in (5, 10, 20, 30):
+            with self.subTest(size=size):
+                view = self.new_view()
+                ids = list(range(2 * size))
+                buffs = {i: dict(_height=40) for i in ids[:size]}
+                debuffs = {i: dict(_height=40) for i in ids[size:]}
+                view.update(master=dict(gamer=dict(effects=dict(getFXArrayLength=lambda: len(ids),
+                            getEffect=lambda i: dict(typeID=ids[i])))), _xmouse=55, _ymouse=18,
+                            buff_MCs=buffs, debuff_MCs=debuffs, debuff_length=size)
+                self.open_panel(view)
+                self.notify(4000)
+                self.call('__bfMedNotify', self.connection, dict(messID='buffCooldown',
+                          params=dict(source=3470, time_ms=1800)))
+                for _ in range(size):
+                    self.wheel(-3)
+                self.assertEqual((view['__bfBuffTop'], view['__bfDebuffTop']), (0, size - 3))
+                self.assertEqual([c['_y'] for c in self.created[-2:]], [120, 160])
+                view['_xmouse'] = 10
+                for _ in range(size):
+                    self.wheel(-3)
+                self.now += 2000
+                self.call('__bfMedTick')
+                self.assertEqual((view['__bfBuffTop'], view['__bfDebuffTop']), (size - 5, size - 4))
+                self.now += 2500
+                self.call('__bfMedTick')
+                self.assertEqual(view['__bfDebuffTop'], size - 5)
+                for column in (buffs, debuffs):
+                    self.assertEqual([c['_y'] for c in column.values() if c['_visible']], [0, 40, 80, 120, 160])
+                self.call('__bfMedKill', view)
+                self.assertFalse(self.listeners)
+                self.assertEqual(len(self.cleared), len(self.timers))
 
     def notify(self,remaining=4000):
         self.call('__bfMedNotify',self.connection,dict(messID='medCooldown',

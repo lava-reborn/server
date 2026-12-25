@@ -285,8 +285,11 @@ class PostgresDB:
 
     def columns(self, table):
         cur = self.execute(
-            "SELECT column_name FROM information_schema.columns"
-            " WHERE table_name = ?", (table,))
+            # Resolve the same relation as the unqualified migration SQL,
+            # even if another schema already has a newer copy of the table.
+            "SELECT attname AS column_name FROM pg_catalog.pg_attribute"
+            " WHERE attrelid = pg_catalog.to_regclass(?) AND attnum > 0 AND NOT attisdropped",
+            (table,))
         return {r["column_name"] for r in cur.fetchall()}
 
     def create_schema(self, schema_sql):

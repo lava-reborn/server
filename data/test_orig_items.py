@@ -117,6 +117,14 @@ class OrigItems(unittest.TestCase):
             self.assertGreaterEqual(sum(c.get(root, {}).values()), n, root)
         self.assertGreaterEqual(c["FireArm"]["high"], MIN_FIREARM_HIGH)
 
+    def test_winter_weapon_parts(self):
+        for i, key in enumerate(('stvol', 'stkorobka', 'zatrama', 'priklad', 'ohladitel', 'kompressor')):
+            tid = 31558 + i
+            self.assertEqual(self.objects[tid][1], f'craft_machgun_{key}_2016')
+            rec = self.items[str(tid)]
+            self.assertEqual((rec['name_id'], rec['desc_id']), (6813 + 2*i, 6814 + 2*i))
+            self.assertEqual(rec['desc'], rec['name'] + ' в подарочной упаковке.')
+
     def test_exact_laboratory_pouch_is_not_the_rifle_M2_wiki_match(self):
         rec = self.items["3737"]
         self.assertEqual(self.objects[3737][1], "belt_sub_machineguns_g_mod")

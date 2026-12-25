@@ -264,7 +264,47 @@ def _load():
 
 
 SETS, SET_OF, ITEMS = _load()
-_EXTRA_SETS, _EXTRA_SET_OF, _EXTRA_ITEMS = {}, {}, {}
+# The original non-VIP costumes (texts 49434–49480). The four body
+# pieces follow each other in objects.xml, while masks have their own range.
+COSTUME_SETS = {
+    'собаки': (3085, 3124, 3125, 3126, 3127),
+    'волкодава': (3086, 3128, 3129, 3130, 3131),
+    'гиены': (3087, 3132, 3133, 3134, 3135),
+    'крокодила': (3088, 3136, 3137, 3138, 3139),
+    'антилопы': (3089, 3140, 3141, 3142, 3143),
+    'крысы': (3090, 3144, 3145, 3146, 3147),
+}
+
+# Use the archive description IDs as stable set keys. Models identified by
+# matching the player animation artwork to the corresponding mob resources.
+_COSTUME_MODELS = {
+    'собаки': (47131, 125, 'настоящей собаки'),
+    'волкодава': (47132, 98, 'настоящего волкодава'),
+    'гиены': (47133, 97, 'настоящей гиены'),
+    'крокодила': (47135, 127, 'настоящего крокодила'),
+    'антилопы': (47136, 99, 'настоящей антилопы'),
+    'крысы': (47137, 96, 'настоящей крысы'),
+}
+
+
+def _costume_sets():
+    # Keep these out of the A/G equipment ladder, crafting and camp loot.
+    records = {}
+    for animal, parts in COSTUME_SETS.items():
+        key, model, form = _COSTUME_MODELS[animal]
+        records[key] = dict(
+            name='Костюм ' + animal, res=model,
+            desc=f'В этом костюме вас не отличить от {form}. '
+                 'Соберите все пять частей. Действует до 1 марта.',
+            members={slot: dict(type=tid) for slot, tid in zip(
+                ('helm', 'shirt', 'boots', 'armor', 'pants'), parts, strict=True)})
+    table, members, pieces = parse({'sets': records})
+    if table.keys() & SETS.keys() or members.keys() & SET_OF.keys():
+        raise ValueError('Costume conflicts with an existing clothing set')
+    return table, members, pieces
+
+
+_EXTRA_SETS, _EXTRA_SET_OF, _EXTRA_ITEMS = _costume_sets()
 
 
 _SEALED = False

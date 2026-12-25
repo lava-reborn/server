@@ -164,6 +164,52 @@ def __rfAFInit():
     if this.HR:
         this.HR.addEventListener("failed", this, _global.__rfAFFailed)
 
+def __rfCostume(model):
+    key = String(model)
+    return key == "96" or key == "97" or key == "98" or key == "99" or key == "125" or key == "127"
+
+def __rfCheckSet():
+    # A stationary character stops redrawing outside combat. Only wake
+    # a stopped idle pose, never reset an active action or a moving player.
+    info = this.thisPlayer.playerInfo
+    before = info.setResID
+    this.__rfCheckSetOrig()
+    if before == info.setResID or not (_global.__rfCostume(before) or _global.__rfCostume(info.setResID)):
+        return
+    figure = lol.core.SceneShifter.locationScreen.displayLoc.playerList[this.id]
+    if figure and not figure.onEnterFrame and (figure.behavior == "stand" or figure.behavior == "stand_mili"):
+        figure.startAnimation()
+
+def __rfCostumeActions(af):
+    kinds = ["fist", "knife", "pistol", "rifle"]
+    optional = ["arm_in", "arm_out", "use", "pickup", "standup", "fire_damage"]
+    i = 0
+    while i < len(kinds):
+        row = af.AnimationList[kinds[i]]
+        if row and row.stand.action:
+            # Empty XML entries split into [""]. Use one real standing
+            # frame instead of requesting the missing weapon animation.
+            idle = {"action":row.stand.action, "sequence":[1]}
+            j = 0
+            while j < len(optional):
+                key = optional[j]
+                entry = row[key]
+                if not entry.action or not len(entry.sequence) or not entry.sequence[0]:
+                    row[key] = idle
+                j = j + 1
+            if String(af.persName) == "127":
+                # The crocodile XML uses the longer dog sequences. Keep
+                # their timing but stay within each directional strip.
+                if row.standup.action == "fist_stand" and len(row.standup.sequence) > 7:
+                    row.standup = idle
+                if row.run.action == "fist_run" and len(row.run.sequence) == 20:
+                    row.run.sequence = [1,2,3,4,4,5,6,7,8,8,9,10,11,12,12,13,14,15,16,16]
+                if row.damage.action == "fist_damage" and len(row.damage.sequence) == 12:
+                    row.damage.sequence = [1,2,3,4,5,5,6,7,8,9,10,10]
+                if row.fire_out.action == "fist_fire" and len(row.fire_out.sequence) == 9:
+                    row.fire_out.sequence = [16,16,17,17,18,18,19,19,19]
+        i = i + 1
+
 def __rfAFLoaded(obj):
     # A detached request may already have queued its callback. Never parse
     # its response into a newer factory generation or a completed model.
@@ -176,6 +222,8 @@ def __rfAFLoaded(obj):
         _global.__rfAFFailed.apply(this, [obj])
         return
     this.__rfAFLoadedOrig(obj)
+    if this.infoLoaded and this.pType == "player" and _global.__rfCostume(this.persName):
+        _global.__rfCostumeActions(this)
     if not this.__rfModelKey or not this.infoLoaded or this.__rfXmlFailed:
         return
     stand = this.AnimationList.fist.stand
@@ -250,6 +298,7 @@ def patches(Asm, undef):
     bodies={name:(params,body) for name,params,body in functions}
     wraps=[]
     for path,method,keep,helper in (
+        (('core','player','PersEquip'),'checkFullSet','__rfCheckSetOrig','__rfCheckSet'),
         (('display','ExternalSource'),'loadSource','__rfSourceLoadOrig','__rfSourceLoad'),
         (('display','SpriteSource'),'onLoadError','__rfSourceErrorOrig','__rfSourceError'),
         (('display','SpriteSource'),'onLoadProgress','__rfSourceProgressOrig','__rfSourceProgress'),

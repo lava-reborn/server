@@ -664,57 +664,57 @@
   ],
   "777": [
    {
-    "type": 7620,
-    "_name": "1 унция золота",
+    "type": 4796,
+    "_name": "5 унций золота",
     "tier": "Ценный",
     "chance": 1.0,
     "_source": "the owner's of 2026-10-14, «сделай потом абу хамед в таком же формате», the sums a decision taken for him (_meta.decided): 777 mrare_marabu_lvl32, «[20] Коммодор Марабу<Br>Пираты Сомали» (8976), the boss of the Somali pirates' camp (132, 6160,1975)",
-    "_designed": "Owner update, 2026-10-26: 4 one-ounce ingots per kill for this region; existing gold carriers only. Other loot and boss-hour restrictions unchanged.",
-    "count": 4
+    "_designed": "Abu-Hamed: one guaranteed 5 G ingot per scheduled boss kill.",
+    "count": 1
    }
   ],
   "778": [
    {
-    "type": 7620,
-    "_name": "1 унция золота",
+    "type": 4796,
+    "_name": "5 унций золота",
     "tier": "Ценный",
     "chance": 1.0,
     "_source": "the owner's of 2026-10-14, «сделай потом абу хамед в таком же формате», the sums a decision taken for him (_meta.decided): 778 mrare_ngoro_lvl30, «[19] Капитан Нгоро<Br>Пираты Сомали» (8975), the chief of the pirates' «встреча с главарем» (place 133, 6161,1973)",
-    "_designed": "Owner update, 2026-10-26: 4 one-ounce ingots per kill for this region; existing gold carriers only. Other loot and boss-hour restrictions unchanged.",
-    "count": 4
+    "_designed": "Abu-Hamed: one guaranteed 5 G ingot per scheduled boss kill.",
+    "count": 1
    }
   ],
   "8620": [
    {
-    "type": 7620,
-    "_name": "1 унция золота",
+    "type": 4796,
+    "_name": "5 унций золота",
     "tier": "Ценный",
     "chance": 1.0,
     "_source": "the owner's of 2026-10-14, «сделай потом абу хамед в таком же формате», the sums a decision taken for him (_meta.decided): 8620 mrare_Sherhan_lvl33, «[22] Генерал Шерхан<Br>Северный Альянс» (9010), the boss of the Alliance's outpost (168, 6210,1986), the second type of the name by its file",
-    "_designed": "Owner update, 2026-10-26: 4 one-ounce ingots per kill for this region; existing gold carriers only. Other loot and boss-hour restrictions unchanged.",
-    "count": 4
+    "_designed": "Abu-Hamed: one guaranteed 5 G ingot per scheduled boss kill.",
+    "count": 1
    }
   ],
   "1037": [
    {
-    "type": 7620,
-    "_name": "1 унция золота",
+    "type": 4796,
+    "_name": "5 унций золота",
     "tier": "Ценный",
     "chance": 1.0,
     "_source": "the owner's of 2026-10-14, «сделай потом абу хамед в таком же формате», the sums a decision taken for him (_meta.decided): 1037 mrare_Sherhan_lvl32, «[22] Генерал Шерхан<Br>Северный Альянс» (9010), the boss of the Alliance's base (263, 6273,1953)",
-    "_designed": "Owner update, 2026-10-26: 4 one-ounce ingots per kill for this region; existing gold carriers only. Other loot and boss-hour restrictions unchanged.",
-    "count": 4
+    "_designed": "Abu-Hamed: one guaranteed 5 G ingot per scheduled boss kill.",
+    "count": 1
    }
   ],
   "1038": [
    {
-    "type": 7620,
-    "_name": "1 унция золота",
+    "type": 4796,
+    "_name": "5 унций золота",
     "tier": "Ценный",
     "chance": 1.0,
     "_source": "the owner's of 2026-10-14, «сделай потом абу хамед в таком же формате», the sums a decision taken for him (_meta.decided): 1038 mrare_Tabaqui_lvl30, «[21] Бригадир Табаки<Br>Северный Альянс» (9009), the chief of the base's «встреча с главарем» (place 274, 6274,1952)",
-    "_designed": "Owner update, 2026-10-26: 4 one-ounce ingots per kill for this region; existing gold carriers only. Other loot and boss-hour restrictions unchanged.",
-    "count": 4
+    "_designed": "Abu-Hamed: one guaranteed 5 G ingot per scheduled boss kill.",
+    "count": 1
    }
   ],
   "930": [

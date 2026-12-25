@@ -72,10 +72,13 @@ class ScannerLoot(unittest.TestCase):
                 patch.object(bosses, 'blueprint_for', return_value=blueprint), \
                 patch.object(bosses, 'blueprint_drop_chance', return_value=.1), \
                 patch.object(mob_equipment_loot, 'roll', return_value=[]):
-            for draw, expected in ((.3 - 1e-9, [(6905, 1), (blueprint, 1)]),
-                                   (.3 + 1e-9, [])):
-                self.assertEqual(mobs.loot_for(stats, FixedRandom(draw), killer_level=10,
-                    multiplier=3, scanner_multiplier=3), expected)
+            for scanner in (3, 4):
+                for gap in (.75, 1, 1.3):
+                    threshold = .1 * (gap * scanner)
+                    for draw, expected in ((threshold - 1e-9, [(6905, 1), (blueprint, 1)]),
+                                           (threshold, [])):
+                        self.assertEqual(mobs.loot_for(stats, FixedRandom(draw), killer_level=10,
+                            multiplier=gap * scanner, scanner_multiplier=scanner), expected)
 
     def test_trash_ammunition_gold_and_quest_count_follow_separate_rules(self):
         stats = NS(role='mob', type_id=82, level=11)
@@ -93,16 +96,16 @@ class ScannerLoot(unittest.TestCase):
                 return dict(mobs.loot_for(stats, FixedRandom(draw), (3770,), multiplier=scanner,
                                          scanner_multiplier=scanner))
             self.assertEqual(loot(1, .05), {41: 2, 333: 2, 334: 2, 6950: 2, ingot: 2, 3770: 1})
-            self.assertEqual(loot(3, .05), {41: 4, 333: 4, 334: 4, 6950: 2, ingot: 2, 3770: 1})
+            self.assertEqual(loot(3, .05), {41: 6, 333: 6, 334: 6, 6950: 2, ingot: 2, 3770: 1})
             self.assertEqual(loot(1, .15), {41: 2, 334: 2, 3770: 1})
-            self.assertEqual(loot(3, .15), {41: 4, 334: 4, 6950: 2, ingot: 2, 3770: 1})
-            self.assertEqual(loot(3, .31), {41: 4, 334: 4, 3770: 1})
+            self.assertEqual(loot(3, .15), {41: 6, 334: 6, 6950: 2, ingot: 2, 3770: 1})
+            self.assertEqual(loot(3, .31), {41: 6, 334: 6, 3770: 1})
             stats.role = 'object'
             self.assertEqual(loot(3, .05), loot(1, .05))
             stats.role = 'boss'
             self.assertEqual(loot(3, .99)[ingot], 2)
 
-    def test_scanner_caps_gold_probability_at_double_without_multiplying_the_item_count(self):
+    def test_scanner_and_bag_gold_probability_without_multiplying_the_item_count(self):
         stats = NS(role='mob', type_id=82, level=11)
         types = mortimer.VALUABLES | items.GOLD_INGOTS.keys() | {mortimer.SAND}
         rows = [(type_id, .1, True) for type_id in sorted(types)]
@@ -114,8 +117,7 @@ class ScannerLoot(unittest.TestCase):
                 patch.object(bosses, 'blueprint_for', return_value=None), \
                 patch.object(mob_equipment_loot, 'roll', return_value=[]):
             for gap_factor in (.75, 1, 1.3):
-                for scanner in (1, 1.5, 2, 3):
-                    rare_factor = min(2, scanner)
+                for scanner, rare_factor in ((1, 1), (1.5, 1.5), (2, 2), (3, 2), (4, 2.5)):
                     for draw, expected in ((.1 * gap_factor * rare_factor - 1e-9, types),
                                            (.1 * gap_factor * rare_factor + 1e-9, set())):
                         with self.subTest(gap_factor=gap_factor, scanner=scanner, draw=draw):
@@ -123,6 +125,19 @@ class ScannerLoot(unittest.TestCase):
                                 multiplier=gap_factor * scanner, gold_multiplier=gap_factor,
                                 scanner_multiplier=scanner)
                             self.assertEqual(dict(drops), dict.fromkeys(expected, 1))
+
+    def test_bag_gold_and_caravan_chances_are_separate(self):
+        ingot = next(iter(items.GOLD_INGOTS))
+        rows = [(6950, .1, True), (6941, .1, True), (mortimer.SAND, .5, True),
+                (ingot, mobs.SURE, True)]
+        with patch.object(mobs, 'loot_table', return_value=rows), \
+                patch.object(mobs, 'independent_loot', return_value={r[0] for r in rows}), \
+                patch.object(mobs, 'count_of', return_value=1), \
+                patch.object(mobs, 'one_of_groups', return_value=[]):
+            for draw, gold in ((.199999, [(6950, 1), (6941, 1)]), (.2, [(6950, 1)]),
+                               (.249999, [(6950, 1)]), (.25, []), (.999999, [])):
+                self.assertEqual(mobs.roll_table(1930, FixedRandom(draw), multiplier=4, scanner_multiplier=4),
+                                 gold + [(mortimer.SAND, 1), (ingot, 1)])
 
     def test_each_equipment_category_gets_at_most_double_probability_but_only_one_item(self):
         stats = mobs.stats(291)
@@ -133,7 +148,7 @@ class ScannerLoot(unittest.TestCase):
                 patch.object(mobs, 'quest_roll', return_value=[]), \
                 patch.object(bosses, 'blueprint_for', return_value=None):
             for gap in (.25, .5, .75, .8, .9, 1, 1.1, 1.2, 1.3):
-                for scanner in (1, 1.5, 2, 3):
+                for scanner in (1, 1.5, 2, 3, 4):
                     threshold = 0
                     factor = gap * min(2, scanner)
                     for kind, types, chance in categories:
@@ -157,11 +172,16 @@ class ScannerLoot(unittest.TestCase):
                 patch.object(bosses,'blueprint_for',return_value=None), \
                 patch.object(mob_equipment_loot,'roll',return_value=[]):
             self.assertEqual(dict(mobs.loot_for(stats,FixedRandom(.05),multiplier=3,
-                             scanner_multiplier=3)),{41:2,ammo:3,6935:1})
+                             scanner_multiplier=3)),{41:3,ammo:3,6935:1})
             self.assertEqual(mobs.loot_for(stats,FixedRandom(.15),multiplier=3,
                              scanner_multiplier=3),[(6935,1)])
             self.assertEqual(mobs.loot_for(stats,FixedRandom(.31),multiplier=3,
                              scanner_multiplier=3),[])
+
+            self.assertEqual(dict(mobs.loot_for(stats, FixedRandom(.05), multiplier=4,
+                             scanner_multiplier=4)), {41: 4, ammo: 4, 6935: 1})
+            self.assertEqual(mobs.loot_for(stats, FixedRandom(.15), multiplier=4,
+                             scanner_multiplier=4), [(6935, 1)])
 
     def test_sure_gold_equipment_is_not_copied(self):
         stats = NS(role='mob', type_id=82, level=11)
@@ -174,7 +194,7 @@ class ScannerLoot(unittest.TestCase):
             self.assertEqual(mobs.loot_for(stats, FixedRandom(), multiplier=3,
                                           scanner_multiplier=3), [(26177, 1)])
 
-    def test_actual_camp_and_mine_carried_trash_doubles_and_ammunition_triples(self):
+    def test_actual_camp_and_mine_carried_trash_and_ammunition_triple(self):
         import json
         import random
         from pathlib import Path
@@ -236,7 +256,7 @@ class ScannerLoot(unittest.TestCase):
     def test_both_descriptions_explain_quantity_and_equipment_exceptions(self):
         for type_id in (3789, 3826):
             text = names.ALL[items.DESC_ID_OFFSET + type_id]
-            for fragment in ('Удваивает количество выпавшего мусора', 'утраивает количество патронов',
+            for fragment in ('Утраивает количество выпавшего мусора и патронов',
                              'повышает шанс выпадения максимум в 2 раза', 'Количество ценностей и снаряжения не меняется'):
                 self.assertIn(fragment, text)
 

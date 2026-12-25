@@ -384,6 +384,50 @@ class Lifecycle(unittest.TestCase):
         self.assertFalse(location.listeners)
         self.assertEqual(inspector.listeners, [('update', self.chat, 'live')])
 
+    def test_barmaley_caption_and_damage_do_not_change_other_mobs(self):
+        for kind, name, boss in ((4945, 'Бармалей', True), (4945, 'Вожак', False),
+                                 (2429, 'Злобный Санта', False), (570, 'Салага', False)):
+            calls = []
+            panel = dict(player=dict(isMob=True, playerInfo=dict(persType=kind, name=name)),
+                         __lcColorOrig=lambda: calls.append('native'),
+                         __lcDamageOrig=lambda clip, duration: calls.append((clip['_y'], duration)))
+            self.call('__lcBossColor', panel)
+            self.call('__lcDamageNumber', panel, dict(_y=0), 35)
+            self.assertEqual(panel.get('relation'), 'enemy' if boss else None)
+            self.assertEqual(calls, [(-18, 35)] if boss else ['native', (0, 35)])
+
+    def test_tree_marker_clears_star_without_moving_other_npcs(self):
+        info = dict(player=dict(playerInfo=dict(persType=6538)), info_txt=dict(_y=-95, _x=-100),
+                    infoShadow_txt=dict(_y=-94, _x=-99), npcMark=dict(_y=-95), __lcNPCMarkOrig=lambda event: None)
+        for _ in range(3):
+            self.call('__lcNPCMark', info, dict(target={}))
+            self.assertEqual(info['npcMark']['_x'], -6)
+            self.assertEqual(info['info_txt']['_x'], -106)
+            self.assertEqual(info['infoShadow_txt']['_x'], -105)
+            self.assertEqual(info['npcMark']['_y'], -75)
+            self.assertEqual(info['info_txt']['_y'], -75)
+            self.assertEqual(info['infoShadow_txt']['_y'], -74)
+        for feet, star in ((201, 43), (310, 152)):
+            anchor = feet - 100
+            centre = anchor + info['info_txt']['_y'] + 8
+            self.assertEqual(star - centre, 9)
+            self.assertLess(anchor + info['npcMark']['_y'], centre - 4)
+        mark = info.pop('npcMark')
+        info['info_txt']['_y'] = -95
+        self.call('__lcNPCMark', info)
+        self.assertEqual(info['info_txt']['_y'], -75)
+        self.assertNotIn('npcMark', info)
+        info['npcMark'] = mark
+        info['player']['playerInfo']['persType'] = 6540
+        info['info_txt']['_y'] = -95
+        info['npcMark']['_y'] = -95
+        self.call('__lcNPCMark', info, dict(target={}))
+        self.assertEqual(info['npcMark']['_y'], -95)
+        self.assertEqual(info['info_txt']['_y'], -95)
+        del info['npcMark']
+        self.call('__lcNPCMark', info, dict(target={}))
+        self.assertNotIn('npcMark', info)
+
     def test_quest_status_scope_only_skips_unrelated_markers_and_coalesces_map_redraws(self):
         marks, paints = [], []
         inspector = {}

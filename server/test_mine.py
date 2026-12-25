@@ -62,6 +62,7 @@ import mobs
 import names
 import progression
 import quests
+import ny27_quests
 import travel
 import world
 from protocol import decode
@@ -171,6 +172,8 @@ for (key, qtype), rec in sorted(WAYS.items()):
     # Authored placements stand beside the file's own inhabitants too
     # (the Eden sorters are deliberately supplied by that table).
     here = {s for _, s in loc.spawns} | {r["type"] for r in world.placed_in(key)}
+    if qtype == 19520:
+        here.update(t for x, y, t in ny27_quests.SPAWNS.get(key, ()) if y * loc.width + x in way)
     check("%s: given by somebody who stands here" % key,
           bool(q.give) and all(t in here for t in q.give), True)
     # And by nobody anywhere else: the way is asked of the room it is handed
@@ -211,7 +214,7 @@ for (key, qtype), rec in sorted(WAYS.items()):
               (q.kind, q.obj, q.rew_obj, q.rew_afro, q.rew_gold, q.repeatable,
                q.rew_loc, q.level, q.need_all, q.need_any),
               (quests.DEL_OBJ, 0, [], 0, 0, 1, 0 if qtype == 18462 else 1,
-               8 if qtype in MANSION_REENTRY else {276: 16, 161: 8, 162: 8}.get(qtype, 0),
+               8 if qtype in MANSION_REENTRY else {276: 16, 161: 8, 162: 8, 19520: 6}.get(qtype, 0),
                [18461] if qtype == 18462 else
                [699] if qtype == 18502 else  # Наим: return after the first paid entry
                [MANSION_REENTRY[qtype]] if qtype in MANSION_REENTRY else [],

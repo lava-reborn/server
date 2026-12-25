@@ -324,6 +324,25 @@ def split(shooter, target, damage, piercing, critical, stamina_left, stamina_dam
             spent + min(pressure_stamina, max(0, left - spent)))
 
 
+def _vaccine_points(actor):
+    if not actor.is_player:
+        return 0
+    session = getattr(actor, 'sess', None)
+    manager = getattr(session, 'effects', None)
+    if not manager or getattr(session, 'training_effects', None) is not None:
+        return 0
+    active = manager.active.get('barmaley_vaccine')
+    if active and active.deadline > manager.clock():
+        import new_year
+        return new_year.VACCINE_CRIT_POINTS
+    return 0
+
+
+def _vaccine_chance(shooter, target, chance, low, high):
+    delta = _vaccine_points(shooter) - _vaccine_points(target)
+    return max(low, min(high, chance + delta)) if delta else chance
+
+
 def critical_chance(shooter, target, chance, optimal=True, *, ordinary=False):
     if shooter.is_player and not optimal:
         return 0
@@ -338,6 +357,7 @@ def critical_chance(shooter, target, chance, optimal=True, *, ordinary=False):
             chance += max(0, target.stats.crit_evade - ceiling[2])
         ratio = ordinary_mob_pressure()['player_crit_ratios'][max(-4, min(4, gap)) + 4]
         chance = max(0, chance) * ratio
+    low, high = 0, 100
     if not shooter.is_player and target.is_player:
         if ordinary_attacker(shooter, target, ordinary):
             gap = max(0, min(5, level(shooter) - level(target)))
@@ -346,8 +366,9 @@ def critical_chance(shooter, target, chance, optimal=True, *, ordinary=False):
             # Add before clamping: the player's full antikrit still offsets it.
             chance = max(low, min(high, chance + pressure['crit_bonus_by_gap'][gap]))
         else:
-            chance = max(MOB_CRIT_FLOOR, chance)
-    chance = max(0, min(100, chance))
+            low = MOB_CRIT_FLOOR
+            chance = max(low, chance)
+    chance = _vaccine_chance(shooter, target, max(0, min(100, chance)), low, high)
     if ordinary and not optimal:
         chance *= .5
     return chance
@@ -364,12 +385,12 @@ def pvp_critical_chance(cp, ce, temporary_cp=0, temporary_ce=0, optimal=True):
     """Opposed ratings and offensive potential, bounded smoothly by 3..90%.
 
     Permanent ratings retain full weight. Consumables taper equally towards
-    ten effective points, separately from equipment. CP/CE 40/40 gives 25%.
+    thirty effective points, separately from equipment. CP/CE 40/40 gives 25%.
     Forty points of advantage multiply the odds of the bounded share by e.
     """
     def rating(permanent, temporary):
         extra = max(0, temporary)
-        return max(0, permanent) + 10 * (extra / (10 + extra))
+        return max(0, permanent) + 30 * (extra / (30 + extra))
 
     attack = rating(cp, temporary_cp)
     defence = rating(ce, temporary_ce)
@@ -389,8 +410,9 @@ def ranged_critical_chance(shooter, target, weapon, optimal, *, ordinary=False, 
     evade = _defence_value(target, 'crit_evade_ranged', defence)
     if ordinary and shooter.is_player and target.is_player and weapon.base_crit is not None:
         temporary_evade = progression.temporary_crit(target.character())[1]
-        return pvp_critical_chance(weapon.base_crit, evade - temporary_evade,
-                                   weapon.crit - weapon.base_crit, temporary_evade, optimal)
+        chance = pvp_critical_chance(weapon.base_crit, evade - temporary_evade,
+                                     weapon.crit - weapon.base_crit, temporary_evade, optimal)
+        return _vaccine_chance(shooter, target, chance, 3, 90)
     return critical_chance(shooter, target, weapon.crit - evade, optimal, ordinary=ordinary)
 
 
@@ -410,8 +432,9 @@ def melee_critical(shooter, target, chance, *, ordinary=False):
         evade = combat.melee_crit_evade(target.character())
         temporary_cp = progression.temporary_crit(shooter.character(), melee=True)[0]
         temporary_ce = progression.temporary_crit(target.character(), melee=True)[1]
-        return combat.roll_fractional(pvp_critical_chance(chance + evade - temporary_cp,
-                           evade - temporary_ce, temporary_cp, temporary_ce))
+        base = pvp_critical_chance(chance + evade - temporary_cp, evade - temporary_ce,
+                                   temporary_cp, temporary_ce)
+        return combat.roll_fractional(_vaccine_chance(shooter, target, base, 3, 90))
     return critical(shooter, target, chance, ordinary=ordinary)
 
 
@@ -918,9 +941,14 @@ def equip_mob(stats, damage_scale, *, site=False):
         choices = [row for row in weapons.get(kind, ()) if row[0] <= stats.level]
     if not choices:
         return False
+    type_id = max(choices, key=lambda row: (row[0], row[1], -row[2]))[2]
+    return equip_selected_weapon(stats, damage_scale, kind, type_id, site=site)
+
+
+def equip_selected_weapon(stats, damage_scale, kind, type_id, *, site=False):
+    """Apply the same ammo and firing modes to default and scripted selections."""
     import items
     import combat
-    type_id = max(choices, key=lambda row: (row[0], row[1], -row[2]))[2]
     params = items.params_of(type_id)
     factor = damage_scale / MOB_BALANCE_DIVISOR
     if not site:
@@ -1087,7 +1115,11 @@ def configure_mob(stats, *, health_scale=1, damage_scale=1, site=False):
 def mob_mode(stats, distance):
     import combat
     choices = []
-    for row in getattr(stats, 'balanced_modes', ()):
+    modes = getattr(stats, 'balanced_modes', ())
+    if getattr(stats, 'prefer_optimal', False):
+        # Use the matching burst at short range too. Never force a retreat.
+        modes = [row for row in modes if row['opt_lo'] <= distance <= row['opt_hi']] or modes
+    for row in modes:
         if distance > row['reach'] or row['ap'] > stats.ap_max:
             continue
         weapon = combat.Weapon(row['shots'], row['dmin'], row['dmax'], row.get('opt_lo', 1),

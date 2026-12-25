@@ -247,7 +247,8 @@ try:
     check("and he lets out the seven the wiki lists",
           lessor["give_transport"], transport.offered_by(653))
     check("which is the donkey-to-airship ladder with the approved afro motorcycle",
-          lessor["give_transport"], [1, 2, 3, 19, 4, 17, 5, 18, 6, 7])
+          lessor["give_transport"], (list(transport.WINTER_OFFERS) if transport.new_year.enabled("rentals") else [])
+          + [1, 2, 3, 19, 4, 17, 5, 18, 6, 7])
     commoner = next(p["newUser"] for n, p in got
                     if n == "lch" and p.get("rtype") == world.COMMONER)
 
@@ -271,7 +272,7 @@ try:
           si["name"], transport.NAME_ID_OFFSET + DONKEY)
 
     # Real wire frames pair each persistent type with its visually verified icon.
-    for vehicle, icon in ((1,5),(2,1),(3,6),(4,2),(5,3),(6,4),(7,7)):
+    for vehicle, icon in ((1,5),(2,1),(3,6),(4,2),(5,3),(6,4),(7,7),(11,9),(14,11)):
         c.send("ts_get_si;type=%d;" % vehicle)
         frame = one(c.until("ts_si"), "ts_si")
         check("rental type %d has its own icon %d and string id" % (vehicle,icon),

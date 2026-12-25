@@ -119,10 +119,25 @@ class BarterQuantities(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.reopened(), expected)
         self.assertEqual(sum(r['count'] for r in self.rows()), total)
 
+    async def test_gift_gems_and_ammo_barter(self):
+        self.open()
+        for tid, qty in ((6949, 6), (6155, 75)):
+            row, = self.a.inv.give_stacked(tid, qty + 4)
+            offered, kept = self.split(self.a, row, 4)
+            self.offer(self.a, offered)
+            self.a.inv.give_stacked(tid, 3)
+            self.assertEqual(self.store.item(kept['uniq'])['count'], 7)
+        self.confirm()
+        for tid, qty in ((6949, 6), (6155, 75)):
+            self.assertEqual(self.b.inv.bag_pieces()[tid], qty)
+            self.assertEqual(self.a.inv.bag_pieces()[tid], 7)
+
     async def test_joe_reward_weapons_and_khopesh_transfer_natively_with_wear_ammo_and_uids_preserved(self):
         import items
         owned = []
-        for type_id in sorted(items.NO_NPC_BUYBACK):
+        weapons = items.MAGHRIB_WEAPON_REWARDS | {5269, 25146, 25147}
+        self.assertTrue(weapons <= items.NO_NPC_BUYBACK)
+        for type_id in sorted(weapons):
             row = self.a.inv.give_pieces(type_id, 1)[0]
             si = items.params_of(type_id)
             fields = dict(brk=si['max_break_abs'] // 3,
@@ -150,6 +165,18 @@ class BarterQuantities(unittest.IsolatedAsyncioTestCase):
         self.upd(self.b, barter.UPD_APPLY)
         for row in owned:
             self.assertEqual(dict(self.store.item(row['uniq'])), dict(row, char_id=self.b.char_id))
+
+    async def test_personal_new_year_items_cannot_be_offered(self):
+        import items
+        import new_year as ny
+        rows = [self.a.inv.give_pieces(tid, 1)[0]
+                for tid in (ny.BANANA, ny.BARMALEY_VACCINE, items.FROST_HAT)]
+        self.open()
+        for row in rows:
+            frames = self.upd(self.a, barter.UPD_TO_BUFFER, row)
+            self.assertTrue(any(c == 'cmdAck' and p['res'] != 0 for c, p in frames))
+            self.assertNotIn(row['uniq'], self.a.inv.locked)
+            self.assertEqual(self.store.item(row['uniq'])['char_id'], self.a.char_id)
 
     async def test_two_separate_uids_offer_one_preserves_the_other_uid(self):
         offered, untouched = self.bars(self.a), self.bars(self.a)

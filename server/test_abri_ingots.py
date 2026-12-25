@@ -89,7 +89,7 @@ BOSSES = {
 FACTION_OUNCES = {"работорговцы": 2, "живодеры": 2}
 TREASURERS = (590, 591)
 ABU = 327
-WINDOW_OUNCES = 49
+WINDOW_OUNCES = 54
 MT = world.mob_types()
 
 
@@ -181,7 +181,7 @@ check("every carrier of a certain ingot keeps the hours and stands in one place"
       {t: (bosses.keeps_hours(t), len(places[t])) for t in rollers},
       {t: (True, 1) for t in rollers})
 check("a window of the boss hours holds %d ounces for the whole server: Вади-Хальфа's 8, the"
-      " valley's 1, Абри's 8, Донгола's 12, Абу-Хамед's 20" % WINDOW_OUNCES,
+      " valley's 1, Абри's 8, Донгола's 12, Абу-Хамед's 25" % WINDOW_OUNCES,
       (sum(window.values()), sum(window[t] for t in BOSSES), window.get(2103)),
       (WINDOW_OUNCES, 8, 1))
 check("  ..twelve windows a day: %d ounces" % (12 * WINDOW_OUNCES),

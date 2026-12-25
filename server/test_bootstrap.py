@@ -160,7 +160,18 @@ try:
     check('all=1 is not empty', len(everything) > 100000, True)
     sys.path.insert(0, HERE)
     import world, items, quests, transport, names, npcs
+    import ny27_arena
     ids = set(world.mob_types())
+    arena_ids = set(ny27_arena.NAMES.values())
+    check('three distinct seasonal enemy names outside the creature catalogue',
+          (len(arena_ids), ids & arena_ids), (3, set()))
+    import new_year
+    seasonal = {8200104: 'Салага', 8200105: 'Пустынный волк', 8200106: 'Бармалей',
+                new_year.FIELD_ELF_NAME_ID: 'Злобный Эльф'}
+    check('bunker and field names do not overlap arena or creature names',
+          (ids | arena_ids) & seasonal.keys(), set())
+    check('seasonal mob captions match the release', {i: names.text(i) for i in seasonal}, seasonal)
+    ids |= arena_ids | seasonal.keys()
     ids |= {items.STRING_ID_OFFSET + t for t in items.catalogue()}
     # item descriptions, the id ss_si_* puts in desc: the wiki's, and the
     # original table's, which also describes types the wiki never did
@@ -257,29 +268,23 @@ try:
           (1, sorted(own_items.load())))
     check("  ..over the original's rows, every one as it is",
           own_items.originals(own_items.table(objs)), own_items.originals(own_items.table(here)))
-    icons = own_items.icons(own_items.table(here))
-    if all(os.path.isfile(os.path.join(world.RES, *p.split("/"))) for p in icons.values()):
-        served_icons = {}
-        own = own_items.load()
-        by_path = {own_items.icon_path(*row): own[t]
-                   for t, row in own_items.rows(own_items.table(here), own).items()}
-        for mine, like in sorted(icons.items()):
-            source = own_items.custom_icon(by_path[mine]) or os.path.join(world.RES, *like.split('/'))
-            with open(source, "rb") as fh:
-                served_icons[mine] = get("/res/" + mine) == fh.read()
-        check("each one's icon served byte for byte from its declared native asset:"
-              " classes/WearItem/helm_Bs_U_LVL_12_G_mod00/ico.swf and the four others, and"
-              " Тёмное Эхо (G)'s five, and the Eden cleaver",
-              served_icons, dict.fromkeys(["classes/WearItem/%s_Bs_U_LVL_%d_G_mod00/ico.swf"
-                                           % (s, lvl) for lvl in (12, 16)
-                                           for s in ("helm", "shirt", "armor", "pants", "boots")]
-                                          + ["classes/ColdArm/eden_banana_cleaver/ico.swf"]
-                                          + [own_items.icon_path(*own_items.rows(own_items.table(here))[t])
-                                             for t in list(range(60011, 60028)) + list(range(60040, 60048))
-                                             + list(range(60050, 60062))],
-                                          True))
-    else:
-        print("  --  no quest pieces' icons in %s; the check of ours is skipped" % world.RES)
+    catalogue = own_items.table(here)
+    own = own_items.load()
+    icons = own_items.icons(catalogue, own)
+    rows = own_items.rows(catalogue, own)
+    expected_ids = (set(range(60000, 60028)) | set(range(60040, 60048)) |
+                    set(range(60050, 60062)) | set(range(60100, 60154)))
+    check("all release item IDs have their own icon rows", set(rows), expected_ids)
+    check("each icon has a distinct resource path", len(icons), len(rows))
+    for tid, row in sorted(rows.items()):
+        mine = own_items.icon_path(*row)
+        custom = own_items.custom_icon(own[tid])
+        source = custom or os.path.join(world.RES, *icons[mine].split("/"))
+        if not custom and not os.path.isfile(source):
+            print("  --  original icon unavailable for %d: %s" % (tid, source))
+            continue
+        with open(source, "rb") as fh:
+            check("native icon %d served byte for byte" % tid, get("/res/" + mine) == fh.read(), True)
     # directory traversal must not escape the res root
     traversal_code = None
     try:

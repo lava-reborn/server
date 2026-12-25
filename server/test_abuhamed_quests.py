@@ -67,8 +67,8 @@ In process:
 On a socket (a server of the suite's own, LAVA_CHEATS) only the rides:
 
   * at Донгола's station (49) «Поездка в Абу-Хамед» with no gold is refused,
-    with 0,25 G it brings the player to Абу-Хамед's station (126), beside
-    Веласкес's way back; «Поездка в Донголу» there costs 0,10 G and brings
+    with 0,05 G it brings the player to Абу-Хамед's station (126), beside
+    Веласкес's way back; «Поездка в Донголу» there costs 0,01 G and brings
     him back; «Проездной в Абу-Хамед» (283) and «Проездной в Донголу» (284)
     take their tickets and nothing else.
 
@@ -179,7 +179,7 @@ def sold_for(t):
         return 0
     return max(1, int(math.floor(si["cost"] / float(si.get("sell_num", 1)) * inventory.SMOD
                                  * si.get("sell_mod", 1))))
-GOLD_FEES = {276: 25, 277: 10, 897: 50}
+GOLD_FEES = {276: 5, 277: 1, 897: 50}
 
 
 def passages():
@@ -418,9 +418,9 @@ try:
           " for the ticket",
           {t: (real[t].give, sorted(ways.get(t, ()))) for t in RIDES},
           {t: ([d], [(frm, to)]) for t, (d, frm, to) in RIDES.items()})
-    check("  ..the fares the texts name, 0,25 and 0,10 G, and the tickets 1567 and 1639",
+    check("  ..the fares the texts name, 0,05 and 0,01 G, and the tickets 1567 and 1639",
           [(real[t].cost_gold, [o for o, _n in real[t].wants()]) for t in (276, 277, 283, 284)],
-          [(25, []), (10, []), (0, [TICKET_AH]), (0, [TICKET_DN])])
+          [(5, []), (1, []), (0, [TICKET_AH]), (0, [TICKET_DN])])
     check("  ..each a way of the row's own record ('way'), minimum level 16 inbound, unrestricted outbound, repeatable",
           {t: (raw[t]["way"]["at"], raw[t]["way"]["target_loc_id"], real[t].level,
                real[t].repeatable) for t in RIDES},
@@ -605,11 +605,11 @@ try:
           ([item_name(o) for o in pieces],
            [names.known(items.DESC_ID_OFFSET + o) for o in pieces],
            [(t, live_) for t, live_, _p in keepsakes.collections()],
-           quests.given_by(2259), real[272].rew_obj),
+           quests.given_by(2259), real[272].rew_obj, real[272].rew_also),
           (["Автомагнитола (Коллекция)", "Аккумулятор (Коллекция)", "Колесо (Коллекция)",
             "Автомобильный номер (Коллекция)", "Табличка маршрута (Коллекция)",
             "Руль (Коллекция)"], [True] * 6,
-           [(270, True), (271, True), (272, True)], [270, 271, 272], [TICKET_AH, TICKET_DN]))
+           [(270, True), (271, True), (272, True)], [270, 271, 272], [], [(TICKET_AH, 5), (TICKET_DN, 5)]))
 except Exception:
     import traceback
     fails.append("the table in process broke:\n" + traceback.format_exc())
@@ -810,40 +810,53 @@ try:
     check("«Поездка в Абу-Хамед» with no gold: taken, and the hand-in refused -- nobody moves",
           (acks(took), acks(refused)[:1] != [0], bool(named(refused, "lcall"))),
           ([0], True, False))
-    money(c, 0, 25)
+    money(c, 0, 5)
     went = hand_in(c, here, NUR, q_id)
     lid, pos, there = ride(c, went)
     ah = world.location(STATION)
-    check("  ..with 0,25 G: handed in, the fare gone, and an lcall to Абу-Хамед's station, where"
+    check("  ..with 0,05 G: handed in, the fare gone, and an lcall to Абу-Хамед's station, where"
           " Веласкес stands",
           (acks(went)[:1], purse("Rider")[1], lid, VELASQUEZ in there), ([0], 0, STATION, True))
     check("  ..arrived beside the way back (travel.door_arrival on 277's cells)",
           pos == travel.door_arrival(ah, DN_STATION) if pos is not None else None, True)
 
     # --- back for the fare
-    money(c, 0, 10)
+    money(c, 0, 1)
     took, q_id = take(c, there, VELASQUEZ, 277)
     back = hand_in(c, there, VELASQUEZ, q_id)
     lid, _pos, here = ride(c, back)
-    check("«Поездка в Донголу» at Веласкес's: 0,10 G, and back at Донгола's station",
+    check("«Поездка в Донголу» at Веласкес's: 0,01 G, and back at Донгола's station",
           (acks(took), acks(back)[:1], purse("Rider")[1], lid, NUR in here),
           ([0], [0], 0, DN_STATION, True))
 
-    # --- by the tickets
-    give(c, TICKET_AH)
+    # Redeem the collection once, then use one ticket in each direction.
+    gallery = goto(c, 60)
+    for part in range(6599, 6605):
+        give(c, part)
+    took, collection_id = take(c, gallery, 2259, 272)
+    paid = hand_in(c, gallery, 2259, collection_id)
+    bag = owned("Rider")
+    check("Warhol gives both routes for one complete collection",
+          (acks(took), acks(paid)[:1], bag.get(TICKET_AH), bag.get(TICKET_DN),
+           sum(bag.get(part, 0) for part in range(6599, 6605))),
+          ([0], [0], 5, 5, 0))
+    hand_in(c, gallery, 2259, collection_id)
+    bag = owned("Rider")
+    check("repeating the completion cannot pay twice",
+          (bag.get(TICKET_AH), bag.get(TICKET_DN)), (5, 5))
+    here = goto(c, DN_STATION)
     took, q_id = take(c, here, NUR, 283)
     went = hand_in(c, here, NUR, q_id)
     lid, _pos, there = ride(c, went)
     check("«Проездной в Абу-Хамед» (283): the ticket 1567 taken, no gold, and on to Абу-Хамед's"
           " station", (acks(took), acks(went)[:1], owned("Rider").get(TICKET_AH, 0),
-                       purse("Rider")[1], lid), ([0], [0], 0, 0, STATION))
-    give(c, TICKET_DN)
+                       purse("Rider")[1], lid), ([0], [0], 4, 0, STATION))
     took, q_id = take(c, there, VELASQUEZ, 284)
     went = hand_in(c, there, VELASQUEZ, q_id)
     lid, _pos, _there = ride(c, went)
     check("«Проездной в Донголу» (284): the ticket 1639 taken, and back to Донгола's station",
           (acks(took), acks(went)[:1], owned("Rider").get(TICKET_DN, 0), lid),
-          ([0], [0], 0, DN_STATION))
+          ([0], [0], 4, DN_STATION))
     c.send("logout;")
     c.frames(0.3)
     c.s.close()

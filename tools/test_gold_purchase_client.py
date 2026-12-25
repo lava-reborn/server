@@ -58,6 +58,38 @@ class GoldPurchaseClient(unittest.TestCase):
         return dict(rootID=root, typeID=type_id, tradeID=index,
                     getProp=lambda name: props.get(name), props=props)
 
+    def test_tree_gift_confirmation_preserves_selection_and_total(self):
+        class Index(int):
+            def toString(self, radix):
+                return format(self, 'x')
+        sent, acks = [], []
+        def message(code, index, n):
+            data = dict(code=code, index=index, n=n)
+            data['addProp'] = data.__setitem__
+            return data
+        self.env['lol']['core']['player'] = dict(Trade=dict(UPD_BUY_GOLD=4))
+        self.env['lol']['server'] = dict(mess=dict(CSM_SSUpdate=message),
+            XMLCCallStack=dict(addCall=lambda *args: acks.append(args)))
+        self.env['lol']['data'] = dict(BigUINT=lambda v:v, BigUINTCluster=lambda v:v)
+        self.trade.update(XMC=dict(Send=lambda msg: sent.append(msg) or True), transferAck='ack')
+        self.pan['trader']['type_list'][4] = 60144
+        gift = self.item(root=6, gold=200, type_id=60144, index=Index(4))
+        gift['props']['name'] = 'Золотой подарок'
+        self.methods['buy'].invoke(self.trade, [gift, 11])
+        self.assertFalse(self.windows_opened)
+        for word in ('купить', 'КУПИТЬ'):
+            self.methods['buy'].invoke(self.trade, [gift, 10])
+            label = self.trade['__gcBuyDialog']['label']
+            self.assertRegex(label, r'20(?:\.0)? G')
+            self.assertIn('Количество: 10.', label)
+            self.assertFalse(sent)
+            self.answer(word)
+        self.assertEqual(len(acks), 1)
+        self.assertEqual(len(sent), 1)
+        sent[0].pop('addProp')
+        self.assertEqual(sent[0], dict(code=4, index='4', n=10, confirmation='@КУПИТЬ@',
+                                      gift_type=60144, gift_total=2000))
+
     def test_single_dose_medicine_confirms_exact_stack_quantity_and_price(self):
         item = self.item(root=2, gold=20)
         item['props']['max_count'] = 10

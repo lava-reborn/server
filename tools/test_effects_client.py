@@ -13,12 +13,11 @@ class EffectScene(unittest.TestCase):
     def setUp(self):
         self.cache = {}
         self.env = dict(lol=dict(core=dict(effects=dict(EffectsFactory=dict(fxStore=self.cache)))))
-        _, _, _, params, body = patches(w.Asm, w.UNDEF)['wraps'][0]
-        self.wrapper = Function(params, body.assemble(), self.env)
-        _, _, _, panel_params, panel_body = patches(w.Asm, w.UNDEF)['wraps'][1]
-        self.panel_update = Function(panel_params, panel_body.assemble(), self.env)
-        _, _, _, buff_params, buff_body = patches(w.Asm, w.UNDEF)['wraps'][2]
-        self.is_buff = Function(buff_params, buff_body.assemble(), self.env)
+        self.handlers = {method: Function(params, body.assemble(), self.env)
+                         for _, method, _, params, body in patches(w.Asm, w.UNDEF)['wraps']}
+        self.wrapper = self.handlers['e_list']
+        self.panel_update = self.handlers['effectsUpdate']
+        self.is_buff = self.handlers['isBuff']
 
     def manager(self, own=True, mob=0):
         manager = dict(isGamer=own, mobID=mob, live={}, calls=0)
@@ -153,7 +152,39 @@ class EffectScene(unittest.TestCase):
             (('core', 'effects', 'EffectManager'), 'e_list', '__effectSceneListOrig'),
             (('gpui', 'LocationInterface'), 'effectsUpdate', '__effectPanelUpdateOrig'),
             (('core', 'effects', 'Effect'), 'isBuff', '__effectIsBuffOrig'),
+            (('core', 'effects', 'Effect'), 'clone', '__effectCloneOrig'),
         ])
+
+    def test_global_map_does_not_exhaust_the_five_request_slots(self):
+        factory = self.env['lol']['core']['effects']['EffectsFactory']
+        sent = []
+        factory.update(callCount=0, packageLength=5, callStack=Arr(),
+                       _ref=dict(XMC=dict(Send=lambda msg: False)))
+        body = patches(w.Asm, w.UNDEF)['send_call']
+        send = Function([], body.assemble(), self.env)
+        for _ in range(8):
+            factory['callStack'].append(dict(name='e_get_di'))
+            send.invoke(factory, [])
+        self.assertEqual((factory['callCount'], len(factory['callStack'])), (0, 0))
+        factory['callStack'].append(dict(name='e_get_si'))
+        send.invoke(factory, [])
+        self.assertEqual(factory['callCount'], 0)
+        factory['_ref']['XMC']['Send'] = lambda msg: sent.append(msg['name']) or True
+        for _ in range(7):
+            factory['callStack'].append(dict(name='e_get_di'))
+            send.invoke(factory, [])
+        self.assertEqual(sent, ['e_get_si'] + ['e_get_di'] * 4)
+        while factory['callStack']:
+            factory['callCount'] -= 1
+            send.invoke(factory, [])
+        self.assertEqual(sent, ['e_get_si'] + ['e_get_di'] * 7)
+
+    def test_zero_player_xp_survives_both_clones(self):
+        clone = self.handlers['clone']
+        for key in ('pl_exp', 'player_exp'):
+            effect = dict(__effectCloneOrig=lambda obj: None)
+            clone.invoke(effect, [{key: 0}])
+            self.assertEqual(effect['_player_exp'], 0)
 
     def test_wrapper_is_in_the_shipped_injection(self):
         payload = w.injected()

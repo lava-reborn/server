@@ -489,6 +489,10 @@ class Location:
         self.entries = [self._cell(c) for c in _chunks(txt, "inzones", 4)]
         self.spawns = [(self._cell(c), int(c[4:8], 16))
                        for c in _chunks(txt, "mobs", 8)]
+        # Halfa: keep Yasin in front of the barrels at the warehouse.
+        if loc_id == 36 and self.fn == "Vadihalfa2":
+            self.spawns = [(84 * self.width + 53 if t == 423 else cell, t)
+                           for cell, t in self.spawns]
         # DN_mine_entrance3 has one stray level-8 Magrib soldier among six
         # level-16 Peacekeepers. Keep that slot with the entrance's guards.
         if loc_id == 161 and self.fn == "DN_mine_entrance3":

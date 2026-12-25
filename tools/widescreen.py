@@ -1932,8 +1932,9 @@ def fn_online_send():
     a = Asm()
     a.var("mess").member("name").push("hello").op("equals2").op("not").iftrue("send")
     a.var("_global").push("__onlineCount", UNDEF).op("setmember")
-    a.push(1, "online")
-    call_method(a, "mess", "addProp", 2)
+    for key in ("online", "ny_trade"):
+        a.push(1, key)
+        call_method(a, "mess", "addProp", 2)
     a.label("send")
     a.var("mess").push(1).var("this").push("__onlineSendOrig").op("callmethod").op("return")
     return a
@@ -1992,6 +1993,32 @@ def online_frame_art(tags, used):
         out.append((39, struct.pack("<HH", ident, 1) + body, True))
         out.append((56, struct.pack("<HH", 1, ident) + name.encode() + b"\0", False))
     return out
+
+
+def fn_season_transfer_ack():
+    """Expose the server reason only during synchronous TRANSFER_ERROR dispatch."""
+    a = Asm()
+    a.var("this").push("__nyReason").var("obj").member("param", "ny_reason").op("setmember")
+    a.var("obj").push(1).var("this").push("__nyAckOrig").op("callmethod").op("pop")
+    a.var("this").push("__nyReason", UNDEF).op("setmember")
+    return a
+
+
+def fn_season_trade_error():
+    a = Asm()
+    a.var("this").member("trade", "__nyReason").iftrue("season")
+    a.push(0).var("this").push("__nyErrorOrig").op("callmethod").op("return")
+    a.label("season")
+    a.push("alert", 1).var("lol").member("core", "SceneShifter")
+    a.push("openNewWindow").op("callmethod").member("content").push("label")
+    a.var("this").member("trade", "__nyReason").op("setmember")
+    # Same rollback as TradeInterface.moveItemError, without the money alert.
+    a.push(0, 0).var("this").member("ddOperation_arr").push("shift").op("callmethod")
+    a.push("failedOperation").op("callmethod").op("pop")
+    a.push(0).var("this").member("currDDOperation", "fromItemMc").push("unblockItem").op("callmethod").op("pop")
+    a.push(0).var("this").member("currDDOperation").push("failedOperation").op("callmethod").op("pop")
+    a.var("this").push("currDDOperation", UNDEF).op("setmember")
+    return a
 
 
 def fn_home_ack():
@@ -2054,6 +2081,11 @@ def fn_corpse_location():
     stepped onto the cell. The gamer's own death follows the original path.
     """
     a = Asm()
+    a.var("obj").member("param", "ny_actor").push(UNDEF).op("equals2").iftrue("ordinary")
+    a.push("type", "nyVisual", "ny").var("obj").member("param").push(2).op("initobject")
+    a.push(1).var("this").push("dispatchEvent").op("callmethod").op("pop")
+    a.push(UNDEF).op("return")
+    a.label("ordinary")
     a.push("id").var("obj").member("param", "dead").op("definelocal")
     a.var("id").push(UNDEF).op("equals2").iftrue("original")
     a.var("id").var("lol").member("core", "player", "Gamer", "ID")
@@ -2166,14 +2198,13 @@ def pick(equip, resource):
             if not cost or gamer.apManager.maxAP < cost:
                 continue
         else:
-            if cost and gold:
-                continue
             if not cost:
                 rank = 4
             if i < carried:
                 rank = rank + 1
+        # Prefer an eligible non-gold dose even over a gold kit in the bag.
         if not gold:
-            rank = rank + 2
+            rank = rank + 8
         if not best or rank > bestRank or (rank == bestRank and amount > bestAmount):
             best = item
             bestRank = rank
@@ -2488,6 +2519,10 @@ def fn_quest_filter_resume():
     """Resume pending reads after the connection's scene filter is updated."""
     a = Asm()
     a.push(0).var("this").push("__questFilterOrig").op("callmethod").op("pop")
+    a.push("fx").var("lol").member("core", "effects", "EffectsFactory").op("definelocal")
+    a.var("fx").member("callStack", "length").op("not").iftrue("quests")
+    a.push(0).var("fx").push("sendCall").op("callmethod").op("pop")
+    a.label("quests")
     a.push("inspector").var("lol").member("core", "quests", "QuestInspector", "sInstance").op("definelocal")
     a.var("inspector").op("not").iftrue("out")
     a.push(0).var("inspector").push("sendCall").op("callmethod").op("pop")
@@ -2669,10 +2704,76 @@ def fn_scene_cancel_aim():
     return a
 
 
+def fn_ny_visual():
+    """Only scene decoration. Never put a cosmetic object into PersEquip."""
+    a = Asm()
+    a.push("p").var("obj").member("ny").op("definelocal")
+    a.push("info").var("this").member("helperObjects").var("p").member("ny_actor")
+    a.op("getmember").op("definelocal")
+    a.var("info").op("not").iftrue("done")
+    a.var("p").member("ny_line").op("not").iftrue("style")
+    a.var("p").member("ny_color").var("p").member("ny_line").push(2)
+    a.var("info").push("showPhrase").op("callmethod").op("pop")
+    # Native phrases truncate at 20 characters and disappear after 2 seconds.
+    # Replacing .text resets the native colour, font and alignment.
+    a.push("phrase").var("info").member("phraseTextField").op("definelocal")
+    a.push("fmt", 0).var("phrase").push("getTextFormat").op("callmethod").op("definelocal")
+    a.var("phrase").push("text").var("p").member("ny_line").op("setmember")
+    a.var("fmt").push(1).var("phrase").push("setTextFormat").op("callmethod").op("pop")
+    # Leave room for the name and floating damage after the full line wraps.
+    a.var("phrase").push("_y", -62).var("phrase").member("_height").op("subtract").op("setmember")
+    a.var("info").member("removePhraseInterval").push(1).var("_global").push("clearInterval").op("callmethod").op("pop")
+    a.var("info").push("removePhraseInterval", 3000, "removePhrase").var("info").push(3)
+    a.var("_global").push("setInterval").op("callmethod").op("setmember")
+    a.label("style")
+    a.var("p").member("ny_style").op("not").iftrue("done")
+    a.push(0).var("info").member("__nyIcon").push("removeMovieClip").op("callmethod").op("pop")
+    # Original CharInfo.addNewYearMc artwork and anchor. Keep the instance
+    # separate from NY_mc, which native equipment refreshes can clear.
+    frames = {
+        "zayac_hat": 1, "sneg_hat": 2, "idea_hat": 3, "moroz_hat": 4,
+        "siski_blyza": 5, "nimb_hat": 6, "crazy_hat": 7, "olen_hat": 8,
+        "chert_hat": 9, "cherep_hat": 10, "krok_hat": 11,
+        "plusadin_hat": 13, "yroven_hat": 14, "inlove_hat": 15,
+        "stlamantin_hat": 16, "male_hat": 17, "female_hat": 18,
+    }
+    for style, frame in frames.items():
+        a.var("p").member("ny_style").push(style).op("equals2").op("not").iftrue(style)
+        a.push("frame", frame).op("definelocal")
+        a.push(True).iftrue("hat")
+        a.label(style)
+    # Only the quest mask has no matching frame in NY_mc.
+    a.var("p").member("ny_style").push("helm_Maska_NY_M_LVL_10_Q_mod10Q").op("equals2").op("not").iftrue("done")
+    a.push("clip", 0).var("info").push("getNextHighestDepth").op("callmethod")
+    a.push("__nyIcon", 2).var("info").push("createEmptyMovieClip").op("callmethod").op("definelocal")
+    for key, value in (("_x", -25), ("_y", -60), ("_xscale", 24), ("_yscale", 24)):
+        a.var("clip").push(key, value).op("setmember")
+    a.push("image", 1, "content", 2).var("clip").push("createEmptyMovieClip").op("callmethod").op("definelocal")
+    a.push("base").var("lol").member("services", "SSEmulator", "localPath").op("definelocal")
+    a.var("lol").member("services", "SSEmulator", "PATHTYPE")
+    a.var("lol").member("services", "SSEmulator", "WEB").op("equals2").op("not").iftrue("load")
+    a.push("base", 0).var("lol").member("core", "SSettings").push("getInstance").op("callmethod")
+    a.member("base").push("/").op("add2").op("definelocal")
+    a.label("load")
+    a.var("base").push("classes/WearItem/").op("add2").var("p").member("ny_style").op("add2")
+    a.push("/ico.swf").op("add2").push(1).var("image").push("loadMovie").op("callmethod").op("pop")
+    a.push(True).iftrue("done")
+    a.label("hat")
+    a.push("hat", 0).var("info").push("getNextHighestDepth").op("callmethod")
+    a.push("__nyIcon", "NY_mc", 3).var("info").push("attachMovie").op("callmethod").op("definelocal")
+    a.var("frame").push(1).var("hat").push("gotoAndStop").op("callmethod").op("pop")
+    a.var("hat").push("_y").var("info").member("info_txt", "_y").op("setmember")
+    a.label("done")
+    return a
+
+
 def fn_scene_action_listener(original, remove=False):
     a = Asm()
     if not remove:
         a.push(0).var("this").push(original).op("callmethod").op("pop")
+    a.var("_global").member("__nyVisual").var("this").push("nyVisual", 3)
+    a.var("this").member("currentLocation")
+    a.push("removeEventListener" if remove else "addEventListener").op("callmethod").op("pop")
     a.var("_global").member("__sceneCancelAim").var("this").push("cancelAim", 3)
     a.var("this").member("currentLocation")
     a.push("removeEventListener" if remove else "addEventListener").op("callmethod").op("pop")
@@ -2811,6 +2912,7 @@ def injected(training=None):
     for name, fn, params in (
             ("__actionCancel", fn_action_cancel, ("obj",)),
             ("__actionStart", fn_action_start, ("obj",)),
+            ("__nyVisual", fn_ny_visual, ("obj",)),
             ("__sceneCancelAim", fn_scene_cancel_aim, ("obj",)),
             ("__quickMedPick", fn_quick_med_pick, ("equip", "resource")),
             ("__applyGameVolume", fn_apply_game_volume, ()),
@@ -2986,6 +3088,10 @@ def injected(training=None):
          (), fn_site_hide("__siteBankInitOrig", (), ("addGold_btn",))),
         (("gpui", "BankInterface"), "addGold", "__siteBankGoldOrig",
          (), fn_site_nothing()),
+        (("core", "player", "StuffManager"), "transferAck", "__nyAckOrig",
+         ("obj",), fn_season_transfer_ack()),
+        (("gpui", "TradeInterface"), "moveItemError", "__nyErrorOrig",
+         (), fn_season_trade_error()),
         (("gpui", "TradeInterface"), "init", "__siteTradeInitOrig",
          (), fn_site_hide("__siteTradeInitOrig", (), ("addGold_btn",))),
         (("gpui", "TradeInterface"), "goToUserPage", "__siteTradeGoldOrig",
@@ -3123,7 +3229,11 @@ def injected(training=None):
         a.var('_global').push(name).function(params, body).op('setmember')
     wraps += cursor['wraps']
     from effects_client import patches as effect_patches
-    wraps += effect_patches(Asm, UNDEF)['wraps']
+    effects = effect_patches(Asm, UNDEF)
+    wraps += effects['wraps']
+    # EffectsFactory.sendCall is static, not a prototype method.
+    a.var("lol").member("core", "effects", "EffectsFactory").push("sendCall")
+    a.function((), effects["send_call"]).op("setmember")
     from globalmap_client import patches as globalmap_patches
     motion = globalmap_patches(Asm, UNDEF)
     for name, params, body in motion['globals']:

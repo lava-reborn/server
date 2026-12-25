@@ -198,6 +198,9 @@ class BaseTrade(unittest.TestCase):
         self.assertEqual(gold_trade.afro_sale_unit(6116, params, gold_trade.BASE_SALE_SHARE), 5)
 
     def setUp(self):
+        # The permanent price matrix excludes time-limited, account-bound offers.
+        # Test the seasonal overlay separately, regardless of the CI host date.
+        self.enterContext(patch.dict('os.environ', LAVA_NY27_SALES='0'))
         fixtures.GoldCommerce.setUp(self)
         self.site = holdings.site_at(609)
         self.assertIsNotNone(self.site)

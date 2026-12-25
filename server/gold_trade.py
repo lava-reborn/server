@@ -77,6 +77,9 @@ def transferable(type_id):
 
 def auctionable(type_id):
     """Auction permission is separate from direct barter/player mail."""
+    import new_year
+    if type_id in new_year.TREE_GIFTS:
+        return False
     if transferable(type_id):
         return True
     params = items.params_of(type_id) or {}

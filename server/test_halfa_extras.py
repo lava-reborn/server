@@ -301,9 +301,9 @@ try:
               ([], [], False, False, RIDES[t][1], 1, True,
                True if t not in TICKETS else [TICKETS[t]]))
     check("  ..the fees the texts name: Абри 100 afro, Вади Хальфа 400, Донгола 100 from Абри"
-          " and 0,10 G from Абу-Хамед, Абу-Хамед 0,25 G, Мероэ 0,01 G",
+          " and 0,01 G from Абу-Хамед, Абу-Хамед 0,05 G, Мероэ 0,01 G",
           {t: (rows[t].cost_afro, rows[t].cost_gold) for t in range(273, 279)},
-          {273: (100, 0), 274: (400, 0), 275: (100, 0), 276: (0, 25), 277: (0, 10),
+          {273: (100, 0), 274: (400, 0), 275: (100, 0), 276: (0, 5), 277: (0, 1),
            278: (0, 1)})
 
     # the texts, the strings, the things

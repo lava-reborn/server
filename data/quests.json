@@ -1398,7 +1398,7 @@
       "type": 272,
       "kind": "bring_l_obj",
       "name": "Коллекция водителя джихад-такси",
-      "start": "А, Великий Путешественник! Твой вид вызывает доверие. Давно ли катался на \\\"410\\\" маршруте? Знай же, если случайно в твою торбу провалится автомагнитола, аккумулятор, колесо, автомобильный номер, табличка маршрута и руль... Неси все мне, пока никто не видит. Я тебе на выбор билетики на джихад-такси смогу предложить. Выбирай: один билет от Донголы до Абу Хамеда, два билета от Абу Хамеда. Да простит Великая Тефнут мою слабость к коллекционированию.",
+      "start": "А, Великий Путешественник! Твой вид вызывает доверие. Давно ли катался на \\\"410\\\" маршруте? Знай же, если случайно в твою торбу провалится автомагнитола, аккумулятор, колесо, автомобильный номер, табличка маршрута и руль... Неси все мне, пока никто не видит. А я тебе за всю коллекцию сразу дам 5 билетов из Донголы в Абу-Хамед и 5 билетов обратно. Да простит Великая Тефнут мою слабость к коллекционированию.",
       "notfinish": "— Малдер, когда ты найдешь мое бездыханное тело…, помни, что мои последние мысли были о тебе и о том, как я хочу тебя убить!<Br>— Извините, кто это?",
       "finish": "— Послушайте, нам нужно в Берлин, в Германию. Не знаете, как скоро будет поезд?<Br>— О, очень скоро. Как раз вокзал строят.",
       "own_texts": ["start"],
@@ -1412,8 +1412,12 @@
         {"obj": 6603, "num": 1},
         {"obj": 6604, "num": 1}
       ],
-      "rew_obj": [1567, 1639],
-      "num_rew_obj": [1, 2],
+      "rew_obj": [],
+      "num_rew_obj": [],
+      "rew_also": [
+        {"obj": 1567, "num": 5},
+        {"obj": 1639, "num": 5}
+      ],
       "rew_afro": 0,
       "rew_gold": 0,
       "repeatable": 1,
@@ -1422,7 +1426,7 @@
       "collection": true,
       "loc": 48973511,
       "finish_loc": 48973511,
-      "why": "RECOVERED texts (texts.xml 47954-47957) and reward (47955: one ticket from Донгола to Абу-Хамед, two from Абу-Хамед, four from Мероэ to Абу-Хамед or four from Абу-Хамед to Мероэ -- 1567, 1639 ×2, 5029 ×4, 5028 ×4). Энди Уорхол (2259, 60): автомагнитола, аккумулятор, колесо, автомобильный номер, табличка маршрута, руль -- collection_travel_g_1..6 (6599-6604), DESIGNED pairing (texts.xml 8438-8449). SWITCHED ON 2026-10-14 with Абу-Хамед (the owner's «сделай потом абу хамед в таком же формате», 2026-10-14) (the plan's decision 39): give/take [2259], Энди Уорхол (60); the six pieces 6599-6604 are named and described by texts.xml 8438-8449 (data/build_orig_items.py ABUHAMED_QUEST_ROWS: «Автомагнитола (Коллекция)» ... «Руль (Коллекция)»), and server/keepsakes.py puts them in a collector's bag after a task handed in, as the шайтан-арба's of 271. The reward is the original's choice less Мероэ's tickets (5028, 5029: Мероэ is closed, its rides off): one ticket from Донгола to Абу-Хамед (1567) or two from Абу-Хамед (1639). The start is the original's but for that passage, «, четыре билета из Мероэ в Абу Хамед или четыре билета из Абу Хамеда в Мероэ» (own_texts), so that it promises nothing the row does not give."
+      "why": "RECOVERED texts (texts.xml 47954-47957) and reward (47955: one ticket from Донгола to Абу-Хамед, two from Абу-Хамед, four from Мероэ to Абу-Хамед or four from Абу-Хамед to Мероэ -- 1567, 1639 ×2, 5029 ×4, 5028 ×4). Энди Уорхол (2259, 60): автомагнитола, аккумулятор, колесо, автомобильный номер, табличка маршрута, руль -- collection_travel_g_1..6 (6599-6604), DESIGNED pairing (texts.xml 8438-8449). SWITCHED ON 2026-10-14 with Абу-Хамед (the owner's «сделай потом абу хамед в таком же формате», 2026-10-14) (the plan's decision 39): give/take [2259], Энди Уорхол (60); the six pieces 6599-6604 are named and described by texts.xml 8438-8449 (data/build_orig_items.py ABUHAMED_QUEST_ROWS: «Автомагнитола (Коллекция)» ... «Руль (Коллекция)»), and server/keepsakes.py puts them in a collector's bag after a task handed in, as the шайтан-арба's of 271. Both directions granted together: 5 outbound and 5 return tickets."
     },
     {
       "type": 273,
@@ -1500,9 +1504,10 @@
       "type": 276,
       "kind": "del_obj",
       "name": "Поездка в Абу-Хамед",
-      "start": "Нужно в Абу-Хамед? Нет ничего проще, но путь не близкий, так что повезу я тебя туда только за 0,25 золотое унции!<Br><Br><b>Внимание:<b> с вашего счёта будет списано 0,25 унций.",
-      "notfinish": "Для оплаты поездки вам необходимо 0,25 унций.",
-      "finish": "Готов отправится в дорогу? Доставим в лучшем виде!<Br><Br><b>Внимание:<b> с вашего счёта будет списано 0,25 унций.",
+      "own_texts": ["start", "notfinish", "finish"],
+      "start": "Нужно в Абу-Хамед? Нет ничего проще, но путь не близкий, так что повезу я тебя туда только за 0,05 унции золота!<Br><Br><b>Внимание:</b> с вашего счёта будет списано 0,05 унции золота.",
+      "notfinish": "Для оплаты поездки вам необходимо 0,05 унции золота.",
+      "finish": "Готов отправиться в дорогу? Доставим в лучшем виде!<Br><Br><b>Внимание:</b> с вашего счёта будет списано 0,05 унции золота.",
       "give": [156],
       "take": [156],
       "obj": 0,
@@ -1510,7 +1515,7 @@
       "num_rew_obj": [],
       "rew_afro": 0,
       "rew_gold": 0,
-      "cost_gold": 25,
+      "cost_gold": 5,
       "rew_loc": 1,
       "repeatable": 1,
       "level": 16,
@@ -1518,15 +1523,16 @@
       "loc": 48146394,
       "finish_loc": 48146394,
       "way": {"at": 49, "target_loc_id": 126, "driver": 156},
-      "why": "RECOVERED texts (texts.xml 47239, 47240, 47241, 47242), DESIGNED workings. Нур-ад-Дин (156, Донгола's station 49, texts.xml 48846)'s ride from Донгола (49) to Абу-Хамед (126) for 0,25 G (cost_gold 25): a way (server.py Session.hand_in_way) -- rew_loc 1, repeatable, a fee part of completeness and refunded when the move never comes (Session.refund_way). SWITCHED ON 2026-10-14 with Абу-Хамед (the owner's «сделай потом абу хамед в таком же формате», 2026-10-14): give/take [156], Нур-ад-Дин at Донгола's station 49, and the way under '49' of data/passages.json, the ground by his car, beside his other rides (631, 282, 632). 0,25 G (cost_gold 25), the fare of 47240; minimum level 16 (owner, 2026-11-22). The pair of 277: a player driven back from Абу-Хамед arrives here."
+      "why": "Adapted from texts (texts.xml 47239, 47240, 47241, 47242), DESIGNED workings. Нур-ад-Дин (156, Донгола's station 49, texts.xml 48846)'s ride from Донгола (49) to Абу-Хамед (126) for 0,05 G (cost_gold 5): a way (server.py Session.hand_in_way) -- rew_loc 1, repeatable, a fee part of completeness and refunded when the move never comes (Session.refund_way). SWITCHED ON 2026-10-14 with Абу-Хамед (the owner's «сделай потом абу хамед в таком же формате», 2026-10-14): give/take [156], Нур-ад-Дин at Донгола's station 49, and the way under '49' of data/passages.json, the ground by his car, beside his other rides (631, 282, 632). 0,05 G (cost_gold 5), updated fare overriding text 47240; minimum level 16 (owner, 2026-11-22). The pair of 277: a player driven back from Абу-Хамед arrives here."
     },
     {
       "type": 277,
       "kind": "del_obj",
       "name": "Поездка в Донголу",
-      "start": "Нужно в Донголу? Плати 0,10 унций - быстро и дешево, доставлю в лучшем виде!<Br><Br><b>Внимание:<b> с вашего счёта будет списано 0,10 унций.",
-      "notfinish": "Для оплаты поездки вам необходимо 0,10 унций",
-      "finish": "Доставим в лучшем виде до города.<Br><Br><b>Внимание:<b> с вашего счёта будет списано 0,10 унций.",
+      "own_texts": ["start", "notfinish", "finish"],
+      "start": "Нужно в Донголу? Плати 0,01 унции золота — быстро и дёшево, доставлю в лучшем виде!<Br><Br><b>Внимание:</b> с вашего счёта будет списано 0,01 унции золота.",
+      "notfinish": "Для оплаты поездки вам необходимо 0,01 унции золота.",
+      "finish": "Доставим в лучшем виде до города.<Br><Br><b>Внимание:</b> с вашего счёта будет списано 0,01 унции золота.",
       "give": [740],
       "take": [740],
       "obj": 0,
@@ -1534,7 +1540,7 @@
       "num_rew_obj": [],
       "rew_afro": 0,
       "rew_gold": 0,
-      "cost_gold": 10,
+      "cost_gold": 1,
       "rew_loc": 1,
       "repeatable": 1,
       "level": 0,
@@ -1542,7 +1548,7 @@
       "loc": 50644920,
       "finish_loc": 50644920,
       "way": {"at": 126, "target_loc_id": 49, "driver": 740},
-      "why": "RECOVERED texts (texts.xml 46965, 47222, 47223, 47224); the name «Поездка в Донголу» stored once, 46965, DESIGNED workings. Веласкес (740, Абу-Хамед's station 126, texts.xml 47258)'s ride from Абу-Хамед (126) to Донгола (49) for 0,10 G (cost_gold 10): a way (server.py Session.hand_in_way) -- rew_loc 1, repeatable, a fee part of completeness and refunded when the move never comes (Session.refund_way). SWITCHED ON 2026-10-14 with Абу-Хамед (the owner's «сделай потом абу хамед в таком же формате», 2026-10-14): give/take [740], Веласкес at Абу-Хамед's station 126, and the way under '126', the ground at his feet by the station's cars, where a player driven from Донгола arrives. 0,10 G (cost_gold 10), the fare of 47222; no level asked (the plan's decision 5)."
+      "why": "Adapted from texts (texts.xml 46965, 47222, 47223, 47224); the name «Поездка в Донголу» stored once, 46965, DESIGNED workings. Веласкес (740, Абу-Хамед's station 126, texts.xml 47258)'s ride from Абу-Хамед (126) to Донгола (49) for 0,01 G (cost_gold 1): a way (server.py Session.hand_in_way) -- rew_loc 1, repeatable, a fee part of completeness and refunded when the move never comes (Session.refund_way). SWITCHED ON 2026-10-14 with Абу-Хамед (the owner's «сделай потом абу хамед в таком же формате», 2026-10-14): give/take [740], Веласкес at Абу-Хамед's station 126, and the way under '126', the ground at his feet by the station's cars, where a player driven from Донгола arrives. 0,01 G (cost_gold 1), updated fare overriding text 47222; no level asked (the plan's decision 5)."
     },
     {
       "type": 278,
@@ -15008,12 +15014,12 @@
       "level": 0,
       "repeatable": 1,
       "service": true,
-      "cost_afro": 2500000,
+      "cost_afro": 500000,
       "rew_gold": 0,
       "rew_afro": 0,
       "q_type": 0,
       "own_texts": ["name", "start", "notfinish", "finish"],
-      "start": "<i>Саид достаёт чистый бланк.</i><Br>— Ненадолго в городе? Тогда запишу тебя на неделю. Серебряная печать та же, только срок короче. С тебя два с половиной миллиона афро.<Br><Br>Прописка даёт +25 кг переносимого веса, +15% опыта (кроме наград за задания) и право арендовать УАЗ за 45 000 афро в сутки.<Br><Br><b>Задача:</b> оформить прописку на 7 дней за 2 500 000 афро.<Br><Br><b>Примечание:</b> Если уже есть прописка или ВНЖ, дождись окончания срока. При переходе на ВНЖ оставшиеся дни прописки сгорят.",
+      "start": "<i>Саид достаёт чистый бланк.</i><Br>— Ненадолго в городе? Тогда запишу тебя на неделю. Серебряная печать та же, только срок короче. С тебя полмиллиона афро.<Br><Br>Прописка даёт +25 кг переносимого веса, +15% опыта (кроме наград за задания) и право арендовать УАЗ за 45 000 афро в сутки.<Br><Br><b>Задача:</b> оформить прописку на 7 дней за 500 000 афро.<Br><Br><b>Примечание:</b> Если уже есть прописка или ВНЖ, дождись окончания срока. При переходе на ВНЖ оставшиеся дни прописки сгорят.",
       "notfinish": "<i>Саид откладывает бланк.</i><Br>— Неделю в городской книге я для тебя найду. А вот оплату придётся принести самому.",
       "finish": "<i>Саид ставит серебряную печать и подсушивает чернила.</i><Br>— Семь дней ты в городской книге. Смотри, не пропусти срок.<Br><Br>Срок действия указан на значке P в инвентаре."
     },

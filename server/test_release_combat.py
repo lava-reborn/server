@@ -460,12 +460,15 @@ class TimedItems(unittest.IsolatedAsyncioTestCase):
         # Quest rollback copies only character values, never the socket or DB.
         self.assertEqual(copy.deepcopy(self.s.char).__dict__, self.s.char.__dict__)
         deadline = manager.active['experience_down'].deadline
-        manager.close()
-        manager.load()
-        self.assertEqual(manager.active['experience_down'].deadline, deadline)
-        manager.close()
-        with patch.object(manager, 'clock', return_value=deadline):
+        # Anti-XP pauses during logout and expires only after online time.
+        logout = manager.clock()
+        with patch.object(manager, 'clock', return_value=logout):
+            manager.close()
+        with patch.object(manager, 'clock', return_value=logout + 60):
             manager.load()
+            self.assertEqual(manager.active['experience_down'].deadline, deadline + 60)
+        with patch.object(manager, 'clock', return_value=deadline + 60):
+            manager.refresh()
         self.assertEqual(effects.multiplier(self.s, 'mob_exp'), 1)
         self.assertFalse(manager.active)
         self.assertIsNone(manager.timer)
@@ -690,15 +693,20 @@ class TimedItems(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(effects.multiplier(self.s, 'mob_exp'), 1.7)
         self.assertAlmostEqual(effects.multiplier(self.s, 'mob_exp', bonus=.3), 2.0)
         manager.active.pop('stale_duplicate')
+        with self.assertRaises(ValueError):
+            manager.add(3206)
+        self.assertAlmostEqual(effects.multiplier(self.s, 'mob_exp'), 1.7)
+        with patch.object(manager, 'clock', return_value=manager.active['experience_up'].deadline + 1):
+            manager.refresh(notify=False)
         manager.add(3206)
-        self.assertAlmostEqual(effects.multiplier(self.s, 'mob_exp'), .34)
+        self.assertAlmostEqual(effects.multiplier(self.s, 'mob_exp'), .2)
         f, character, spec = fixture.fighter(12)
         f.sess.effects = manager
         target = fixture.mob(14)
         f.award_xp(progression.SHOOTING, spec, 25, target)
         self.assertEqual(character.skill[progression.SHOOTING][1], 0)
         fixture.settle(target, f)
-        expected = progression.combat_mob_xp(14, 12) * .34
+        expected = progression.combat_mob_xp(14, 12) * .2
         self.assertAlmostEqual(character.skill[progression.SHOOTING][1]
                                + character.xp_carry[progression.SHOOTING], expected)
 
@@ -1575,7 +1583,13 @@ class ReleaseCatalogue(unittest.TestCase):
         self.assertNotIn(1013, residents)
         self.assertEqual(shop_bands.stimulant_currency(5215, 185), 'gold')
         self.assertEqual(shop_bands.stimulant_currency(5216, 185), 'afro')
-        self.assertEqual(items.stock_for(5215, 185), [4919, 4939])
+        ny = items.new_year
+        with patch.dict('os.environ', LAVA_NY27_SALES='1'):
+            for when, extra in ((ny.OPEN - 1, []),
+                                (ny.EVENT.ice_start, [60100, 60106, 60133]),
+                                (ny.CLOSE, [])):
+                with self.subTest(when=when), patch.object(ny.time, 'time', return_value=when):
+                    self.assertEqual(items.stock_for(5215, 185), [4919, 4939] + extra)
         for t in shop_bands.stimulants(4, 'afro'):
             self.assertIn(t, items.stock_for(5216, 185))
 

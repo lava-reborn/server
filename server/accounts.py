@@ -18,6 +18,7 @@ import os
 import secrets
 import time
 
+import new_year
 import progression
 import residence_gear
 import storage
@@ -117,7 +118,8 @@ CREATE TABLE IF NOT EXISTS items (
     ammo_count    INTEGER NOT NULL DEFAULT 0,
     ammo_type     INTEGER NOT NULL DEFAULT 0,
     cur_mode      INTEGER NOT NULL DEFAULT 0,
-    use_count     INTEGER NOT NULL DEFAULT 0
+    use_count     INTEGER NOT NULL DEFAULT 0,
+    use_by        INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS items_by_char ON items (char_id);
 CREATE INDEX IF NOT EXISTS items_by_char_slot ON items (char_id, slot, uniq);
@@ -155,6 +157,55 @@ CREATE TABLE IF NOT EXISTS char_quests_done (
 CREATE INDEX IF NOT EXISTS quests_by_char_type ON char_quests (char_id, type);
 CREATE INDEX IF NOT EXISTS quests_done_by_char_type_time
     ON char_quests_done (char_id, type, done_at, id);
+CREATE TABLE IF NOT EXISTS ny27_mansion (
+    char_id INTEGER PRIMARY KEY,
+    cleared INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ny27_camp_santas (
+    camp INTEGER PRIMARY KEY,
+    revision INTEGER NOT NULL,
+    deadline INTEGER NOT NULL,
+    location INTEGER,
+    home_cell INTEGER
+);
+CREATE TABLE IF NOT EXISTS ny27_gifts (
+    char_id INTEGER NOT NULL,
+    day INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    PRIMARY KEY (char_id, day)
+);
+CREATE TABLE IF NOT EXISTS ny27_looks (
+    char_id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL,
+    style TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ny27_sales (
+    account_id INTEGER NOT NULL,
+    day INTEGER NOT NULL,
+    stat TEXT NOT NULL,
+    type_id INTEGER NOT NULL,
+    char_id INTEGER NOT NULL,
+    quantity INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (account_id, day, stat)
+);
+CREATE TABLE IF NOT EXISTS ny27_bunker_claims (
+    account_id INTEGER NOT NULL,
+    char_id INTEGER NOT NULL,
+    day INTEGER NOT NULL,
+    victory INTEGER NOT NULL,
+    level INTEGER NOT NULL,
+    reward_percent INTEGER NOT NULL,
+    PRIMARY KEY (account_id, day)
+);
+CREATE TABLE IF NOT EXISTS ny27_rewards (
+    calendar_slot INTEGER,
+    account_id INTEGER NOT NULL,
+    reward TEXT NOT NULL,
+    char_id INTEGER NOT NULL,
+    rank INTEGER NOT NULL,
+    delivered INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (account_id, reward)
+);
 CREATE TABLE IF NOT EXISTS account_daily_quest_claims (
     account_id INTEGER NOT NULL,
     type       INTEGER NOT NULL,
@@ -941,6 +992,9 @@ def migrate(db):
                                       ("drop_owner", "INTEGER"),
                                       ("drop_reason", "TEXT")]),
                           ("caravan_encounters", [("idle_until", "REAL NOT NULL DEFAULT 0")]),
+                          ("items", [("use_by", "INTEGER NOT NULL DEFAULT 0")]),
+                          ("ny27_rewards", [("calendar_slot", "INTEGER")]),
+                          ("ny27_sales", [("quantity", "INTEGER NOT NULL DEFAULT 1")]),
                           ("char_effects", [("checkpoint_at", "REAL")])):
         have = db.columns(table)
         for col, decl in wanted:
@@ -956,6 +1010,7 @@ def migrate(db):
     for row in orphans:
         seed_stats(db, row["id"])
     db.commit()
+    run_once(db, 'ny27-nut-experience', preserve_nut_experience)
     run_once(db, 'boss-switch-scopes-2026-12-12', preserve_boss_switch_locks)
     run_once(db, "trophy-drop-cooldown-2026-12-02", preserve_trophy_drop_times)
     run_once(db, "trophy-drop-pairs-2026-12-03", preserve_trophy_drop_pairs)
@@ -1178,6 +1233,11 @@ def preserve_bert_exchanges(db):
 def ran(db, name):
     """Whether the fix of this name has run on this database (run_once)."""
     return db.execute("SELECT 1 FROM migrations WHERE name = ?", (name,)).fetchone() is not None
+
+
+def preserve_nut_experience(db):
+    # Keep the original XP modifier and remaining online time for consumed nuts.
+    db.execute("UPDATE char_effects SET source=60139 WHERE family='experience_up' AND source IN (60118,60120)")
 
 
 def preserve_boss_switch_locks(db):
@@ -2886,18 +2946,32 @@ class Store:
             now = time.time()
             # Bound both IN lists, including bags entirely dropped by peers.
             # Only the reads are split. All writes still share one transaction.
-            ground_rows, saved = {}, {}
+            ground_rows, saved, collected = {}, {}, []
+            unique_drops = set()
             for start in range(0, len(serials), 256):
                 part = serials[start:start + 256]
                 rows = self.db.execute(
-                    "SELECT uniq, loc AS ground_loc, gx AS ground_gx, gy AS ground_gy,"
-                    " cell AS ground_cell, drop_owner, drop_reason FROM ground"
-                    " WHERE uniq IN (%s)" % ", ".join("?" * len(part)), part).fetchall()
+                    "SELECT i.uniq, g.loc AS ground_loc, g.gx AS ground_gx, g.gy AS ground_gy,"
+                    " g.cell AS ground_cell, g.drop_owner, g.drop_reason, i.type_id FROM items i"
+                    " LEFT JOIN ground g ON g.uniq=i.uniq WHERE i.char_id=0 AND i.uniq IN (%s)"
+                    % ", ".join("?" * len(part)), part).fetchall()
                 # Only transfers from another player need an audit snapshot.
                 owned = []
                 for row in rows:
                     ground = dict(row)
                     owner = int(ground.get("drop_owner") or 0)
+                    tid, reason = ground.pop('type_id'), ground['drop_reason']
+                    if not new_year.can_pick_up(tid, owner, reason, int(char_id), now, self):
+                        raise ValueError('Seasonal loot belongs to another character')
+                    if tid in new_year.BOOK_PAGES or tid in new_year.CAMP_TOYS:
+                        if tid in unique_drops:
+                            raise ValueError('Duplicate quest item')
+                        unique_drops.add(tid)
+                    if tid in new_year.COLLECTIBLES:
+                        collected.append(row)
+                    if tid == new_year.STOLEN_GIFT:
+                        import ny27_mansion
+                        ny27_mansion.claim_drop(self, int(char_id), int(reason.split(':')[1]), now)
                     if owner and owner != int(char_id):
                         uid = int(ground["uniq"])
                         ground_rows[uid] = ground
@@ -2907,6 +2981,14 @@ class Store:
                         "SELECT * FROM items WHERE uniq IN (%s)"
                         % ", ".join("?" * len(owned)), owned).fetchall()
                     saved.update((int(r["uniq"]), dict(r)) for r in snapshots)
+            if collected:
+                import inventory
+                import ny27_quests
+                have = {r['type_id']: r['n'] for r in self.db.execute(
+                    'SELECT type_id, SUM(count) AS n FROM items WHERE char_id=? AND slot=? GROUP BY type_id',
+                    (char_id, inventory.BAG))}
+                if len(list(ny27_quests.collection_rows(collected, have))) != len(collected):
+                    raise ValueError('Quest collection already full')
             for u in serials:
                 hit = self.db.execute(
                     "UPDATE items SET char_id = ?, slot = ? WHERE uniq = ? AND char_id = 0"
@@ -3313,6 +3395,12 @@ class Store:
 
     def insert_mark(self, char_id, x, y, title, info):
         """Append a mark; returns its index."""
+        idx = self.insert_mark_locked(char_id, x, y, title, info)
+        self.db.commit()
+        return idx
+
+    def insert_mark_locked(self, char_id, x, y, title, info):
+        """Append within the caller's transaction, including quest hand-ins."""
         idx = self.db.execute(
             "SELECT COUNT(*) c FROM map_marks WHERE char_id = ?",
             (char_id,)).fetchone()["c"]
@@ -3320,7 +3408,6 @@ class Store:
             "INSERT INTO map_marks (char_id, idx, x, y, title, info)"
             " VALUES (?, ?, ?, ?, ?, ?)",
             (char_id, idx, int(x), int(y), title, info))
-        self.db.commit()
         return idx
 
     def update_mark(self, char_id, idx, title, info):
@@ -3659,6 +3746,8 @@ class Store:
     def auction_list(self, uniq, seller, lot, purse=None):
         """The item leaves the seller's bag and becomes a lot."""
         snapshot = json.loads(lot["item_json"])
+        if int(snapshot["type_id"]) in new_year.PERSONAL:
+            raise ValueError('Personal item cannot be listed')
         if (int(snapshot["uniq"]) != int(uniq)
                 or int(snapshot["type_id"]) != int(lot["type_id"])
                 or int(snapshot["root"]) != int(lot["root"])
@@ -3759,6 +3848,8 @@ class Store:
                 before = ({int(p[0]): self.money(int(p[0])) for p in purses}
                           if transfers is None else {})
                 for row, to_char in moves:
+                    if int(row['type_id']) in new_year.PERSONAL:
+                        raise _Stale(row['uniq'])
                     hit = self.db.execute(
                         sql, [int(to_char), int(row["uniq"]), int(row["char_id"])]
                         + [int(row[c]) for c in self.BARTER_GUARD]).rowcount
@@ -3820,6 +3911,8 @@ class Store:
         try:
             with self.db:
                 for row, pieces in losses:
+                    if int(row['type_id']) in new_year.PERSONAL:
+                        raise _Stale(row['uniq'])
                     key = [int(row["uniq"]), int(char_id)] + [int(row[c]) for c in self.DEATH_GUARD]
                     if pieces is None:
                         hit = self.db.execute(whole, [int(owner), int(slot)] + key).rowcount

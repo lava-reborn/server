@@ -113,6 +113,12 @@ def main():
     for npc in lessors_all:
         for vehicle in transport.offered_by(npc):
             base = transport.vehicle_type(vehicle)
+            if base in transport.WINTER_RENTALS:
+                title, cost, bonus = transport.WINTER_RENTALS[base]
+                rec = transport.get(vehicle)
+                assert (rec["name"], rec["cost"], rec["speed_mod"]) == (title, cost, 1 + bonus / 100)
+                assert transport.si_frame(vehicle)["res"] == (11 if base == transport.REINDEER else base)
+                continue
             assert base in expected, (npc,vehicle)
             assert transport.si_frame(vehicle)["res"] == expected[base][1], (npc,vehicle)
             assert transport.get(vehicle)["name"].split(" (")[0].split("$")[0] == expected[base][0], (npc,vehicle)

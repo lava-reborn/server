@@ -73,6 +73,27 @@ class GoldDeath(unittest.TestCase):
                                  slot=slot, count=99, brk=0, max_break_cur=1))
         self.assertEqual(combat.death_losses(rows, rng=AlwaysDrop()), [])
 
+    def test_bound_quest_supplies_and_buffs_survive_death(self):
+        import effects
+        import gold_trade
+        import new_year
+        import quests
+        inputs = {t for q in quests.QUESTS.values() for t, _ in q.wants()}
+        supplies = {t for t in inputs if items.root_of(t) == items.TRASH}
+        supplies.update((233, 3767, 3889, 3463, 4354, 4910, 3552, 5865, 26590))
+        supplies.update(effects.live_definitions())
+        supplies.update(new_year.PERSONAL)
+        bound = {t for t in supplies if not gold_trade.transferable(t)}
+        self.assertTrue({3914, 4917, 4937, 3156, 3157, 3552} <= bound)
+        for count in (1, 9):
+            rows = [dict(type_id=t, uniq=t, root=items.root_of(t), count=count,
+                         slot=inventory.BAG) for t in sorted(bound)]
+            self.assertEqual(combat.death_losses(rows, rng=AlwaysDrop()), [])
+        for t in (233, 3767, 3889, 3552, 3914, 4917, 4937):
+            self.assertTrue(quests.not_on_ground(t))
+        for t in (inventory.STARTER_PISTOL, inventory.STARTER_AMMO, 4918):
+            self.assertTrue(combat.drops_on_death(t))
+
     def test_ingots_keep_the_existing_death_drop_exception(self):
         rows = []
         for t in items.GOLD_INGOTS:
