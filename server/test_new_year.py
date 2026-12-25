@@ -228,6 +228,30 @@ class Doses(unittest.IsolatedAsyncioTestCase):
                 fighter.rc.room.ws = tid == ny.BARMALEY_VACCINE
                 self.assertIsNone(effects.use_error(fighter, fighter, tid), (level, tid))
 
+    async def test_effect_icon_duration_and_server_timer_for_every_consumable(self):
+        from protocol import decode
+        manager = self.manager()
+        expected = {'max_health':5, 'max_stamina':9, 'action_points':1,
+                    'critical_probability':3, 'critical_evade':12,
+                    'experience_up':4, 'experience_down':10, 'mob_drop':2,
+                    'ice_cream':18, 'barmaley_vaccine':17}
+        for source, value in effects.live_definitions().items():
+            with self.subTest(source=source):
+                tid = effects.FIRST + source
+                self.assertTrue(manager.static(tid))
+                info = decode(self.s.writer.frames[-1][:-1])[1]
+                stats = [icon for icon, n in zip((13,15,23,21,22), value['bonuses']['attribs']) if n]
+                icon = expected.get(value['family'], stats[0] if len(stats) == 1 else 14)
+                self.assertEqual(info['res_icon'], icon)
+                self.assertGreater(info['work_time'], 0)
+                manager.active = {value['family']: effects.Active(
+                    source, self.now, self.now + value['duration'])}
+                self.now += 1
+                self.assertTrue(manager.dynamic(tid))
+                frame = decode(self.s.writer.frames[-1][:-1])[1]
+                self.assertEqual(info['work_time'] - frame['time'], (value['duration'] - 1) * 1000)
+        manager.active.clear()
+
     async def test_all_seasonal_clocks(self):
         from protocol import decode
         manager = self.manager()

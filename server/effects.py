@@ -83,6 +83,15 @@ def definitions():
             family = 'mob_drop' if type_id in SCANNERS else 'experience_down'
         result[type_id] = dict(duration=row['bonus_act_time'], interval=0, bonuses=zero(),
                                family=family, modifiers=modifiers, self_only=True)
+    # Match the ordinary consumables to the same native artwork as their
+    # seasonal equivalents. A generic AP icon is misleading for these.
+    icons = {'max_health': 'hp', 'max_stamina': 'sp', 'action_points': 'od',
+             'critical_probability': 'cp', 'critical_evade': 'ce',
+             'experience_up': 'xp', 'experience_down': 'anti_xp', 'mob_drop': 'drop'}
+    for value in result.values():
+        stats = [key for key, amount in zip(new_year.ATTRIBUTES, value['bonuses']['attribs']) if amount]
+        key = icons.get(value['family']) or (stats[0] if len(stats) == 1 else None)
+        value['res_icon'] = HOLIDAY_ICONS[key] if key else 14
     return result
 
 

@@ -277,7 +277,7 @@ def __bfFxColumn(view, icons, name, delta):
     mask = view._parent._parent.fxPanMask
     space = 210
     if mask and mask._height > 25:
-        space = Math.min(space, mask._height - 25)
+        space = Math.min(220, mask._height - 25)
     rows = Math.max(1, Math.floor(space / step))
     start = Math.max(0, Math.min(len(icons) - rows, (view[name] or 0) + delta))
     view[name] = start

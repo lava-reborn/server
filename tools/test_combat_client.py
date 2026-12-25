@@ -231,6 +231,26 @@ class CombatClient(unittest.TestCase):
                 self.assertEqual([text for title, text in rows if title == 'Бонус\rк очкам действия'],
                                  [bonus['od']] if bonus['od'] else [])
 
+    def test_pending_icicle_waits_for_metadata_and_ignores_stale_hover(self):
+        panel, rows = self.annotation()
+        self.functions['__bfWaitEffects'].closure['getTimer'] = lambda: 10
+        fx = dict(typeID=150130)
+        self.call('__bfEffectRows', panel, fx)
+        self.assertFalse(rows)
+        scheduled, rendered = [], []
+        panel.update(cont_mc=dict(id=1), doLater=lambda *args: scheduled.append(args),
+                     showEffectsInfo=lambda *args: rendered.append(args))
+        args = [panel['cont_mc'], Arr([fx]), Arr([100]), False, False, 5010]
+        self.call('__bfWaitEffects', panel, *args)
+        self.assertEqual(len(scheduled), 1)
+        self.assertFalse(rendered)
+        fx.update(name='Сосулька', res_icon=10, work_time=3600000)
+        self.call('__bfWaitEffects', panel, *args)
+        self.assertEqual(len(rendered), 1)
+        panel['cont_mc'] = dict(id=2)
+        self.call('__bfWaitEffects', panel, *args)
+        self.assertEqual(len(rendered), 1)
+
     def test_item_effect_list_uses_same_rows_and_preserves_native_titles_icons_and_alignment(self):
         panel, rows = self.annotation()
         titles, lines, icons, calls = [], [], [], []
@@ -266,7 +286,7 @@ class CombatClient(unittest.TestCase):
                                 ('Время действия', '1800000'), ('Бонус\rк опыту с мобов', '+70%'),
                                 ('Бонус\rк опыту с игроков', '+70%')])
         self.assertEqual((panel['arrItem'], panel['arrLine']), (titles, lines))
-        self.assertEqual(icons, [('0_effect_icon', 1), ('2_effect_icon', 2)])
+        self.assertEqual(icons, [('fx_tooltip_1', 1), ('fx_tooltip_2', 2)])
         self.assertEqual(calls, ['unlisten', 'remove', 'style', 'align'])
         self.assertEqual(panel['back']['my_mc']['_alpha'], 100)
 

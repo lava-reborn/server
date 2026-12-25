@@ -2520,6 +2520,10 @@ def fn_quest_filter_resume():
     """Resume pending reads after the connection's scene filter is updated."""
     a = Asm()
     a.push(0).var("this").push("__questFilterOrig").op("callmethod").op("pop")
+    a.push("fx").var("lol").member("core", "effects", "EffectsFactory").op("definelocal")
+    a.var("fx").member("callStack", "length").op("not").iftrue("quests")
+    a.push(0).var("fx").push("sendCall").op("callmethod").op("pop")
+    a.label("quests")
     a.push("inspector").var("lol").member("core", "quests", "QuestInspector", "sInstance").op("definelocal")
     a.var("inspector").op("not").iftrue("out")
     a.push(0).var("inspector").push("sendCall").op("callmethod").op("pop")
@@ -3226,7 +3230,11 @@ def injected(training=None):
         a.var('_global').push(name).function(params, body).op('setmember')
     wraps += cursor['wraps']
     from effects_client import patches as effect_patches
-    wraps += effect_patches(Asm, UNDEF)['wraps']
+    effects = effect_patches(Asm, UNDEF)
+    wraps += effects['wraps']
+    # EffectsFactory.sendCall is static, not a prototype method.
+    a.var("lol").member("core", "effects", "EffectsFactory").push("sendCall")
+    a.function((), effects["send_call"]).op("setmember")
     from globalmap_client import patches as globalmap_patches
     motion = globalmap_patches(Asm, UNDEF)
     for name, params, body in motion['globals']:

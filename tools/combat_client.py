@@ -69,6 +69,8 @@ def __bfAnnotationRow(title, value):
     return this.__bfAnnotationRowOrig(title, value)
 
 def __bfEffectRows(panel, effect):
+    if effect.work_time == None or isNaN(effect.work_time):
+        return
     panel.addItem("Время действия", lol.gpui.Annotation.getTextDuration(effect.work_time))
     if effect.update_delta and not isNaN(effect.update_delta):
         panel.addItem("Интервал активации", lol.gpui.Annotation.getTextDuration(effect.update_delta))
@@ -111,6 +113,23 @@ def __bfEffectAnnotation(effect):
             i = i + 1
     _global.__bfEffectRows(this, effect)
 
+def __bfEffectsReady(effects):
+    i = 0
+    while i < len(effects):
+        item = effects[i]
+        if item and (not item.name or not item.res_icon or not item.work_time or isNaN(item.work_time)):
+            return False
+        i = i + 1
+    return True
+
+def __bfWaitEffects(container, effects, probabilities, full, mine, until):
+    if not container or container != this.cont_mc:
+        return
+    if _global.__bfEffectsReady(effects):
+        this.showEffectsInfo(effects, probabilities, full, mine)
+    elif getTimer() < until:
+        this.doLater("__bfWaitEffects", [container, effects, probabilities, full, mine, until])
+
 def __bfEffectsInfo(effects, effects_prob, full, mine):
     # Retain native title/icon/layout lifecycle for the list of item effects.
     this._fullAnnotation = full
@@ -124,6 +143,13 @@ def __bfEffectsInfo(effects, effects_prob, full, mine):
     this.cont_mc._x = 13
     style = new(TextFormat)
     style.bold = True
+    if not _global.__bfEffectsReady(effects):
+        this.name_txt.htmlText = "Загрузка эффектов…"
+        this.arrItem = []
+        this.arrLine = []
+        this.__bfWaitEffects = _global.__bfWaitEffects
+        this.doLater("__bfWaitEffects", [this.cont_mc, effects, effects_prob, full, mine, getTimer() + 5000])
+        return
     this.name_txt.htmlText = "ЭФФЕКТЫ"
     this.name_txt.setTextFormat(style)
     this.arrItem = []
@@ -144,7 +170,7 @@ def __bfEffectsInfo(effects, effects_prob, full, mine):
             icon = lol.services.SSEmulator.getEffectIcon(effect.res_icon)
             title.effect_icon = lol.display.DisplaySprite.create(title, String(i) + "_effect_icon", 0)
             title.effect_icon.autoSize = False
-            title.effect_icon.display(String(i) + "_effect_icon", icon)
+            title.effect_icon.display("fx_tooltip_" + String(effect.res_icon), icon)
             this.arrItem.push(title)
             this.arrLine.push(line)
             _global.__bfEffectRows(this, effect)

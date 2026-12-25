@@ -153,7 +153,40 @@ class EffectScene(unittest.TestCase):
             (('core', 'effects', 'EffectManager'), 'e_list', '__effectSceneListOrig'),
             (('gpui', 'LocationInterface'), 'effectsUpdate', '__effectPanelUpdateOrig'),
             (('core', 'effects', 'Effect'), 'isBuff', '__effectIsBuffOrig'),
+            (('core', 'effects', 'Effect'), 'clone', '__effectCloneOrig'),
         ])
+
+    def test_global_map_does_not_exhaust_the_five_request_slots(self):
+        factory = self.env['lol']['core']['effects']['EffectsFactory']
+        sent = []
+        factory.update(callCount=0, packageLength=5, callStack=Arr(),
+                       _ref=dict(XMC=dict(Send=lambda msg: False)))
+        body = patches(w.Asm, w.UNDEF)['send_call']
+        send = Function([], body.assemble(), self.env)
+        for _ in range(8):
+            factory['callStack'].append(dict(name='e_get_di'))
+            send.invoke(factory, [])
+        self.assertEqual((factory['callCount'], len(factory['callStack'])), (0, 0))
+        factory['callStack'].append(dict(name='e_get_si'))
+        send.invoke(factory, [])
+        self.assertEqual(factory['callCount'], 0)
+        factory['_ref']['XMC']['Send'] = lambda msg: sent.append(msg['name']) or True
+        for _ in range(7):
+            factory['callStack'].append(dict(name='e_get_di'))
+            send.invoke(factory, [])
+        self.assertEqual(sent, ['e_get_si'] + ['e_get_di'] * 4)
+        while factory['callStack']:
+            factory['callCount'] -= 1
+            send.invoke(factory, [])
+        self.assertEqual(sent, ['e_get_si'] + ['e_get_di'] * 7)
+
+    def test_zero_player_xp_survives_both_clones(self):
+        _, _, _, params, body = patches(w.Asm, w.UNDEF)['wraps'][3]
+        clone = Function(params, body.assemble(), self.env)
+        for key in ('pl_exp', 'player_exp'):
+            effect = dict(__effectCloneOrig=lambda obj: None)
+            clone.invoke(effect, [{key: 0}])
+            self.assertEqual(effect['_player_exp'], 0)
 
     def test_wrapper_is_in_the_shipped_injection(self):
         payload = w.injected()

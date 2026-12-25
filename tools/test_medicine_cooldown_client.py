@@ -172,6 +172,17 @@ class MedicineCooldownClient(unittest.TestCase):
                     debuff_length=2,__bfMedInitOrig=lambda:None,
                     __bfMedEffectsOrig=lambda event:None,__bfMedKillOrig=lambda:None)
 
+    def test_full_height_panel_fits_five_complete_icons_with_timers(self):
+        view = dict(_parent=dict(_parent=dict(fxPanMask=dict(_height=250))))
+        clips = [dict(_height=43) for _ in range(8)]
+        self.call('__bfFxColumn', None, view, clips, 'offset', 0)
+        self.assertEqual([i for i,c in enumerate(clips) if c['_visible']], list(range(5)))
+        self.call('__bfFxColumn', None, view, clips, 'offset', 20)
+        self.assertEqual([i for i,c in enumerate(clips) if c['_visible']], list(range(3,8)))
+        view['_parent']['_parent']['fxPanMask']['_height'] = 220
+        self.call('__bfFxColumn', None, view, clips, 'offset', 0)
+        self.assertEqual(sum(c['_visible'] for c in clips), 4)
+
     def test_effect_scroll_overflow_and_removal(self):
         view = self.view
         ids = list(range(60000, 60017))
