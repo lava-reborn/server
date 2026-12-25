@@ -89,6 +89,9 @@ async def main():
     sess = server.Session(Writer(), "home-test")
     try:
         run(sess, "login;hash=@%s@;" % accounts.credential("resident", "secret"))
+        check("no home travel before character selection",
+              run(sess, "userMsg;entry=@/home@;group=0;"),
+              [("cmdAck", {"res": server.inventory.RES_REFUSED})])
         run(sess, "newPers;res=1;sex=0;name=@Resident@;")
         run(sess, "actPlayer;")
         run(sess, "lenter;accept=1;")
@@ -158,6 +161,10 @@ async def main():
         # Put a healer in the enclosed quarry for this scene only. Even an
         # otherwise eligible NPC must not create a way past its quest gate.
         visit(sess, 626)
+        frames = run(sess, "userMsg;entry=@/home@;group=0;")
+        check("a client cannot use home to escape a closed quarry",
+              ([cmd for cmd, _ in frames], sess.loc.id, home(sess)),
+              (["cmdAck", "userMsg"], 626, saved))
         eid = max(sess.room.npcs, default=0) + 1
         sess.room.npcs[eid] = rooms.NPC(sess.pos, 100, world.HEALER)
         try:

@@ -364,10 +364,14 @@ def saved_place(c):
     loc_id = c["loc"]
     if c["on_map"] and c["gx"] is not None and c["gy"] is not None:
         loc_id = travel.destination(int(round(c["gx"])), int(round(c["gy"])))
-    if loc_id is None:
-        loc_id = travel.home(c, (START_LOC, GLOBAL_X, GLOBAL_Y))[0]
+    if loc_id is not None:
+        try:
+            return world.saved_location(loc_id).title
+        except (KeyError, OSError):
+            pass
+    home = travel.home(c, (START_LOC, GLOBAL_X, GLOBAL_Y))[0]
     try:
-        return world.location(loc_id).title
+        return world.location(home).title
     except (KeyError, OSError):
         return ""
 
@@ -1852,6 +1856,7 @@ class Session:
             if saved_home is not None:
                 c = dict(c)
                 c.update((key, saved_home[key]) for key in ('home_loc', 'home_gx', 'home_gy'))
+        home = travel.home(c, (START_LOC, GLOBAL_X, GLOBAL_Y))
         map_point = None
         if c['on_map']:
             try:
@@ -1869,11 +1874,10 @@ class Session:
                 # Older rows may have on_map=1 but NULL coordinates. Do not
                 # make every subsequent login fail on floor(NULL), or enter
                 # newly closed water/wall depth through a stale saved position.
-                loc_id, gx, gy = travel.home(c, (START_LOC, GLOBAL_X, GLOBAL_Y))
+                loc_id, gx, gy = home
                 c = dict(c)
                 c.update(loc=loc_id, pos=None, gx=gx, gy=gy, on_map=0)
-        self.eden_sentence, c = eden.restore_state(
-            STORE, self.char_id, c, travel.home(c, (START_LOC, GLOBAL_X, GLOBAL_Y)))
+        self.eden_sentence, c = eden.restore_state(STORE, self.char_id, c, home)
         self.__dict__.pop("ny_icon", None)
         self.ny_key = self.ny_origin = None
         self.bunker_death = (ny27_bunker.restore_death(ROOMS, self.char_id)
@@ -1883,7 +1887,8 @@ class Session:
         if loc_id in ny27_arena.PRIVATE_LOCATIONS:
             loc_id, pos = travel.destination(int(c['gx']), int(c['gy'])), None
         if loc_id is None:
-            loc_id, self.gx, self.gy = travel.home(c, (START_LOC, GLOBAL_X, GLOBAL_Y))
+            loc_id, self.gx, self.gy = home
+            pos = None
         elif c["gx"] and c["gy"]:
             self.gx, self.gy = c["gx"], c["gy"]
         # selPers is always answered with an lcall, so the client starts in
@@ -1910,17 +1915,13 @@ class Session:
         self.on_map = False
         if loc_id is not None:
             try:
-                self.loc = world.location(loc_id)
+                self.loc = world.saved_location(loc_id)
             except (KeyError, OSError) as exc:
-                map_point = None
-                log.warning("  ..    location %s unreadable (%s), starting over",
+                map_point = pos = None
+                log.warning("  ..    location %s unreadable (%s), returning home",
                             loc_id, exc)
-                home, self.gx, self.gy = travel.home(c, (START_LOC, GLOBAL_X, GLOBAL_Y))
-                try:
-                    self.loc = world.location(home)
-                except (KeyError, OSError):
-                    self.loc = world.location(START_LOC)
-                    self.gx, self.gy = GLOBAL_X, GLOBAL_Y
+                loc_id, self.gx, self.gy = home
+                self.loc = world.location(loc_id)
         # Legacy completions and disconnects between the reward and the lcall.
         # Only a committed final hand-in ends the expedition, never a kill alone.
         if (not map_point and self.char_id and self.loc.id in (192, 193)
@@ -2816,6 +2817,9 @@ class Session:
         # (ChatPan.sendMessage): addressed by name, the id never travels.
         if "group" not in p and p.get("to"):
             self.whisper(p["to"], raw)
+            return
+        if text.startswith("/home") and not self.char_id:
+            self.send("cmdAck", res=inventory.RES_REFUSED)
             return
         if eden.confined(self) and group not in (0, 2):
             self.send("cmdAck", res=inventory.RES_REFUSED)
