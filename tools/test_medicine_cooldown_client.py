@@ -174,6 +174,56 @@ class MedicineCooldownClient(unittest.TestCase):
                     debuff_length=2,__bfMedInitOrig=lambda:None,
                     __bfMedEffectsOrig=lambda event:None,__bfMedKillOrig=lambda:None)
 
+    def open_panel(self, view, panel=None):
+        panel = {} if panel is None else panel
+        def show(opened):
+            if opened:
+                self.call('__bfMedInit', view)
+                panel['content'] = view
+            else:
+                panel['content'] = None
+        panel['__bfShowFXOrig'] = show
+        self.call('__bfShowFX', panel, True)
+        return panel
+
+    def wheel(self, delta):
+        self.assertEqual(len(self.listeners), 1)
+        listener = self.listeners[0]
+        listener['onMouseWheel'].invoke(listener, [delta])
+
+    def test_real_panel_replacement_and_thirteen_buffs(self):
+        def canvas():
+            view = self.new_view()
+            ids = [150100,150106,150131,150132,150112,150113,150114,
+                   150115,150118,150119,150124,150125,150133]
+            view.update(master=dict(gamer=dict(effects=dict(getFXArrayLength=lambda: len(ids),
+                        getEffect=lambda i: dict(typeID=ids[i])))), _xmouse=15, _ymouse=24,
+                        buff_MCs={k:dict(_height=42, timer=k) for k in ids}, debuff_MCs={})
+            return view
+        old = canvas()
+        panel = self.open_panel(old)
+        view = canvas()
+        self.open_panel(view, panel)
+        self.call('__bfMedDetach', old)
+        view['__bfFxSingleOrig'] = lambda event: None
+        icons = list(view['buff_MCs'].values())
+        for delta, top in [(-3,1),(-1,2),(-120,3),(120,2),(1,1),(3,0),(3,0)]:
+            self.wheel(delta)
+            self.call('__bfFxSingle', view, {})
+            self.assertEqual([i for i in icons if i['_visible']], icons[top:top+5])
+            self.assertEqual([i['_y'] for i in icons if i['_visible']], [0,42,84,126,168])
+        view['_xmouse'] = 53
+        for _ in range(12):
+            self.wheel(-3)
+        self.assertEqual([i for i in icons if i['_visible']], icons[-5:])
+        self.call('__bfShowFX', panel, False)
+        self.assertFalse(self.listeners)
+        self.open_panel(canvas(), panel)
+        self.wheel(-3)
+        self.assertEqual(panel['content']['__bfBuffTop'], 1)
+        self.call('__bfMedKill', panel['content'])
+        self.assertFalse(self.listeners)
+
     def test_effect_mask_controls_capacity_and_empty_wheel_area(self):
         view = self.view
         height = 235
@@ -185,14 +235,14 @@ class MedicineCooldownClient(unittest.TestCase):
         view.update(master=dict(gamer=dict(effects=dict(getFXArrayLength=lambda: len(ids),
                     getEffect=lambda i: dict(typeID=ids[i])))), _xmouse=10, _ymouse=223,
                     buff_MCs=buffs, debuff_MCs=debuffs)
-        self.call('__bfMedInit', view)
+        self.open_panel(view)
         self.assertEqual(sum(c['_visible'] for c in buffs.values()), 5)
         for x, tops in [(10, (1, 0)), (55, (1, 1))]:
             view['_xmouse'] = x
-            self.call('__bfFxWheel', view, -3)
+            self.wheel(-3)
             self.assertEqual((view['__bfBuffTop'], view['__bfDebuffTop']), tops)
         view['_ymouse'] = height
-        self.call('__bfFxWheel', view, -3)
+        self.wheel(-3)
         self.assertEqual(view['__bfDebuffTop'], 1)
         for height, rows in [(196, 4), (270, 6)]:
             self.call('__bfFxLayout', None, view, 0, 0)
@@ -206,19 +256,19 @@ class MedicineCooldownClient(unittest.TestCase):
         view.update(master=dict(gamer=dict(effects=dict(getFXArrayLength=lambda: len(ids),
                     getEffect=lambda i: dict(typeID=ids[i])))), _xmouse=10, _ymouse=18,
                     buff_MCs=clips, debuff_MCs={}, debuff_length=0)
-        self.call('__bfMedInit', view)
+        self.open_panel(view)
         self.assertEqual(len(self.listeners), 1)
         def shown():
             return [i for i in ids if clips[i]['_visible']]
         self.assertEqual(shown(), ids[:5])
         view['_xmouse'] = 100
-        self.call('__bfFxWheel', view, -3)
+        self.wheel(-3)
         self.assertEqual(shown(), ids[:5])
         view['_xmouse'] = 10
         for _ in range(20):
-            self.call('__bfFxWheel', view, -3)
+            self.wheel(-3)
         self.assertEqual(shown(), ids[-5:])
-        self.call('__bfFxWheel', view, 3)
+        self.wheel(3)
         self.assertEqual(shown(), ids[-6:-1])
         del ids[3:]
         self.call('__bfMedEffects', view, {})
@@ -239,17 +289,17 @@ class MedicineCooldownClient(unittest.TestCase):
                 view.update(master=dict(gamer=dict(effects=dict(getFXArrayLength=lambda: len(ids),
                             getEffect=lambda i: dict(typeID=ids[i])))), _xmouse=55, _ymouse=18,
                             buff_MCs=buffs, debuff_MCs=debuffs, debuff_length=size)
-                self.call('__bfMedInit', view)
+                self.open_panel(view)
                 self.notify(4000)
                 self.call('__bfMedNotify', self.connection, dict(messID='buffCooldown',
                           params=dict(source=3470, time_ms=1800)))
                 for _ in range(size):
-                    self.call('__bfFxWheel', view, -3)
+                    self.wheel(-3)
                 self.assertEqual((view['__bfBuffTop'], view['__bfDebuffTop']), (0, size - 3))
                 self.assertEqual([c['_y'] for c in self.created[-2:]], [120, 160])
                 view['_xmouse'] = 10
                 for _ in range(size):
-                    self.call('__bfFxWheel', view, -3)
+                    self.wheel(-3)
                 self.now += 2000
                 self.call('__bfMedTick')
                 self.assertEqual((view['__bfBuffTop'], view['__bfDebuffTop']), (size - 5, size - 4))

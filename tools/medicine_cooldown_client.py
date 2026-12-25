@@ -283,7 +283,7 @@ def __bfFxColumn(view, icons, name, delta):
         icon._y = (i - start) * step
         icon._visible = i >= start and i < start + rows
         i = i + 1
-
+    return len(icons) > rows
 
 def __bfFxLayout(view, dx, dy):
     if not view or not view.master.gamer.effects:
@@ -312,21 +312,40 @@ def __bfFxLayout(view, dx, dy):
     # Both the rows and the wheel use the mask bottom in canvas coordinates.
     mask = view._parent._parent.fxPanMask
     view.__bfFxHeight = (mask or view._parent.back_btn).getBounds(view).yMax
-    _global.__bfFxColumn(view, positive, "__bfBuffTop", dx)
-    _global.__bfFxColumn(view, negative, "__bfDebuffTop", dy)
+    view.__bfBuffOverflow = _global.__bfFxColumn(view, positive, "__bfBuffTop", dx)
+    view.__bfDebuffOverflow = _global.__bfFxColumn(view, negative, "__bfDebuffTop", dy)
 
 def __bfFxWheel(delta):
-    if not delta or this != _global.__bfMedFindView() or this._xmouse < 0 or this._xmouse >= 79 or this._ymouse < 0:
+    view = this.view
+    if not delta or not view or view._xmouse < 0 or view._xmouse >= 79:
         return
+    if view._ymouse < 0 or not view.__bfFxHeight or view._ymouse >= view.__bfFxHeight:
+        return
+    # Flash sends wheel deltas of varying magnitude. One event moves one row.
     direction = 1
     if delta > 0:
         direction = 0 - 1
-    if not this.__bfFxHeight or this._ymouse >= this.__bfFxHeight:
-        return
-    if this._xmouse >= 35:
-        _global.__bfFxLayout(this, 0, direction)
-    else:
-        _global.__bfFxLayout(this, direction, 0)
+    if view.__bfDebuffOverflow and (view._xmouse >= 35 or not view.__bfBuffOverflow):
+        _global.__bfFxLayout(view, 0, direction)
+    elif view.__bfBuffOverflow:
+        _global.__bfFxLayout(view, direction, 0)
+
+def __bfFxUnlisten(view):
+    if view.__bfWheel:
+        Mouse.removeListener(view.__bfWheel)
+        view.__bfWheel.view = None
+        view.__bfWheel = None
+
+def __bfShowFX(opened):
+    # showFX can replace fxCanvas at the same depth and path. Bind only
+    # after attachMovie returns and the native panel positions its content.
+    _global.__bfFxUnlisten(this.content)
+    this.__bfShowFXOrig(opened)
+    view = this.content
+    if opened and view:
+        view.__bfWheel = {"view":view, "onMouseWheel":_global.__bfFxWheel}
+        Mouse.addListener(view.__bfWheel)
+        _global.__bfFxLayout(view, 0, 0)
 
 def __bfFxSingle(obj):
     this.__bfFxSingleOrig(obj)
@@ -337,8 +356,6 @@ def __bfMedInit():
     _global.__bfFxLayout(this, 0, 0)
     _global.__bfMedView = this
     this.onUnload = _global.__bfMedDetach
-    this.onMouseWheel = _global.__bfFxWheel
-    Mouse.addListener(this)
     _global.__bfMedTick()
 
 def __bfMedEffects(obj):
@@ -349,7 +366,7 @@ def __bfMedEffects(obj):
         _global.__bfFxLayout(this, 0, 0)
 
 def __bfMedDetach():
-    Mouse.removeListener(this)
+    _global.__bfFxUnlisten(this)
     _global.__bfMedRemove(this)
     if _global.__bfMedView == this:
         _global.__bfMedView = None
@@ -374,6 +391,7 @@ def patches(Asm, undef):
         (('core','player','Trade'),'buy','__bfMedBuyOrig','__bfMedBuy'),
         (('gpui','ItemContainer'),'showAmount','__bfMedAmountOrig','__bfMedAmount'),
         (('server','XMLConnection'),'sendNotification','__bfMedNotifyOrig','__bfMedNotify'),
+        (('gpui','EffectsPan'),'showFX','__bfShowFXOrig','__bfShowFX'),
         (('core','effects','DisplayFX'),'init','__bfMedInitOrig','__bfMedInit'),
         (('core','effects','DisplayFX'),'effectsUpdate','__bfMedEffectsOrig','__bfMedEffects'),
         (('core','effects','DisplayFX'),'oneEffectUpdate','__bfFxSingleOrig','__bfFxSingle'),
