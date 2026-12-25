@@ -1841,7 +1841,9 @@ _STEPS = frozenset(
 
 def strings():
     """Every quest string id and its text, plus the shared empty one."""
+    import ny27_quests
     out = {EMPTY_STRING_ID: ""}
+    out.update(ny27_quests.exchange_titles(QUESTS))
     for q in QUESTS.values():
         out.update(q.strings())
     return out

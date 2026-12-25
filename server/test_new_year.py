@@ -998,6 +998,7 @@ class Shop(ShopFixture):
         with storage.atomic(self.store.db):
             self.store.lock_quest_character(cid)
             # Seed credits directly to test exchange independently of the calendar cap.
+            ledger.grant_locked(self.store.db, aid, cid, f'santa_snow_{cid}', 0)
             for day in range(cert.SNOW_PRICE // 2):
                 ledger.grant_locked(self.store.db, aid, cid, f'day_{day + cid * 100}', 0)
             if cert.exchange_error(self.store, cid, aid):
@@ -1073,14 +1074,14 @@ class Shop(ShopFixture):
         self.assertIn('Получен 1 заряд', cert.use(self.s, ['да']))
         self.assertTrue(cert.exchange_open(self.store, self.cid, aid))
         self.assertIn(cert.FULL, cert.exchange_error(self.store, self.cid, aid))
-        self.assertEqual(rewards.balance(rewards.keys(self.store.db, aid, self.cid)), 50)
+        self.assertEqual(rewards.balance(rewards.keys(self.store.db, aid, self.cid)), 75)
         self.assertFalse(ledger.claimed(self.store.db, aid, cert.FREE))
         peer, _ = self.store.create_character(aid, 'NextHero', 0, '1')
         self.store.save_spec_slots(peer, 4)
         with patch.object(self.s, 'char_id', peer):
             self.assertIsNotNone(self.exchange_for_test())
         self.assertEqual(cert.pending(self.store, peer), 1)
-        self.assertEqual(rewards.balance(rewards.keys(self.store.db, aid, self.cid)), 50)
+        self.assertEqual(rewards.balance(rewards.keys(self.store.db, aid, self.cid)), 75)
 
     def test_certificate_expired_confirmation_and_rollback(self):
         import ny27_certificate as cert
@@ -1817,8 +1818,7 @@ class Story(ShopFixture):
                 ledger.grant_locked(db, aid, peer, f'yaga_day_{day}', 0)
             for win in (5, 10, 15):
                 ledger.grant_locked(db, aid, self.cid, f'bunker_snow_{win}', 0)
-            for _ in range(3):
-                rewards.spend_snow(self.store, peer, 18, 'ticket')
+            rewards.spend_snow(self.store, peer, 18, 'ticket')
         self.start(41, story.SNOWMAN, q)
         self.finish(41, story.SNOWMAN, q)
         self.start(41, story.SNOWMAN, q)
@@ -1833,13 +1833,13 @@ class Story(ShopFixture):
         self.assertEqual(self.inv.bag_pieces(), before)
         with self.assertRaises(ValueError), storage.atomic(db):
             rewards.spend_snow(self.store, self.cid, 18, 'ticket')
-        self.assertEqual(rewards.balance(rewards.keys(db, aid, self.cid)), 41)
+        self.assertEqual(rewards.balance(rewards.keys(db, aid, self.cid)), 36)
         self.start(41, story.SNOWMAN, story.AFRO_EXCHANGE)
         self.finish(41, story.SNOWMAN, story.AFRO_EXCHANGE)
-        self.assertEqual(rewards.balance(rewards.keys(db, aid, self.cid)), 40)
+        self.assertEqual(rewards.balance(rewards.keys(db, aid, self.cid)), 35)
         self.s.cmd_q_ca(dict(q_id=row['q_id']))
         self.assertFalse(self.store.has_quest(self.cid, q))
-        self.assertEqual(rewards.balance(rewards.keys(db, aid, self.cid)), 40)
+        self.assertEqual(rewards.balance(rewards.keys(db, aid, self.cid)), 35)
 
     def test_santa_name_and_book_buyer(self):
         import names
@@ -1885,11 +1885,38 @@ class Story(ShopFixture):
         self.assertEqual(self.inv.bag_pieces()[ny.SNOWFLAKE], 80)
         self.assertEqual(rewards.balance(rewards.keys(self.store.db, aid, peer)), 20)
 
+    def test_snowman_exchange_titles(self):
+        import names
+        import quests
+        import ny27_quests as story
+        self.visit(41, story.SNOWMAN)
+        for q, limit in story.EXCHANGE_LIMITS.items():
+            label = 'постоянный обмен' if limit is None else f'обмен {limit}/{limit}'
+            self.s.cmd_q_status(dict(q_type=q))
+            title = self.frames[-1][1]['name']
+            self.assertEqual(names.ALL[title], f'{quests.get(q).name} ({label})')
+            self.s.cmd_q_si(dict(q_type=q))
+            self.assertEqual(self.frames[-1][1]['name'], title)
+        aid = self._snow_for_exchanges()
+        peer, _ = self.store.create_character(aid, 'SnowPeer', 0, '1')
+        q = story.TIME_EXCHANGE
+        for left in (2, 1, 0):
+            self.start(41, story.SNOWMAN, q)
+            self.finish(41, story.SNOWMAN, q)
+            self.s.cmd_q_status(dict(q_type=q))
+            status = self.frames[-1][1]
+            self.assertEqual(status['status'], int(left > 0))
+            self.assertTrue(names.ALL[status['name']].endswith(f'(обмен {left}/3)'))
+            with patch.object(self.s, 'char_id', peer):
+                self.assertEqual(story.quest_name_id(self.s, self.store, quests.get(q)), status['name'])
+            if left:
+                self.assertEqual(self.s._season_previews[q]['name'], status['name'])
+
     def test_snowman_zero_balance_offers_and_hand_in(self):
         import ny27_quests as story
         import ny27_rewards as rewards
         for q, kind in story.SNOW_EXCHANGES.items():
-            price = rewards.EXCHANGES[kind][0]
+            price, limit = rewards.EXCHANGES[kind]
             self.start(41, story.SNOWMAN, q)
             row = next(r for r in self.store.quests(self.cid) if r['type'] == q)
             request = dict(mob=1, q_id=row['q_id'], obj_idx=0)
@@ -1901,6 +1928,8 @@ class Story(ShopFixture):
                 acks = [p for c, p in self.frames if c == 'cmdAck']
                 self.assertEqual(len(acks), 1)
                 self.assertIn(f'Нужно {price}, у тебя 0', str(acks[0].get('loot_error')), q)
+                self.s.cmd_q_si(dict(q_type=q))
+                self.assertEqual(self.frames[-1][1]['name'], story.exchange_name_id(q, limit))
                 self.assertTrue(self.store.has_quest(self.cid, q))
                 self.assertEqual((self.inv.bag_pieces(), self.store.money(self.cid)), before)
             self.s.cmd_q_ca(dict(q_id=row['q_id']))
@@ -1958,6 +1987,38 @@ class Story(ShopFixture):
         self.assertEqual(self.store.db.execute('SELECT SUM(quantity) AS total FROM ny27_sales WHERE account_id=?',
                                                (aid,)).fetchone()['total'], 16)
 
+    def test_silver_residence_exchange(self):
+        import residence
+        import ny27_quests as story
+        import ny27_rewards as rewards
+        aid = self._snow_for_exchanges()
+        before = self.store.money(self.cid)
+        q = story.REGISTRATION_EXCHANGE
+        self.start(41, story.SNOWMAN, q)
+        self.finish(41, story.SNOWMAN, q)
+        self.assertEqual(self.store.money(self.cid), before)
+        self.assertEqual(self.inv.bag_pieces()[ny.SNOWFLAKE], 95)
+        ch = self.s.char
+        self.assertEqual((ch.premium, ch.premium_until), (residence.REGISTRATION, self.now + 30 * 86400))
+        self.assertTrue(rewards.limit_reached(self.store.db, aid, 'winter_registration'))
+        self.assertTrue(story.available(self.s, self.store, story.PERMIT_EXCHANGE))
+        self.now += 31 * 86400
+        self.assertFalse(story.available(self.s, self.store, q))
+
+    def test_old_snow_receipts_keep_their_prices(self):
+        import ny27_rewards as rewards
+        import ny27_certificate as cert
+        import ny27_store as ledger
+        import storage
+        aid = self._snow_for_exchanges()
+        with storage.atomic(self.store.db):
+            for key in ('ticket:1:0', 'winter_permit:1:0', cert.LEGACY_FREE):
+                ledger.grant_locked(self.store.db, aid, self.cid, key, 0)
+        self.assertEqual(self.inv.bag_pieces()[ny.SNOWFLAKE], 10)
+        self.assertEqual(rewards.remaining_exchanges(self.store.db, aid, 'ticket'), 2)
+        self.assertFalse(cert.exchange_open(self.store, self.cid, aid))
+        self.assertEqual(cert.pending(self.store, self.cid), 1)
+
     def test_snow_permit_registration_warning_and_replay(self):
         import residence
         import ny27_quests as story
@@ -1983,7 +2044,7 @@ class Story(ShopFixture):
             self.s.cmd_q_co(request)
             self.s.cmd_q_co(request)
         self.assertEqual(self.store.money(self.cid), before)
-        self.assertEqual(self.inv.bag_pieces()[ny.SNOWFLAKE], 75)
+        self.assertEqual(self.inv.bag_pieces()[ny.SNOWFLAKE], 50)
         self.assertEqual((ch.premium, ch.premium_until), (residence.PERMIT, self.now + 30 * 86400))
         self.assertEqual(self.store.character(self.cid)['premium_until'], ch.premium_until)
         self.assertTrue(rewards.limit_reached(self.store.db, aid, 'winter_permit'))
@@ -2009,7 +2070,7 @@ class Story(ShopFixture):
         self.assertEqual(self.inv.bag_pieces()[ny.SNOWFLAKE], 125)
         self.now += 86401
         self.s.cmd_q_co(request)
-        self.assertEqual(self.inv.bag_pieces()[ny.SNOWFLAKE], 75)
+        self.assertEqual(self.inv.bag_pieces()[ny.SNOWFLAKE], 50)
 
     def test_snow_ticket_exchange(self):
         import ny27_quests as story
@@ -2023,33 +2084,42 @@ class Story(ShopFixture):
         with storage.atomic(self.store.db):
             for day in range(7):
                 ledger.grant_locked(self.store.db, aid, self.cid, f'day_{day}', 0)
-            ledger.grant_locked(self.store.db, aid, peer, 'day_19', 0)
+            ledger.grant_locked(self.store.db, aid, peer, 'day_30', 0)
         self.assertTrue(story.available(self.s, self.store, q))
         with storage.atomic(self.store.db):
-            for day in range(7, 15):
+            for day in range(7, 21):
                 ledger.grant_locked(self.store.db, aid, self.cid, f'day_{day}', 0)
         self.start(41, story.SNOWMAN, q)
         row, = self.store.quests(self.cid)
         req = dict(mob=1, q_id=row['q_id'], obj_idx=0)
         self.s.cmd_q_co(dict(req, obj_idx=1))
-        self.assertEqual(self.inv.bag_pieces(), {ny.SNOWFLAKE: 30})
+        self.assertEqual(self.inv.bag_pieces(), {ny.SNOWFLAKE: 42})
         with patch.object(self.inv, 'give_pieces', side_effect=RuntimeError('test interrupted exchange')) as issue:
             self.s.cmd_q_co(req)
             issue.assert_called_once_with(2649, 1)
         self.assertTrue(self.store.has_quest(self.cid, q))
-        self.assertEqual(rewards.balance(rewards.keys(self.store.db, aid, self.cid)), 30)
-        self.assertEqual(self.inv.bag_pieces(), {ny.SNOWFLAKE: 30})
+        self.assertEqual(rewards.balance(rewards.keys(self.store.db, aid, self.cid)), 42)
+        self.assertEqual(self.inv.bag_pieces(), {ny.SNOWFLAKE: 42})
         with patch.object(self.s, 'skill_level', return_value=18), patch.object(self.inv, 'carry_limit', return_value=-1):
             self.s.cmd_q_co(req)
             self.s.cmd_q_co(req)
-        self.assertEqual(self.inv.bag_pieces(), {ny.SNOWFLAKE: 15, 3575: 1})
+        self.assertEqual(self.inv.bag_pieces(), {ny.SNOWFLAKE: 22, 3575: 1})
         self.start(185, story.SNOWMAN, q)
         with patch.object(self.s, 'skill_level', return_value=17):
             self.finish(185, story.SNOWMAN, q)
         rewards.restore_snow(self.store, self.cid)
-        self.assertEqual(self.inv.bag_pieces(), {3575: 1, 2655: 1})
+        self.assertEqual(self.inv.bag_pieces(), {3575: 1, 2655: 1, ny.SNOWFLAKE: 2})
         self.assertEqual(rewards.balance(rewards.keys(self.store.db, aid, peer)), 2)
         self.assertTrue(story.available(self.s, self.store, q))
+
+        with storage.atomic(self.store.db):
+            for day in range(9):
+                ledger.grant_locked(self.store.db, aid, self.cid, f'bunker_snow_{day}', 0)
+        self.start(41, story.SNOWMAN, q)
+        self.finish(41, story.SNOWMAN, q)
+        self.assertNotIn(ny.SNOWFLAKE, self.inv.bag_pieces())
+        self.assertFalse(story.available(self.s, self.store, q))
+        self.assertEqual(rewards.remaining_exchanges(self.store.db, aid, 'ticket'), 0)
 
     def test_season_does_not_consume_daily_quota(self):
         import ny27_quests as story
@@ -2260,14 +2330,15 @@ class Story(ShopFixture):
                 ledger.grant_locked(self.store.db, aid, self.cid, f'bunker_snow_{day}', 0)
             ledger.grant_locked(self.store.db, aid, peer, 'day_22', 0)
         self.assertTrue(story.available(self.s, self.store, q))
-        self.assertIn('Нужно 50, у тебя 48', cert.exchange_error(self.store, self.cid, aid))
+        self.assertIn('Нужно 75, у тебя 48', cert.exchange_error(self.store, self.cid, aid))
         with storage.atomic(self.store.db):
-            ledger.grant_locked(self.store.db, aid, self.cid, 'day_23', 0)
+            for day in range(9):
+                ledger.grant_locked(self.store.db, aid, self.cid, f'yaga_day_{day}', 0)
         self.assertTrue(story.available(self.s, self.store, q))
         import quests
         self.visit(41, story.SNOWMAN)
         offers = set(story.SNOW_EXCHANGES) | {story.CERT_EXCHANGE}
-        self.assertEqual(len(offers), 8)
+        self.assertEqual(len(offers), 9)
         from types import SimpleNamespace
         state = SimpleNamespace()
         with patch.object(rewards, 'keys', wraps=rewards.keys) as reads:
@@ -2291,7 +2362,7 @@ class Story(ShopFixture):
             notices = [p['message'] for c, p in self.frames if c == 'medicineNotice']
             self.assertEqual(notices, [cert.FULL + ' ' + cert.OTHER])
         self.assertTrue(self.store.has_quest(self.cid, q))
-        self.assertEqual(rewards.balance(rewards.keys(self.store.db, aid, self.cid)), 50)
+        self.assertEqual(rewards.balance(rewards.keys(self.store.db, aid, self.cid)), 75)
         self.assertFalse(ledger.claimed(self.store.db, aid, cert.FREE))
         self.assertTrue(any(cert.OTHER in str(p.get('loot_error', '')) for cmd, p in self.frames if cmd == 'cmdAck'), self.frames[-4:])
         with patch.object(self.inv, 'carry_limit', return_value=-1):

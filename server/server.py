@@ -5041,14 +5041,16 @@ class Session:
             self.send("q_status", type=quest_type, status=0, name=0, q_type=0)
             return
         status = int(bool(self.quest_available(quest, self.quest_status_state(quest_type))))
+        name = ny27_quests.quest_name_id(self, STORE, quest)
         if status and quest_type in getattr(self, '_season_previews', {}):
-            self.send_season_preview(quest, refresh=True)
+            self.send_season_preview(quest, refresh=True, name=name)
         self.send("q_status", type=quest_type,
                   status=status,
-                  name=quest.string_id(quests.NAME), q_type=quest.q_type)
+                  name=name, q_type=quest.q_type)
 
-    def send_season_preview(self, quest, *, refresh=False):
+    def send_season_preview(self, quest, *, refresh=False, name=None):
         cmd, params = quest.si_frame()
+        params['name'] = name if name is not None else ny27_quests.quest_name_id(self, STORE, quest)
         ny27_quests.reward_preview(self, STORE, quest, params)
         if not hasattr(self, '_season_previews'):
             self._season_previews = {}

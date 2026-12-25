@@ -8,7 +8,9 @@ import progression
 import storage
 
 KEY = 'specialization'
-FREE = 'specialization_free'
+LEGACY_FREE = 'specialization_free'
+SNOW_PRICE = 75
+FREE = f'{LEGACY_FREE}:{SNOW_PRICE}'
 FULL = 'Все места специализаций уже открыты.'
 OTHER = 'Обменяйте снежинки другим персонажем.'
 FIRST = 'Сначала откройте четыре места для специализаций.'
@@ -20,7 +22,7 @@ def capacity(char):
 
 
 def eligibility(store, cid, aid, key, *, slots=None):
-    if ledger.claimed(store.db, aid, key):
+    if (exchanged(store.db, aid) if key == FREE else ledger.claimed(store.db, aid, key)):
         return ('Сертификат уже приобретён на этом аккаунте.' if key == KEY
                 else 'Этот аккаунт уже обменял снежинки на сертификат.')
     if slots is None:
@@ -59,16 +61,17 @@ def reserve(store, owner, price, trade):
 
 def pending(store, cid):
     return store.db.execute(
-        'SELECT COUNT(*) AS n FROM ny27_rewards WHERE char_id=? AND reward IN (?,?) AND delivered=0',
-        (cid, KEY, FREE)).fetchone()['n']
+        'SELECT COUNT(*) AS n FROM ny27_rewards WHERE char_id=? AND reward IN (?,?,?) AND delivered=0',
+        (cid, KEY, FREE, LEGACY_FREE)).fetchone()['n']
 
 
-SNOW_PRICE = 50
+def exchanged(db, aid):
+    return ledger.claimed(db, aid, FREE) or ledger.claimed(db, aid, LEGACY_FREE)
 
 
 def exchange_open(store, cid, aid):
     # A full hero can read and accept the quest. Only a hand-in reserves the account reward.
-    return ny.enabled('quests') and ny.enabled('exchange') and not ledger.claimed(store.db, aid, FREE)
+    return ny.enabled('quests') and ny.enabled('exchange') and not exchanged(store.db, aid)
 
 
 def exchange_error(store, cid, aid=None):
@@ -101,7 +104,7 @@ def use(sess, args, *, serial=None):
             aid = ledger.account(store.db, cid)
             claim = store.db.execute(
                 'SELECT reward, delivered FROM ny27_rewards WHERE account_id=? AND char_id=? '
-                'AND reward IN (?,?) ORDER BY delivered, reward LIMIT 1', (aid, cid, KEY, FREE)).fetchone()
+                'AND reward IN (?,?,?) ORDER BY delivered, reward LIMIT 1', (aid, cid, KEY, FREE, LEGACY_FREE)).fetchone()
             if not claim:
                 return 'Нужен личный сертификат этого персонажа.'
             if claim['delivered']:

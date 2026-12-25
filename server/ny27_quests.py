@@ -9,6 +9,7 @@ import residence
 from items import SOUVENIR_SELLERS as OUTFIT_SELLERS
 import new_year as ny
 import ny27_store as ledger
+import ny27_rewards as rewards
 
 TREE, SNEGUROCHKA, SNOWMAN, FROST = ny.TREE, 6539, ny.SNOWMAN, 2435
 NAMES = {431: 'Ольсен<br>Амулеты и сувениры', 724: 'Торговец сувенирами', 423: 'Первый ребёнок', 425: 'Третий ребёнок', TREE: 'Новогодняя ёлка', SNOWMAN: 'Снеговик', FROST: 'Дед Мороз',
@@ -95,9 +96,11 @@ YAGA_CONTACTS = {
 NAMES.update({YAGA_CHEST: 'Сундук со сказками', YAGA: 'Баба Яга', ANTELOPE: 'Антилопа', 6545: 'Хранитель ключа'})
 TICKET_EXCHANGE, AFRO_EXCHANGE = 19542, 19543
 PERMIT_EXCHANGE = residence.WINTER_PERMIT
+REGISTRATION_EXCHANGE = residence.WINTER_REGISTRATION
 TIME_EXCHANGE, BAG_EXCHANGE = 19555, 19556
 ICE_EXCHANGE, FEAST_EXCHANGE = 19557, 19558
 SNOW_EXCHANGES = {TICKET_EXCHANGE: 'ticket', AFRO_EXCHANGE: 'afro',
+                  REGISTRATION_EXCHANGE: 'winter_registration',
                   PERMIT_EXCHANGE: 'winter_permit', TIME_EXCHANGE: 'frozen_time',
                   BAG_EXCHANGE: 'loot_bag', ICE_EXCHANGE: 'ice_pack', FEAST_EXCHANGE: 'feast'}
 SNOW_ITEMS = {TIME_EXCHANGE: (ny.FROZEN_TIME, 1), BAG_EXCHANGE: (60119, 1), ICE_EXCHANGE: (60133, 5)}
@@ -352,10 +355,43 @@ def children_reward(store, cid, pieces):
     return [(tid, count) for tid, count in pieces if tid != FROST_HAT]
 
 
+# Flash resolves titles from the login preload. Keep shared quest templates immutable.
+EXCHANGE_LIMITS = {q: rewards.EXCHANGES[kind][1] for q, kind in SNOW_EXCHANGES.items()}
+EXCHANGE_LIMITS[CERT_EXCHANGE] = 1
+
+
+def exchange_name_id(q, left):
+    return 8_210_000 + (q - INTRO) * 100 + (left or 0)
+
+
+def exchange_titles(quests):
+    titles = {}
+    for q, limit in EXCHANGE_LIMITS.items():
+        for left in ([None] if limit is None else range(limit + 1)):
+            label = 'постоянный обмен' if limit is None else f'обмен {left}/{limit}'
+            titles[exchange_name_id(q, left)] = f'{quests[q].name} ({label})'
+    return titles
+
+
+def quest_name_id(sess, store, quest):
+    import quests
+    q = quest.type
+    if q not in EXCHANGE_LIMITS or not sess.char_id:
+        return quest.string_id(quests.NAME)
+    left = None
+    if EXCHANGE_LIMITS[q] is not None:
+        aid = sess.account['id'] if getattr(sess, 'account', None) else store.character(sess.char_id)['account_id']
+        if q == CERT_EXCHANGE:
+            import ny27_certificate as cert
+            left = int(not cert.exchanged(store.db, aid))
+        else:
+            left = rewards.remaining_exchanges(store.db, aid, SNOW_EXCHANGES[q])
+    return exchange_name_id(q, left)
+
+
 def reward_preview(sess, store, quest, params):
     """Populate only the outgoing SI. Hand-ins always recompute from committed state."""
     from collections import Counter
-    import ny27_rewards as rewards
     q = quest.type
     pieces = list(zip(quest.rew_obj, quest.num_rew_obj)) + quest.rew_also
     cid = sess.char_id
@@ -544,12 +580,11 @@ def available(sess, store, q, state=None):
         return (getattr(getattr(sess, 'loc', None), 'id', None) == 1448
                 and return_room(sess) is not None)
     if q in SNOW_EXCHANGES:
-        import ny27_rewards as rewards
         if loc_id not in TREE_LOCATIONS or not ny.enabled('exchange'):
             return False
         if q == TICKET_EXCHANGE and not rewards.gold_ticket(sess.skill_level()):
             return False
-        if q == PERMIT_EXCHANGE and not residence.allowed(sess.character(), residence.PERMIT):
+        if q in residence.QUESTS and not residence.allowed(sess.character(), residence.QUESTS[q]):
             return False
         kind = SNOW_EXCHANGES[q]
         aid = sess.account['id'] if getattr(sess, 'account', None) else store.character(sess.char_id)['account_id']
@@ -699,7 +734,6 @@ def finish(store, cid, q, level, reward):
             raise ValueError('Invalid Yaga daily')
         ledger.yaga_turn_in_locked(store, cid, level)
     elif q in SNOW_EXCHANGES:
-        import ny27_rewards as rewards
         import quests
         expected = [SNOW_ITEMS[q]] if q in SNOW_ITEMS else []
         if q == FEAST_EXCHANGE:

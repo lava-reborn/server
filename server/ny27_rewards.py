@@ -10,12 +10,13 @@ import storage
 
 # Quest-only decorations. Retail hats are ordinary inventory items.
 PRICES = {'шар': 8}
-TICKET_PRICE = 15
-TICKET_LIMIT = 5
+TICKET_PRICE = 20
+TICKET_LIMIT = 3
 AFRO_PER_SNOW = 2500
 # Cost and maximum exchanges per account for this season.
 EXCHANGES = {'afro': (1, None), 'ticket': (TICKET_PRICE, TICKET_LIMIT),
-             'winter_permit': (50, 1), 'frozen_time': (5, 3), 'loot_bag': (10, 3),
+             'winter_registration': (30, 1), 'winter_permit': (75, 1),
+             'frozen_time': (5, 3), 'loot_bag': (10, 3),
              'ice_pack': (2, None), 'feast': (2, None)}
 # Minimum character level and ordinary gold lottery quest. Both top Abu
 # pools accept level 17, so use the higher-value ticket from level 18.
@@ -35,14 +36,18 @@ def gold_ticket(level):
     return None
 
 
-def limit_reached(db, aid, kind):
+def remaining_exchanges(db, aid, kind):
     limit = EXCHANGES[kind][1]
     if limit is None:
-        return False
+        return None
     row = db.execute("SELECT COUNT(*) AS used FROM ny27_rewards "
                      "WHERE account_id=? AND substr(reward,1,?)=?",
                      (aid, len(kind) + 1, kind + ':')).fetchone()
-    return row['used'] >= limit
+    return max(0, limit - row['used'])
+
+
+def limit_reached(db, aid, kind):
+    return remaining_exchanges(db, aid, kind) == 0
 
 
 def snow_shortage(db, aid, cid, price):
@@ -60,8 +65,9 @@ def spend_snow(store, cid, level, kind):
     owned = keys(store.db, aid, cid)
     prefix = f'{kind}:{cid}:'
     serial = sum(key.startswith(prefix) for key in owned)
-    key = f'{prefix}{serial}'
-    charge = -snow_delta(key)
+    charge = EXCHANGES[kind][0]
+    # Store the paid price so a balance rebuild never reprices earlier trades.
+    key = f'{prefix}{serial}:{charge}'
     if not ny.enabled('exchange') or charge <= 0 or balance(owned) < charge:
         raise ValueError('Snowflake exchange unavailable')
     if not ledger.grant_locked(store.db, aid, cid, key, level):
@@ -83,7 +89,9 @@ def keys(db, aid, cid=None):
 def snow_delta(key):
     kind, separator, _ = key.partition(':')
     if separator and kind in EXCHANGES:
-        return -EXCHANGES[kind][0]
+        if key.count(':') == 3:
+            return -int(key.rsplit(':', 1)[1])
+        return -{'ticket': 15, 'winter_permit': 50}.get(kind, EXCHANGES[kind][0])
     if key.startswith('chest:'):
         return 1
     if key.startswith('day_'):
@@ -104,6 +112,8 @@ def snow_delta(key):
     if key.startswith('look_'):
         return -PRICES.get(key[5:], 0)
     import ny27_certificate as cert
+    if key == cert.LEGACY_FREE:
+        return -50
     return -cert.SNOW_PRICE if key == cert.FREE else 0
 
 

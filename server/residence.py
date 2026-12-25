@@ -11,7 +11,9 @@ REGISTRATION = 1
 PERMIT = 2
 WEEKLY_REGISTRATION = 18487
 WINTER_PERMIT = 19554
-QUESTS = {WINTER_PERMIT: PERMIT, 2129: REGISTRATION, 2130: PERMIT, WEEKLY_REGISTRATION: REGISTRATION}
+WINTER_REGISTRATION = 19570
+QUESTS = {WINTER_PERMIT: PERMIT, WINTER_REGISTRATION: REGISTRATION,
+          2129: REGISTRATION, 2130: PERMIT, WEEKLY_REGISTRATION: REGISTRATION}
 DAYS = 30
 SECONDS = DAYS * 86400
 WEIGHT = {0: 0, REGISTRATION: 25000, PERMIT: 50000}
@@ -62,7 +64,7 @@ def refusal(character, quest_type, params, *, winter_confirmed=False):
         if quest_type == WINTER_PERMIT:
             if winter_confirmed:
                 return None
-            return ("Оставшийся срок прописки сгорит. ВНЖ на 30 дней стоит 50 снежинок. "
+            return ("Оставшийся срок прописки сгорит. ВНЖ на 30 дней стоит 75 снежинок. "
                     "Для подтверждения повторите сдачу через секунду в течение минуты.")
         try:
             confirmed = "residence_from" in params and int(params["residence_from"]) == int(character.premium_until or 0)
