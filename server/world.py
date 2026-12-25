@@ -541,6 +541,18 @@ def location(loc_id):
     return loc
 
 
+def saved_location(loc_id):
+    """Resolve a persisted location or home without inventing a desert.
+
+    The legacy loader supplies desert artwork even for a removed static
+    id. Only an actual map cell can stand for desert in a character save.
+    """
+    loc = location(loc_id)
+    if loc.file.startswith("desert/") and not in_map(*unpack(loc_id)):
+        raise KeyError("no saved location for id %d" % loc_id)
+    return loc
+
+
 _SETTLEMENTS = None
 
 

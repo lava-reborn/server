@@ -926,9 +926,13 @@ def home(row, start):
     is, its own coordinates when it is desert, and the start otherwise.
     """
     loc_id = row["home_loc"] if row is not None else None
-    if not loc_id or world.path_for(int(loc_id)) is None:
+    if not loc_id:
         return start
     loc_id = int(loc_id)
+    try:
+        world.saved_location(loc_id)
+    except (KeyError, OSError):
+        return start
     gx, gy = row["home_gx"], row["home_gy"]
     if gx is not None and gy is not None:
         return loc_id, int(gx), int(gy)

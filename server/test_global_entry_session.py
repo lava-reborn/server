@@ -547,6 +547,43 @@ class GlobalEntrySessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([p['pos'] for cmd,p in self.s.writer.frames if cmd=='lenter'], [self.s.pos])
         self.assertTrue(all(npc.cell != self.s.pos for npc in destination.npcs.values()))
 
+    async def test_missing_location_restores_home_entry_and_saves_the_arrival(self):
+        home = world.location(36)
+        cell = world.cell_of(home.id)
+        self.store.set_home(self.s.char_id, home.id, *cell)
+        entry = travel.off_walk_in(home, home.entry_cell())
+        # Even a hex that happens to be walkable at home must not carry over.
+        stale = next(i for i in range(home.width * home.height)
+                     if i != entry and i not in home.obstacles and travel.off_walk_in(home, i) == i)
+        for missing in (world.NEW_ID_LIMIT - 1, 1 << 26, None):
+            with self.subTest(missing=missing):
+                self.store.save_position(self.s.char_id, missing, stale, 5879, 2012, False)
+                saved = self.store.character(self.s.char_id)
+                self.assertEqual(server.saved_place(saved), home.title)
+                self.assertIsNone(self.s.restore(saved))
+                self.assertEqual((self.s.loc.id, self.s.pos, self.s.gx, self.s.gy, self.s.on_map),
+                                 (home.id, entry, *cell, False))
+                self.s.writer.frames.clear()
+                self.s.enter_location()
+                self.assertEqual([(p['id'], p['g_id']) for cmd, p in self.s.writer.frames if cmd == 'lcall'],
+                                 [(home.id, world.pack(*cell))])
+                self.s.handle('lenter', {'accept': 1})
+                self.assertFalse(self.s.closed)
+                row = self.store.character(self.s.char_id)
+                self.assertEqual(tuple(row[k] for k in ('loc', 'pos', 'gx', 'gy', 'on_map')),
+                                 (home.id, self.s.pos, *cell, 0))
+
+    async def test_missing_home_uses_start_but_valid_locations_do_not_move(self):
+        missing = world.NEW_ID_LIMIT - 1
+        self.store.set_home(self.s.char_id, missing, 5879, 2012)
+        for loc_id in (103, world.pack(6000, 1800), missing):
+            with self.subTest(loc_id=loc_id):
+                self.store.save_position(self.s.char_id, loc_id, None, 6000, 1800, False)
+                self.s.restore(self.store.character(self.s.char_id))
+                expected = ((server.START_LOC, server.GLOBAL_X, server.GLOBAL_Y)
+                            if loc_id == missing else (loc_id, 6000, 1800))
+                self.assertEqual((self.s.loc.id, self.s.gx, self.s.gy), expected)
+
     async def test_reconnect_from_map_uses_floor_and_preserves_fraction_through_loading(self):
         self.on_map(.95, .95)
         self.s.save_place()
