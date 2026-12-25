@@ -1350,7 +1350,11 @@ try:
     # The magazine report closes the burst; the experience and the dog's
     # reaction follow it in the same breath, so the window is held open a
     # moment longer to catch them.
-    got = c.until(lambda f: f[0] == "ss_di_firearm") + c.frames(0.4)
+    got = c.until(lambda f: f[0] == "ss_di_firearm")
+    # War starts with the shot. One accelerated AP tick refills the pistol
+    # cost, but the AI loop may observe it up to one iteration later.
+    refill_at = time.monotonic() + combat.AP_TICK + combat.AI_TICK
+    got += c.frames(0.4)
     tracker.feed(got)
     names_ = [n for n, _ in got]
     first = names_.index("faShot")
@@ -1429,6 +1433,9 @@ try:
     tracker.feed(recovered)
     dog_cell = last_cell(recovered, dog, dog_cell)
     got = try_exit(got)
+    remaining = refill_at - time.monotonic()
+    if remaining > 0:
+        got += c.frames(remaining)
     tracker.feed(got)
     dog_cell = last_cell(got, dog, dog_cell)
 
@@ -1438,7 +1445,8 @@ try:
     # This aim is about to be cancelled by a walk and owes no pairs.
     tracker.feed([f for f in got if not (f[0] == "faAim" and f[1].get("id") == 0)])
     dog_cell = last_cell(got, dog, dog_cell)
-    check("second aim taken", [p for n, p in got if n == "faAim" and p["id"] == 0] != [], True)
+    check("second aim starts with fully regenerated AP",
+          [p["ap"] for n, p in got if n == "faAim" and p["id"] == 0], [50 + 5 * LEVEL])
     step = [n for n in progression.hex_neighbours(pos, loc.width, loc.height)
             if n not in loc.obstacles and n != dog_cell]
     step = max(step, key=lambda n: mobs.hex_distance(n, DOG_HOME, loc.width))
