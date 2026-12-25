@@ -99,8 +99,8 @@ food = Item('food', 90, 0, max_st_rest=10)
 locked = Item('locked', 490, 0, max_st_rest=10, need_skills=[0, 0, 8])
 battle_gold = Item('battle G', 980, 23, max_st_rest=1470, g_cost=5)
 peace_gold = Item('peace G', 980, 0, max_st_rest=1000, g_cost=31)
-check('no stamina drink or battle G for HP when skill blocks the food',
-      run([locked, drink, battle_gold], [locked, drink, battle_gold], False), [])
+check('battle G restores HP when skill blocks the food',
+      run([locked, drink, battle_gold], [locked, drink, battle_gold], False), ['battle G'])
 check('food is not a substitute for a stamina item', run([food], [food], False, array='eatArr'), [])
 check('full skill enables real HP kit', run([locked, drink], [locked, drink], False, medicine=8), ['locked'])
 check('a late loot index cannot hide the live HP kit or select a stale one',
@@ -117,7 +117,14 @@ for key, regular in (('healArr', food), ('eatArr', drink)):
 
 afro = Item('A', 10, 12, max_st_rest=195, g_cost='0')
 check('peace accepts battle A with zero gold price', run([afro], [afro], False, array='eatArr'), ['A'])
-check('peace skips battle G', run([battle_gold], [battle_gold], False, array='eatArr'), [])
+for key in ('healArr', 'eatArr'):
+    check('battle G works alone in peace ' + key, run([], [battle_gold], False, array=key), ['battle G'])
+    check('peace prefers battle A even when held ' + key,
+          run([], [battle_gold, peace_gold], False, array=key, hands=[combat]), ['combat'])
+    check('peace prefers ordinary G over battle G ' + key,
+          run([], [battle_gold, peace_gold], False, array=key), ['peace G'])
+    check('empty A falls back to G ' + key,
+          run([], [Item('empty', 400, 0, use_count=0), battle_gold], False, array=key), ['battle G'])
 check('F keeps native button guard', b'__staminaKeyOrig' in w.injected(), False)
 
 # A stale deadline from an older client patch must not affect either key.
@@ -145,6 +152,12 @@ if os.environ.get('LAVA_RES'):
         if name.startswith(('Med_Battle_', 'Med_Pacific_')):
             if bool(p.get('heal_cost')) != name.startswith('Med_Battle_'):
                 categories.append(t)
+        if name.startswith('Med_Battle_') and name.endswith(('_G', '_G_Pack')):
+            kit = Item(name, p['max_h_rest'], p['heal_cost'])
+            kit.props.update(p, use_count=1, _effects=p.get('effects', []))
+            for key in ('healArr', 'eatArr'):
+                check('peace fallback ' + name + ' ' + key,
+                      run([], [kit], False, array=key, medicine=20), [name])
         if not items.stimulant_unavailable(t):
             continue
         obj = Item.__new__(Item)

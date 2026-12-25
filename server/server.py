@@ -2350,6 +2350,11 @@ class Session:
         for line in self.inv.taken_off_lines():
             self.say(line)
         self._accepted_place = (self.loc.id, self.pos, self.gx, self.gy, self.on_map)
+        # Flash may still remember the unavailable status sent just after
+        # entering the instance. Refresh on return, including resurrection.
+        if (not self.on_map and self.loc.id == ny27_quests.MANSION_TOWN
+                and STORE.has_quest(self.char_id, ny27_quests.DAILY_TURN)):
+            self.cmd_q_status(dict(q_type=ny27_quests.MANSION_ENTRY))
         if getattr(self, 'bunker_death', None) and not self.on_map and self.loc.id == ny27_arena.OASIS:
             ny27_bunker.fallen_connection(self, loaded=True)
             if ny27_bunker.return_room(self):
@@ -2600,7 +2605,7 @@ class Session:
     # same order and renumbers on removal as Array.splice does.
 
     def send_marks(self):
-        rows = STORE.marks(self.char_id) if self.char_id else []
+        rows = ny27_quests.navigator_marks(STORE, self.char_id) if self.char_id else []
         self.send("marks", **travel.marks_frame(rows, self.gx, self.gy))
 
     def cmd_insMark(self, p):
@@ -4043,6 +4048,11 @@ class Session:
                       take_quests=quests.taken_by(type_id), m_hello=[],
                       can_set_home=0, can_banking=0, can_trophy=0,
                       can_repair=0, can_trade=0)
+        # Flash caches the first status per NPC across visits. Avoid caching
+        # a closed hatch before the player takes the mission from Frost.
+        if (type_id == ny27_quests.MANSION_HATCH and self.loc.id == ny27_quests.MANSION_TOWN
+                and ny27_runtime.mansion.entry_error(STORE, self, time.time())):
+            params['give_quests'] = params['take_quests'] = []
         if type_id == ny27_quests.YAGA_CHEST:
             params['give_quests'] = params['take_quests'] = ny27_quests.chest_quests(self.loc, cell)
         if type_id == ny27_quests.BUNKER_GATE and self.loc.id == ny27_arena.OASIS:
@@ -4254,10 +4264,6 @@ class Session:
         bars = (char.hp_max, char.sp_max)
         try:
             res, (afro, gold) = spec_access_service.apply(STORE, char, status, idx)
-        except spec_access_service.ReservedSlot:
-            self.send("cmdAck", res=progression.ERR_STATE)
-            self.answer("Используйте сертификат из рюкзака, чтобы открыть следующее место без доплаты.")
-            return
         except storage.CommitError:
             self.inv.close_after_uncertain_commit()
             return
@@ -5410,9 +5416,9 @@ class Session:
         self.send(cmd, **params)
         if quest.type == ny27_quests.BUNKER_CLAIM:
             bunker_service.refresh_gate(self)
-        if quest.type == ny27_quests.YAGA_STORY:
+        if quest.type in ny27_quests.YAGA_QUESTS:
             ny27_quests.mark_hut(STORE, self.char_id)
-        elif quest.type == ny27_quests.YAGA_KEYS:
+        if quest.type == ny27_quests.YAGA_KEYS:
             ny27_quests.show_chests(self)
 
     def over_weight(self, pieces, less=()):
@@ -6034,6 +6040,8 @@ class Session:
             step = quests.get(next_chest)
             progress = step.fresh_progress()
             STORE.take_quest(self.char_id, next_chest, progress, step.is_complete(progress))
+        elif quest.type in ny27_quests.YAGA_QUESTS:
+            ny27_quests.navigator_marks(STORE, self.char_id)
         self.fee_shown.pop(q_id, None)
         self.skill_shown.pop(q_id, None)
         for obj, num in reward:
@@ -6316,12 +6324,19 @@ class Session:
         q_id = int(p.get("q_id", 0))
         row = STORE.quest(q_id)
         if not row or row["char_id"] != self.char_id:
-            self.send("cmdAck", res=RES_NO_SUCH)
+            # Flash removes stale journal entries only on a successful cancel.
+            # Nothing belonging to this character remains to cancel.
+            self.send("cmdAck", res=0 if q_id > 0 else RES_NO_SUCH)
             return
         quest = quests.get(row["type"])
         STORE.drop_quest(q_id, self.char_id)
         self.fee_shown.pop(q_id, None)
         self.skill_shown.pop(q_id, None)
+        if row['type'] in ny27_quests.YAGA_QUESTS:
+            if self.on_map:
+                self.send_marks()
+            else:
+                ny27_quests.navigator_marks(STORE, self.char_id)
         if row['type'] == ny27_quests.DAILY_TURN:
             ny27_runtime.mansion.reset_attempt(STORE, self)
             if self.in_mansion():
@@ -6351,6 +6366,8 @@ class Session:
         if quest is not None and paid:
             self.refund_fee(quest, *paid)
         self.send("cmdAck", res=0)
+        if row['type'] == ny27_quests.DAILY_TURN and self.loc.id == ny27_quests.MANSION_TOWN:
+            self.cmd_q_status(dict(q_type=ny27_quests.MANSION_ENTRY))
         if row["type"] in ny27_quests.LETTERS:
             self.cmd_q_status(dict(q_type=row["type"]))
 

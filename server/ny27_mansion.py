@@ -8,6 +8,7 @@ import time
 
 import combat
 import inventory
+import items
 import mobs
 import movement
 from protocol import BigUInt
@@ -55,6 +56,8 @@ def tune_encounter(mob, level, upstairs, boss):
         return
     damage = floor_damage if upstairs else yard_damage
     st.plain_weapon = upstairs
+    st.prefer_optimal = True
+    st.range = max(mode['opt_hi'] for mode in st.balanced_modes)
     # Mode dictionaries are shared by all mobs of this type, including camps.
     st.balanced_modes = [
         dict(mode, dmin=max(1, round(mode['dmin'] * damage / 100)),
@@ -68,9 +71,10 @@ def tier(level):
 
 
 FLOORS = frozenset(loc for band in arena.TIERS for loc in band[2:4])
-# NY_House_lvl1 has two disconnected regions. The generic entry (5801)
-# lands in the empty one. This archived inzone is on the guards' side.
-COURTYARD_ENTRY = 3888
+# Right beside the sewer hatch (50, 118). Slots follow the original XML
+# order so a returning player keeps the same collected gifts.
+COURTYARD_ENTRY = 118 * 64 + 51
+COURTYARD_GUARDS = ((55, 92), (43, 96), (38, 95), (54, 105))
 # Only the two accessible clusters of XML outzones. The global door table
 # guesses low-confidence links to other level bands from the filenames.
 STAIRS = frozenset((5992, 5993, 6056, 6058, 6120, 6121,
@@ -118,9 +122,10 @@ def reset_attempt(store, sess):
     with storage.atomic(store.db):
         if not store.lock_quest_character(cid):
             raise ValueError('Missing mansion owner')
+        # Cancellation already removed the task. Death keeps it for a retry.
         task = mission(store, cid)
         if task:
-            store.drop_quest(task['q_id'], cid)
+            store.update_quest(task['q_id'], {'obj_num': [0]}, False)
         store.db.execute('DELETE FROM ny27_mansion WHERE char_id=?', (cid,))
         now = time.time()
         # Match turn_in_locked: the oldest unclaimed set belongs to this task.
@@ -328,6 +333,9 @@ class Mansion(arena.Fight):
             if self.cleared & (1 << slot):
                 del room.npcs[eid]
             else:
+                if not self.upstairs:
+                    x, y = COURTYARD_GUARDS[slot]
+                    room.npcs[eid] = npc._replace(cell=y * room.loc.width + x)
                 self.slots[eid] = slot
         if len(self.slots) != (10 if self.upstairs else 4) - self.cleared.bit_count():
             raise ValueError('Missing NY_House combatants')
@@ -351,13 +359,10 @@ class Mansion(arena.Fight):
             return
         self.mob = mob
         mob.on_burst = self.after_burst
-        st.weapon_type_id, st.weapon_class = self.gun, self.weapon_class
-        st.ranged, st.melee_only = True, False
         if hasattr(st, 'balanced_modes'):
             del st.balanced_modes
-        st.shots = 1 if self.weapon_class == 'pistol' else 3
-        st.dmg_min, st.dmg_max = self.level, self.level * 2
-        st.aggro = st.range = 14
+        self.set_boss_weapon(st, self.gun)
+        st.aggro = 14
         st.ap_max = mob.ap = st.ap_max + 30
         self.base_crit = st.crit
 
@@ -366,13 +371,7 @@ class Mansion(arena.Fight):
         return (self.upstairs and rc.room.loc.id == self.key[0]
                 and getattr(rc.room, 'ny_fight', None) is self)
 
-    def switch(self, rc, weapon):
-        if not self._boss_room(rc):
-            return
-        mob = self.mob
-        st = mob.stats
-        if st.weapon_type_id == weapon:
-            return
+    def set_boss_weapon(self, st, weapon):
         st.weapon_type_id = weapon
         st.ranged = weapon != BLADE
         st.melee_only = not st.ranged
@@ -380,6 +379,16 @@ class Mansion(arena.Fight):
         st.shots = 3 if weapon == self.gun and self.weapon_class != 'pistol' else 1
         st.dmg_min, st.dmg_max = ((2*self.level, 4*self.level) if weapon == BLADE
                                   else (self.level, 2*self.level))
+        if st.ranged:
+            st.range = items.params_of(weapon)['end_opt_range'][0 if st.shots == 1 else 1]
+
+    def switch(self, rc, weapon):
+        if not self._boss_room(rc):
+            return
+        mob = self.mob
+        if mob.stats.weapon_type_id == weapon:
+            return
+        self.set_boss_weapon(mob.stats, weapon)
         rc.room.broadcast(('ss_obj_move', dict(id=mob.eid, obj=BigUInt(mob.weapon_oid()),
                                                to=inventory.PRIMARY, **{'from': inventory.PRIMARY})))
 

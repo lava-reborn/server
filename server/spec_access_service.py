@@ -1,13 +1,8 @@
 """Teacher operations: slot capacity, payment and stats commit together."""
 import copy
 
-import ny27_certificate
 import progression
 import storage
-
-
-class ReservedSlot(Exception):
-    """A certificate already covers the next paid slot."""
 
 
 def apply(store, character, status, idx):
@@ -30,9 +25,6 @@ def apply(store, character, status, idx):
                   else trial.forget_spec(idx))
         if result != 0:
             return result, cost
-        if (status == progression.UPD_LEARN and cost[1]
-                and trial.spec_slots >= 5 and ny27_certificate.pending(store, character.char_id)):
-            raise ReservedSlot
         with store.booked_as('spec', idx):
             trial.save(store)
     # Publish the live state only after confirmed commit, preserving identity.

@@ -1010,6 +1010,7 @@ def migrate(db):
     for row in orphans:
         seed_stats(db, row["id"])
     db.commit()
+    run_once(db, 'ny27-nut-experience', preserve_nut_experience)
     run_once(db, 'boss-switch-scopes-2026-12-12', preserve_boss_switch_locks)
     run_once(db, "trophy-drop-cooldown-2026-12-02", preserve_trophy_drop_times)
     run_once(db, "trophy-drop-pairs-2026-12-03", preserve_trophy_drop_pairs)
@@ -1232,6 +1233,11 @@ def preserve_bert_exchanges(db):
 def ran(db, name):
     """Whether the fix of this name has run on this database (run_once)."""
     return db.execute("SELECT 1 FROM migrations WHERE name = ?", (name,)).fetchone() is not None
+
+
+def preserve_nut_experience(db):
+    # Keep the original XP modifier and remaining online time for consumed nuts.
+    db.execute("UPDATE char_effects SET source=60139 WHERE family='experience_up' AND source IN (60118,60120)")
 
 
 def preserve_boss_switch_locks(db):

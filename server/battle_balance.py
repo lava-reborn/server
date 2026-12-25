@@ -1115,7 +1115,11 @@ def configure_mob(stats, *, health_scale=1, damage_scale=1, site=False):
 def mob_mode(stats, distance):
     import combat
     choices = []
-    for row in getattr(stats, 'balanced_modes', ()):
+    modes = getattr(stats, 'balanced_modes', ())
+    if getattr(stats, 'prefer_optimal', False):
+        # Use the matching burst at short range too. Never force a retreat.
+        modes = [row for row in modes if row['opt_lo'] <= distance <= row['opt_hi']] or modes
+    for row in modes:
         if distance > row['reach'] or row['ap'] > stats.ap_max:
             continue
         weapon = combat.Weapon(row['shots'], row['dmin'], row['dmax'], row.get('opt_lo', 1),

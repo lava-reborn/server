@@ -87,6 +87,20 @@ class Storybooks(unittest.TestCase):
 
 
 class Costumes(unittest.TestCase):
+    def test_archived_souvenir_and_costume_descriptions(self):
+        import json
+        from pathlib import Path
+        import names
+
+        archive = json.loads((Path(__file__).resolve().parents[1] / 'data' / 'wiki_items.json').read_text('utf8'))
+        titles = {**items.SOUVENIR_HATS, **items.costume_names(), ny.BANANA: 'Банан'}
+        titles[3137] = 'Сапоги крокодила'
+        for tid, title in titles.items():
+            with self.subTest(tid=tid):
+                original = items.clean_text(archive[title.replace('-я часть', 'я часть')]['description'])
+                actual = names.text(items.params_of(tid)['desc'])
+                self.assertTrue(original and actual.startswith(original), actual)
+
     def test_six_afro_sets_have_five_distinct_slots(self):
         import inventory
         import names
@@ -179,7 +193,7 @@ class Calendar(unittest.TestCase):
 
     def test_distinct_catalogue(self):
         self.assertEqual(len(ny.DOSES), 31)
-        self.assertEqual(sum(bool(d.afro) for d in ny.DOSES.values()), 14)
+        self.assertEqual(sum(bool(d.afro) for d in ny.DOSES.values()), 13)
         self.assertEqual(sum(bool(d.gold) for d in ny.DOSES.values()), 0)
         self.assertEqual({d.stat: d.quota for d in ny.DOSES.values() if d.afro and d.stat in ('hp', 'sp')}, {'hp': 25, 'sp': 25})
         for i, d in ny.DOSES.items():
@@ -263,7 +277,7 @@ class Doses(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(items.params_of(source)['buff_level'], 0)
             self.assertIsNone(effects.use_error(self.s.combat, self.s.combat, source))
             with self.subTest(source=source):
-                online_only = source in (60118, 60119, 60120, ny.ICICLE, ny.FROZEN_TIME)
+                online_only = source in (60119, ny.ICICLE, ny.FROZEN_TIME)
                 self.assertEqual(dose.online_only, online_only)
                 self.activate(source)
                 tid = effects.FIRST + source
@@ -486,20 +500,20 @@ class Doses(unittest.IsolatedAsyncioTestCase):
         manager.refresh(notify=False)
         self.assertEqual(ratings(), before)
 
-    async def test_nut_online_only(self):
+    async def test_frozen_time_online_only(self):
         manager = self.manager()
-        active = self.activate(60118)
-        self.assertEqual(active.deadline - self.now, 2400)
+        active = self.activate(ny.FROZEN_TIME)
+        self.assertEqual(active.deadline - self.now, 1800)
         self.assertEqual(effects.multiplier(self.s, 'mob_exp'), 1.5)
         self.assertEqual(effects.multiplier(self.s, 'pl_exp'), 1.5)
         for tid in effects.EXPERIENCE_UP:
-            self.assertEqual(effects.definition(tid)['family'], effects.definition(60118)['family'])
+            self.assertEqual(effects.definition(tid)['family'], effects.definition(ny.FROZEN_TIME)['family'])
         self.now += 60
         manager.close()
         self.now += 86400
         manager.load()
-        self.assertEqual(manager.active['experience_up'].deadline - self.now, 2340)
-        self.now += 2340
+        self.assertEqual(manager.active['experience_up'].deadline - self.now, 1740)
+        self.now += 1740
         manager.refresh(notify=False)
         self.assertEqual(effects.multiplier(self.s, 'mob_exp'), 1)
 
@@ -561,12 +575,40 @@ class Doses(unittest.IsolatedAsyncioTestCase):
         manager.refresh(notify=False)
         self.assertEqual(manager.bonus['attribs'][0], 0)
 
-    async def test_alarm_replaces_ordinary_od(self):
+    async def test_consumed_nut_keeps_xp_and_remaining_time(self):
+        import accounts
+        manager = self.manager()
+        cid = self.s.char_id
+        for source in (60118, 60120):
+            self.store.put_effect(cid, 'experience_up', source, self.now - 2100, self.now + 300, checkpoint_at=self.now)
+            accounts.preserve_nut_experience(self.store.db)
+            self.now += 600
+            manager.load()
+            self.assertEqual(manager.active['experience_up'].source, ny.FROZEN_TIME)
+            self.assertEqual(manager.active['experience_up'].deadline - self.now, 300)
+            self.assertEqual(effects.multiplier(self.s, 'mob_exp'), 1.5)
+            self.assertEqual(manager.bonus['od'], 0)
+
+    async def test_nut_and_frozen_time_stack(self):
+        manager = self.manager()
+        self.activate(60118)
+        self.assertEqual(effects.multiplier(self.s, 'mob_exp'), 1)
+        self.now += 3
+        self.activate(ny.FROZEN_TIME)
+        self.assertEqual(manager.bonus['od'], 30)
+        self.assertEqual(effects.multiplier(self.s, 'mob_exp'), 1.5)
+        self.assertNotEqual(effects.definition(60118)['res_icon'], effects.definition(ny.FROZEN_TIME)['res_icon'])
+        self.now += 1800
+        manager.refresh(notify=False)
+        self.assertEqual(effects.multiplier(self.s, 'mob_exp'), 1)
+        self.assertEqual(manager.bonus['od'], 30)
+
+    async def test_nut_replaces_ordinary_od(self):
         manager = self.manager()
         self.activate(3897)
         self.assertEqual(manager.bonus['od'], 20)
         self.now += 3
-        row = self.s.inv.create(60115)
+        row = self.s.inv.create(60118)
         actor = self.s.combat
         with patch.object(effects.time, 'monotonic', return_value=10) as clock:
             effects.activate(actor, row['uniq'], actor, 0)
@@ -575,7 +617,7 @@ class Doses(unittest.IsolatedAsyncioTestCase):
             clock.return_value = 13
             effects.activate(actor, row['uniq'], actor, 0)
         active = manager.active['action_points']
-        self.assertEqual(active.source, 60115)
+        self.assertEqual(active.source, 60118)
         self.assertEqual(active.deadline - self.now, 3600)
         self.assertEqual(manager.bonus['od'], 30)
         with self.assertRaises(ValueError):
@@ -640,12 +682,12 @@ class Doses(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(effects.multiplier(self.s, key, bonus=0.5), 0)
         self.assertEqual(effects.skill_xp_factor(self.s), 0)
         self.assertEqual(effects.multiplier(self.s, 'mob_drop'), 4)
-        for tid in effects.EXPERIENCE_UP + effects.EXPERIENCE_DOWN + (60118, 60120, ny.FROZEN_TIME):
+        for tid in effects.EXPERIENCE_UP + effects.EXPERIENCE_DOWN + (ny.FROZEN_TIME,):
             with self.assertRaises(ValueError):
                 manager.check(tid)
         self.now += 3600
         self.assertEqual(effects.skill_xp_factor(self.s), 1)
-        self.activate(60118)
+        self.activate(ny.FROZEN_TIME)
         self.now += 3
         row = self.s.inv.create(ny.ICICLE)
         effects.activate(self.s.combat, row['uniq'], self.s.combat, 0)
@@ -657,7 +699,7 @@ class Doses(unittest.IsolatedAsyncioTestCase):
         self.activate(3561)
         self.now += 10
         with self.assertRaises(ValueError):
-            manager.check(60118)
+            manager.check(ny.FROZEN_TIME)
         for i, d in ny.DOSES.items():
             family = {ny.ICE_CREAM: 'ice_cream', 60131: 'perception', 60132: 'constitution'}.get(i, effects.definition(d.base)['family'])
             self.assertEqual(effects.definition(i)['family'], family)
@@ -811,11 +853,7 @@ class ShopFixture(unittest.TestCase):
         return ny27_store.reserve_sale(self.store.db, cid, tid, 1)
 
     def buy_certificate(self):
-        with patch('ny27_certificate.time.monotonic', return_value=10) as clock:
-            self.assertNotEqual(self.buy(ny.CERTIFICATE), 0)
-            self.assertIn('Только для GoldTester', next(p['ny_reason'] for c, p in self.frames if c == 'cmdAck'))
-            clock.return_value = 12
-            return self.buy(ny.CERTIFICATE)
+        return self.buy(ny.CERTIFICATE)
 
 
 class Shop(ShopFixture):
@@ -907,51 +945,46 @@ class Shop(ShopFixture):
                 self.assertIn(f'До обновления {wait}.', reason)
                 self.now += 1
 
-    def test_certificate_confirmation_clients(self):
+    def test_certificate_single_purchase(self):
+        self.fill_slots(4)
+        self.assertNotEqual(self.buy(ny.CERTIFICATE, 2), 0)
+        self.assertEqual(self.store.money(self.cid)[1], 10000)
+        self.assertEqual(self.buy(ny.CERTIFICATE), 0)
+        self.assertIsNone(self.inv.trade.season_quote)
+        self.assertNotEqual(self.buy(ny.CERTIFICATE), 0)
+        self.assertEqual(self.store.money(self.cid)[1], 7000)
+        self.assertEqual(len(self.store.items_of(self.cid, type_id=ny.CERTIFICATE)), 1)
+
+    def test_certificate_purchase_hides_offer_for_account(self):
         import inventory
         self.fill_slots(4)
-        with patch.object(self.s, 'answer') as chat, patch('ny27_certificate.time.monotonic', return_value=10):
-            for gateway, alerts in ((True, False), (False, True), (False, False)):
-                self.s.via_gateway, self.s.ny_trade_alerts = gateway, alerts
-                chat.reset_mock()
-                result = self.buy(ny.CERTIFICATE)
-                self.assertEqual(result, inventory.RES_NOT_READY if gateway else inventory.RES_REFUSED)
-                reason = next(p['ny_reason'] for c, p in self.frames if c == 'cmdAck')
-                self.assertIn('30 G', reason)
-                notices = [p['message'] for c, p in self.frames if c == 'medicineNotice']
-                self.assertEqual(notices, [reason] if gateway else [])
-                self.assertEqual(chat.call_count, int(not gateway and not alerts))
-                self.assertEqual(self.store.money(self.cid)[1], 10000)
-                self.inv.trade.season_quote = None
+        aid = self.store.character(self.cid)['account_id']
+        peer, _ = self.store.create_character(aid, 'NextHero', 0, '1')
+        self.store.save_spec_slots(peer, 4)
+        def stock(cid, loc):
+            return inventory.visible_stock(self.store, ny.TREE, loc, cid)
+        self.assertIn(ny.CERTIFICATE, stock(peer, 41))
+        self.assertEqual(self.buy_certificate(), 0)
+        for cid in (self.cid, peer):
+            for loc in (41, 255, 445, 446):
+                self.assertNotIn(ny.CERTIFICATE, stock(cid, loc))
+                self.assertEqual(list(stock(cid, loc)), list(ny.TREE_GIFTS))
 
-    def test_certificate_invalid_quantity_cancels_quote(self):
+    def test_certificate_gateway_purchase(self):
+        self.s.via_gateway = True
         self.fill_slots(4)
-        with patch('ny27_certificate.time.monotonic', return_value=10) as clock:
-            self.assertNotEqual(self.buy(ny.CERTIFICATE), 0)
-            clock.return_value = 12
-            self.assertNotEqual(self.buy(ny.CERTIFICATE, 2), 0)
-            self.assertNotEqual(self.buy(ny.CERTIFICATE), 0)
-            self.assertEqual(self.store.money(self.cid)[1], 10000)
-            clock.return_value = 14
-            self.assertEqual(self.buy(ny.CERTIFICATE), 0)
-            self.assertEqual(self.store.money(self.cid)[1], 7000)
+        self.assertEqual(self.buy(ny.CERTIFICATE), 0)
+        self.assertEqual(self.store.money(self.cid)[1], 7000)
 
-    def test_certificate_warning(self):
-        self.fill_slots(4)
+    def test_tree_hides_certificate_at_capacity(self):
         import inventory
-        with patch('ny27_certificate.time.monotonic', return_value=10) as clock:
-            for now in (10, 10.1, 70):
-                clock.return_value = now
-                self.assertNotEqual(self.buy(ny.CERTIFICATE), 0)
-            self.inv.trade = inventory.TradeSession(1, ny.TREE, 41)
-            clock.return_value = 75
-            self.assertNotEqual(self.buy(ny.CERTIFICATE), 0)
-            self.assertEqual(self.store.money(self.cid)[1], 10000)
-            self.assertFalse(self.inv.rows())
-            self.assertIsNone(self.store.db.execute('SELECT 1 FROM ny27_rewards').fetchone())
-            clock.return_value = 77
-            self.assertEqual(self.buy(ny.CERTIFICATE), 0)
-            self.assertEqual(self.store.money(self.cid)[1], 7000)
+        for learned, slots in ((0, 4), (0, 11), (0, 12), (12, 4)):
+            self.fill_slots(learned)
+            self.store.save_spec_slots(self.cid, slots)
+            for loc in (41, 255, 445, 446):
+                stock = inventory.visible_stock(self.store, ny.TREE, loc, self.cid)
+                self.assertEqual(ny.CERTIFICATE in stock, max(learned, slots) < 12)
+                self.assertEqual(list(stock[:len(ny.TREE_GIFTS)]), list(ny.TREE_GIFTS))
 
     def fill_slots(self, n):
         ch = self.s.char
@@ -997,9 +1030,6 @@ class Shop(ShopFixture):
         ch.set_skill(p.SHOOTING, 17)
         ch.save(self.store)
         paid = self.store.money(self.cid)
-        with self.assertRaises(teacher.ReservedSlot):
-            teacher.apply(self.store, ch, p.UPD_LEARN, 4)
-        self.assertEqual(self.store.money(self.cid), paid)
         for idx in (2, 3):
             self.assertEqual(teacher.apply(self.store, ch, p.UPD_FORGET, idx)[0], 0)
         self.assertIn('Подтвердите', cert.use(self.s, []))
@@ -1061,16 +1091,15 @@ class Shop(ShopFixture):
         with patch.object(self.inv, 'carry_limit', return_value=-1):
             self.assertIsNotNone(self.exchange_for_test())
         self.assertIsNone(self.exchange_for_test())
-        for _ in range(2):
-            self.assertNotEqual(self.buy(ny.CERTIFICATE), 0)
-        self.assertEqual(self.store.money(self.cid)[1], 20000)
-        self.assertEqual(cert.pending(self.store, self.cid), 1)
-        self.assertIn('Подтвердите', cert.use(self.s, []))
-        self.assertIn('бесплатно', cert.use(self.s, ['да']))
-        self.assertEqual(self.store.spec_slots(self.cid), 11)
         self.assertEqual(self.buy_certificate(), 0)
-        self.assertIn('Подтвердите', cert.use(self.s, []))
-        self.assertIn('бесплатно', cert.use(self.s, ['да']))
+        self.assertEqual(cert.pending(self.store, self.cid), 2)
+        first, second = self.store.items_of(self.cid, type_id=ny.CERTIFICATE)
+        self.assertIn('бесплатно', cert.use(self.s, [], serial=second['uniq']))
+        self.assertEqual(self.store.spec_slots(self.cid), 11)
+        self.assertEqual(cert.pending(self.store, self.cid), 1)
+        self.assertNotIn('бесплатно', cert.use(self.s, [], serial=second['uniq']))
+        self.assertIn('бесплатно', cert.use(self.s, [], serial=first['uniq']))
+        self.assertEqual(self.store.spec_slots(self.cid), 12)
         self.assertEqual(cert.pending(self.store, self.cid), 0)
         self.assertEqual(self.store.money(self.cid)[1], 17000)
         self.assertFalse(self.inv.rows())
@@ -1078,20 +1107,28 @@ class Shop(ShopFixture):
         self.assertIsNone(self.exchange_for_test())
         self.assertEqual(self.store.money(self.cid)[1], 17000)
 
-    def test_certificate_free_once_across_heroes(self):
+    def test_certificate_purchase_then_exchange_before_use(self):
         import ny27_certificate as cert
-        import progression
         self.fill_slots(4)
         self.assertEqual(self.buy_certificate(), 0)
-        self.assertIsNone(self.exchange_for_test())
+        self.assertIsNotNone(self.exchange_for_test())
+        self.assertEqual(cert.pending(self.store, self.cid), 2)
+        for slots, row in enumerate(self.store.items_of(self.cid, type_id=ny.CERTIFICATE), 5):
+            self.assertIn('бесплатно', cert.use(self.s, [], serial=row['uniq']))
+            self.assertEqual(self.store.spec_slots(self.cid), slots)
+        self.assertEqual(self.store.spec_slots(self.cid), 6)
+        self.assertEqual(cert.pending(self.store, self.cid), 0)
+
+    def test_certificate_free_once_across_heroes(self):
+        import ny27_certificate as cert
+        self.fill_slots(4)
+        self.assertEqual(self.buy_certificate(), 0)
         aid = self.store.character(self.cid)['account_id']
         peer, _ = self.store.create_character(aid, 'PeerGift', 0, '1')
         with patch.object(self.s, 'char_id', peer):
+            self.assertIsNotNone(self.exchange_for_test())
             self.assertIsNone(self.exchange_for_test())
-            with patch.object(self.s, 'char', progression.Character.load(self.store, peer)):
-                self.fill_slots(4)
-                self.assertIsNotNone(self.exchange_for_test())
-                self.assertIsNone(self.exchange_for_test())
+        self.assertIsNone(self.exchange_for_test())
         self.assertEqual(cert.pending(self.store, peer), 1)
         self.assertEqual(cert.pending(self.store, self.cid), 1)
 
@@ -1102,12 +1139,39 @@ class Shop(ShopFixture):
         self.store.set_money(self.cid, 0, 20000)
         ch = self.fill_slots(11)
         self.assertEqual(self.buy_certificate(), 0)
-        with self.assertRaises(teacher.ReservedSlot):
-            teacher.apply(self.store, ch, progression.UPD_LEARN, 11)
         self.assertIn('45 G', cert.use(self.s, []))
         self.assertIn('бесплатно', cert.use(self.s, ['да']))
         self.assertEqual(self.store.spec_slots(self.cid), 12)
         self.assertEqual(self.store.money(self.cid)[1], 17000)
+
+    def test_certificate_survives_paid_last_slot_until_new_specialization(self):
+        import ny27_certificate as cert
+        import progression as p
+        import spec_access_service as teacher
+
+        self.store.set_money(self.cid, 0, 20000)
+        ch = self.fill_slots(11)
+        self.assertEqual(self.buy_certificate(), 0)
+        coupon, = self.store.items_of(self.cid, type_id=ny.CERTIFICATE)
+        price = ch.spec_cost()
+        self.assertEqual(teacher.apply(self.store, ch, p.UPD_LEARN, 11), (0, price))
+        self.assertEqual(self.store.money(self.cid)[1], 17000 - price[1])
+        self.assertEqual(self.store.spec_slots(self.cid), 12)
+        serial = coupon['uniq']
+        self.assertEqual(cert.use(self.s, [], serial=serial), cert.FULL)
+        self.assertEqual(teacher.apply(self.store, ch, p.UPD_FORGET, 11)[0], 0)
+        self.assertEqual(cert.use(self.s, [], serial=serial), cert.FULL)
+        self.assertEqual(cert.pending(self.store, self.cid), 1)
+        self.assertIsNotNone(self.store.item(serial))
+        self.assertEqual(teacher.apply(self.store, ch, p.UPD_LEARN, 11), (0, (0, 0)))
+        self.now = ny.EXPIRY + 1
+        with patch.object(p, 'LEARNABLE', p.LEARNABLE | {12}):
+            self.assertIn('место №13', cert.use(self.s, [], serial=serial))
+            self.assertEqual(self.store.spec_slots(self.cid), 13)
+            self.assertEqual(teacher.apply(self.store, ch, p.UPD_LEARN, 12), (0, (0, 0)))
+            self.assertEqual(self.store.money(self.cid)[1], 17000 - price[1])
+            self.assertIsNone(self.store.item(serial))
+            self.assertEqual(cert.pending(self.store, self.cid), 0)
 
     def test_last_charge_keeps_exchange_for_another_hero(self):
         import ny27_certificate as cert
@@ -1116,12 +1180,13 @@ class Shop(ShopFixture):
         self.fill_slots(11)
         aid = self.store.character(self.cid)['account_id']
         self.assertEqual(self.buy_certificate(), 0)
-        self.assertIsNone(self.exchange_for_test())
-        self.assertIn(cert.OTHER, cert.exchange_error(self.store, self.cid, aid))
+        self.assertIn('Нужно 75', cert.exchange_error(self.store, self.cid, aid))
         self.assertIn('Подтвердите', cert.use(self.s, []))
         self.assertIn('Получен 1 заряд', cert.use(self.s, ['да']))
         self.assertTrue(cert.exchange_open(self.store, self.cid, aid))
+        self.assertIsNone(self.exchange_for_test())
         self.assertIn(cert.FULL, cert.exchange_error(self.store, self.cid, aid))
+        self.assertIn(cert.OTHER, cert.exchange_error(self.store, self.cid, aid))
         self.assertEqual(rewards.balance(rewards.keys(self.store.db, aid, self.cid)), 75)
         self.assertFalse(ledger.claimed(self.store.db, aid, cert.FREE))
         peer, _ = self.store.create_character(aid, 'NextHero', 0, '1')
@@ -1205,8 +1270,8 @@ class Shop(ShopFixture):
         self.now = ny.EXPIRY
         self.assertNotIn(60100, items.stock_for(1013, 36))
 
-    def test_alarm_limit(self):
-        self.check_daily_and_season_limits(60115)
+    def test_nut_limit(self):
+        self.check_daily_and_season_limits(60118)
 
     def test_chocolate_limit(self):
         self.check_daily_and_season_limits(60114)
@@ -1241,7 +1306,7 @@ class Shop(ShopFixture):
         aid = self.store.character(self.cid)['account_id']
         peer, _ = self.store.create_character(aid, 'LimitTester', 0, '1')
         self.store.set_money(self.cid, 150000, 10000)
-        quota = 7 if tid == 60115 else 25
+        quota = 14 if tid == 60118 else 25
         for day in range((quota + 1) // 2):
             self.now = ny.OPEN + day * 86400
             for _ in range(min(2, quota - day * 2)):
@@ -1386,13 +1451,13 @@ class Shop(ShopFixture):
         self.assertEqual(self.buy(60106), 0)
         self.afro_shop()
         self.assertEqual(self.buy(60119), 0)
-        self.assertEqual(self.buy(60115), 0)
+        self.assertEqual(self.buy(60118), 0)
         self.assertEqual(self.store.money(self.cid), (99300, 10000))
         self.now += 86400
-        self.assertEqual(self.buy(60115), 0)
+        self.assertEqual(self.buy(60118), 0)
         self.assertEqual(len(self.inv.rows()), 7)
         self.now = ny.SALES_END
-        self.assertNotIn(60115, items.stock_for(2018, 609))
+        self.assertNotIn(60118, items.stock_for(2018, 609))
 
     def test_rollback(self):
         self.afro_shop()
@@ -1504,7 +1569,7 @@ class Story(ShopFixture):
             for tid, count in cards(q):
                 self.assertGreater(count, 0)
                 self.assertTrue(items.params_of(tid))
-        self.assertEqual(cards(19511), [(60115, 1), (60124, 1), (60125, 1)])
+        self.assertEqual(cards(19511), [(60118, 1), (60124, 1), (60125, 1)])
         self.assertEqual(cards(story.BANANAS), [*story.BANANA_REWARD, (ny.SNOWFLAKE, 3)])
         self.assertEqual(cards(story.CAMP_TOYS), [(ny.SNOWFLAKE, 2)])
         self.assertEqual(cards(story.FEAST_EXCHANGE), story.feast_reward(10))
@@ -1515,7 +1580,7 @@ class Story(ShopFixture):
         self.assertEqual(cards(story.YAGA_BUNDLE), [(ny.FESTIVE_BUNDLE, 1)])
         self.assertEqual(cards(story.YAGA_DAILY), [(ny.SNOWFLAKE, 3)])
         self.assertEqual(cards(story.DAILY_TURN), [(ny.SNOWFLAKE, 2)])
-        self.assertEqual(quests.get(19511).rew_obj, [60115])
+        self.assertEqual(quests.get(19511).rew_obj, [60118])
 
     def test_frost_oasis_levels_and_quest_owner(self):
         import ny27_quests as story
@@ -1771,7 +1836,7 @@ class Story(ShopFixture):
                 self.assertTrue(set(items.COSTUME_SLOTS) <= set(items.stock_for(npc, loc)))
             from training import catalog
             self.assertTrue(set(items.COSTUME_SLOTS).isdisjoint(catalog.item_catalogue()))
-            self.assertIn(60115, items.stock_for(2018, 609))
+            self.assertIn(60118, items.stock_for(2018, 609))
             self.start(41, 6538, 19511)
 
     def collect_mandarin(self):
@@ -1811,10 +1876,10 @@ class Story(ShopFixture):
         self.finish(185, 2435, 19513)
         self.assertFalse(ny27_quests.available(self.s, self.store, 19513))
         self.assertEqual([r['type_id'] for r in self.inv.rows()],
-                         [60115, 60124, 60125, 60100, 60100, 60106, 60106])
+                         [60118, 60124, 60125, 60100, 60100, 60106, 60106])
         self.start(1448, 6539, 19523)
         self.finish(1448, 6539, 19523)
-        self.assertEqual(sum(r['type_id'] == 60118 for r in self.inv.rows()), 3)
+        self.assertEqual(sum(r['type_id'] == 60118 for r in self.inv.rows()), 4)
 
     def test_oasis(self):
         import travel
@@ -2250,11 +2315,11 @@ class Story(ShopFixture):
 
     def test_masquerade_bundle_by_level(self):
         import ny27_quests as story
-        fixed = {60112, 60113, 60114, 60115, 60118, 60119, 60124, 60125,
+        fixed = {60112, 60113, 60114, 60118, 60119, 60124, 60125,
                  60130, 60131, 60132, 60133, 60139}
         for level, rank in ((1, 0), (8, 0), (9, 1), (12, 1), (13, 2), (16, 2), (17, 3), (20, 3)):
             prize = story.masquerade_reward(level)
-            self.assertEqual(len(prize), 15)
+            self.assertEqual(len(prize), 14)
             self.assertEqual(dict(prize), dict.fromkeys(fixed | {60100, 60106}, 1))
             self.assertTrue(set(dict(prize)) <= ny.PERSONAL.intersection(ny.DOSES))
 
@@ -2374,6 +2439,29 @@ class Story(ShopFixture):
         self.assertEqual(before, {3085: 1, ny.FESTIVE_BUNDLE: 1})
         self.assertFalse(story.available(self.s, self.store, q))
 
+    def test_snow_certificate_saved_before_first_specialization(self):
+        import ny27_certificate as cert
+        import ny27_quests as story
+        import ny27_store as ledger
+        import storage
+        aid = self.store.character(self.cid)['account_id']
+        self.assertEqual(self.s.char.specs_learned(), 0)
+        self.assertEqual(cert.eligibility(self.store, self.cid, aid, cert.KEY), cert.FIRST)
+        with storage.atomic(self.store.db):
+            for day in range(25):
+                ledger.grant_locked(self.store.db, aid, self.cid, f'yaga_day_{day}', 0)
+        self.start(41, story.SNOWMAN, story.CERT_EXCHANGE)
+        self.finish(41, story.SNOWMAN, story.CERT_EXCHANGE)
+        coupon, = self.store.items_of(self.cid, type_id=ny.CERTIFICATE)
+        serial = coupon['uniq']
+        self.assertEqual(cert.use(self.s, [], serial=serial), cert.FIRST)
+        self.assertIsNotNone(self.store.item(serial))
+        self.assertTrue(cert.exchanged(self.store.db, aid))
+        self.store.save_spec_slots(self.cid, 4)
+        self.now = ny.EXPIRY + 1
+        self.assertIn('место №5', cert.use(self.s, [], serial=serial))
+        self.assertIsNone(self.store.item(serial))
+
     def test_snow_certificate_exchange(self):
         import ny27_certificate as cert
         import ny27_quests as story
@@ -2466,7 +2554,7 @@ class Story(ShopFixture):
         self.assertTrue(self.store.quest_done(self.cid, 19510))
         self.assertTrue(self.store.quest_done(self.cid, 19511))
         self.assertCountEqual([r['type_id'] for r in self.inv.rows()],
-                              [60115, 60124, 60125] * 2 + [items.FROST_HAT, ny.FESTIVE_BUNDLE])
+                              [60118, 60124, 60125] * 2 + [items.FROST_HAT, ny.FESTIVE_BUNDLE])
 
     def test_children_and_rescue_in_parallel(self):
         import quests
@@ -2489,7 +2577,7 @@ class Story(ShopFixture):
         self.assertTrue(self.store.quest_done(self.cid, 19506))
         self.assertTrue(self.store.quest_done(self.cid, 19511))
         self.assertCountEqual([r['type_id'] for r in self.inv.rows()],
-                              [60115, 60124, 60125] * 2 + [items.FROST_HAT, ny.FESTIVE_BUNDLE])
+                              [60118, 60124, 60125] * 2 + [items.FROST_HAT, ny.FESTIVE_BUNDLE])
 
     def test_named_box_gives_one_bundle_and_unlocks_letters(self):
         import ny27_quests as story
@@ -2549,11 +2637,11 @@ class Story(ShopFixture):
             self.finish(41 if recipient == 425 else 36, 426 if b == 19510 else recipient, b)
             if a == 19506:
                 self.s.cmd_q_si(dict(q_type=a))
-                self.assertEqual(self.frames[-1][1]['rew_obj'], [60115, 60124, 60125])
+                self.assertEqual(self.frames[-1][1]['rew_obj'], [60118, 60124, 60125])
             self.finish(41 if recipient == 425 else 36, recipient, a)
         self.assertTrue(all(self.store.quest_done(self.cid, t) for t in story.CHILDREN))
         self.assertCountEqual([r['type_id'] for r in self.inv.rows()],
-                              [ny.FESTIVE_BUNDLE, items.FROST_HAT] + [60115, 60124, 60125] * 2)
+                              [ny.FESTIVE_BUNDLE, items.FROST_HAT] + [60118, 60124, 60125] * 2)
 
     def test_second_letter_after_completed_chain(self):
         import ny27_quests as story
@@ -2565,7 +2653,7 @@ class Story(ShopFixture):
             self.finish(41 if recipient in (6540, 425) else 36, recipient, kind)
         self.assertTrue(all(self.store.quest_done(self.cid, t) for t in story.CHILDREN))
         self.assertCountEqual([r['type_id'] for r in self.inv.rows()],
-                              [ny.FESTIVE_BUNDLE, items.FROST_HAT] + [60115, 60124, 60125] * 2)
+                              [ny.FESTIVE_BUNDLE, items.FROST_HAT] + [60118, 60124, 60125] * 2)
 
     def test_old_letter_after_first_delivery(self):
         import ny27_quests as story
@@ -2586,7 +2674,7 @@ class Story(ShopFixture):
                 request = dict(mob=1, q_id=row['q_id'], obj_idx=0)
             with patch.object(self.inv, 'carry_limit', return_value=-1):
                 self.finish(41 if b in (6540, 425) else 36, b, q)
-        self.assertEqual([r['type_id'] for r in self.inv.rows()], [ny.FESTIVE_BUNDLE, 60115, 60124, 60125, items.FROST_HAT])
+        self.assertEqual([r['type_id'] for r in self.inv.rows()], [ny.FESTIVE_BUNDLE, 60118, 60124, 60125, items.FROST_HAT])
         import barter
         import inventory
         import ny27_quests
@@ -2622,7 +2710,7 @@ class Story(ShopFixture):
                         (19508, 423, 6547), (19509, 6547, 425), (19510, 425, 426)]:
             self.start(41 if a in (6538, 6540, 425) else 36, a, q)
             self.finish(41 if b in (6540, 425) else 36, b, q)
-        self.assertEqual([r['type_id'] for r in self.inv.rows()], [ny.FESTIVE_BUNDLE, 60115, 60124, 60125, items.FROST_HAT])
+        self.assertEqual([r['type_id'] for r in self.inv.rows()], [ny.FESTIVE_BUNDLE, 60118, 60124, 60125, items.FROST_HAT])
         self.assertTrue(self.store.quest_done(self.cid, 19510))
         self.assertFalse(ny27_store.boxes(self.store, self.cid))
 
@@ -2674,14 +2762,24 @@ class Story(ShopFixture):
         import ny27_quests as story
         import travel
         self.store.insert_mark(self.cid, *story.YAGA_CELL, 'Моя отметка', '')
-        story.finish(self.store, self.cid, story.YAGA_TRACK, 6, [])
+        story.mark_hut(self.store, self.cid)
         self.assertEqual([m['title'] for m in self.store.marks(self.cid)], ['Моя отметка'])
         self.store.remove_mark(self.cid, 0)
         for i in range(travel.MARKS_MAX):
             self.store.insert_mark(self.cid, 5965, 1700 + i, str(i), '')
         before = self.store.marks(self.cid)
-        story.finish(self.store, self.cid, story.YAGA_TRACK, 6, [])
+        story.mark_hut(self.store, self.cid)
         self.assertEqual(self.store.marks(self.cid), before)
+
+    def test_yaga_stale_mark_and_personal_marks(self):
+        import ny27_quests as story
+        self.store.insert_mark(self.cid, *story.YAGA_MARK)
+        self.store.insert_mark(self.cid, *story.YAGA_CELL, 'Моя отметка', '')
+        self.store.insert_mark(self.cid, 5968, 1726, 'Соседняя', '')
+        self.s.gx, self.s.gy = story.YAGA_CELL
+        self.s.send_marks()
+        self.assertEqual([(m['idx'], m['title']) for m in self.store.marks(self.cid)],
+                         [(0, 'Моя отметка'), (1, 'Соседняя')])
 
     def test_yaga_key_collection_and_expiry(self):
         self.enterContext(patch('ny27_quests.randbelow', return_value=0))
@@ -2765,12 +2863,15 @@ class Story(ShopFixture):
         mark, = self.store.marks(self.cid)
         self.assertEqual((mark['x'], mark['y']), story.YAGA_CELL)
         self.assertFalse(story.available(self.s, self.store, story.YAGA_DAILY))
+        first_chest = next(r for r in self.store.quests(self.cid) if r['type'] == story.YAGA_OPEN[0])
+        self.store.drop_quest(first_chest['q_id'], self.cid)
         self.store.finish_quest(-1, self.cid, story.YAGA_OPEN[-1])
         milestones = {5: 19550, 10: 19549, 15: 19551, 20: 19552, 25: 19553}
         for day in range(26):
             # Skip a day before the tenth completion.
             self.now = ny.OPEN + (day if day < 9 else day + 1) * 86400
             self.start(story.YAGA_HUT, story.YAGA, story.YAGA_DAILY)
+            self.assertEqual(len(self.store.marks(self.cid)), 1)
             for _ in range(6):
                 self.assertTrue(quests.kill_progress(self.store, self.cid, 291, mandarin=True))
             row = next(r for r in self.store.quests(self.cid) if r['type'] == story.YAGA_DAILY)
@@ -2779,6 +2880,7 @@ class Story(ShopFixture):
                 self.finish(story.YAGA_HUT, story.YAGA, story.YAGA_DAILY)
             self.s.cmd_q_co(req)
             self.assertFalse(story.available(self.s, self.store, story.YAGA_DAILY))
+            self.assertFalse(self.store.marks(self.cid))
             daily = 3 * min(day + 1, 25) + int(day >= 25)
             self.assertEqual(self.inv.bag_pieces(), {ny.SNOWFLAKE: daily})
             for slot, q in milestones.items():

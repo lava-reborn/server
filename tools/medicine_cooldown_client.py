@@ -15,6 +15,12 @@ def __bfMedQuantity():
     if not op:
         return this.__bfMedQuantityOrig()
     item = op.fromItem
+    if item.typeID == 60121 and op.fromSlot == this.visavisBag_mc and op.toSlot == this.bag_mc:
+        op.heapNum = 1
+        dialog = lol.core.SceneShifter.openNewWindow("query").content
+        dialog.label = "Купить сертификат на специализацию за 30 G? Один раз на аккаунт. Передать нельзя."
+        dialog.addEventListener("click", this, this.checkAnswer)
+        return
     gift = item.typeID != None and item.typeID >= 60140 and item.typeID <= 60144
     if op.fromSlot == this.visavisBag_mc and op.toSlot == this.bag_mc and (item.rootID == lol.core.objects.Item.HEAL_ITEM or gift) and not op.heapNum:
         this.separateItem = item
@@ -24,6 +30,12 @@ def __bfMedQuantity():
         pan.addEventListener("close", this, this.exchangeCancel)
         return
     return this.__bfMedQuantityOrig()
+
+def __bfTradeBought(obj):
+    this.__bfTradeBoughtOrig(obj)
+    # Native Trade.applyTransfer restocks every purchase before emitting buy.
+    if obj.item.typeID == 60121:
+        this.trade.removeItem(this.trade.visavisBag, obj.item)
 
 def __bfMedBuy(item, count):
     points = item.getProp("bg_p_cost")
@@ -388,6 +400,7 @@ def patches(Asm, undef):
     for path,method,keep,helper in (
         (('core','objects','HealItem'),'initialize','__bfMedItemInitOrig','__bfMedItemInit'),
         (('gpui','TradeInterface'),'tryToSendTransferToServer','__bfMedQuantityOrig','__bfMedQuantity'),
+        (('gpui','TradeInterface'),'buy','__bfTradeBoughtOrig','__bfTradeBought'),
         (('core','player','Trade'),'buy','__bfMedBuyOrig','__bfMedBuy'),
         (('gpui','ItemContainer'),'showAmount','__bfMedAmountOrig','__bfMedAmount'),
         (('server','XMLConnection'),'sendNotification','__bfMedNotifyOrig','__bfMedNotify'),

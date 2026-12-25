@@ -116,7 +116,7 @@ class InstantBuffs(unittest.IsolatedAsyncioTestCase):
         fighter.rc.room.ws = True
         tid = ny.BARMALEY_VACCINE
         self.assertIsNotNone(effects.use_error(fighter, object(), tid))
-        for source in (*ny.STAT_ITEMS, *ny.FEAST, ny.ICE_CREAM, 60124, 60125, 60115, 60118, 60119):
+        for source in (*ny.STAT_ITEMS, *ny.FEAST, ny.ICE_CREAM, 60124, 60125, ny.FROZEN_TIME, 60118, 60119):
             manager.add(source)
         before = dict(manager.active)
         row = self.s.inv.create(tid)

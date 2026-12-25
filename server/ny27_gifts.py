@@ -9,9 +9,9 @@ import storage
 def contents(rank, slot):
     prizes = [*ny.STAT_ITEMS, *ny.FEAST] + [60124, 60125] * 3
     if slot is not None and 1 <= slot <= 10:
-        prizes.extend([60118, 60118, 60119])
+        prizes.extend([ny.FROZEN_TIME, ny.FROZEN_TIME, 60119])
         if slot in (5, 10):
-            prizes.extend([60118] + [60115] * (2 if slot == 5 else 5))
+            prizes.extend([ny.FROZEN_TIME] + [60118] * (2 if slot == 5 else 5))
     return prizes
 
 

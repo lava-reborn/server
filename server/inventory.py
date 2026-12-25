@@ -979,7 +979,8 @@ def visible_stock(store, trader_type, loc_id, char_id):
         import ny27_certificate as cert
         import ny27_store as ledger
         aid = store.character(char_id)['account_id']
-        if ledger.claimed(store.db, aid, cert.KEY):
+        if (ledger.claimed(store.db, aid, cert.KEY)
+                or cert.capacity(progression.Character.load(store, char_id)) >= len(progression.LEARNABLE)):
             return stock[:-1]
     return stock
 

@@ -12,7 +12,7 @@ LEGACY_FREE = 'specialization_free'
 SNOW_PRICE = 75
 FREE = f'{LEGACY_FREE}:{SNOW_PRICE}'
 FULL = 'Все места специализаций уже открыты.'
-OTHER = 'Обменяйте снежинки другим персонажем.'
+OTHER = f'Обмен доступен другому персонажу аккаунта со своими {SNOW_PRICE} снежинками.'
 FIRST = 'Сначала откройте четыре места для специализаций.'
 
 
@@ -21,17 +21,14 @@ def capacity(char):
     return max(char.spec_capacity(), char.specs_learned())
 
 
-def eligibility(store, cid, aid, key, *, slots=None):
+def eligibility(store, cid, aid, key):
     if (exchanged(store.db, aid) if key == FREE else ledger.claimed(store.db, aid, key)):
         return ('Сертификат уже приобретён на этом аккаунте.' if key == KEY
                 else 'Этот аккаунт уже обменял снежинки на сертификат.')
-    if slots is None:
-        slots = capacity(progression.Character.load(store, cid))
+    slots = capacity(progression.Character.load(store, cid))
     if slots >= len(progression.LEARNABLE):
         return FULL + (' ' + OTHER if key == FREE else '')
-    if pending(store, cid) or store.items_of(cid, type_id=ny.CERTIFICATE):
-        return 'У вас уже есть сертификат. ' + (OTHER if key == FREE else 'Сначала используйте его.')
-    return FIRST if slots < 4 else None
+    return FIRST if key == KEY and slots < 4 else None
 
 
 def on_sale(trader, loc):
@@ -46,15 +43,9 @@ def reserve(store, owner, price, trade):
         return 'Продажа сертификата недоступна.'
     cid = owner["id"]
     aid = ledger.account(store.db, cid)
-    slots = capacity(progression.Character.load(store, cid))
-    reason = eligibility(store, cid, aid, KEY, slots=slots)
+    reason = eligibility(store, cid, aid, KEY)
     if reason:
-        trade.season_quote = None
         return reason
-    slot = slots + 1
-    if not trade.confirm_season_purchase(cid, ny.CERTIFICATE, (price, slot)):
-        return (f'Только для {owner["name"]}. Место №{slot} за 30 G. Раз на аккаунт. '
-                'Повторите покупку через 1–60 секунд.')
     if not ledger.grant_locked(store.db, aid, cid, KEY, 0):
         return 'Сертификат уже приобретён на этом аккаунте.'
 
@@ -120,19 +111,17 @@ def use(sess, args, *, serial=None):
                 return FULL
             if slots < 4:
                 return FIRST
-            price = ny.CERT_PRICE if claim['reward'] == KEY else 0
-            next_price = progression.SPEC_COST.get(slots, progression.SPEC_COST_MAX)[1]
-            saving = (next_price - price) // progression.GOLD_OUNCE
-            now = time.monotonic()
-            quote = (cid, row['uniq'], slots, saving, claim['reward'], serial)
-            previous, until = sess.__dict__.pop('ny_certificate_quote', (None, 0))
-            if (serial is None and args != ['да']) or previous != quote or now >= until:
-                sess.ny_certificate_quote = quote, now + 60
-                return (f'Открыть место №{slots + 1} без доплаты? Экономия {saving} G. '
-                        'Подтвердите в течение минуты — повторите использование.')
-            if serial is not None and now < until - 59:
-                sess.ny_certificate_quote = quote, until
-                return 'Подождите секунду и повторите использование для подтверждения.'
+            if serial is None:
+                price = ny.CERT_PRICE if claim['reward'] == KEY else 0
+                next_price = progression.SPEC_COST.get(slots, progression.SPEC_COST_MAX)[1]
+                saving = (next_price - price) // progression.GOLD_OUNCE
+                now = time.monotonic()
+                quote = (cid, row['uniq'], slots, saving, claim['reward'], serial)
+                previous, until = sess.__dict__.pop('ny_certificate_quote', (None, 0))
+                if args != ['да'] or previous != quote or now >= until:
+                    sess.ny_certificate_quote = quote, now + 60
+                    return (f'Открыть место №{slots + 1} без доплаты? Экономия {saving} G. '
+                            'Подтвердите в течение минуты — /нг купон да.')
             changed = store.db.execute(
                 'UPDATE ny27_rewards SET delivered=1 WHERE account_id=? AND reward=? '
                 'AND char_id=? AND delivered=0', (aid, claim['reward'], cid))

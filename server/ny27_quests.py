@@ -230,6 +230,19 @@ def mark_hut(store, cid):
         store.insert_mark_locked(cid, *YAGA_MARK)
 
 
+def navigator_marks(store, cid):
+    # Older builds kept this bookmark until March. Preserve edited and personal marks.
+    rows = store.marks(cid)
+    for m in rows:
+        if (m['x'], m['y'], m['title'], m['info']) != YAGA_MARK:
+            continue
+        if not any(q['type'] in YAGA_QUESTS for q in store.quests(cid)):
+            store.remove_mark(cid, m['idx'])
+            return store.marks(cid)
+        break
+    return rows
+
+
 def show_chests(sess):
     for eid, npc in getattr(sess.room, 'npcs', {}).items():
         if npc.type_id == YAGA_CHEST:
@@ -655,9 +668,9 @@ def feast_reward(level):
 
 
 def masquerade_reward(level):
-    # One current item per treat, including both distinct XP consumables.
+    # One current item per treat.
     # Older copies and the permanent bunker vaccine are not seasonal doses.
-    contents = (*ny.STAT_ITEMS, *ny.FEAST, 60115, 60124, 60125,
+    contents = (*ny.STAT_ITEMS, *ny.FEAST, 60124, 60125,
                 60118, 60119, ny.ICE_CREAM, ny.ICICLE, ny.FROZEN_TIME)
     return [(tid, 1) for tid in contents]
 
@@ -721,8 +734,6 @@ def finish(store, cid, q, level, reward):
             raise ValueError('Invalid or already opened fairy tale chest')
     elif q == YAGA_KEYS:
         ledger.grant(store.db, cid, f'chestseed:{randbelow(1 << 63)}', level)
-    elif q == YAGA_TRACK:
-        mark_hut(store, cid)
     elif q in YAGA_MILESTONES:
         aid = ledger.account(store.db, cid)
         _, key, expected = YAGA_MILESTONES[q]

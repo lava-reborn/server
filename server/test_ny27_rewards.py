@@ -164,12 +164,12 @@ class Rewards(base.ShopFixture):
         self.check_season_rewards(60119, 'Мешок', 1, 10)
 
     def test_nut_account_limits_and_calendar(self):
-        self.assertEqual(ny.DOSES[60118].value, 50)
-        self.assertEqual(ny.DOSES[60118].minutes, 40)
+        self.assertEqual(ny.DOSES[60118].value, 30)
+        self.assertEqual(ny.DOSES[60118].minutes, 60)
         self.assertEqual(ny.DOSES[60120].description(), ny.DOSES[60118].description())
         for key in ('nut1', 'nut2', 'nut3'):
             self.assertEqual(ledger.choices(key, 0), (60118,))
-        self.check_season_rewards(60118, 'Опыт', 2, 22)
+        self.check_season_rewards(60118, 'ОД', 2, 14)
 
     def check_season_rewards(self, tid, label, daily, quota):
         import inventory
@@ -189,9 +189,8 @@ class Rewards(base.ShopFixture):
         self.assertNotEqual(attempt(inventory.UPD_BUY_GOLD)['res'], 0)
         for day in range(12):
             self.now = ny.OPEN + (day + 1) * 86400 - 1
-            if day * daily < quota:
-                for _ in range(daily):
-                    self.assertEqual(attempt()['res'], 0)
+            for _ in range(min(daily, quota - day * daily)):
+                self.assertEqual(attempt()['res'], 0)
             limit = 'Лимит на сегодня' if (day + 1) * daily < quota else 'Лимит на сезон'
             self.assertIn(limit, attempt()['ny_reason'])
             with storage.atomic(self.store.db):
@@ -203,16 +202,18 @@ class Rewards(base.ShopFixture):
         self.assertEqual(sum(r['type_id'] == tid for r in self.inv.rows()), quota)
         self.assertIn(f'{label} 0/0', ledger.quota(self.store.db, peer))
 
-    def test_shop_matches_full_calendar(self):
+    def test_shop_and_calendar_budgets(self):
         import ny27_gifts
         from collections import Counter
         for rank in range(4):
             counts = Counter(ny.DOSES[t].sale_key for day in range(1, 26)
                              for t in ny27_gifts.contents(rank, day))
             self.assertEqual(sum(counts.values()), 364)
+            self.assertEqual(counts['od'], 7)
             for dose in ny.DOSES.values():
                 if dose.afro and dose.sale_key in counts:
-                    self.assertEqual(dose.quota, counts[dose.sale_key], dose.title)
+                    expected = 14 if dose.stat == 'od' else counts[dose.sale_key]
+                    self.assertEqual(dose.quota, expected, dose.title)
 
     def test_calendar_season_cap_and_gaps(self):
         import ny27_mansion as mansion
@@ -827,7 +828,7 @@ class Rewards(base.ShopFixture):
         from collections import Counter
         self.assertEqual(Counter(r['type_id'] for r in self.inv.rows()),
                          {ny.SNOWFLAKE: 1, 60100: 25, 60106: 25, 60112: 25, 60113: 25, 60114: 25, 60131: 25,
-                          60132: 25, 60124: 75, 60125: 75, 60118: 22, 60119: 10, 60115: 7})
+                          60132: 25, 60124: 75, 60125: 75, ny.FROZEN_TIME: 22, 60119: 10, 60118: 7})
         self.assertFalse(ledger.boxes(self.store, self.cid))
         self.assertEqual(self.inv.bag_pieces()[ny.SNOWFLAKE], days + ledger.day_of(ny.CLOSE))
         self.assertEqual(rewards.balance(self.owned()), days + ledger.day_of(ny.CLOSE))
@@ -840,7 +841,7 @@ class Rewards(base.ShopFixture):
         create = self.inv.create
 
         def fail_third(tid):
-            if tid == 60118:
+            if tid == ny.FROZEN_TIME:
                 raise RuntimeError('write failure')
             return create(tid)
         with patch.object(self.inv, 'carry_limit', return_value=0), patch.object(self.inv, 'create', side_effect=fail_third):

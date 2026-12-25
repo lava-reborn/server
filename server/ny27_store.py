@@ -34,7 +34,7 @@ def quota(db, cid):
                       ' ON c.account_id=s.account_id WHERE c.id=?', (cid,)).fetchall()
     parts = []
     labels = {'hp': 'HP', 'sp': 'SP', 'ice': 'Мороженое', 'dex': 'Лов', 'str': 'Сил', 'int': 'Инт',
-              'per': 'Воспр', 'sta': 'Тел', 'od': 'ОД', 'xp': 'Опыт', 'anti_xp': 'Сосулька', 'drop': 'Мешок',
+              'per': 'Воспр', 'sta': 'Тел', 'od': 'ОД', 'anti_xp': 'Сосулька', 'drop': 'Мешок',
               'cp_afro': 'Шар', 'ce_afro': 'Кевлар'}
     limits = {d.sale_key: d for d in ny.DOSES.values() if d.gold or d.afro}
     for stat, label in labels.items():
@@ -265,7 +265,7 @@ def claim(session, args):
     key = args[0] if args and args[0] in available else next(iter(available))
     if len(args) == 2 and args[1] == 'курочка':
         args = [args[0], 'индейка']
-    labels = {'hp': 'индейка', 'sp': 'шампанское', 'xp': 'орех', 'drop': 'мешок'}
+    labels = {'hp': 'индейка', 'sp': 'шампанское', 'od': 'орех', 'drop': 'мешок'}
     menu = {labels[ny.DOSES[tid].stat]: tid for tid in available[key]}
     if len(args) != 2 or args[0] != key or args[1] not in menu:
         keys = ', '.join(available)

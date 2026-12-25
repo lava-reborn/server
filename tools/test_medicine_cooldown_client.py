@@ -56,6 +56,27 @@ class MedicineCooldownClient(unittest.TestCase):
         self.assertEqual(pack['max_count'], 1)
         self.assertEqual(seen[-1]['use_count'], 20)
 
+    def test_certificate_single_confirmation_and_removal_on_success(self):
+        events, removed, bought = [], [], []
+        dialog = dict(addEventListener=lambda *args: events.append(args))
+        self.env['lol']['core']['SceneShifter'] = dict(openNewWindow=lambda name: {'query': dict(content=dialog)}[name])
+        item = dict(typeID=60121, rootID=2)
+        op = dict(fromSlot='stock', toSlot='bag', fromItem=item)
+        view = dict(currDDOperation=op, visavisBag_mc='stock', bag_mc='bag', checkAnswer='answer',
+                    trade=dict(visavisBag='stock', removeItem=lambda *args: removed.append(args)),
+                    __bfTradeBoughtOrig=bought.append)
+        self.call('__bfMedQuantity', view)
+        self.assertEqual(op['heapNum'], 1)
+        self.assertEqual(events, [('click', view, 'answer')])
+        self.assertIn('30 G', dialog['label'])
+        self.assertFalse(removed)
+        gift, coupon = dict(item=dict(typeID=60140)), dict(item=item)
+        self.call('__bfTradeBought', view, gift)
+        self.assertFalse(removed)
+        self.call('__bfTradeBought', view, coupon)
+        self.assertEqual(removed, [('stock', item)])
+        self.assertEqual(bought, [gift, coupon])
+
     def test_single_dose_trade_quantity_uses_existing_dialogue_once(self):
         self.env['lol']['core']['objects'] = dict(Item=dict(HEAL_ITEM=2))
         events, calls = [], []

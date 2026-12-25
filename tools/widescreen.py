@@ -2198,14 +2198,13 @@ def pick(equip, resource):
             if not cost or gamer.apManager.maxAP < cost:
                 continue
         else:
-            if cost and gold:
-                continue
             if not cost:
                 rank = 4
             if i < carried:
                 rank = rank + 1
+        # Prefer an eligible non-gold dose even over a gold kit in the bag.
         if not gold:
-            rank = rank + 2
+            rank = rank + 8
         if not best or rank > bestRank or (rank == bestRank and amount > bestAmount):
             best = item
             bestRank = rank

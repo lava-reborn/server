@@ -139,7 +139,7 @@ def open_locked(inv, p):
     if bundle:
         import ny27_quests
         rewards = ny27_quests.masquerade_reward(s.skill_level())
-        message = 'Свёрток развёрнут! В рюкзаке 15 разных новогодних угощений.'
+        message = f'Свёрток развёрнут! В рюкзаке {len(rewards)} разных новогодних угощений.'
     else:
         rewards = draw(row['type_id'])
         contents = ', '.join(f'{inventory.item_title(i)} × {n}' for i, n in rewards)

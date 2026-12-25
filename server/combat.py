@@ -3877,9 +3877,9 @@ class RoomCombat:
         exit window of a zone cell opens by the exit timer alone.
         """
         import camel_spit
-        # Idle pirates belong to the wave, not to the current exchange of fire.
+        # Idle guards on either dungeon map do not keep the room at war.
         arena = getattr(self.room, 'ny_fight', None)
-        if arena and self.mobs and arena.route != 'bunker':
+        if arena and self.mobs and arena.route not in ('bunker', 'santas'):
             return True
         for mob in self.mobs.values():
             if not mob.alive:
@@ -4553,8 +4553,8 @@ class RoomCombat:
                 import ny27_mansion
                 if isinstance(self.room.ny_fight, ny27_mansion.Mansion):
                     ny27_mansion.reset_attempt(self.store, victim.sess)
-                    victim.sess.cmd_q_list({})
-                    victim.sess.answer('Задание «Похищенные подарки» провалено. Вернись к Деду Морозу.')
+                    victim.sess.cmd_q_di({'q_id': self.room.ny_fight.qid})
+                    victim.sess.answer('Подарки потеряны. Вернись к люку в жилом квартале Абри и войди снова.')
                 ny27_bunker.note_death(self, victim.sess)
                 ny27_bunker.finish_if_defeated(self)
             if killer is not None and killer.is_player and killer is not victim:

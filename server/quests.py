@@ -1345,7 +1345,7 @@ def acquisition_blocked(quest):
         extras = [(60124, 1), (60125, 1)]
         if quest.type != ny27_quests.RESCUE:
             extras.append((items.FROST_HAT, 1))
-        return (quest.rew_obj != [60115] or quest.num_rew_obj != [1]
+        return (quest.rew_obj != [60118] or quest.num_rew_obj != [1]
                 or quest.rew_also != extras
                 or quest.start_obj != parcel or bool(quest.rew_random))
     if quest.type == ny27_quests.CAMP_TOYS:

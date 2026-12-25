@@ -245,18 +245,11 @@ class Journey(base.ShopFixture):
             self.assertEqual(items.params_of(ny.CERTIFICATE)['action_map'], inventory.USE_IDLE)
             packet = dict(obj=inventory.oid_of(cert), type=inventory.USE_IDLE)
             s.ny_trade_alerts = True
-            with patch('ny27_certificate.time.monotonic', return_value=100) as clock:
-                for now in (100, 100.1, 161):
-                    clock.return_value = now
-                    start = len(self.frames)
-                    s.cmd_ss_use(packet)
-                    ack, = [p for cmd, p in self.frames[start:] if cmd == 'cmdAck']
-                    self.assertEqual(ack['loot_error'], ack['ny_reason'])
-                    self.assertFalse(any(cmd == 'userMsg' for cmd, _ in self.frames[start:]))
-                    self.assertEqual(self.store.spec_slots(self.cid), 4)
-                clock.return_value = 163
-                s.cmd_ss_use(packet)
-                s.cmd_ss_use(packet)
+            start = len(self.frames)
+            s.cmd_ss_use(packet)
+            self.assertEqual([p['res'] for cmd, p in self.frames[start:] if cmd == 'cmdAck'], [0])
+            self.assertEqual(self.store.spec_slots(self.cid), 5)
+            s.cmd_ss_use(packet)
             self.assertEqual(self.store.spec_slots(self.cid), 5, self.frames[-3:])
             self.assertIsNone(self.store.item(cert['uniq']))
             self.assertEqual(s.character().spec_cost(), (0, 0))
@@ -297,6 +290,36 @@ class Journey(base.ShopFixture):
             self.assertEqual(reference.balanced_modes, original)
             self.assertEqual((reference.hp_max, reference.sp_max), pool)
 
+    def test_mansion_approaches_before_firing(self):
+        import battle_balance
+        import mobs
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        for level, _, lower, upper, boss, gun, kind in arena.TIERS:
+            fight = mansion.Mansion.__new__(mansion.Mansion)
+            fight.level, fight.boss, fight.gun, fight.weapon_class = level, boss, gun, kind
+            for floor, tid in ((lower, boss + 1), (upper, boss + 1), (upper, boss)):
+                fight.upstairs = floor == upper
+                mob = mobs.Mob(1, tid, 5)
+                fight.equip(mob)
+                rc = Mock()
+                rc.room.loc = world.location(floor)
+                mob.target = SimpleNamespace(cell=5 + mob.stats.range + 1, present=lambda rc: True)
+                with patch('combat.shot_wall', return_value=None):
+                    mob.think(rc, 10)
+                    rc.mob_walk.assert_called_once()
+                    rc.mob_attack.assert_not_called()
+                    goal = rc.mob_walk.call_args.args[1]
+                    self.assertFalse(goal(5))
+                    self.assertTrue(goal(6))
+                    mob.cell = 6
+                    mob.think(rc, 11)
+                    rc.mob_attack.assert_called_once_with(mob, mob.target, 11)
+                if tid != boss:
+                    weapon = battle_balance.mob_mode(mob.stats, mob.stats.range)[0]
+                    self.assertEqual(weapon.opt_hi, mob.stats.range)
+
     def test_mansion_titles_match_on_both_floors(self):
         for _, _, first, second, *_ in arena.TIERS:
             self.assertEqual(world.location(first).title, world.location(second).title)
@@ -329,6 +352,63 @@ class Journey(base.ShopFixture):
             s.cmd_lenter({})
         return next(i for i, n in s.room.npcs.items() if n.type_id == story.MANSION_HATCH)
 
+    def test_mansion_hatch_visited_before_accepting_gifts(self):
+        import ny27_quests as story
+
+        async def exercise():
+            s = self.player(self.cid, rescued=False, at_tree=False)
+            for skill in s.char.skill:
+                skill[0] = 8
+
+            def offers():
+                npc = self.mansion_hatch(s)
+                s.send_npc_info(npc)
+                return next(p for c, p in reversed(self.frames)
+                            if c == 'userInfo_Commoner' and p['id'] == npc)
+
+            before = offers()
+            self.assertEqual(before['give_quests'], [])
+            self.assertEqual(before['take_quests'], [])
+            self.accept_gifts(s)
+            after = offers()
+            self.assertEqual(after['id'], before['id'])
+            self.assertEqual(list(after['give_quests']), [story.MANSION_ENTRY])
+            self.assertEqual(list(after['take_quests']), [story.MANSION_ENTRY])
+            s.cmd_q_status(dict(q_type=story.MANSION_ENTRY))
+            self.assertEqual(self.frames[-1][1]['status'], 1)
+
+        asyncio.run(exercise())
+
+    def test_mansion_disengages_between_groups(self):
+        async def exercise():
+            s = self.player(self.cid)
+            self.accept_gifts(s)
+            for command in ('/нг санты', '/нг дальше'):
+                s.cmd_userMsg({'entry': command})
+                s.cmd_lenter({})
+                rc = s.combat.rc
+                guards = [m for m in rc.mobs.values() if m is not s.room.ny_fight.mob]
+                for group in (guards[:1], guards[1:3]):
+                    for mob in group:
+                        rc.after_hostile(s.combat, mob)
+                    self.assertTrue(s.room.ws)
+                    start = len(self.frames)
+                    for mob in group:
+                        rc.apply_damage(s.combat, mob, mob.hp, mob.sp)
+                        rc.kill(mob, s.combat)
+                        self.assertEqual(s.room.ws, mob is not group[-1])
+                        self.take_gift(s, mob)
+                    self.assertEqual([p['ws'] for c, p in self.frames[start:]
+                                      if c == 'lch' and 'ws' in p], [0])
+                    self.assertFalse(s.combat.in_combat())
+                    self.assertFalse(s.room.ny_fight.done)
+                if not s.room.ny_fight.upstairs:
+                    last, = rc.mobs.values()
+                    rc.apply_damage(s.combat, last, last.hp, last.sp)
+                    rc.kill(last, s.combat)
+                    self.take_gift(s, last)
+        asyncio.run(exercise())
+
     def test_mansion_walkable_stairs(self):
         import progression
         import quests
@@ -337,7 +417,14 @@ class Journey(base.ShopFixture):
         def routes(player):
             loc = player.loc
             start = player.live_cell()
-            self.assertIn(start, loc.entries)
+            if player.room.ny_fight.upstairs:
+                self.assertIn(start, loc.entries)
+            else:
+                hatch = next(c for c, kind in loc.spawns if kind == 2445)
+                self.assertIn(start, progression.hex_neighbours(hatch, loc.width, loc.height))
+                positions = {m.cell for m in player.combat.rc.mobs.values()}
+                self.assertEqual(len(positions), 4)
+                self.assertTrue(positions.isdisjoint(mansion.STAIRS | {start, hatch}))
             self.assertNotIn(start, loc.obstacles)
             paths = {start: [start]}
             todo = [start]
@@ -346,7 +433,7 @@ class Journey(base.ShopFixture):
                     if n not in paths and n not in loc.obstacles:
                         paths[n] = paths[cell] + [n]
                         todo.append(n)
-            self.assertTrue(all(c in paths for c, _ in loc.spawns))
+            self.assertTrue(all(n.cell in paths for n in player.room.npcs.values()))
             return paths
 
         async def exercise():
@@ -369,15 +456,15 @@ class Journey(base.ShopFixture):
                         s.combat.rc.set_ws(True)
                         self.clear_floor(s, 3)
                         self.assertEqual(len(s.combat.rc.mobs), 1)
-                        self.assertTrue(s.room.ws)
+                        self.assertFalse(s.room.ws)
                         last, = s.combat.rc.mobs.values()
-                        self.assertEqual(last.cell, 7161)
+                        self.assertEqual(last.cell, 105 * 64 + 54)
                         with patch.object(s, 'live_cell', return_value=stair):
                             begin = len(self.frames)
                             s.cmd_chWorld({'to': 1})
                             replies = self.frames[begin:]
                             self.assertEqual([p['res'] for c, p in replies if c == 'cmdAck'], [7])
-                            self.assertIn('57, 111', str(replies))
+                            self.assertIn('54, 105', str(replies))
                         s.combat.rc.apply_damage(s.combat, last, last.hp, last.sp)
                         s.combat.rc.kill(last, s.combat)
                         self.take_gift(s, last)
@@ -457,6 +544,32 @@ class Journey(base.ShopFixture):
         self.assertEqual(Counter(s.inv.bag_pieces()) - before, expected)
         self.assertFalse(ledger.boxes(self.store, self.cid))
 
+    def test_mansion_cancel_after_death(self):
+        async def exercise():
+            s = self.player(self.cid)
+            self.accept_gifts(s)
+            qid = mansion.mission(self.store, self.cid)['q_id']
+            s.cmd_userMsg({'entry': '/нг санты'})
+            s.cmd_lenter({})
+            self.clear_floor(s, 4)
+            s.cmd_userMsg({'entry': '/нг дальше'})
+            s.cmd_lenter({})
+            self.clear_floor(s, 2)
+            s.combat.rc.kill(s.combat, None)
+            s.cmd_resurrect({'res_type': 0})
+            s.cmd_lenter({})
+            self.assertEqual(mansion.mission(self.store, self.cid)['q_id'], qid)
+            self.assertNotIn(ny.STOLEN_GIFT, s.inv.bag_pieces())
+            self.assertEqual(mansion.progress(self.store, self.cid, ledger.day_of(self.now)), 0)
+            for _ in range(2):
+                self.frames.clear()
+                s.cmd_q_ca(dict(q_id=qid))
+                self.assertEqual([p['res'] for c, p in self.frames if c == 'cmdAck'], [0])
+                self.assertIsNone(mansion.mission(self.store, self.cid))
+            self.accept_gifts(s)
+            self.assertNotEqual(mansion.mission(self.store, self.cid)['q_id'], qid)
+        asyncio.run(exercise())
+
     def test_mansion_party_enters_separately(self):
         async def exercise():
             import quests
@@ -528,10 +641,10 @@ class Journey(base.ShopFixture):
             s.cmd_resurrect({'res_type': 0})
             s.cmd_lenter({})
             self.assertEqual(s.loc.id, 188)
-            self.assertIsNone(mansion.mission(self.store, self.cid))
+            self.assertIsNotNone(mansion.mission(self.store, self.cid))
             self.assertNotIn(ny.STOLEN_GIFT, s.inv.bag_pieces())
-            take(expected=False)
-            self.accept_gifts(s)
+            self.assertEqual(next(p['status'] for c, p in reversed(self.frames)
+                                  if c == 'q_status' and p['type'] == 19531), 1)
             enter(4)
             kill(4)
             leave()
@@ -608,7 +721,7 @@ class Journey(base.ShopFixture):
         async def exercise():
             s = self.player(self.cid, rescued=False)
             import inventory
-            for tid in (ny.STORYBOOK, ny.SNOWFLAKE, ny.FESTIVE_BUNDLE, 60115):
+            for tid in (ny.STORYBOOK, ny.SNOWFLAKE, ny.FESTIVE_BUNDLE, 60118):
                 s.cmd_ss_get_si(dict(type=tid))
                 self.assertEqual(self.frames[-1][1]['quest'], 0)
                 self.assertEqual(items.params_of(tid)['quest'], 1)
@@ -687,10 +800,7 @@ class Journey(base.ShopFixture):
             s.inv.open_trade(dict(target=eid))
             index = items.stock_for(ny.TREE, s.loc.id).index(ny.CERTIFICATE)
             packet = dict(obj=format(index, 'x'), param=1, s_status=inventory.UPD_BUY_GOLD)
-            with patch.object(inventory.time, 'monotonic') as clock:
-                for t in (10, 12, 14):
-                    clock.return_value = t
-                    s.inv.ss_upd(packet)
+            s.inv.ss_upd(packet)
             self.assertEqual(self.store.money(self.cid)[1], 7000, self.frames[-3:])
             self.assertEqual(cert.pending(self.store, self.cid), 1)
             updates = [p for cmd, p in self.frames if cmd == world.USERINFO[world.TRADER]]
@@ -733,27 +843,19 @@ class Journey(base.ShopFixture):
             s.inv.open_trade(dict(target=eid))
             packet = dict(obj='0', param=1, s_status=inventory.UPD_BUY_GOLD)
             before = self.store.money(self.cid)
-            with patch.object(inventory.time, 'monotonic') as clock:
-                for t in (10, 12, 14):
-                    clock.return_value = t
-                    if t > 10:
-                        self.now = ny.SALES_END
-                    self.frames.clear()
-                    s.inv.ss_upd(packet)
-                    self.assertEqual(self.store.money(self.cid), before)
-                    self.assertFalse(self.store.items_of(self.cid, type_id=ny.CERTIFICATE))
-                    notices = [p['message'] for cmd, p in self.frames if cmd == 'medicineNotice']
-                    self.assertEqual(len(notices), 1)
-                    if t > 10:
-                        self.assertIn('заново', notices[0])
-                        self.assertIsNone(s.inv.trade.season_quote)
-                s.inv.ss_upd(dict(s_status=inventory.UPD_CLOSE))
-                s.inv.open_trade(dict(target=eid))
-                for t in (16, 18):
-                    clock.return_value = t
-                    s.inv.ss_upd(packet)
-                self.assertEqual(self.store.money(self.cid)[1], before[1] - ny.CERT_PRICE)
-                self.assertEqual(len(self.store.items_of(self.cid, type_id=ny.CERTIFICATE)), 1)
+            self.now = ny.SALES_END
+            self.frames.clear()
+            s.inv.ss_upd(packet)
+            self.assertEqual(self.store.money(self.cid), before)
+            self.assertFalse(self.store.items_of(self.cid, type_id=ny.CERTIFICATE))
+            notice, = [p['message'] for cmd, p in self.frames if cmd == 'medicineNotice']
+            self.assertIn('заново', notice)
+            self.assertIsNone(s.inv.trade.season_quote)
+            s.inv.ss_upd(dict(s_status=inventory.UPD_CLOSE))
+            s.inv.open_trade(dict(target=eid))
+            s.inv.ss_upd(packet)
+            self.assertEqual(self.store.money(self.cid)[1], before[1] - ny.CERT_PRICE)
+            self.assertEqual(len(self.store.items_of(self.cid, type_id=ny.CERTIFICATE)), 1)
             self.now = ny.SALES_END - 1
             s.send_npc_info(eid)
             self.now = ny.CLOSE
@@ -1019,7 +1121,7 @@ class Journey(base.ShopFixture):
                 for _ in range(2):
                     s.cmd_userMsg({'entry': '/нг подарок 1'})
             self.assertCountEqual([r['type_id'] for r in s.inv.rows() if r['type_id'] in ny.PERSONAL],
-                                  [ny.SNOWFLAKE, 60100, 60106, *ny.STAT_ITEMS, 60118, 60118, 60119] + [60124, 60125] * 3, self.frames[-3:])
+                                  [ny.SNOWFLAKE, 60100, 60106, *ny.STAT_ITEMS, ny.FROZEN_TIME, ny.FROZEN_TIME, 60119] + [60124, 60125] * 3, self.frames[-3:])
         asyncio.run(exercise())
 
     def take_gift(self, s, mob):
@@ -1155,7 +1257,10 @@ class Journey(base.ShopFixture):
             with patch.object(s.combat, 'drop_on_death') as drop:
                 rc.kill(s.combat, soldier)
                 drop.assert_not_called()
-            self.assertIsNone(mansion.mission(self.store, self.cid))
+            task = mansion.mission(self.store, self.cid)
+            self.assertFalse(task['complete'])
+            self.assertTrue(any(c == 'q_di_bring_l_obj' and p['q_id'] == task['q_id']
+                                and p['obj_num'] == [0] for c, p in self.frames[-10:]))
             self.assertNotIn(ny.STOLEN_GIFT, s.inv.bag_pieces())
             self.now += 86400
             self.assertEqual(mansion.progress(self.store, self.cid, 1), 0)
@@ -2232,7 +2337,7 @@ class Journey(base.ShopFixture):
                 s.inv.ss_use(use)
                 s.inv.ss_use(use)
                 expected = dict(story.masquerade_reward(s.skill_level()))
-                self.assertEqual(len(expected), 15)
+                self.assertEqual(len(expected), 14)
                 self.assertEqual(s.inv.bag_pieces(), expected)
             visit(story.NUBIA_MARKET, 37, 90)
             s.cmd_q_status(dict(q_type=story.INTRO))
@@ -2609,7 +2714,7 @@ class Journey(base.ShopFixture):
 
             with patch.object(s.inv, 'give_pieces', side_effect=fail_last) as attempts:
                 s.inv.ss_use(use)
-                self.assertEqual(attempts.call_count, 15)
+                self.assertEqual(attempts.call_count, 14)
             self.assertEqual(s.inv.bag_pieces(), {ny.FESTIVE_BUNDLE: 1})
             with patch.object(s.inv, 'carry_limit', return_value=-1):
                 s.inv.ss_use(use)
@@ -2790,6 +2895,7 @@ class Journey(base.ShopFixture):
             self.assertEqual({p['lostUser'] for cmd, p in self.frames if cmd == 'lch'
                               and p.get('lostUser') in boxes}, set(boxes))
             self.assertEqual(self.store.quest_done(self.cid, story.YAGA_KEYS), not cancel)
+            self.assertFalse(self.store.marks(self.cid))
             for q, expected in ((story.YAGA_DAILY, not cancel), (story.YAGA_KEYS, cancel)):
                 s.cmd_q_status(dict(q_type=q))
                 self.assertEqual(self.frames[-1][1]['status'], int(expected))

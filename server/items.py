@@ -344,6 +344,26 @@ SOUVENIR_HATS = {
 }
 
 
+SOUVENIR_DESCRIPTIONS = {
+    988: 'Судя по шапке, кто-то из беженцев воплощал свои давние фантазии.',
+    989: 'Немного ваты, картона и вот от вас уже прямо-таки веет прохладой.',
+    1012: 'Противопоказания:<br>- ношение в сезон охоты<br>- ношение одновременно с обручальным кольцом.',
+    1007: 'Отличная симуляция идейности.',
+    1009: 'Позволяет вам нести на своей голове доброе, светлое, вечное.',
+    1010: 'Если человек наденет эту шапку, то будет видно, что он очень добрый, причем за версту. Остерегайтесь снайперов.',
+    1011: 'Говорят, что это изображение какого-то полу божественного создания, во всяком случае, точно известно, что есть целый культ крейзи.',
+    1013: 'От этой шапки веет недобрым.',
+    1014: 'Отпугивает злых духов и людей.',
+    1015: 'Говорят, что в этой шапке вы защищены от зубов бога крокодилов Геннадия.',
+    1017: 'Шапка для лоялистов - посылает в космос сигнал полной гармонии и согласия с ноосферой.',
+    1018: 'Теперь вы очень опасны. Последний штрих - оскальте зубы и сделайте страшные глаза.',
+    1062: 'Розы и поющие птицы поддержат ваше настроение. Глаза светятся, а на лице читается одно и без сомнений - вы влюблены.',
+    1063: 'Влюбленность это не ваша тема и вся эта воркующая суета вызывает лишь снисходительную улыбку. Но, все равно, это еще и ваш праздник - а почему бы и нет?',
+    1064: 'Табак, борода и щетина...вроде ничего не забыто?',
+    1065: 'Символ женственности и красоты.',
+}
+
+
 HEAD_SOUVENIRS = frozenset(SOUVENIR_HATS) | {FROST_HAT}
 
 
@@ -351,6 +371,16 @@ COSTUME_SETS = sets.COSTUME_SETS
 COSTUME_SLOTS = {
     tid: slot for parts in COSTUME_SETS.values()
     for tid, slot in zip(parts, (SLOT_HEAD, SLOT_CAMO, SLOT_BOOTS, SLOT_ARMOR, SLOT_LEGS))
+}
+
+
+COSTUME_FOOTWEAR = {
+    3125: 'Носки, стилизованные под лапы собаки.',
+    3129: 'Носки стилизованные под лапы волкодава.',
+    3133: 'Носки стилизованные под лапы гиены.',
+    3137: 'Сапоги стилизованные под лапы крокодила.',
+    3141: 'Ботинки стилизованные под лапы антилопы.',
+    3145: 'Крысиный хвост, удачное дополнение костюма.',
 }
 
 
@@ -1443,10 +1473,10 @@ def static_info(type_id):
     """
     if type_id in HEAD_SOUVENIRS:
         fields = _common(type_id, catalogue()[type_id][1], WEAR, 1500, 10)
-        fields.update(armor_class=0, slot_type=SLOT_HEAD, max_break_abs=500, set_type=0,
+        fields.update(desc=DESC_ID_OFFSET + type_id, armor_class=0, slot_type=SLOT_HEAD, max_break_abs=500, set_type=0,
                       need_attribs_m=1 << progression.CONSTITUTION, need_attribs=[HAT_CONSTITUTION])
         if type_id == FROST_HAT:
-            fields.update(exchang=0, sell_mod=0, desc=DESC_ID_OFFSET + type_id)
+            fields.update(exchang=0, sell_mod=0)
         return SI_COMMAND[WEAR], fields
     if type_id in new_year.BAG_USE_ITEMS:
         # Both clients expose backpack use for HEAL. No healing or target action:
@@ -2129,6 +2159,7 @@ def wiki_descs():
         text = clean_text(rec.get("desc_ru", ""))
         if text and t in catalogue():
             out.setdefault(t, text)
+    out.update(SOUVENIR_DESCRIPTIONS)
     out[FROST_HAT] = 'В этой шапке положено дарить радость и счастье.'
     out[new_year.BARMALEY_VACCINE] = new_year.VACCINE_DESC
     out.update(dict.fromkeys(new_year.TREE_GIFTS, new_year.TREE_GIFT_DESC))
@@ -2138,10 +2169,15 @@ def wiki_descs():
     out.update({i: parcel[2] for i, parcel in new_year.PARCELS.items()})
     out.update({i: d.description() for i, d in new_year.DOSES.items()})
     for animal, parts in COSTUME_SETS.items():
+        mask, shirt, boots, vest, pants = parts
+        out[mask] = f'Очень натуральная. Часть костюма {animal}.'
+        out[boots] = COSTUME_FOOTWEAR[boots]
+        for tid in (shirt, vest, pants):
+            out[tid] = f'Настоящая шкура {animal}, адаптированная под человека.'
         for tid in parts:
-            out[tid] = f'Наденьте все пять частей костюма {animal}, включая маску, чтобы сменить облик.'
+            out[tid] += f'<br>Для смены облика наденьте все пять частей костюма {animal}.'
     for tid in (*new_year.SEASONAL_PERSONAL, *COSTUME_SLOTS):
-        out[tid] += ' До 1 марта 2027 г. (00:00 МСК).'
+        out[tid] += '<br>До 1 марта 2027 г. (00:00 МСК).'
     return out
 
 

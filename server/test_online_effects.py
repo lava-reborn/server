@@ -69,7 +69,7 @@ class OnlineEffects(unittest.IsolatedAsyncioTestCase):
     async def test_xp_anti_xp_and_loot_freeze_offline_but_expire_online(self):
         manager = self.manager()
         sources = (effects.EXPERIENCE_UP + effects.EXPERIENCE_DOWN + effects.SCANNERS
-                   + (60118, 60119, 60120, new_year.ICICLE, new_year.FROZEN_TIME))
+                   + (60119, new_year.ICICLE, new_year.FROZEN_TIME))
         self.assertCountEqual(effects.ONLINE_ONLY, sources)
         for source in sources:
             with self.subTest(source=source):
