@@ -483,8 +483,7 @@ def reward_preview(sess, store, quest, params):
         import ny27_gifts
         boxes = ledger.boxes(store, cid)
         if boxes:
-            day = boxes[0]
-            pieces = list(Counter(ny27_gifts.contents(day['rank'], day['calendar_slot'])).items())
+            pieces = list(Counter(ny27_gifts.claim_contents(boxes)).items())
     elif q == TICKET_EXCHANGE:
         ticket = rewards.gold_ticket(sess.skill_level())
         if ticket:

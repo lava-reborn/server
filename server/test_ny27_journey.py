@@ -1077,14 +1077,22 @@ class Journey(base.ShopFixture):
                 self.assertIn(('ss_di_heap', inventory.di_params(stack, self.store)), self.frames)
             s.go_to(41, pos=60 * world.location(41).width + 29)
             s.cmd_lenter({})
-            for remaining in (1, 0):
-                req = request(19530, 6538)
-                s.cmd_q_ca(dict(q_id=req['q_id']))
-                req = request(19530, 6538)
-                with patch.object(s, 'over_weight', return_value=True):
-                    s.cmd_q_co(req)
+            import ny27_gifts
+            from collections import Counter
+            req = request(19530, 6538)
+            s.cmd_q_ca(dict(q_id=req['q_id']))
+            self.assertEqual(len(ledger.boxes(self.store, self.cid)), 2)
+            req = request(19530, 6538)
+            before = Counter(s.inv.bag_pieces())
+            with patch.object(s, 'over_weight', return_value=True):
                 s.cmd_q_co(req)
-                self.assertEqual(len(ledger.boxes(self.store, self.cid)), remaining, self.frames[-3:])
+            self.assertFalse(ledger.boxes(self.store, self.cid))
+            expected = Counter(ny27_gifts.contents(1, 1) + ny27_gifts.contents(1, 2))
+            self.assertEqual(Counter(s.inv.bag_pieces()), before + expected)
+            s.cmd_q_co(req)
+            s.cmd_q_st(dict(mob=req['mob'], q_idx=quests.given_by(6538).index(19530)))
+            self.assertFalse(self.store.has_quest(self.cid, 19530))
+            self.assertEqual(Counter(s.inv.bag_pieces()), before + expected)
             self.assertEqual(len(ledger.calendar_days(self.store.db, s.account['id'])), 2)
             self.assertTrue(set(ny.BOOK_PAGES).isdisjoint(s.inv.bag_pieces()))
         asyncio.run(exercise())
@@ -1111,6 +1119,49 @@ class Journey(base.ShopFixture):
             self.assertCountEqual([r['type_id'] for r in s.inv.rows()],
                                   [ny.SNOWFLAKE] + ny27_gifts.contents(1, 1))
             self.assertFalse(ledger.boxes(self.store, self.cid))
+        asyncio.run(exercise())
+
+    def test_tree_backlog_claim_is_atomic(self):
+        from collections import Counter
+        import ny27_gifts
+        import ny27_rewards
+        import ny27_quests as story
+        import quests
+
+        async def exercise():
+            s = self.player(self.cid, rescued=False)
+            for _ in range(25):
+                self.assertTrue(ny27_rewards.award(self.store, self.cid, 10, 'santas'))
+                self.now += 86400
+            s.cmd_userMsg({'entry': '/нг подарок'})
+            box, = self.store.items_of(self.cid, type_id=ny.DAILY_GIFT)
+            eid = next(i for i, npc in s.room.npcs.items() if npc.type_id == story.TREE)
+            s.pos = s.room.npcs[eid].cell - 1
+            q = quests.get(story.DAILY_CLAIM)
+            expected = Counter(t for slot in range(1, 26) for t in ny27_gifts.contents(1, slot))
+            params = q.si_frame()[1]
+            story.reward_preview(s, self.store, q, params)
+            self.assertEqual(dict(zip(params['rew_obj'], params['num_rew_obj'])), expected)
+            s.cmd_q_st(dict(mob=eid, q_idx=quests.given_by(story.TREE).index(q.type)))
+            row = next(r for r in self.store.quests(self.cid) if r['type'] == q.type)
+            req = dict(mob=eid, q_id=row['q_id'], obj_idx=0)
+            before = Counter(s.inv.bag_pieces())
+            create = s.inv.create
+            def interrupted(tid):
+                create(tid)
+                raise RuntimeError('interrupted gift delivery')
+            with patch.object(s.inv, 'create', side_effect=interrupted):
+                s.cmd_q_co(req)
+            self.assertEqual(len(ledger.boxes(self.store, self.cid)), 25)
+            self.assertTrue(self.store.item(box['uniq']))
+            self.assertEqual(Counter(s.inv.bag_pieces()), before)
+            s.cmd_q_co(req)
+            s.cmd_q_co(req)
+            self.assertFalse(ledger.boxes(self.store, self.cid))
+            self.assertFalse(self.store.item(box['uniq']))
+            self.assertEqual(Counter(s.inv.bag_pieces()), before + expected - Counter({ny.DAILY_GIFT: 1}))
+            s.cmd_q_status(dict(q_type=q.type))
+            self.assertEqual(self.frames[-1][1]['status'], 0)
         asyncio.run(exercise())
 
     def test_tree_trade_tab_claim_once(self):

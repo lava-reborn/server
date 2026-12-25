@@ -15,6 +15,10 @@ def contents(rank, slot):
     return prizes
 
 
+def claim_contents(boxes):
+    return [tid for box in boxes for tid in contents(box['rank'], box['calendar_slot'])]
+
+
 def menu(token, count, size):
     return f'Подарков {count}. В комплекте {size} баффов. Открыть — /нг подарок {token}'
 
@@ -54,47 +58,47 @@ def command(sess, args, at_tree, *, quest=False, issued=None):
             if not boxes:
                 return 'Нет подарков. Первый зачёт дня даёт один подарок на аккаунт.'
             day = boxes[0]
-            key = day['reward']
-            token = str(int(key[4:]) + 1)
-            prizes = contents(day['rank'], day['calendar_slot'])
-            prompt = menu(token, len(boxes), len(prizes))
-            if quest and day['delivered']:
-                args = [token]
+            token = str(int(day['reward'][4:]) + 1)
+            selected = boxes if quest else boxes[:1]
+            prizes = claim_contents(selected)
             if issued is not None:
                 if day['delivered'] != ny.DAILY_GIFT:
                     return 'Нет выданного подарка.'
                 args = [token]
-            if quest and not day['delivered']:
-                created = [inv.create(t) for t in prizes]
-                state = 1
-                message = f'Получено баффов — {len(prizes)}.'
-            elif not args:
+            if not quest and not args:
+                prompt = menu(token, len(boxes), len(prizes))
                 if day['delivered']:
                     return prompt
                 created.append(inv.create(ny.DAILY_GIFT))
                 state = ny.DAILY_GIFT
                 message = 'Подарок в рюкзаке. ' + prompt
             else:
-                if not day['delivered']:
-                    return 'Сначала получите коробку — /нг подарок.'
-                if args != [token]:
-                    return prompt
-                if issued is None and now < ny.REMOTE_CLAIM_START and ny.enabled('quests', now) and not at_tree:
-                    return 'Подойдите к новогодней ёлке. Подарок сохранён.'
-                removed = issued or next((r for r in inv.rows(slots=(inventory.BAG,))
-                                if r['type_id'] == ny.DAILY_GIFT and r['uniq'] not in inv.locked), None)
-                if removed is None:
-                    return 'Положите новогодний подарок в рюкзак.'
-                store.delete_item(removed['uniq'])
+                if not quest:
+                    if not day['delivered']:
+                        return 'Сначала получите коробку — /нг подарок.'
+                    if args != [token]:
+                        return menu(token, len(boxes), len(prizes))
+                    if issued is None and now < ny.REMOTE_CLAIM_START and ny.enabled('quests', now) and not at_tree:
+                        return 'Подойдите к новогодней ёлке. Подарок сохранён.'
+                if day['delivered']:
+                    removed = issued or next((r for r in inv.rows(slots=(inventory.BAG,))
+                                    if r['type_id'] == ny.DAILY_GIFT and r['uniq'] not in inv.locked), None)
+                    if removed is None:
+                        return 'Положите новогодний подарок в рюкзак.'
+                    store.delete_item(removed['uniq'])
                 created = [inv.create(t) for t in prizes]
                 state = 1
-                message = f'Получено баффов — {len(prizes)}.'
-                if len(boxes) > 1:
-                    message += f' Ещё подарков — {len(boxes) - 1}.'
+                message = f'Открыто подарков — {len(selected)}. Получено баффов — {len(prizes)}.'
+                if len(boxes) > len(selected):
+                    message += f' Ещё подарков — {len(boxes) - len(selected)}.'
+            # Only the first box can have been issued to the backpack.
+            keys = [box['reward'] for box in selected]
+            marks = ','.join('?' for _ in keys)
             changed = store.db.execute(
                 'UPDATE ny27_rewards SET delivered=? WHERE account_id=? AND char_id=?'
-                ' AND reward=? AND delivered=?', (state, aid, cid, key, day['delivered']))
-            if changed.rowcount != 1:
+                f' AND reward IN ({marks}) AND delivered=CASE WHEN reward=? THEN ? ELSE 0 END',
+                (state, aid, cid, *keys, day['reward'], day['delivered']))
+            if changed.rowcount != len(keys):
                 raise RuntimeError('Daily gift state changed under lock')
     except storage.CommitError:
         inv.close_after_uncertain_commit()
