@@ -183,8 +183,8 @@ def use_error(fighter, target, type_id):
         if (type_id != new_year.BARMALEY_VACCINE or fighter is not target
                 or getattr(fighter.sess, 'training_effects', None) is not None):
             return 'Вакцина доступна только для себя вне тренировки.'
-        if fighter.rc is None or not fighter.rc.room.ws:
-            return 'Вакцина применяется только в бою.'
+        if fighter.rc is None:
+            return 'Применить вакцину можно на локации.'
     if type_id in new_year.DOSES:
         now = time.time()
         if now < new_year.OPEN:

@@ -66,8 +66,8 @@ DELIVERY_ITEMS = frozenset((60122, 60123, 60136, 60137, MANDARIN, STOLEN_GIFT, *
 BARMALEY_VACCINE = 4744  # Barmaley_Buff_NY, W.A.L-O
 VACCINE_SECONDS = 600
 VACCINE_CRIT_POINTS = 25
-VACCINE_DESC = ('Снимает заморозку и обездвиживание, возвращает здоровье, выносливость и половину ОД. '
-                'На десять минут придаёт сил в бою. Одна доза. Только для себя.')
+VACCINE_DESC = ('«Вмиг отогреет!» Снимает заморозку и обездвиживание, восполняет здоровье, '
+                'выносливость и половину ОД. Одна доза для себя. До боя или в бою.')
 CERTIFICATE = 60121
 BAG_USE_ITEMS = frozenset((*TREE_GIFTS, FESTIVE_BUNDLE, DAILY_GIFT, CERTIFICATE))
 CERT_PRICE = 3000  # hundredths of an ounce

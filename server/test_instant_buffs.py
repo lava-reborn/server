@@ -118,6 +118,21 @@ class InstantBuffs(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(effects.multiplier(self.s, 'mob_exp'), 1.5)
         self.assertEqual(effects.multiplier(self.s, 'mob_drop'), 4)
 
+    async def test_barmaley_vaccine_before_combat(self):
+        import new_year as ny
+        manager = self.manager()
+        self.now = ny.EXPIRY + 86400
+        fighter, ch = self.s.combat, self.s.char
+        fighter.rc.room.ws = False
+        ch.hp, ch.sp, fighter.ap = 1, 2, 0
+        row = self.s.inv.create(ny.BARMALEY_VACCINE)
+        self.request(row)
+        self.assertFalse(fighter.rc.room.ws)
+        self.assertIsNone(self.store.item(row['uniq']))
+        self.assertEqual((ch.hp, ch.sp, fighter.ap), (ch.hp_max, ch.sp_max, fighter.ap_max // 2))
+        fighter.rc.room.ws = True
+        self.assertEqual(manager.active['barmaley_vaccine'].deadline, self.now + 600)
+
     async def test_barmaley_vaccine_in_combat(self):
         import new_year as ny
         manager = self.manager()
@@ -128,9 +143,6 @@ class InstantBuffs(unittest.IsolatedAsyncioTestCase):
         original = copy.deepcopy(manager.bonus)
         hp, sp = ch.hp_max, ch.sp_max
         row = self.s.inv.create(ny.BARMALEY_VACCINE)
-        fighter.rc.room.ws = False
-        self.request(row)
-        self.assertIsNotNone(self.store.item(row['uniq']))
         fighter.rc.room.ws = True
         fighter.immobile_until = fighter.cryo_until = combat.now() + 3
         ch.hp, ch.sp, fighter.ap = 1, 2, 0
