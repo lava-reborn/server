@@ -208,7 +208,9 @@ class Rewards(base.ShopFixture):
         for rank in range(4):
             counts = Counter(ny.DOSES[t].sale_key for day in range(1, 26)
                              for t in ny27_gifts.contents(rank, day))
-            self.assertEqual(sum(counts.values()), 364)
+            for days, total in ((1, 16), (5, 83), (10, 169), (25, 364)):
+                self.assertEqual(sum(len(ny27_gifts.contents(rank, day))
+                                     for day in range(1, days + 1)), total)
             self.assertEqual(counts['od'], 7)
             for dose in ny.DOSES.values():
                 if dose.afro and dose.sale_key in counts:

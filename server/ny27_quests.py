@@ -415,6 +415,13 @@ def exchange_titles(quests):
         for left in ([None] if limit is None else range(limit + 1)):
             label = 'постоянный обмен' if limit is None else f'обмен {left}/{limit}'
             titles[exchange_name_id(q, left)] = f'{quests[q].name} ({label})'
+    if DAILY_CLAIM in quests:
+        from quests import START
+        body = quests[DAILY_CLAIM].texts[START]
+        limit = ledger.CALENDAR_LIMIT
+        for n in range(1, limit + 1):
+            titles[exchange_name_id(DAILY_CLAIM, n)] = f'<b>Подарок №{n} из {limit}.</b><Br>{body}'
+            titles[exchange_name_id(DAILY_CLAIM, limit + n)] = f'<b>Подарков под ёлкой — {n}.</b><Br>{body}'
     return titles
 
 
@@ -483,6 +490,10 @@ def reward_preview(sess, store, quest, params):
         import ny27_gifts
         boxes = ledger.boxes(store, cid)
         if boxes:
+            # Calendar slots belong to the account. A character can have gaps.
+            slot = boxes[0]['calendar_slot'] if len(boxes) == 1 else None
+            index = slot or ledger.CALENDAR_LIMIT + len(boxes)
+            params['start_desc'] = params['finish_desc'] = exchange_name_id(q, index)
             pieces = list(Counter(ny27_gifts.claim_contents(boxes)).items())
     elif q == TICKET_EXCHANGE:
         ticket = rewards.gold_ticket(sess.skill_level())

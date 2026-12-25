@@ -1139,8 +1139,11 @@ class Journey(base.ShopFixture):
             s.pos = s.room.npcs[eid].cell - 1
             q = quests.get(story.DAILY_CLAIM)
             expected = Counter(t for slot in range(1, 26) for t in ny27_gifts.contents(1, slot))
+            self.assertEqual(sum(expected.values()), 364)
             params = q.si_frame()[1]
             story.reward_preview(s, self.store, q, params)
+            self.assertEqual(params['start_desc'], params['finish_desc'])
+            self.assertIn('Подарков под ёлкой — 25', quests.strings()[params['start_desc']])
             self.assertEqual(dict(zip(params['rew_obj'], params['num_rew_obj'])), expected)
             s.cmd_q_st(dict(mob=eid, q_idx=quests.given_by(story.TREE).index(q.type)))
             row = next(r for r in self.store.quests(self.cid) if r['type'] == q.type)
@@ -1171,7 +1174,9 @@ class Journey(base.ShopFixture):
 
         async def exercise():
             s = self.player(self.cid, rescued=False)
-            for town in sorted(story.TREE_LOCATIONS):
+            previous = None
+            texts = quests.strings()
+            for slot, town in enumerate(sorted(story.TREE_LOCATIONS), 1):
                 self.now += 86400
                 self.assertTrue(ny27_rewards.award(self.store, self.cid, 10, 'santas'))
                 s.go_to(town)
@@ -1183,6 +1188,15 @@ class Journey(base.ShopFixture):
                 s.cmd_q_st(dict(mob=eid, q_idx=quests.given_by(story.TREE).index(story.DAILY_CLAIM)))
                 row = next(r for r in self.store.quests(self.cid) if r['type'] == story.DAILY_CLAIM)
                 request = dict(mob=eid, q_id=row['q_id'], obj_idx=0)
+                s.cmd_q_si(dict(q_type=story.DAILY_CLAIM))
+                preview = self.frames[-1][1]
+                self.assertEqual(preview['start_desc'], preview['finish_desc'])
+                self.assertIn(f'Подарок №{slot} из 25', texts[preview['start_desc']])
+                if previous is not None:
+                    s.cmd_q_co(dict(request, q_id=previous))
+                    self.assertIsNotNone(self.store.quest(row['q_id']))
+                    self.assertEqual(len(ledger.boxes(self.store, self.cid)), 1)
+                previous = row['q_id']
                 s.cmd_q_co(request)
                 self.assertIsNone(self.store.quest(row['q_id']), self.frames[-3:])
                 self.assertFalse(ledger.boxes(self.store, self.cid))

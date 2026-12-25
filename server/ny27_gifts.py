@@ -88,7 +88,9 @@ def command(sess, args, at_tree, *, quest=False, issued=None):
                     store.delete_item(removed['uniq'])
                 created = [inv.create(t) for t in prizes]
                 state = 1
-                message = f'Открыто подарков — {len(selected)}. Получено баффов — {len(prizes)}.'
+                slots = sorted(box['calendar_slot'] for box in selected if box['calendar_slot'])
+                numbers = ' (№' + ', '.join(map(str, slots)) + ')' if len(slots) == len(selected) else ''
+                message = f'Открыто подарков — {len(selected)}{numbers}. Получено усилений — {len(prizes)}.'
                 if len(boxes) > len(selected):
                     message += f' Ещё подарков — {len(boxes) - len(selected)}.'
             # Only the first box can have been issued to the backpack.

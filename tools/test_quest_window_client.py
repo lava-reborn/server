@@ -35,6 +35,7 @@ class QuestWindow(unittest.TestCase):
             self.assertEqual(events[-1], dict(type='update', handInFailed=True))
         self.assertEqual(native, [])
         self.assertEqual(len(removed), 8)
+        self.assertFalse(shown)
         success = dict(param=dict(res=0), data=17)
         callback.invoke(inspector, [success])
         self.assertEqual(native, [success])
@@ -245,7 +246,8 @@ class QuestWindow(unittest.TestCase):
         self.env['lol']['local'] = dict(SBase=dict(getInstance=lambda: dict(
             getItem=lambda tid: dict(rootID=4))))
         self.env['lol']['core']['objects'] = dict(ItemFactory=proto)
-        rows = {kind: dict(initialized=False, createRewardItems=lambda ids: seen.append('refresh'))
+        rows = {kind: dict(initialized=False, initGDSLStringData=lambda obj: seen.append('description'),
+                           createRewardItems=lambda ids: seen.append('refresh'))
                 for kind in range(19500, 19570)}
         def init(obj, mission):
             kind = obj['param']['type']
@@ -264,6 +266,7 @@ class QuestWindow(unittest.TestCase):
             self.assertEqual(seen, [kind] + ([(60151, 4)] if kind == 19545 else []) + [('loaded', kind)])
             self.functions['initQuest'].invoke(inspector, [msg, {}])
             self.assertEqual(seen[-1], 'refresh')
+            self.assertEqual(seen.count('description'), int(kind == 19530))
             self.assertEqual(seen.count(('loaded', kind)), 1)
 
     def test_pending_reward_keeps_prototype_and_uses_catalogue_root(self):
@@ -314,6 +317,27 @@ class QuestWindow(unittest.TestCase):
         self.call('init')
         self.call('questsStatusUpdate', dict(quests=Arr([dict(quest=1)])))
         self.assertEqual(self.events, ['list'])
+
+    def test_hand_in_waits_for_native_ack_across_reopens(self):
+        queue = Arr([dict(handler='trade', handlerFunc='transferAck')])
+        self.env['lol']['server'] = dict(XMLCCallStack=dict(callList=dict(cmdAck=dict(commandList=queue))))
+        task = dict(qID=17)
+        inspector = self.panel['questInspector']
+        inspector.update(currentQuests={17: task}, takeAck='hand-in')
+        def send(obj):
+            queue.append(dict(handler=inspector, handlerFunc=inspector['takeAck'], data=17))
+        self.panel.update(__qwAlive=True, currentQuestTask=task, __qwTakeQuestOrig=send)
+        for _ in range(3):
+            self.call('takeQuest', {})
+            self.panel = self.panel.copy()
+        self.assertEqual(len(queue), 2)
+        queue.pop()  # A refusal allows retry.
+        self.call('takeQuest', {})
+        self.assertEqual(len(queue), 2)
+        queue.pop()
+        inspector['currentQuests'].clear()
+        self.call('takeQuest', {})
+        self.assertEqual(len(queue), 1)
 
     def test_actions_and_acks_do_not_reenable_passive_auto_open(self):
         for method in ('getQuest','takeQuest','back','selectQuest','getAck','takeAck','questsUpdate'):

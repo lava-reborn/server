@@ -56,6 +56,8 @@ def __qwInitQuest(obj, mission):
                     proto.item = new(itemClass, 0, tid, row.rootID)
             i = i + 1
         if quest and quest.initialized:
+            if kind == 19530:
+                quest.initGDSLStringData(obj)
             quest.rew_obj = obj.param.rew_obj
             quest.num_rew_obj = obj.param.num_rew_obj
             quest.rew_gold = obj.param.rew_gold
@@ -130,8 +132,30 @@ def __qwHandInAck(obj):
     elif code == 44:
         text = "Вы сдали максимальное количество ежедневных заданий за день."
     lol.core.SceneShifter.newServiceMessage(text, lol.gpui.ServiceMessage.QUEST_MESSAGE)
-    this.showRewardMessage()
+    this.rewardItemArr = []
     this.dispatchEvent({"type":lol.core.quests.QuestEvent.UPDATE, "handInFailed":True})
+
+def __qwTakeQuest(obj):
+    if not this.__qwAlive:
+        return
+    inspector = this.questInspector
+    task = this.currentQuestTask
+    if task and inspector:
+        if not inspector.currentQuests[task.qID]:
+            return
+        # The inspector has one reward listener shared by all quest windows.
+        stacks = lol.server.XMLCCallStack.callList
+        pending = stacks and stacks["cmdAck"]
+        if pending:
+            queue = pending.commandList
+            i = 0
+            while i < len(queue):
+                call = queue[i]
+                if call.handler == inspector and call.handlerFunc == inspector.takeAck:
+                    return
+                i = i + 1
+    this.__qwInitial = False
+    return this.__qwTakeQuestOrig(obj)
 
 def __qwTakeAck(obj):
     if not this.__qwAlive:
@@ -259,8 +283,9 @@ def npc_list(Asm):
 def patches(Asm, undef):
     source = SOURCE
     specs = [('buildRewardItems', '__qwRewards'), ('init', '__qwInit'), ('kill', '__qwKill'),
-             ('questsStatusUpdate', '__qwStatus'), ('takeAck', '__qwTakeAck')]
-    for method in ('getQuest', 'takeQuest', 'back', 'selectQuest', 'getAck', 'questsUpdate', 'ReopenDescription'):
+             ('questsStatusUpdate', '__qwStatus'), ('takeAck', '__qwTakeAck'),
+             ('takeQuest', '__qwTakeQuest')]
+    for method in ('getQuest', 'back', 'selectQuest', 'getAck', 'questsUpdate', 'ReopenDescription'):
         helper = '__qw' + method[0].upper() + method[1:]
         source += f'''
 def {helper}(obj):
