@@ -109,12 +109,13 @@ YAGA_LIMIT = 25
 YAGA_BONUSES = {'yaga_bonus_15': 10, 'yaga_bonus_20': 15, 'yaga_bonus_25': 20}
 
 
-def yaga_next(db, aid, now):
+def yaga_next(db, aid, now, rows=None):
     if not ny.enabled('quests', now):
         return None
     day = day_of(now)
-    rows = {r['reward'] for r in db.execute(
-        "SELECT reward FROM ny27_rewards WHERE account_id=? AND substr(reward,1,5)='yaga_'", (aid,))}
+    if rows is None:
+        rows = {r['reward'] for r in db.execute(
+            "SELECT reward FROM ny27_rewards WHERE account_id=? AND substr(reward,1,5)='yaga_'", (aid,))}
     if f'yaga_day_{day}' in rows or f'yaga_extra_{day}' in rows:
         return None
     return 1 + sum(k.startswith(('yaga_day_', 'yaga_extra_')) for k in rows)

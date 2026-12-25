@@ -1545,7 +1545,7 @@ class Story(ShopFixture):
                 for tag in ('hint', 'b'):
                     self.assertEqual(start.count('<' + tag + '>'), start.count('</' + tag + '>'))
                 if t in story.LETTERS:
-                    self.assertIn('оба письма', start)
+                    self.assertIn('выбери одно письмо', start)
                 if t in (story.BUNKER_CLAIM, story.BUNKER_SOLO):
                     self.assertIn('одна на аккаунт за сезон', start)
                 if t in story.YAGA_MILESTONES or t in story.BUNKER_BONUSES:
@@ -2469,6 +2469,7 @@ class Story(ShopFixture):
         import ny27_store as ledger
         import storage
         q = story.CERT_EXCHANGE
+        self.visit(41, story.SNOWMAN)
         aid = self.store.character(self.cid)['account_id']
         peer, _ = self.store.create_character(aid, 'SnowPeer', 0, '1')
         ch = self.s.char
@@ -2488,7 +2489,6 @@ class Story(ShopFixture):
                 ledger.grant_locked(self.store.db, aid, self.cid, f'yaga_day_{day}', 0)
         self.assertTrue(story.available(self.s, self.store, q))
         import quests
-        self.visit(41, story.SNOWMAN)
         offers = set(story.SNOW_EXCHANGES) | {story.CERT_EXCHANGE}
         self.assertEqual(len(offers), 9)
         from types import SimpleNamespace
@@ -2597,12 +2597,12 @@ class Story(ShopFixture):
             tid = {19501: 60136, 19502: 60137}[letter]
             self.assertEqual(self.inv.bag_pieces(), {ny.FESTIVE_BUNDLE: 1, tid: 1})
             self.assertEqual([p['status'] for c, p in self.frames if c == 'ss_obj_status'], [1])
-            self.assertEqual([p['status'] for c, p in self.frames if c == 'q_status'], [])
+            self.assertEqual([p['status'] for c, p in self.frames if c == 'q_status'], [0])
             row, = self.store.quests(self.cid)
             self.frames.clear()
             self.s.cmd_q_ca(dict(q_id=row['q_id']))
             self.assertEqual([p['status'] for c, p in self.frames if c == 'ss_obj_status'], [0])
-            self.assertEqual([p['status'] for c, p in self.frames if c == 'q_status'], [1])
+            self.assertEqual([p['status'] for c, p in self.frames if c == 'q_status'], [1, 1])
             self.assertEqual(self.inv.bag_pieces(), {ny.FESTIVE_BUNDLE: 1})
 
     def test_existing_letter_restored_once_and_consumed(self):
@@ -2616,54 +2616,57 @@ class Story(ShopFixture):
         story.restore_quest_items(self.inv, self.store, self.cid)
         self.assertEqual(self.inv.bag_pieces(), {})
 
-    def test_both_letters_independent(self):
-        import ny27_quests as story
-        self.start(41, 6538, 19500)
-        self.finish(41, 6540, 19500)
-        self.start(41, 6540, 19501)
-        self.start(41, 6540, 19502)
-        old = next(r['q_id'] for r in self.store.quests(self.cid) if r['type'] == 19501)
-        self.s.cmd_q_ca(dict(q_id=old))
-        self.assertEqual(self.inv.bag_pieces(), {ny.FESTIVE_BUNDLE: 1, 60137: 1})
-        self.start(41, 6540, 19501)
-        self.finish(36, 426, 19502)
-        story.restore_quest_items(self.inv, self.store, self.cid)
-        self.assertEqual(self.inv.bag_pieces(), {ny.FESTIVE_BUNDLE: 1, 60136: 1})
-        self.finish(36, 1977, 19501)
-        for a, b, giver, recipient in [(19503, 19507, 1977, 423), (19504, 19508, 423, 6547),
-                                         (19505, 19509, 6547, 425), (19506, 19510, 425, 1977)]:
-            self.start(41 if giver == 425 else 36, giver, a)
-            self.start(41 if giver == 425 else 36, 426 if b == 19507 else giver, b)
-            self.finish(41 if recipient == 425 else 36, 426 if b == 19510 else recipient, b)
-            if a == 19506:
-                self.s.cmd_q_si(dict(q_type=a))
-                self.assertEqual(self.frames[-1][1]['rew_obj'], [60118, 60124, 60125])
-            self.finish(41 if recipient == 425 else 36, recipient, a)
-        self.assertTrue(all(self.store.quest_done(self.cid, t) for t in story.CHILDREN))
-        self.assertCountEqual([r['type_id'] for r in self.inv.rows()],
-                              [ny.FESTIVE_BUNDLE, items.FROST_HAT] + [60118, 60124, 60125] * 2)
-
-    def test_second_letter_after_completed_chain(self):
-        import ny27_quests as story
-        for kind, giver, recipient in [(19500, 6538, 6540), (19501, 6540, 1977),
-                (19503, 1977, 423), (19504, 423, 6547), (19505, 6547, 425), (19506, 425, 1977),
-                (19502, 6540, 426), (19507, 426, 423), (19508, 423, 6547), (19509, 6547, 425),
-                (19510, 425, 426)]:
-            self.start(41 if giver in (6538, 6540, 425) else 36, giver, kind)
-            self.finish(41 if recipient in (6540, 425) else 36, recipient, kind)
-        self.assertTrue(all(self.store.quest_done(self.cid, t) for t in story.CHILDREN))
-        self.assertCountEqual([r['type_id'] for r in self.inv.rows()],
-                              [ny.FESTIVE_BUNDLE, items.FROST_HAT] + [60118, 60124, 60125] * 2)
-
-    def test_old_letter_after_first_delivery(self):
-        import ny27_quests as story
+    def test_letter_choice_until_delivery(self):
+        import quests
         self.store.finish_quest(-1, self.cid, 19500)
-        self.store.finish_quest(-1, self.cid, 19501)
-        self.store.finish_quest(-1, self.cid, 19506)
-        self.store.take_quest(self.cid, 19502, {}, True)
-        story.restore_quest_items(self.inv, self.store, self.cid)
+        self.start(41, 6540, 19501)
+        self.s.cmd_q_st(dict(mob=1, q_idx=quests.given_by(6540).index(19502)))
+        row, = self.store.quests(self.cid)
+        self.assertEqual(row['type'], 19501)
+        self.s.cmd_q_ca(dict(q_id=row['q_id']))
+        self.start(41, 6540, 19502)
         self.finish(36, 426, 19502)
-        self.start(36, 426, 19507)
+        self.visit(41, 6540)
+        self.s.cmd_q_st(dict(mob=1, q_idx=quests.given_by(6540).index(19501)))
+        self.assertFalse(self.store.quests(self.cid))
+        self.assertFalse(self.inv.bag_pieces())
+
+    def test_restore_furthest_children_route(self):
+        import ny27_quests as story
+        for q in (19500, 19501, 19502, 19507):
+            self.store.finish_quest(-1, self.cid, q)
+        for q in (19503, 19508):
+            self.store.take_quest(self.cid, q, {}, True)
+        self.inv.create(60123)
+        for _ in range(2):
+            story.restore_quest_items(self.inv, self.store, self.cid)
+            self.assertEqual(self.inv.bag_pieces(), {60123: 1})
+            self.assertEqual([r['type'] for r in self.store.quests(self.cid)], [19508])
+            self.assertFalse(story.available(self.s, self.store, 19503))
+
+    def test_festive_status_query_budget(self):
+        import ny27_quests as story
+        self.s.account = {'id': self.s.active['account_id']}
+        db = self.store.db
+        for loc, npc, types, budget in (
+                (41, story.SNOWMAN, story.EXCHANGE_LIMITS, 2),
+                (1450, story.YAGA, story.YAGA_QUESTS, 2),
+                (36, 423, (*story.CHILDREN, story.CAMP_TOYS), 1),
+                (ny.SNOW_MAIDEN_OASIS, story.SNEGUROCHKA, story.BUNKER_BONUSES, 2),
+                (1450, story.YAGA, story.YAGA_QUESTS, 3)):
+            if budget == 3:
+                for q in story.YAGA_OPEN:
+                    self.store.finish_quest(-1, self.cid, q)
+            self.visit(loc, npc)
+            self.s._quest_status_snapshot = None
+            with patch.object(db, 'execute', wraps=db.execute) as calls:
+                for limit in (budget, 0):
+                    for q in types:
+                        self.s.cmd_q_status(dict(q_type=q))
+                        if npc == story.SNOWMAN:
+                            self.s.cmd_q_si(dict(q_type=q))
+                    self.assertLessEqual(calls.call_count, limit, npc)
+                    calls.reset_mock()
 
     def test_children(self):
         for q, a, b in [(19500, 6538, 6540), (19501, 6540, 1977), (19503, 1977, 423),

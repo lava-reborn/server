@@ -4747,11 +4747,16 @@ class Session:
         if self.char_id and quest.account_daily_gold and STORE.account_daily_quest_claimed(
                 self.char_id, quest.type, self.day_start()):
             return False
-        if (self.char_id and quest.account_once_group
-                and STORE.account_quest_claimed(self.char_id, quest.account_once_group)):
-            return False
-        if not quest.account_prerequisites_met(STORE, self.char_id):
-            return False
+        if state is not None and quest.type in ny27_quests.YAGA_QUESTS:
+            history = ny27_quests.yaga_history(STORE, self.char_id, state)
+            if history.intersection(quest.account_once_group) or not history.issuperset(quest.need_account):
+                return False
+        else:
+            if (self.char_id and quest.account_once_group
+                    and STORE.account_quest_claimed(self.char_id, quest.account_once_group)):
+                return False
+            if not quest.account_prerequisites_met(STORE, self.char_id):
+                return False
         # A row a timed window keeps (events.py, data/schedule.json quests):
         # on offer -- and, carried, at its taker's -- only while it is open.
         if not events.quest_open(quest.type, carried):
@@ -4859,8 +4864,14 @@ class Session:
         requested = set()
         if quest_type is not None:
             requested.add(quest_type)
-            if quest_type in ny27_quests.CHILDREN:
-                requested.update(ny27_quests.LETTERS + ny27_quests.CHILDREN_ENDS)
+            if quest_type in ny27_quests.CHILDREN or quest_type == ny27_quests.CAMP_TOYS:
+                requested.update(ny27_quests.CHILDREN)
+            elif quest_type in ny27_quests.YAGA_QUESTS:
+                requested.update(ny27_quests.YAGA_QUESTS)
+            elif quest_type in ny27_quests.BUNKER_BONUSES:
+                requested.update(ny27_quests.BUNKER_BONUSES)
+            elif quest_type in ny27_quests.EXCHANGE_LIMITS:
+                requested.update(ny27_quests.EXCHANGE_LIMITS)
             if quest_type in (215, 216, 218):
                 requested.update((215, 217, 218))
             q = quests.get(quest_type)
@@ -5043,8 +5054,9 @@ class Session:
         if not quest:
             self.send("q_status", type=quest_type, status=0, name=0, q_type=0)
             return
-        status = int(bool(self.quest_available(quest, self.quest_status_state(quest_type))))
-        name = ny27_quests.quest_name_id(self, STORE, quest)
+        state = self.quest_status_state(quest_type)
+        status = int(bool(self.quest_available(quest, state)))
+        name = ny27_quests.quest_name_id(self, STORE, quest, state)
         if status and quest_type in getattr(self, '_season_previews', {}):
             self.send_season_preview(quest, refresh=True, name=name)
         self.send("q_status", type=quest_type,
@@ -5065,7 +5077,10 @@ class Session:
         """Static description of a type, once per session per type."""
         quest = quests.get(int(p.get("q_type", 0)))
         if quest and self.char_id and quest.type in ny27_quests.TYPES:
-            self.send_season_preview(quest)
+            name = None
+            if quest.type in ny27_quests.EXCHANGE_LIMITS:
+                name = ny27_quests.quest_name_id(self, STORE, quest, self.quest_status_state(quest.type))
+            self.send_season_preview(quest, name=name)
             return
         cmd, params = quest.si_frame() if quest else quests.stub_si(p.get("q_type", 0))
         self.send(cmd, **params)
@@ -5246,6 +5261,8 @@ class Session:
             reason = None
             if not ny27_quests.ny.enabled('quests'):
                 reason = 'Сейчас новогодние задания недоступны.'
+            elif quest.type in ny27_quests.LETTERS:
+                reason = 'Можно выбрать одно письмо. До вручения его можно отменить в журнале.'
             elif quest.type in ny27_quests.SNOW_EXCHANGES:
                 kind = ny27_quests.SNOW_EXCHANGES[quest.type]
                 if ny27_rewards.limit_reached(STORE.db, self.active['account_id'], kind):
@@ -5300,9 +5317,7 @@ class Session:
         quest = quests.get(offered[idx])
         if self.oversized_bunker_party(quest):
             return
-        if quest.type in ny27_quests.TYPES and (
-                not ny27_quests.contact(self, p.get("mob"), quest.type)
-                or not ny27_quests.available(self, STORE, quest.type)):
+        if quest.type in ny27_quests.TYPES and not ny27_quests.contact(self, p.get("mob"), quest.type):
             self.quest_unavailable(quest)
             return
         if not self.quest_npc_reachable(p.get("mob")):
@@ -5321,10 +5336,13 @@ class Session:
             for current in STORE.quests(self.char_id):
                 if ny27_quests.mandarin_expired(current):
                     ny27_quests.expire_mandarins_locked(STORE, self.char_id, current['q_id'], self.inv)
-        if STORE.has_quest(self.char_id, quest.type):
-            self.quest_unavailable(quest)
-            return
-        if not self.quest_available(quest):
+        if quest.type in ny27_quests.CHILDREN:
+            # Fresh, transaction-local history. Never use the UI snapshot for a write.
+            state = ny27_quests.children_state(STORE, self.char_id)
+            allowed = quest.type not in state.active and self.quest_available(quest, state)
+        else:
+            allowed = not STORE.has_quest(self.char_id, quest.type) and self.quest_available(quest)
+        if not allowed:
             self.quest_unavailable(quest)
             return
         if holdings.rent_site(quest.type) is not None:
@@ -5414,6 +5432,10 @@ class Session:
         self.send("cmdAck", res=0)
         cmd, params = quest.di_frame(q_id, progress, complete)
         self.send(cmd, **params)
+        if quest.type in ny27_quests.LETTERS:
+            for other in ny27_quests.LETTERS:
+                if other != quest.type:
+                    self.cmd_q_status(dict(q_type=other))
         if quest.type == ny27_quests.BUNKER_CLAIM:
             bunker_service.refresh_gate(self)
         if quest.type in ny27_quests.YAGA_QUESTS:
@@ -5904,9 +5926,7 @@ class Session:
                 raise ValueError("unexpected Boer recovery reward")
         drawn = quest.draw()
         reward = ([chosen] if chosen else []) + quest.rew_also + ([drawn] if drawn else [])
-        if quest.type in ny27_quests.CHILDREN_ENDS:
-            reward = ny27_quests.children_reward(STORE, self.char_id, reward)
-        elif quest.type in ny27_quests.YAGA_OPEN:
+        if quest.type in ny27_quests.YAGA_OPEN:
             reward = [(ny27_quests.chest_prize(STORE, self.char_id, quest.type), 1)]
         elif quest.type in ny27_quests.BUNKER_BONUSES:
             reward = ny27_quests.bunker_bonus(STORE.db, self.active['account_id'], self.char_id, quest.type)
@@ -6030,10 +6050,6 @@ class Session:
             STORE.finish_quest(q_id, self.char_id, quest.type, when=daily_gold_at, require_active=True)
         else:
             STORE.finish_quest(q_id, self.char_id, quest.type, require_active=True)
-        if quest.type in ny27_quests.CHILDREN_ENDS:
-            for ending in ny27_quests.CHILDREN_ENDS:
-                if ending != quest.type and ending in getattr(self, '_season_previews', {}):
-                    self.send_season_preview(quests.get(ending), refresh=True)
         # Replace the completed step in the same character transaction.
         next_chest = ny27_quests.YAGA_NEXT.get(quest.type)
         if next_chest:
@@ -6369,7 +6385,8 @@ class Session:
         if row['type'] == ny27_quests.DAILY_TURN and self.loc.id == ny27_quests.MANSION_TOWN:
             self.cmd_q_status(dict(q_type=ny27_quests.MANSION_ENTRY))
         if row["type"] in ny27_quests.LETTERS:
-            self.cmd_q_status(dict(q_type=row["type"]))
+            for letter in ny27_quests.LETTERS:
+                self.cmd_q_status(dict(q_type=letter))
 
     @staticmethod
     def offers_home(type_id):

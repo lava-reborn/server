@@ -2164,7 +2164,7 @@ def wiki_descs():
     out[new_year.BARMALEY_VACCINE] = new_year.VACCINE_DESC
     out.update(dict.fromkeys(new_year.TREE_GIFTS, new_year.TREE_GIFT_DESC))
     out.update(dict.fromkeys(new_year.CAMP_TOYS,
-        'Первый ребёнок в Вади-Хальфе мечтает о самолётике и ёлочной игрушке.'))
+        'Ясин ждёт самолётик и ёлочную игрушку у навеса на юго-востоке жилого квартала Вади-Хальфы.'))
     out[new_year.CERTIFICATE] = new_year.CERT_DESC
     out.update({i: parcel[2] for i, parcel in new_year.PARCELS.items()})
     out.update({i: d.description() for i, d in new_year.DOSES.items()})

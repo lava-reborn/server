@@ -2302,6 +2302,55 @@ class Journey(base.ShopFixture):
                 self.assertEqual(self.store.character(self.cid)['loc'], arena.OASIS)
         asyncio.run(exercise())
 
+    def test_halfa_refugee_route(self):
+        self.walk_halfa_letters(19501)
+
+    def test_halfa_baker_route(self):
+        self.walk_halfa_letters(19502)
+
+    def walk_halfa_letters(self, letter):
+        from ny27_quests import CHILDREN_ROUTE
+        import mobs
+        import progression
+        import quests
+
+        async def exercise():
+            s = self.player(self.cid, rescued=False)
+
+            def approach(tid):
+                loc = 41 if tid in (6538, 6540, 425) else 36
+                if s.loc.id != loc:
+                    s.gx, s.gy = world.cell_of(loc)
+                    s.go_to(loc, pos=world.location(loc).entries[0])
+                    s.cmd_lenter({})
+                    if loc == 36:
+                        # Keep the letter recipient clear of the roof and the original Nazir.
+                        for npc, x, y in ((48, 34, 72), (426, 38, 73), (6547, 34, 49), (423, 44, 82)):
+                            self.assertEqual([n.cell for n in s.room.npcs.values() if n.type_id == npc],
+                                             [y * s.loc.width + x])
+                (eid, cell), = [(i, n.cell) for i, n in s.room.npcs.items() if n.type_id == tid]
+                occupied = {n.cell for n in s.room.npcs.values()}
+                around = set(progression.hex_neighbours(cell, s.loc.width, s.loc.height)) - occupied
+                path = mobs.find_path(s.loc, s.live_cell(), around.__contains__, occupied,
+                                      limit=s.loc.width * s.loc.height)
+                self.assertTrue(path, (loc, tid, cell))
+                s.pos = path[-1]
+                return eid
+
+            for q, giver, receiver in ((19500, 6538, 6540), (19501, 6540, 1977),
+                                       (19503, 1977, 423), (19504, 423, 6547),
+                                       (19505, 6547, 425), (19506, 425, 1977),
+                                       (19502, 6540, 426), (19507, 426, 423),
+                                       (19508, 423, 6547), (19509, 6547, 425), (19510, 425, 426)):
+                if q != 19500 and CHILDREN_ROUTE[q] != CHILDREN_ROUTE[letter]:
+                    continue
+                s.cmd_q_st(dict(mob=approach(giver), q_idx=quests.given_by(giver).index(q)))
+                task, = [r for r in self.store.quests(self.cid) if r['type'] == q]
+                s.cmd_q_co(dict(mob=approach(receiver), q_id=task['q_id'], obj_idx=0))
+                self.assertTrue(self.store.quest_done(self.cid, q), (q, self.frames[-2:]))
+
+        asyncio.run(exercise())
+
     def test_nubia_market_intro_and_no_farm_duplicates(self):
         import ny27_quests as story
         import quests

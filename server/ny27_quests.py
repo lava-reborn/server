@@ -12,8 +12,9 @@ import ny27_store as ledger
 import ny27_rewards as rewards
 
 TREE, SNEGUROCHKA, SNOWMAN, FROST = ny.TREE, 6539, ny.SNOWMAN, 2435
-NAMES = {431: 'Ольсен<br>Амулеты и сувениры', 724: 'Торговец сувенирами', 423: 'Первый ребёнок', 425: 'Третий ребёнок', TREE: 'Новогодняя ёлка', SNOWMAN: 'Снеговик', FROST: 'Дед Мороз',
-         SNEGUROCHKA: 'Снегурочка', 6547: 'Второй ребёнок', 6546: 'Бармалей'}
+NAMES = {431: 'Ольсен<br>Амулеты и сувениры', 724: 'Торговец сувенирами', 423: 'Ясин', 425: 'Юсуф',
+         426: 'Пекарь Салим', TREE: 'Новогодняя ёлка', SNOWMAN: 'Снеговик', FROST: 'Дед Мороз',
+         SNEGUROCHKA: 'Снегурочка', 6547: 'Тарик', 6546: 'Бармалей'}
 NUBIA_MARKET = 185
 MANSION_TOWN, MANSION_HATCH = 188, 2427
 BUNKER_GATE = 4089
@@ -36,7 +37,7 @@ SPAWNS = {BOOK_PIER: ((30, 60, TREE), (27, 60, SNOWMAN), (33, 61, FROST), (38, 6
           445: ((53, 58, TREE), (49, 59, SNOWMAN), (56, 59, FROST)),
           446: ((31, 40, TREE), (27, 36, SNOWMAN), (34, 41, FROST)),
           ny.SNOW_MAIDEN_OASIS: ((36, 68, BUNKER_GATE),),
-          36: ((22, 60, 426), (38, 50, 6547))}
+          36: ((38, 73, 426), (34, 49, 6547))}
 TREE_LOCATIONS = frozenset(loc for loc, group in SPAWNS.items() if any(t == TREE for _, _, t in group))
 CERT_EXCHANGE = 19524
 BUNKER_RETURN = 19525
@@ -108,6 +109,8 @@ TYPES = (*range(19500, BANANAS + 1), BUNKER_SOLO, *BUNKER_BONUSES, *YAGA_QUESTS,
 LETTERS = (19501, 19502)
 CHILDREN = range(19501, 19511)
 CHILDREN_ENDS = (19506, 19510)
+CHILDREN_STEPS = (LETTERS, (19503, 19507), (19504, 19508), (19505, 19509), CHILDREN_ENDS)
+CHILDREN_ROUTE = {q: i for pair in CHILDREN_STEPS for i, q in enumerate(pair)}
 RESCUE = 19511
 TO_OASIS = 19520
 TREATS = range(19512, TO_OASIS)
@@ -360,12 +363,39 @@ def treat_balance(store, cid, level):
     return q, [(item, n) for item, n in counts.items() if n]
 
 
-def children_reward(store, cid, pieces):
-    # Both deliveries earn consumables. The first ending also awards the souvenir.
-    from items import FROST_HAT
-    if store.first_done(cid, CHILDREN_ENDS) is None:
-        return pieces
-    return [(tid, count) for tid, count in pieces if tid != FROST_HAT]
+def children_state(store, cid):
+    import quest_state
+    return quest_state.QuestState(store.db, cid, 0, (INTRO, *CHILDREN))
+
+
+def children_choice(state):
+    # Older saves can have progress on both routes. Prefer the furthest hand-in.
+    for pair in reversed(CHILDREN_STEPS):
+        first = state.first_done(pair)
+        if first is not None:
+            return pair.index(first)
+    return None
+
+
+def restore_children(inv, store, cid, rows):
+    import quests
+    state = children_state(store, cid)
+    chosen = children_choice(state)
+    if chosen is None:
+        chosen = CHILDREN_ROUTE[rows[0]['type']]
+    keep = {tid for row in rows if CHILDREN_ROUTE[row['type']] == chosen and not state.done(row['type'])
+            for tid, _ in quests.get(row['type']).start_obj}
+    for row in rows:
+        q = row['type']
+        if CHILDREN_ROUTE[q] != chosen or state.done(q):
+            store.drop_quest(row['q_id'], cid)
+            for tid, count in quests.get(q).start_obj:
+                if tid not in keep or len(store.items_of(cid, type_id=tid)) > 1:
+                    inv.reclaim_pieces(tid, count)
+        elif q in LETTERS:
+            for tid, count in quests.get(q).start_obj:
+                if not store.items_of(cid, type_id=tid):
+                    inv.create(tid, count)
 
 
 # Flash resolves titles from the login preload. Keep shared quest templates immutable.
@@ -388,20 +418,37 @@ def exchange_titles(quests):
     return titles
 
 
-def quest_name_id(sess, store, quest):
+def exchange_left(sess, store, q, state=None):
+    """Reuse the account counters for one status burst, never for a hand-in."""
+    if EXCHANGE_LIMITS[q] is None:
+        return None
+    import ny27_certificate as cert
+    if state is not None and hasattr(state, 'ny_exchanges'):
+        return state.ny_exchanges[q]
+    aid = sess.account['id'] if getattr(sess, 'account', None) else store.character(sess.char_id)['account_id']
+    if state is None:
+        if q == CERT_EXCHANGE:
+            return int(not cert.exchanged(store.db, aid))
+        return rewards.remaining_exchanges(store.db, aid, SNOW_EXCHANGES[q])
+    from collections import Counter
+    kinds = [SNOW_EXCHANGES[t] for t, limit in EXCHANGE_LIMITS.items() if limit and t != CERT_EXCHANGE]
+    filters = ' OR '.join('substr(reward,1,?)=?' for _ in kinds)
+    args = [v for k in kinds for v in (len(k) + 1, k + ':')]
+    rows = store.db.execute(f"SELECT reward FROM ny27_rewards WHERE account_id=? "
+                            f"AND (reward IN (?,?) OR {filters})", (aid, cert.FREE, cert.LEGACY_FREE, *args))
+    used = Counter(row['reward'].partition(':')[0] for row in rows)
+    state.ny_exchanges = {kind: max(0, limit - used[SNOW_EXCHANGES[kind]])
+                          for kind, limit in EXCHANGE_LIMITS.items() if limit and kind != CERT_EXCHANGE}
+    state.ny_exchanges[CERT_EXCHANGE] = int(not used[cert.LEGACY_FREE])
+    return state.ny_exchanges[q]
+
+
+def quest_name_id(sess, store, quest, state=None):
     import quests
     q = quest.type
     if q not in EXCHANGE_LIMITS or not sess.char_id:
         return quest.string_id(quests.NAME)
-    left = None
-    if EXCHANGE_LIMITS[q] is not None:
-        aid = sess.account['id'] if getattr(sess, 'account', None) else store.character(sess.char_id)['account_id']
-        if q == CERT_EXCHANGE:
-            import ny27_certificate as cert
-            left = int(not cert.exchanged(store.db, aid))
-        else:
-            left = rewards.remaining_exchanges(store.db, aid, SNOW_EXCHANGES[q])
-    return exchange_name_id(q, left)
+    return exchange_name_id(q, exchange_left(sess, store, q, state))
 
 
 def reward_preview(sess, store, quest, params):
@@ -410,9 +457,7 @@ def reward_preview(sess, store, quest, params):
     q = quest.type
     pieces = list(zip(quest.rew_obj, quest.num_rew_obj)) + quest.rew_also
     cid = sess.char_id
-    if q in CHILDREN_ENDS:
-        pieces = children_reward(store, cid, pieces)
-    elif q == BANANAS:
+    if q == BANANAS:
         pieces.append((ny.SNOWFLAKE, rewards.snow_delta(f'banana_snow:{cid}')))
     elif q == CAMP_TOYS:
         pieces.append((ny.SNOWFLAKE, rewards.snow_delta(toy_day_key(time.time()))))
@@ -481,13 +526,13 @@ def restore_quest_items(inv, store, cid):
     with storage.atomic(store.db):
         if not store.lock_quest_character(cid):
             return
-        for row in store.quests(cid):
+        rows = store.quests(cid)
+        children = [row for row in rows if row['type'] in CHILDREN]
+        if children:
+            restore_children(inv, store, cid, children)
+        for row in rows:
             q = row['type']
-            if q in LETTERS and not store.quest_done(cid, q):
-                for tid, count in quests.get(q).start_obj:
-                    if not store.items_of(cid, type_id=tid):
-                        inv.create(tid, count)
-            elif q == RESCUE and not mandarin_expired(row):
+            if q == RESCUE and not mandarin_expired(row):
                 old = json.loads(row['progress_json']).get('kill_num')
                 if old:
                     count = max(0, min(old[0], ny.MANDARIN_COUNT))
@@ -508,6 +553,33 @@ def book_limit(store, sess, q):
         return 'Сегодня на этом аккаунте уже сдали книгу.'
 
 
+def reward_history(db, aid, prefix, state):
+    if state is None:
+        return None
+    if not hasattr(state, 'ny_rewards'):
+        state.ny_rewards = {}
+    if prefix not in state.ny_rewards:
+        rows = db.execute("SELECT reward, char_id, calendar_slot FROM ny27_rewards "
+                          "WHERE account_id=? AND substr(reward,1,?)=?", (aid, len(prefix), prefix))
+        state.ny_rewards[prefix] = {row['reward']: row for row in rows}
+    return state.ny_rewards[prefix]
+
+
+def yaga_history(store, cid, state):
+    """All account prerequisites for the hut, including pre-claim history."""
+    if not hasattr(state, 'ny_yaga_done'):
+        types = (YAGA_STORY, YAGA_TRACK, YAGA_KEYS, *YAGA_OPEN)
+        slots = ','.join('?' for _ in types)
+        rows = store.db.execute(
+            f"SELECT a.type FROM account_quest_claims a JOIN characters c ON c.account_id=a.account_id "
+            f"WHERE c.id=? AND a.type IN ({slots}) UNION ALL "
+            f"SELECT d.type FROM char_quests_done d JOIN characters peer ON peer.id=d.char_id "
+            f"JOIN characters c ON c.account_id=peer.account_id WHERE c.id=? AND d.type IN ({slots})",
+            (cid, *types, cid, *types))
+        state.ny_yaga_done = {row['type'] for row in rows}
+    return state.ny_yaga_done
+
+
 def available(sess, store, q, state=None):
     if q in OASIS_EXITS:
         # Exits stay open after shutdown and never bridge two distant towns.
@@ -521,7 +593,7 @@ def available(sess, store, q, state=None):
     loc_id = getattr(getattr(sess, 'loc', None), 'id', None)
     if q in BUNKER_BONUSES:
         return loc_id == ny.SNOW_MAIDEN_OASIS and bool(
-            bunker_bonus(store.db, sess.active['account_id'], sess.char_id, q))
+            bunker_bonus(store.db, sess.active['account_id'], sess.char_id, q, state))
     if q == TO_OASIS:
         return loc_id in TREE_LOCATIONS and 6 <= sess.skill_level() <= 18
     if q == CAMP_TOYS:
@@ -545,23 +617,27 @@ def available(sess, store, q, state=None):
     if q in YAGA_QUESTS:
         if not YagaWindow.slot(None) or loc_id not in {loc for loc, _ in YAGA_CONTACTS[q]}:
             return False
+        def claimed(kind):
+            if state is not None:
+                return kind in yaga_history(store, sess.char_id, state)
+            return store.account_quest_claimed(sess.char_id, (kind,))
         if q in YAGA_OPEN:
-            return (store.account_quest_claimed(sess.char_id, (YAGA_PREV[q],))
-                    and not store.account_quest_claimed(sess.char_id, (q,)))
+            return claimed(YAGA_PREV[q]) and not claimed(q)
         if q == YAGA_DAILY or q in YAGA_MILESTONES:
-            if not store.account_quest_claimed(sess.char_id, (YAGA_OPEN[-1],)):
+            if not claimed(YAGA_OPEN[-1]):
                 return False
             aid = sess.account['id'] if getattr(sess, 'account', None) else store.character(sess.char_id)['account_id']
+            rows = reward_history(store.db, aid, 'yaga_', state)
             if q in YAGA_MILESTONES:
-                return yaga_milestone_available(store.db, aid, sess.char_id, q)
-            return ledger.yaga_next(store.db, aid, time.time()) is not None
-        return q == YAGA_STORY or store.account_quest_claimed(sess.char_id, (q - 1,))
+                return yaga_milestone_available(store.db, aid, sess.char_id, q, rows)
+            return ledger.yaga_next(store.db, aid, time.time(), rows) is not None
+        return q == YAGA_STORY or claimed(q - 1)
     if q == BANANAS:
         import quests
         quest = quests.get(q)
         return (tuple(quest.rew_also) == BANANA_REWARD
-                and not store.quest_done(sess.char_id, q)
-                and any(store.account_quest_claimed(sess.char_id, (t,)) for t in TREATS))
+                and not (state.done(q) if state is not None else store.quest_done(sess.char_id, q))
+                and store.account_quest_claimed(sess.char_id, TREATS))
     if q == MANSION_ENTRY:
         import ny27_mansion as mansion
         if loc_id != MANSION_TOWN:
@@ -601,27 +677,18 @@ def available(sess, store, q, state=None):
             return False
         if q in residence.QUESTS and not residence.allowed(sess.character(), residence.QUESTS[q]):
             return False
-        kind = SNOW_EXCHANGES[q]
-        aid = sess.account['id'] if getattr(sess, 'account', None) else store.character(sess.char_id)['account_id']
-        return not rewards.limit_reached(store.db, aid, kind)
+        return exchange_left(sess, store, q, state) != 0
     if q == CERT_EXCHANGE:
-        import ny27_certificate as cert
-        if state is not None and getattr(sess, 'account', None):
-            aid = sess.account['id']
-        else:
-            owner = store.character(sess.char_id)
-            if not owner:
-                return False
-            aid = owner['account_id']
-        return cert.exchange_open(store, sess.char_id, aid)
+        return loc_id in TREE_LOCATIONS and ny.enabled('exchange') and exchange_left(sess, store, q, state) != 0
     if q in CHILDREN:
-        # Each letter has its own chain. The normal need_quest gate checks each step.
-        def completed(kind):
-            if state is not None:
-                return state.first_done((kind,)) is not None
-            return store.quest_done(sess.char_id, kind)
-        letter = LETTERS[0] if q <= CHILDREN_ENDS[0] else LETTERS[1]
-        return not completed(q) and (q in LETTERS or completed(letter))
+        if state is None:
+            state = children_state(store, sess.char_id)
+        if state.done(q):
+            return False
+        choice = children_choice(state)
+        if q in LETTERS:
+            return choice is None and not any(t in state.active for t in LETTERS if t != q)
+        return choice == CHILDREN_ROUTE[q]
     if q in TREATS:
         pending = getattr(state, 'ny_pending', None)
         if pending is None:
@@ -675,21 +742,31 @@ def masquerade_reward(level):
     return [(tid, 1) for tid in contents]
 
 
-def bunker_bonus(db, aid, cid, q):
+def bunker_bonus(db, aid, cid, q, state=None):
     # The level at entry fixes the prize even if the hero levels up before collection.
     from ny27_bunker import BunkerReward
     win = BUNKER_BONUSES[q]
     prefix = f'bunker_due_{win}:'
-    row = db.execute('SELECT reward FROM ny27_rewards WHERE account_id=? AND char_id=? '
-                     'AND substr(reward,1,?)=?', (aid, cid, len(prefix), prefix)).fetchone()
-    if not row or ledger.claimed(db, aid, f'bunker_bonus_{win}'):
-        return []
+    rows = reward_history(db, aid, 'bunker_', state)
+    key = f'bunker_bonus_{win}'
+    if rows is None:
+        row = db.execute('SELECT reward FROM ny27_rewards WHERE account_id=? AND char_id=? '
+                         'AND substr(reward,1,?)=?', (aid, cid, len(prefix), prefix)).fetchone()
+        if not row or ledger.claimed(db, aid, key):
+            return []
+    else:
+        row = next((r for k, r in rows.items() if k.startswith(prefix) and r['char_id'] == cid), None)
+        if not row or key in rows:
+            return []
     return list(BunkerReward(win, int(row['reward'][len(prefix):]), 100).bonus)
 
 
-def yaga_milestone_available(db, aid, cid, q):
+def yaga_milestone_available(db, aid, cid, q, rows=None):
     # Each milestone stays with the character who completed that account slot.
     slot, key, _ = YAGA_MILESTONES[q]
+    if rows is not None:
+        return key not in rows and any(k.startswith('yaga_day_') and r['char_id'] == cid
+                                       and r['calendar_slot'] == slot for k, r in rows.items())
     earned = db.execute("SELECT 1 FROM ny27_rewards WHERE account_id=? AND char_id=?"
                         " AND calendar_slot=? AND substr(reward,1,9)='yaga_day_'",
                         (aid, cid, slot)).fetchone()
