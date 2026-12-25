@@ -206,13 +206,13 @@ def assembly(rt, s):
     record = getattr(players[0], 'bunker_offer', None)
     if record:
         if time.monotonic() >= record.deadline and waiting(record, players):
-            raise ValueError("Время сбора истекло. Начните новый сбор.")
+            raise ValueError('Время сбора истекло. Командиру нужно начать новый сбор у двери.')
         row = rt.store.quest(record.qid)
         if (record.party is party and record.revision == party.roster_revision
                 and tuple(party.members) == record.ids and record.run == run
                 and row and row['char_id'] == party.leader and row['type'] == quests.BUNKER_LEAD):
             return record, players, run
-    raise ValueError('Сбор изменился. Командиру нужно отменить задание и начать сбор заново.')
+    raise ValueError('Сбор изменился. Командиру нужно отменить «На штурм бункера» и снова взять задание у двери.')
 
 
 def solo(rt, s):
@@ -235,10 +235,10 @@ def on_take(rt, s, kind, qid):
                                party.roster_revision, time.monotonic() + READY_SECONDS, {})
     else:
         offer, players, run = assembly(rt, s)
-        if time.monotonic() >= offer.deadline:
-            raise ValueError('Время подтверждения истекло. Для смены решения покинь отряд.')
         if getattr(s, 'bunker_ready', None) is offer:
             raise ValueError('Ты уже готов. Жди командира у двери.')
+        if time.monotonic() >= offer.deadline:
+            raise ValueError('Время сбора истекло. Дождись нового приглашения командира.')
         s.bunker_request = (qid, offer)
     paid = rewarded_today(rt.store, s)
     if len(players) == 1:
