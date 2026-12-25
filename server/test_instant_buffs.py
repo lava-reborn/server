@@ -95,6 +95,19 @@ class InstantBuffs(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(manager.active)
         self.assertEqual((self.s.char.hp, self.s.char.sp, fighter.ap), (5, 6, 7))
 
+    def assert_vaccine_panel(self):
+        import new_year as ny
+        tid = effects.FIRST + ny.BARMALEY_VACCINE
+        ids = [p['effects'] for name, p in self.packets() if name == 'e_list'][-1]
+        self.assertEqual(ids[0], tid)
+        self.assertEqual(ids.count(tid), 1)
+        self.s.combat.e_get_si({'type': tid})
+        self.s.combat.e_get_di({'type': tid, 'mobi_id': 0})
+        (si, info), (di, timer) = self.packets()[-2:]
+        self.assertEqual((si, di), ('e_si', 'e_di'))
+        self.assertEqual((info['type'], info['res_icon'], info['work_time']), (tid, 17, 600000))
+        self.assertEqual((timer['type'], timer['time']), (tid, 0))
+
     async def test_vaccine_with_full_festive_set_and_duplicate_request(self):
         import new_year as ny
         manager = self.manager()
@@ -111,6 +124,7 @@ class InstantBuffs(unittest.IsolatedAsyncioTestCase):
         self.request(row)
         self.assertIsNone(self.store.item(row['uniq']))
         self.assertEqual(len(manager.active), len(before) + 1)
+        self.assert_vaccine_panel()
         self.assertTrue(all(manager.active[k] == v for k, v in before.items()))
         self.assertEqual(manager.bonus['attribs'], [20]*5)
         self.assertEqual([manager.bonus[k] for k in ('hp', 'sp', 'od', 'cp', 'ce', 'armor')],
@@ -128,6 +142,7 @@ class InstantBuffs(unittest.IsolatedAsyncioTestCase):
         row = self.s.inv.create(ny.BARMALEY_VACCINE)
         self.request(row)
         self.assertFalse(fighter.rc.room.ws)
+        self.assert_vaccine_panel()
         self.assertIsNone(self.store.item(row['uniq']))
         self.assertEqual((ch.hp, ch.sp, fighter.ap), (ch.hp_max, ch.sp_max, fighter.ap_max // 2))
         fighter.rc.room.ws = True
@@ -153,6 +168,7 @@ class InstantBuffs(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((saved['hp'], saved['sp']), (ch.hp, ch.sp))
         self.assertEqual(fighter.ap, fighter.ap_max // 2)
         self.assertFalse(fighter.immobilized())
+        self.assert_vaccine_panel()
         self.assertEqual(manager.bonus['armor'], original['armor'] + 100)
         self.assertEqual(manager.bonus['attribs'], [n + 10 for n in original['attribs']])
         self.assertEqual(manager.bonus['cp'], original['cp'])
@@ -165,6 +181,8 @@ class InstantBuffs(unittest.IsolatedAsyncioTestCase):
         manager.refresh()
         self.assertNotIn('barmaley_vaccine', manager.active)
         self.assertEqual(manager.bonus['armor'], original['armor'])
+        ids = [p['effects'] for name, p in self.packets() if name == 'e_list'][-1]
+        self.assertNotIn(effects.FIRST + ny.BARMALEY_VACCINE, ids)
         self.assertLessEqual(ch.hp, ch.hp_max)
         self.assertLessEqual(ch.sp, ch.sp_max)
 

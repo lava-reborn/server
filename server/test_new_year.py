@@ -211,6 +211,10 @@ class Doses(unittest.IsolatedAsyncioTestCase):
         self.now += 3
         with self.assertRaises(ValueError):
             manager.check(60119)
+        from protocol import decode
+        manager.dynamic(effects.FIRST + 60119)
+        _, timer = decode(self.s.writer.frames[-1][:-1])
+        self.assertEqual(ny.DOSES[60119].minutes * 60000 - timer['time'], 27000)
 
     async def test_seasonal_doses_usable_at_every_level(self):
         self.manager()
@@ -224,7 +228,9 @@ class Doses(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(effects.use_error(fighter, fighter, tid), (level, tid))
 
     async def test_all_seasonal_clocks(self):
+        from protocol import decode
         manager = self.manager()
+        icons = {}
         for skill in self.s.char.skill:
             skill[0] = 1
         self.assertEqual(self.s.combat.character().level, 1)
@@ -235,6 +241,18 @@ class Doses(unittest.IsolatedAsyncioTestCase):
                 online_only = source in (60118, 60119, 60120, ny.ICICLE, ny.FROZEN_TIME)
                 self.assertEqual(dose.online_only, online_only)
                 self.activate(source)
+                tid = effects.FIRST + source
+                frames = [decode(frame[:-1]) for frame in self.s.writer.frames]
+                self.assertIn(tid, [p['effects'] for name, p in frames if name == 'e_list'][-1])
+                self.s.writer.frames.clear()
+                manager.static(tid)
+                _, info = decode(self.s.writer.frames[-1][:-1])
+                self.assertEqual(info['type'], tid)
+                self.assertEqual(info['name'], items.STRING_ID_OFFSET + source)
+                self.assertEqual(items.wiki_names()[source], dose.title)
+                self.assertEqual(info['work_time'], dose.minutes * 60000)
+                self.assertEqual(info['res_icon'], icons.setdefault(dose.stat, info['res_icon']))
+                self.assertEqual(info['mob_exp'] < 1, dose.stat == 'anti_xp')
                 self.now += 20
                 manager.close()
                 self.now += 300
@@ -247,8 +265,13 @@ class Doses(unittest.IsolatedAsyncioTestCase):
                     continue
                 active = manager.active[family]
                 self.assertEqual(active.deadline - self.now, remaining)
+                manager.dynamic(tid)
+                _, timer = decode(self.s.writer.frames[-1][:-1])
+                self.assertEqual(info['work_time'] - timer['time'], remaining * 1000)
                 self.now = active.deadline
                 manager.refresh(notify=False)
+        self.assertEqual(len(set(icons.values())), len(icons))
+        self.assertEqual(icons['od'], 1)
 
     async def test_loot_bag_online_time_and_scanner_exclusion(self):
         manager = self.manager()

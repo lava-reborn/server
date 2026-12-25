@@ -57,22 +57,16 @@ def announce(offer, players, *, changed=None, reminder=False):
         action = f'Ждём подтверждения от {", ".join(names)}. Осталось {left} сек.'
     else:
         action = 'Сдай задание «На штурм бункера» у двери.'
-    if changed:
-        status = 'готов' if changed.bunker_ready is offer else 'отменил готовность'
-        prefix = f'{changed.nick} {status}. '
-    else:
-        prefix = ''
+    prefix = f'{changed.nick} готов. ' if changed else ''
     notify(lead, f'{prefix}Готовы {count}. {action}',
            f'Готовы {count}. {action}' if not names else f'Готовы {count}. Осталось {left} сек.')
     for member in players[1:]:
         if getattr(member, 'bunker_ready', None) is offer:
             if member is changed:
-                notify(member, 'Готовность подтверждена. Оставайся у двери. Для отмены напиши /отбой.',
+                notify(member, 'Готовность подтверждена. Оставайся у двери.',
                        'Ты готов. Жди командира у двери.')
             elif not names:
                 notify(member, 'Все готовы. Жди команды на вход.')
-        elif member is changed:
-            notify(member, 'Готовность отменена. Подтверди её снова у двери.')
         elif changed is None:
             prefix = f'{lead.nick} собирает отряд. ' if not reminder else ''
             notify(member, f'{prefix}Подойди к двери бункера и подтверди готовность. '
@@ -86,26 +80,6 @@ def remind(rt, offer):
             and offer.party.roster_revision == offer.revision and time.monotonic() < offer.deadline
             and rt.store.quest(offer.qid)):
         announce(offer, players, reminder=True)
-
-
-def withdraw(rt, s):
-    offer = getattr(s, 'bunker_ready', None)
-    lead = rt.online.by_char.get(offer.ids[0]) if offer else None
-    if (not offer or getattr(lead, 'bunker_offer', None) is not offer
-            or s.party() is not offer.party or offer.party.roster_revision != offer.revision
-            or not rt.store.quest(offer.qid)):
-        notify(s, 'Нет подтверждённого сбора.')
-        return
-    s.bunker_ready = None
-    players = tuple(rt.online.by_char.get(cid) for cid in offer.ids)
-    if time.monotonic() >= offer.deadline:
-        expire_offer(rt, offer)
-    elif all(players):
-        announce(offer, players, changed=s)
-    else:
-        notify(s, 'Готовность отменена.')
-        notify(lead, f'{s.nick} отменил готовность.')
-    refresh_gate(s)
 
 
 def expire_offer(rt, offer):
@@ -183,7 +157,7 @@ def available(s, store, kind):
     return party.leader != s.char_id and store.has_quest(party.leader, quests.BUNKER_LEAD)
 
 
-GROUP_LIMIT = 'В бункер могут войти не больше 5 бойцов. Уменьшите отряд и начните сбор заново.'
+GROUP_LIMIT = 'В бункер могут войти до 5 бойцов. Командиру нужно сократить отряд и начать сбор заново.'
 
 
 def roster(rt, party, *, gathering=None):
@@ -196,15 +170,19 @@ def roster(rt, party, *, gathering=None):
 
 
 def check_players(rt, players, party=None, *, gathering=None):
+    if not all(players):
+        raise ValueError('Не все бойцы в игре. Дождитесь их или измените состав отряда.')
     room = getattr(players[0], 'room', None)
-    for member in players:
-        if member and room and member.room is not room and getattr(member.loc, 'id', None) == arena.OASIS:
+    if room is None or room.loc.id != arena.OASIS:
+        raise ValueError('Соберите весь отряд у двери бункера на Снежной поляне.')
+    for member in players[1:]:
+        if member.room is room:
+            continue
+        if getattr(member.loc, 'id', None) == arena.OASIS:
             band = next((b for b in rules.BUNKERS if getattr(member.room, 'key', None) == (arena.OASIS, b[2])), None)
             if band:
                 raise ValueError(f'{member.nick} на другой поляне ({band[0]}–{band[1]} ур.).')
-    if (room is None or room.loc.id != arena.OASIS
-            or any(getattr(member, 'room', None) is not room for member in players)):
-        raise ValueError('Соберите весь отряд у двери бункера на Снежной поляне.')
+        raise ValueError(f'{member.nick} не на вашей поляне. Дождитесь бойца или измените состав отряда.')
     for s in players:
         # During assembly only the caller must be at the door. Check everyone again on departure.
         if (gathering is None or s is gathering) and not runtime.rewards.near(s, quests.BUNKER_GATE):

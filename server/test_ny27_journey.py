@@ -1610,6 +1610,8 @@ class Journey(base.ShopFixture):
                     lead.cmd_q_co(req)
                     self.assertIsNotNone(self.store.quest(req['q_id']))
                     self.assertTrue(all(m.loc.id == arena.OASIS for m in team))
+                self.assertTrue(any(c == 'medicineNotice' and 'Сдай задание «На штурм' in p['message']
+                                    for c, p in self.frames))
                 ready_offer = lead.bunker_offer
                 member = team[-1]
                 self.frames.clear()
@@ -1617,14 +1619,7 @@ class Journey(base.ShopFixture):
                 self.assertEqual(self.frames[-1][1]['status'], 0)
                 take(member, 19527, False)
                 self.assertIs(member.bunker_ready, ready_offer)
-                member.cmd_userMsg({'entry': '/отбой'})
-                self.assertEqual(service.waiting(ready_offer, team), [member.nick])
-                lead.cmd_q_co(req)
-                self.assertIsNotNone(self.store.quest(req['q_id']))
-                member.cmd_q_co(take(member, 19527))
                 self.assertFalse(service.waiting(ready_offer, team))
-                self.assertTrue(any(c == 'medicineNotice' and 'Сдай задание «На штурм' in p['message']
-                                    for c, p in self.frames))
                 with patch.object(service, 'time', SimpleNamespace(monotonic=lambda: ready_offer.deadline)):
                     service.expire_offer(self.rt, ready_offer)
                     self.assertIsNotNone(self.store.quest(req['q_id']))

@@ -49,6 +49,12 @@ ONLINE_ONLY = EXPERIENCE_UP + EXPERIENCE_DOWN + SCANNERS + new_year.ONLINE
 MAX_EXPERIENCE_MULTIPLIER = 1.7
 MAX_TOTAL_EXPERIENCE_MULTIPLIER = 2.5
 
+# Native effects/*.swf IDs shared by the item tooltip and the active panel.
+HOLIDAY_ICONS = {
+    'od': 1, 'drop': 2, 'cp': 3, 'xp': 4, 'hp': 5, 'sp': 9, 'anti_xp': 10,
+    'ce': 12, 'str': 13, 'dex': 15, 'ice': 18, 'per': 21, 'int': 22, 'sta': 23,
+}
+
 
 @lru_cache(maxsize=1)
 def definitions():
@@ -88,7 +94,7 @@ def live_definitions():
     # Direct critical percentage points are applied at the final combat gate.
     vaccine.update(attribs=[10] * 5, hp=100, sp=100, armor=100)
     result[new_year.BARMALEY_VACCINE] = dict(duration=new_year.VACCINE_SECONDS, interval=0,
-                                             family='barmaley_vaccine', bonuses=vaccine,
+                                             family='barmaley_vaccine', bonuses=vaccine, res_icon=17,
                                              modifiers={}, self_only=True)
     for source, dose in new_year.DOSES.items():
         bonuses = zero()
@@ -104,6 +110,7 @@ def live_definitions():
         else:
             bonuses[dose.stat] = dose.value
         result[source] = dict(duration=dose.minutes * 60, interval=0, bonuses=bonuses,
+                              res_icon=HOLIDAY_ICONS[dose.stat],
                               family={'ice': 'ice_cream', 'per': 'perception', 'sta': 'constitution'}.get(
                                   dose.stat, result[dose.base]['family']), modifiers=modifiers, self_only=True)
     return result
@@ -483,6 +490,11 @@ class Effects:
             self.status_timer = loop.call_later(
                 max(0.01, min(deadlines.values()) - loop.time()), self.send_list)
         types = [FIRST + active.source for active in self.active.values()]
+        # Flash shows only the first few rows until the player scrolls.
+        vaccine = FIRST + new_year.BARMALEY_VACCINE
+        if vaccine in types:
+            types.remove(vaccine)
+            types.insert(0, vaccine)
         self.session.send('e_list', mobi_id=0, effects=types + list(deadlines))
 
     def static(self, effect_type):
@@ -498,7 +510,8 @@ class Effects:
                       work_time=value['duration'] * 1000, update_delta=value['interval'] * 1000,
                       max_hp=bonus['hp'], max_sp=bonus['sp'], max_od=bonus['od'],
                       critical_probability=bonus['cp'], critical_evade=bonus['ce'], armor=bonus['armor'],
-                      mob_exp=1, pl_exp=1, mob_drop=1, pl_drop=1, res_icon=1, immob=0, stun=0)
+                      mob_exp=1, pl_exp=1, mob_drop=1, pl_drop=1,
+                      res_icon=value.get('res_icon', 1), immob=0, stun=0)
         if source == new_year.BARMALEY_VACCINE:
             params.update(critical_probability=new_year.VACCINE_CRIT_POINTS,
                           critical_evade=new_year.VACCINE_CRIT_POINTS)
@@ -524,7 +537,13 @@ class Effects:
         if source not in live_definitions():
             return False
         active = next((value for value in self.active.values() if value.source == source), None)
-        elapsed = int((self.active_clock(source) - active.started) * 1000) if active else 0
+        elapsed = 0
+        if active:
+            # Flash subtracts elapsed time from the cached full duration.
+            # A seasonal dose may end early at the event cutoff.
+            start = (active.deadline - live_definitions()[source]['duration']
+                     if source in new_year.DOSES else active.started)
+            elapsed = int((self.active_clock(source) - start) * 1000)
         self.session.send('e_di', mobi_id=0, type=effect_type, time=max(0, elapsed), immob=0, stun=0)
         return True
 

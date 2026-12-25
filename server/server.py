@@ -2817,9 +2817,6 @@ class Session:
             self.answer("На плантации Эдем доступны только чат локации и клановый чат.")
             return
         self.send("cmdAck", res=0)
-        if text.casefold() == '/отбой':
-            bunker_service.withdraw(NY, self)
-            return
         if text.casefold().split(None, 1)[:1] == ['/нг']:
             if not self.local_ny_commands():
                 return

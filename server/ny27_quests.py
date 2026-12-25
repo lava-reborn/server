@@ -93,7 +93,7 @@ YAGA_CONTACTS = {
     **dict.fromkeys(YAGA_OPEN, ((YAGA_HUT, YAGA_CHEST),)),
     **dict.fromkeys(YAGA_MILESTONES, ((YAGA_HUT, YAGA),)),
 }
-NAMES.update({YAGA_CHEST: 'Сундук со сказками', YAGA: 'Баба Яга', ANTELOPE: 'Антилопа', 6545: 'Хранитель ключа'})
+NAMES.update({YAGA_CHEST: 'Сундук со сказками', YAGA: 'Баба Яга', ANTELOPE: 'Антилопа', 6545: 'Любой моб'})
 TICKET_EXCHANGE, AFRO_EXCHANGE = 19542, 19543
 PERMIT_EXCHANGE = residence.WINTER_PERMIT
 REGISTRATION_EXCHANGE = residence.WINTER_REGISTRATION
