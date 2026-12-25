@@ -3096,7 +3096,15 @@ class Journey(base.ShopFixture):
         import ny27_quests as story
         from pathlib import Path
         tile = http._HUT_TILE
-        original = (Path(world.RES) / tile).read_bytes()
+        path = Path(world.RES) / tile
+        if path.is_file():
+            original = path.read_bytes()
+        else:
+            # Minimal clients omit the world imagery. Exercise the same JPEG
+            # painter on a neutral tile, including the end-of-season restore.
+            import jpeg_blocks
+            from map_cells import TILE
+            original = jpeg_blocks.make(TILE, TILE, [[[128] * TILE for _ in range(TILE)] for _ in range(3)])
         labels = 'database/locations.xml'
         xml = b'<data></data>'
         self.assertNotEqual(http.seasonal_map_resource(tile, original), original)

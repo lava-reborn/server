@@ -36,6 +36,7 @@ sys.path.insert(0, HERE)
 import accounts
 import mobs
 import progression
+import rooms
 import travel
 import world
 accounts.DB_PATH = DB
@@ -169,10 +170,11 @@ try:
     # A is alone: every lch is an inhabitant, each followed by its details.
     check("no other player yet for Alice",
           any("rtype=-1;" in f for f in got_a), False)
-    # The traders keep their ids: room 102 is built once, and its first
-    # inhabitants take the same ids the single-player replay relies on.
+    # NPC ids are process-wide. Seasonal patrols can load other rooms first.
     npc_ids = [int(param(f, "newUser")) for f in got_a if f.startswith("lch")]
-    check("inhabitants numbered from 100", npc_ids[0], 100)
+    check("inhabitants have distinct ids in the NPC range",
+          bool(npc_ids) and len(set(npc_ids)) == len(npc_ids)
+          and all(rooms.FIRST_NPC_ID <= eid < rooms.PLAYER_ID_BASE for eid in npc_ids), True)
 
     got_b, pos_b = enter(b, CRED_B, "Bob")
     # The newcomer gets the room as it stands: the same inhabitants under the

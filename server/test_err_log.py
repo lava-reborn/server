@@ -457,9 +457,10 @@ check("mail refused: nothing in the file", parse(text)[0], [])
 class Proc:
     """A server process, its stdout and stderr drained apart as they come."""
 
-    def __init__(self, script, env):
+    def __init__(self, script, env, *, code=None):
         self.script, self.env = script, env
-        self.p = subprocess.Popen([sys.executable, script], cwd=HERE, env=env,
+        args = ["-c", code] if code else [script]
+        self.p = subprocess.Popen([sys.executable, *args], cwd=HERE, env=env,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                   encoding="utf-8", errors="replace")
         self._out, self._err = [], []
@@ -524,7 +525,13 @@ BAD_END = "packetlog.MalformedFrame: ValueError"
 def play(tag, **extra):
     """The game with FRAMES on one socket, stopped once all three are done."""
     port = free_port()
-    proc = Proc("server.py", env_for(tag, LAVA_PORT=port, **extra))
+    # Compare identical encounters, including every room log line. Only the
+    # camp scheduler needs a reproducible draw for these two fresh databases.
+    code = ("import errlog; errlog.install(); "
+            "import asyncio, random, server; "
+            "server.NY.camp_schedule.rng = random.Random(27); "
+            "asyncio.run(server.main())")
+    proc = Proc("server.py", env_for(tag, LAVA_PORT=port, **extra), code=code)
     try:
         s = testkit.connect(port, proc.p, proc._err)
         s.sendall(b"".join(f.encode("utf-8") + b"\x00" for f in FRAMES))
