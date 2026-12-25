@@ -1829,8 +1829,16 @@ class Story(ShopFixture):
         self.assertFalse(story.available(self.s, self.store, q))
         before = self.inv.bag_pieces().copy()
         row, = self.store.quests(self.cid)
-        self.s.cmd_q_co(dict(mob=1, q_id=row['q_id'], obj_idx=0))
-        self.assertEqual(self.inv.bag_pieces(), before)
+        for web in (False, True):
+            self.frames.clear()
+            with patch.object(self.s, 'via_gateway', web):
+                self.s.cmd_q_co(dict(mob=1, q_id=row['q_id'], obj_idx=0))
+            ack, = [p for c, p in self.frames if c == 'cmdAck']
+            self.assertIn('исчерпан лимит обменов', str(ack.get('loot_error')))
+            notices = [p['message'] for c, p in self.frames if c == 'medicineNotice']
+            self.assertEqual(notices, [str(ack['loot_error'])] if web else [])
+            self.assertEqual(self.inv.bag_pieces(), before)
+            self.assertTrue(self.store.has_quest(self.cid, q))
         with self.assertRaises(ValueError), storage.atomic(db):
             rewards.spend_snow(self.store, self.cid, 18, 'ticket')
         self.assertEqual(rewards.balance(rewards.keys(db, aid, self.cid)), 36)
@@ -1884,6 +1892,14 @@ class Story(ShopFixture):
                 rewards.spend_snow(self.store, peer, 10, story.SNOW_EXCHANGES[q])
         self.assertEqual(self.inv.bag_pieces()[ny.SNOWFLAKE], 80)
         self.assertEqual(rewards.balance(rewards.keys(self.store.db, aid, peer)), 20)
+
+    def test_exchange_preload_respects_custom_quest_table(self):
+        import ny27_quests as story
+        import quests
+        self.assertEqual(story.exchange_titles({}), {})
+        q = story.TICKET_EXCHANGE
+        titles = story.exchange_titles({q: quests.get(q)})
+        self.assertEqual(set(titles), {story.exchange_name_id(q, n) for n in range(4)})
 
     def test_snowman_exchange_titles(self):
         import names

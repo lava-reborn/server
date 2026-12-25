@@ -37,6 +37,9 @@ PORT = free_port()
 
 DB = os.path.join(tempfile.mkdtemp(), "test.db")
 sys.path.insert(0, HERE)
+# Load the restoration map fixture before world caches it and before copying env.
+import testkit  # noqa: E402
+from testkit import check, fails  # noqa: E402
 import accounts
 import travel
 import world
@@ -66,9 +69,6 @@ env["LAVA_SERVER_CHAT"] = "1"
 LOG = os.path.join(os.path.dirname(DB), "server.log")
 srv = subprocess.Popen([sys.executable, "server.py"], cwd=HERE, env=env,
                        stdout=open(LOG, "w"), stderr=subprocess.STDOUT, text=True)
-
-import testkit  # noqa: E402
-from testkit import check, fails  # noqa: E402
 
 
 def connect(timeout=None):

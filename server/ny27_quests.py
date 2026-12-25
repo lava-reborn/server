@@ -367,6 +367,8 @@ def exchange_name_id(q, left):
 def exchange_titles(quests):
     titles = {}
     for q, limit in EXCHANGE_LIMITS.items():
+        if q not in quests:
+            continue
         for left in ([None] if limit is None else range(limit + 1)):
             label = 'постоянный обмен' if limit is None else f'обмен {left}/{limit}'
             titles[exchange_name_id(q, left)] = f'{quests[q].name} ({label})'

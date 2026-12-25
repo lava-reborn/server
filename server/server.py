@@ -5243,6 +5243,10 @@ class Session:
             reason = None
             if not ny27_quests.ny.enabled('quests'):
                 reason = 'Сейчас новогодние задания недоступны.'
+            elif quest.type in ny27_quests.SNOW_EXCHANGES:
+                kind = ny27_quests.SNOW_EXCHANGES[quest.type]
+                if ny27_rewards.limit_reached(STORE.db, self.active['account_id'], kind):
+                    reason = 'На этом аккаунте исчерпан лимит обменов по этому заданию за сезон.'
             elif quest.type in ny27_quests.BOOK_NPCS:
                 reason = ny27_quests.book_limit(STORE, self, quest.type)
                 if reason and hand_in:
