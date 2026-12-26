@@ -259,11 +259,13 @@ class Journey(base.ShopFixture):
             self.store.finish_quest(0, self.cid, 367)
             for exam in (387, 398):
                 s.cmd_q_status(dict(q_type=exam))
+                self.assertNotIn('q_refresh', self.frames[-1][1])
                 self.assertEqual(self.frames[-1][1]['status'], 0)
             for action, expected in ((progression.UPD_LEARN, 1), (progression.UPD_FORGET, 0)):
                 start = len(self.frames)
                 s.training_upd(dict(s_status=action, obj='8'))
-                statuses = {p['type']: p['status'] for cmd, p in self.frames[start:] if cmd == 'q_status'}
+                statuses = {p['type']: p['status'] for cmd, p in self.frames[start:]
+                            if cmd == 'q_status' and p.get('q_refresh')}
                 self.assertEqual(statuses, {387: expected, 398: expected})
                 self.assertEqual(self.store.money(self.cid)[1], 7000)
         asyncio.run(exercise())

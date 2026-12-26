@@ -2356,7 +2356,7 @@ class Session:
         # entering the instance. Refresh on return, including resurrection.
         if (not self.on_map and self.loc.id == ny27_quests.MANSION_TOWN
                 and STORE.has_quest(self.char_id, ny27_quests.DAILY_TURN)):
-            self.cmd_q_status(dict(q_type=ny27_quests.MANSION_ENTRY))
+            self.send_quest_status(ny27_quests.MANSION_ENTRY)
         if getattr(self, 'bunker_death', None) and not self.on_map and self.loc.id == ny27_arena.OASIS:
             ny27_bunker.fallen_connection(self, loaded=True)
             if ny27_bunker.return_room(self):
@@ -4319,7 +4319,7 @@ class Session:
         self.push_money()
         # Flash retains previously queried exam offers across NPC visits.
         for quest_type in self.spec_quest_statuses.get(idx, ()):
-            self.cmd_q_status(dict(q_type=quest_type))
+            self.send_quest_status(quest_type)
 
     def cmd_ss_get_si(self, p):
         """Static info for one item type.
@@ -5057,7 +5057,10 @@ class Session:
         the category (marker frame over the NPC). A type not in the table is
         simply unavailable, but the frame is still owed.
         """
-        quest_type = int(p.get("q_type", 0))
+        self.send_quest_status(int(p.get("q_type", 0)), refresh=False)
+
+    def send_quest_status(self, quest_type, *, refresh=True):
+        """Unsolicited changes must not acknowledge a different Flash quest request."""
         quest = quests.get(quest_type)
         if not quest:
             self.send("q_status", type=quest_type, status=0, name=0, q_type=0)
@@ -5069,9 +5072,10 @@ class Session:
         name = ny27_quests.quest_name_id(self, STORE, quest, state)
         if status and quest_type in getattr(self, '_season_previews', {}):
             self.send_season_preview(quest, refresh=True, name=name)
-        self.send("q_status", type=quest_type,
-                  status=status,
-                  name=name, q_type=quest.q_type)
+        params = dict(type=quest_type, status=status, name=name, q_type=quest.q_type)
+        if refresh:
+            params['q_refresh'] = 1
+        self.send("q_status", **params)
 
     def send_season_preview(self, quest, *, refresh=False, name=None):
         cmd, params = quest.si_frame()
@@ -5445,7 +5449,7 @@ class Session:
         if quest.type in ny27_quests.LETTERS:
             for other in ny27_quests.LETTERS:
                 if other != quest.type:
-                    self.cmd_q_status(dict(q_type=other))
+                    self.send_quest_status(other)
         if quest.type == ny27_quests.BUNKER_CLAIM:
             bunker_service.refresh_gate(self)
         if quest.type in ny27_quests.YAGA_QUESTS:
@@ -6392,10 +6396,10 @@ class Session:
             self.refund_fee(quest, *paid)
         self.send("cmdAck", res=0)
         if row['type'] == ny27_quests.DAILY_TURN and self.loc.id == ny27_quests.MANSION_TOWN:
-            self.cmd_q_status(dict(q_type=ny27_quests.MANSION_ENTRY))
+            self.send_quest_status(ny27_quests.MANSION_ENTRY)
         if row["type"] in ny27_quests.LETTERS:
             for letter in ny27_quests.LETTERS:
-                self.cmd_q_status(dict(q_type=letter))
+                self.send_quest_status(letter)
 
     @staticmethod
     def offers_home(type_id):

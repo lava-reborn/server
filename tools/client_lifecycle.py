@@ -446,8 +446,20 @@ def __lcMiniUpdate(event):
 def __lcStatusDispatch(event):
     # Only the synchronous status handler carries this scope. Explicit
     # refreshes, hand-ins and asynchronous name updates still reach everyone.
-    this.__lcReading = event.param.type
-    this.__lcStatusOrig(event)
+    data = event.param
+    this.__lcReading = data.type
+    if data.q_refresh:
+        # Keep the native quest model and marker events, without completing a pending read.
+        quest = this.createQuest(data.type)
+        quest.addEventListener("questUpdate", this, this.questNameUpdateHandler)
+        quest.q_type = data.q_type
+        quest.available = data.status
+        if data.status:
+            quest.setName(data.name)
+        else:
+            this.questUpdate()
+    else:
+        this.__lcStatusOrig(event)
 
 def __lcKillProgress(event):
     this.__lcProgress = event.param

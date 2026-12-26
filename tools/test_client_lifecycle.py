@@ -428,6 +428,31 @@ class Lifecycle(unittest.TestCase):
         self.call('__lcNPCMark', info, dict(target={}))
         self.assertNotIn('npcMark', info)
 
+    def test_quest_refresh_does_not_consume_pending_reads(self):
+        cls = dict(callCount=3)
+        self.env['lol']['core']['quests'] = dict(QuestInspector=cls)
+        updates = []
+        quest = Publisher()
+        quest['setName'] = lambda name: quest.dispatch('questUpdate')
+        def ack():
+            cls['callCount'] -= 1
+        def native(event):
+            inspector['statusCount'] += 1
+            self.call('__lcQuestAck', inspector)
+        inspector = dict(createQuest=lambda kind: quest, statusCount=1, lockUpdate=True,
+                         questNameUpdateHandler=lambda: updates.append('name'),
+                         questUpdate=lambda: updates.append('hidden'),
+                         __lcUpdateOrig=ack, __lcStatusOrig=native)
+        for status in (1, 0, 1):
+            self.call('__lcStatusDispatch', inspector,
+                      dict(param=dict(type=387, q_type=0, status=status, name=123, q_refresh=1)))
+            self.assertEqual(quest['available'], status)
+            self.assertTrue(inspector['lockUpdate'])
+        self.assertEqual(updates, ['name', 'hidden', 'name'])
+        self.assertEqual((cls['callCount'], inspector['statusCount']), (3, 1))
+        self.call('__lcStatusDispatch', inspector, dict(param=dict(type=398)))
+        self.assertEqual((cls['callCount'], inspector['statusCount']), (2, 2))
+
     def test_quest_status_scope_only_skips_unrelated_markers_and_coalesces_map_redraws(self):
         marks, paints = [], []
         inspector = {}
