@@ -428,6 +428,23 @@ class Lifecycle(unittest.TestCase):
         self.call('__lcNPCMark', info, dict(target={}))
         self.assertNotIn('npcMark', info)
 
+    def test_chest_append_preserves_pending_static_reads_until_full_list(self):
+        def native(event):
+            data = event['param']
+            inspector['cqList'] = dict(zip(data['q_types'], data['q_id']))
+        inspector = dict(__lcQuestListOrig=native)
+        def receive(kinds, ids, **flags):
+            self.call('__lcQuestList', inspector, dict(param=dict(q_types=kinds, q_id=ids, **flags)))
+        receive([667, 19501], [90, 91])
+        receive([19567], [92], q_append=1)
+        self.assertEqual(inspector['cqList'], {667: 90, 19501: 91, 19567: 92})
+        receive([19567], [93], q_append=1)
+        self.assertEqual(inspector['cqList'][19567], 93)
+        receive([667], [94])
+        self.assertEqual(inspector['cqList'], {667: 94})
+        receive([], [])
+        self.assertEqual(inspector['cqList'], {})
+
     def test_quest_refresh_does_not_consume_pending_reads(self):
         cls = dict(callCount=3)
         self.env['lol']['core']['quests'] = dict(QuestInspector=cls)

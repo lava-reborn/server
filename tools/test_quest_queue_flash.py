@@ -93,6 +93,17 @@ def probe(url):
             record('unrelated')
             progress(46)
             record('matched')
+            for name in ('q_list', '__lcQuestListOrig', 'requestSI'):
+                a.var('ins').push(name).var('cls').member('prototype', name).op('setmember')
+            for kind, qid in ((667, 90), (19567, 91)):
+                a.push('param', 'q_id', qid, 1).op('initarray').push('q_types', kind, 1).op('initarray')
+                if kind == 19567:
+                    a.push('q_append', 1, 3)
+                else:
+                    a.push(2)
+                a.op('initobject').push(1).op('initobject').push(1).var('ins').push('q_list').op('callmethod').op('pop')
+            for kind in (667, 19567):
+                a.var('r').push('pending' + str(kind)).var('ins').member('cqList').push(kind).op('getmember').op('setmember')
             a.var('r').push('after_locked').var('ins').member('lockUpdate').op('setmember')
     for key in ('callStack', 'callCount', 'sInstance'):
         a.var('cls').push(key).var('old' + key).op('setmember')
@@ -125,6 +136,8 @@ def main():
     check('a progress push cannot retire a pending status', values('after', 'during'), ('1', '1', '1'))
     check('progress for a different instance keeps the read pending', values('after', 'unrelated'), ('1', '0', '3'))
     check('the matching instance releases the read', values('after', 'matched'), ('0', '0', '3'))
+    check('chest append retains both pending static lookups',
+          (result.get('pending667'), result.get('pending19567')), ('90', '91'))
     if fails:
         print(result)
         print('\n'.join(fails))

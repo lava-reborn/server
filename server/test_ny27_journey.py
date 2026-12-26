@@ -3073,7 +3073,7 @@ class Journey(base.ShopFixture):
                         self.assertEqual(lists, [dict(q_id=[r['q_id'] for r in rows],
                                                       q_types=[r['type'] for r in rows])])
                     else:
-                        self.assertEqual(lists, [dict(q_id=[task['q_id']], q_types=[kind])])
+                        self.assertEqual(lists, [dict(q_id=[task['q_id']], q_types=[kind], q_append=1)])
                     self.assertFalse(any(c.startswith('q_di_') and p['q_id'] in other_ids
                                          for c, p in self.frames))
                     if kind == story.YAGA_OPEN[0]:

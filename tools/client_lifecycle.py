@@ -448,6 +448,16 @@ def __lcMiniUpdate(event):
         this.onEnterFrame = None
     this.__lcMiniUpdateOrig()
 
+def __lcQuestList(event):
+    # A chest hand-in adds one task. Native q_list replaces the type-to-ID
+    # map still needed by late static replies from the initial journal.
+    pending = this.cqList
+    this.__lcQuestListOrig(event)
+    if event.param.q_append and pending:
+        kind = event.param.q_types[0]
+        pending[kind] = this.cqList[kind]
+        this.cqList = pending
+
 def __lcStatusDispatch(event):
     # Only the synchronous status handler carries this scope. Explicit
     # refreshes, hand-ins and asynchronous name updates still reach everyone.
@@ -1099,6 +1109,7 @@ def patches(Asm, undef):
         (('core', 'quests', 'QuestInspector'), 'q_di_bring_l_obj', '__lcBringOrig', '__lcBringProgress'),
         (('core', 'quests', 'QuestInspector'), 'q_di_del_obj', '__lcDeliverOrig', '__lcDeliverProgress'),
         (('core', 'quests', 'QuestInspector'), 'updateCall', '__lcUpdateOrig', '__lcQuestAck'),
+        (('core', 'quests', 'QuestInspector'), 'q_list', '__lcQuestListOrig', '__lcQuestList'),
         (('core', 'quests', 'QuestInspector'), 'questStatus', '__lcStatusOrig', '__lcStatusDispatch'),
         (('core', 'location', 'CharInfo'), 'checkColor', '__lcColorOrig', '__lcBossColor'),
         (('core', 'location', 'CharInfo'), 'animationNum', '__lcDamageOrig', '__lcDamageNumber'),

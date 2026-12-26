@@ -6119,7 +6119,7 @@ class Session:
             if self.via_gateway:
                 self.cmd_q_list({})
             else:
-                self.send("q_list", q_id=[next_id], q_types=[next_chest])
+                self.send("q_list", q_id=[next_id], q_types=[next_chest], q_append=1)
         if way:
             return q_id, quest
 
