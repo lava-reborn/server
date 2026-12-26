@@ -93,6 +93,38 @@ def probe(url):
             record('unrelated')
             progress(46)
             record('matched')
+            # Five outstanding inventory replies can arrive on the global map.
+            a.push('factory').var('lol').member('core', 'objects', 'ItemFactory').op('definelocal')
+            saved = ('_ref', 'callStack', 'callCount', '__itemBlocked')
+            for key in saved:
+                a.push('itemOld' + key).var('factory').member(key).op('definelocal')
+            a.var('factory').push('_ref', 'XMC').var('conn').push(1).op('initobject').op('setmember')
+            a.var('factory').push('callStack', 0).op('initarray').op('setmember')
+            a.var('factory').push('callCount', 0).op('setmember')
+            a.var('filters').push('currentFilter').var('filters').member('gmapFilter').op('setmember')
+            for _ in range(5):
+                a.push('x487eae402')
+                w.new(a, ['lol', 'server', 'mess'], 'CSM_SSGetDynInfo', 1).push(1)
+                a.var('factory').member('callStack').push('push').op('callmethod').op('pop')
+                a.push(0).var('factory').push('sendCall').op('callmethod').op('pop')
+            for phase in ('map', 'local', 'repeat'):
+                if phase != 'map':
+                    a.push(0).var('filters').push('changeState').op('callmethod').op('pop')
+                a.var('r').push(phase + 'Count').var('factory').member('callCount').op('setmember')
+                a.var('r').push(phase + 'Queue').var('factory').member('callStack', 'length').op('setmember')
+            for key in saved:
+                a.var('factory').push(key).var('itemOld' + key).op('setmember')
+            for name in ('q_list', '__lcQuestListOrig', 'requestSI'):
+                a.var('ins').push(name).var('cls').member('prototype', name).op('setmember')
+            for kind, qid in ((667, 90), (19567, 91)):
+                a.push('param', 'q_id', qid, 1).op('initarray').push('q_types', kind, 1).op('initarray')
+                if kind == 19567:
+                    a.push('q_append', 1, 3)
+                else:
+                    a.push(2)
+                a.op('initobject').push(1).op('initobject').push(1).var('ins').push('q_list').op('callmethod').op('pop')
+            for kind in (667, 19567):
+                a.var('r').push('pending' + str(kind)).var('ins').member('cqList').push(kind).op('getmember').op('setmember')
             a.var('r').push('after_locked').var('ins').member('lockUpdate').op('setmember')
     for key in ('callStack', 'callCount', 'sInstance'):
         a.var('cls').push(key).var('old' + key).op('setmember')
@@ -125,6 +157,11 @@ def main():
     check('a progress push cannot retire a pending status', values('after', 'during'), ('1', '1', '1'))
     check('progress for a different instance keeps the read pending', values('after', 'unrelated'), ('1', '0', '3'))
     check('the matching instance releases the read', values('after', 'matched'), ('0', '0', '3'))
+    check('map retains all five inventory reads and local resumes once',
+          [(result.get(p + 'Count'), result.get(p + 'Queue')) for p in ('map', 'local', 'repeat')],
+          [('0', '5'), ('1', '4'), ('1', '4')])
+    check('chest append retains both pending static lookups',
+          (result.get('pending667'), result.get('pending19567')), ('90', '91'))
     if fails:
         print(result)
         print('\n'.join(fails))

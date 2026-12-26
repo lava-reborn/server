@@ -254,6 +254,20 @@ class Journey(base.ShopFixture):
             self.assertIsNone(self.store.item(cert['uniq']))
             self.assertEqual(s.character().spec_cost(), (0, 0))
             self.assertEqual(self.store.money(self.cid)[1], 7000)
+
+            import progression
+            self.store.finish_quest(0, self.cid, 367)
+            for exam in (387, 398):
+                s.cmd_q_status(dict(q_type=exam))
+                self.assertNotIn('q_refresh', self.frames[-1][1])
+                self.assertEqual(self.frames[-1][1]['status'], 0)
+            for action, expected in ((progression.UPD_LEARN, 1), (progression.UPD_FORGET, 0)):
+                start = len(self.frames)
+                s.training_upd(dict(s_status=action, obj='8'))
+                statuses = {p['type']: p['status'] for cmd, p in self.frames[start:]
+                            if cmd == 'q_status' and p.get('q_refresh')}
+                self.assertEqual(statuses, {387: expected, 398: expected})
+                self.assertEqual(self.store.money(self.cid)[1], 7000)
         asyncio.run(exercise())
 
     def test_mansion_loadouts_are_private(self):
@@ -616,12 +630,13 @@ class Journey(base.ShopFixture):
                 self.assertEqual(len(s.combat.rc.mobs), count)
                 s.combat.rc._step()
 
-            def kill(count):
+            def kill(count, *, skip_first=False):
                 rc = s.combat.rc
-                for mob in list(rc.mobs.values())[:count]:
+                for i, mob in enumerate(list(rc.mobs.values())[:count]):
                     rc.apply_damage(s.combat, mob, mob.hp, mob.sp)
                     rc.kill(mob, s.combat)
-                    self.take_gift(s, mob)
+                    if i or not skip_first:
+                        self.take_gift(s, mob)
 
             def leave():
                 s.cmd_chWorld({})
@@ -666,7 +681,28 @@ class Journey(base.ShopFixture):
             self.now += 86400
             self.accept_gifts(s)
             enter(4)
+            kill(4, skip_first=True)
+            import travel
+            s.pos = next(c for c in mansion.STAIRS if travel.side_at(s.loc, c) == 'a')
+            s.cmd_chWorld({'to': 1})
+            s.cmd_lenter({})
+            s.combat.rc._step()
+            kill(6)
+            self.assertIn(('medicineNotice', dict(message='Вернись через люк за подарками первого этажа.')),
+                          self.frames)
             leave()
+            self.assertEqual(s.inv.bag_pieces()[ny.STOLEN_GIFT], 9)
+            enter(1)
+            kill(1, skip_first=True)
+            s.pos = next(c for c in mansion.STAIRS if travel.side_at(s.loc, c) == 'a')
+            s.cmd_chWorld({'to': 1})
+            self.assertFalse(s.room.ny_fight.upstairs)
+            leave()
+            enter(1)
+            kill(1)
+            leave()
+            self.assertEqual(s.inv.bag_pieces()[ny.STOLEN_GIFT], 10)
+            take(expected=False)
             self.assertFalse(self.store.quest_done(self.cid, 19511))
         with patch.object(self.server, 'NY_TEST_COMMANDS', False):
             asyncio.run(exercise())
@@ -2936,7 +2972,10 @@ class Journey(base.ShopFixture):
         with patch.dict(ny.os.environ, LAVA_NY27_YAGA='1'):
             asyncio.run(exercise())
 
-    def check_yaga_chests(self, cancel):
+    def test_yaga_web_journal(self):
+        self.check_yaga_chests(cancel=False, web=True)
+
+    def check_yaga_chests(self, cancel, web=False):
         self.enterContext(patch('ny27_quests.randbelow', return_value=0))
         import mobs
         import ny27_quests as story
@@ -3013,6 +3052,12 @@ class Journey(base.ShopFixture):
                 s.combat.ss_upd({'s_status': 3})
                 s.count_bag()
                 self.assertTrue(self.store.quest(row['q_id'])['complete'], self.frames[-2:])
+                # Unrelated kill and delivery tasks must not be replayed as progress.
+                other_ids = {self.store.take_quest(self.cid, t, quests.get(t).fresh_progress(), False)
+                             for t in (667, 19501)}
+                original = {qid: dict(self.store.quest(qid)) for qid in other_ids}
+                s.via_gateway = web
+                start = len(self.frames)
                 s.cmd_q_co(request)
                 s.cmd_q_co(request)
             base.collect_drop(s.combat)
@@ -3022,6 +3067,15 @@ class Journey(base.ShopFixture):
                     eid = next(i for i, cell in boxes.items() if story.chest_quests(s.loc, cell) == [kind])
                     task = next(r for r in self.store.quests(self.cid) if r['type'] == kind)
                     self.assertTrue(task['complete'])
+                    lists = [p for c, p in self.frames[start:] if c == 'q_list']
+                    if web:
+                        rows = self.store.quests(self.cid)
+                        self.assertEqual(lists, [dict(q_id=[r['q_id'] for r in rows],
+                                                      q_types=[r['type'] for r in rows])])
+                    else:
+                        self.assertEqual(lists, [dict(q_id=[task['q_id']], q_types=[kind], q_append=1)])
+                    self.assertFalse(any(c.startswith('q_di_') and p['q_id'] in other_ids
+                                         for c, p in self.frames))
                     if kind == story.YAGA_OPEN[0]:
                         other = next(i for i in boxes if i != eid)
                         s.pos = boxes[other] - 1
@@ -3035,12 +3089,15 @@ class Journey(base.ShopFixture):
                     s.send_npc_info(eid)
                     self.assertNotIn(story.chest_prize(self.store, self.cid, kind), s.inv.bag_pieces())
                     req = dict(mob=eid, q_id=task['q_id'], obj_idx=0)
+                    start = len(self.frames)
                     s.cmd_q_co(req)
                     self.assertTrue(self.store.quest_done(self.cid, kind), self.frames[-2:])
                     before = s.inv.bag_pieces()
                     self.assertEqual(before[story.chest_prize(self.store, self.cid, kind)], 1)
                     s.cmd_q_co(req)
                     self.assertEqual(before, s.inv.bag_pieces())
+                self.assertFalse(any(c == 'q_list' for c, _ in self.frames[start:]))
+                self.assertEqual({qid: dict(self.store.quest(qid)) for qid in other_ids}, original)
                 self.assertEqual(s.inv.bag_pieces()[ny.SNOWFLAKE], 6)
             self.assertFalse(story.visible(s, story.YAGA_CHEST))
             self.assertEqual({p['lostUser'] for cmd, p in self.frames if cmd == 'lch'

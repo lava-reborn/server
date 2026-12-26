@@ -2077,7 +2077,9 @@ class Story(ShopFixture):
             self.assertEqual(self.inv.bag_pieces()[ny.SNOWFLAKE], 2)
             self.assertTrue(all(story.available(self.s, self.store, q) for q in offers))
             self.start(41, story.SNOWMAN, story.FEAST_EXCHANGE)
-            self.finish(41, story.SNOWMAN, story.FEAST_EXCHANGE)
+            with patch.object(rewards, 'spendable_snow', wraps=rewards.spendable_snow) as balance:
+                self.finish(41, story.SNOWMAN, story.FEAST_EXCHANGE)
+                balance.assert_called_once()
             self.assertNotIn(ny.SNOWFLAKE, self.inv.bag_pieces())
             self.assertTrue(all(story.available(self.s, self.store, q) for q in offers))
             self.start(41, story.SNOWMAN, story.ICE_EXCHANGE)
@@ -2517,8 +2519,10 @@ class Story(ShopFixture):
         self.assertEqual(rewards.balance(rewards.keys(self.store.db, aid, self.cid)), 75)
         self.assertFalse(ledger.claimed(self.store.db, aid, cert.FREE))
         self.assertTrue(any(cert.OTHER in str(p.get('loot_error', '')) for cmd, p in self.frames if cmd == 'cmdAck'), self.frames[-4:])
-        with patch.object(self.inv, 'carry_limit', return_value=-1):
+        with (patch.object(self.inv, 'carry_limit', return_value=-1),
+              patch.object(rewards, 'spendable_snow', wraps=rewards.spendable_snow) as balance):
             self.s.cmd_q_co(request)
+            balance.assert_called_once()
         self.assertFalse(self.store.has_quest(self.cid, q))
         self.s.cmd_q_co(request)
         self.assertEqual(len(self.store.items_of(self.cid, type_id=ny.CERTIFICATE)), 1)

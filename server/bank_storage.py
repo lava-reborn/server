@@ -130,8 +130,6 @@ def transfer(inv, text, count, expected, putting, *, grouped=False):
                 or row['slot'] != source_slot or row['uniq'] in inv.locked):
             raise Refused('Предмет уже перемещён или недоступен')
         import new_year
-        if putting and row['type_id'] == new_year.SNOWFLAKE:
-            raise Refused('Снежинки хранятся в рюкзаке персонажа')
         if putting and row['type_id'] == new_year.YAGA_KEY:
             raise Refused('Ключи от сундуков Бабы Яги хранятся в рюкзаке')
         if putting and row['type_id'] in new_year.DELIVERY_ITEMS:
@@ -150,7 +148,7 @@ def transfer(inv, text, count, expected, putting, *, grouped=False):
             # charged kits separate in storage, including partially used ones.
             if row['root'] != items.HEAL and group is None:
                 raise Refused('Этот предмет нельзя разделить')
-            if (items.params_of(row['type_id']) or {}).get('quest'):
+            if inventory._bank_quest_type(row['type_id']):
                 raise Refused('Этот предмет нельзя объединить')
             sources.extend(r for r in rows if r['slot'] == source_slot
                            and r['uniq'] != row['uniq'] and r['type_id'] == row['type_id']

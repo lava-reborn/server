@@ -34,6 +34,27 @@ class QuestQueue(unittest.TestCase):
         cls.sInstance = inspector
         return cls, inspector, conn, sent, env
 
+    def test_inventory_reads_survive_global_map_and_drain_once_in_order(self):
+        cls, inspector, conn, sent, env = self.setup_queue(tuple(map(str, range(28))))
+        cls._ref = inspector
+        cls.packageLength = 5
+        env['lol'].core.objects = NS(ItemFactory=cls)
+        code = w.fn_item_send_call().assemble()
+        cls.sendCall = lambda: execute(code, env)
+        for _ in range(5):
+            cls.sendCall()
+        self.assertEqual((cls.callCount, len(cls.callStack), sent), (0, 28, []))
+        filters = NS()
+        setattr(filters, '__questFilterOrig', lambda: setattr(conn, 'allowed', True))
+        for _ in range(2):
+            execute(w.fn_quest_filter_resume().assemble(), dict(env, this=filters))
+        self.assertEqual((cls.callCount, sent), (1, ['0']))
+        for _ in range(28):
+            cls.callCount -= 1
+            cls.sendCall()
+        self.assertEqual(sent, list(map(str, range(28))))
+        self.assertEqual((cls.callCount, len(cls.callStack)), (0, 0))
+
     def test_filtered_reads_stay_queued_without_a_phantom_inflight_request(self):
         cls, inspector, conn, sent, _env = self.setup_queue()
         head = cls.callStack[0]

@@ -81,7 +81,11 @@ def reserve_exchange(store, cid):
     # The quest transaction issues the item. The same receipt spends the
     # character's snowflakes and closes the account offer even after use.
     aid = ledger.account(store.db, cid)
-    if exchange_error(store, cid, aid) or not ledger.grant_locked(store.db, aid, cid, FREE, 0):
+    reason = exchange_error(store, cid, aid)
+    if reason:
+        from ny27_rewards import ExchangeRefused
+        raise ExchangeRefused(reason)
+    if not ledger.grant_locked(store.db, aid, cid, FREE, 0):
         raise ValueError('Certificate exchange unavailable')
 
 

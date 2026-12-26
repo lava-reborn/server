@@ -428,6 +428,48 @@ class Lifecycle(unittest.TestCase):
         self.call('__lcNPCMark', info, dict(target={}))
         self.assertNotIn('npcMark', info)
 
+    def test_chest_append_preserves_pending_static_reads_until_full_list(self):
+        def native(event):
+            data = event['param']
+            inspector['cqList'] = dict(zip(data['q_types'], data['q_id']))
+        inspector = dict(__lcQuestListOrig=native)
+        def receive(kinds, ids, **flags):
+            self.call('__lcQuestList', inspector, dict(param=dict(q_types=kinds, q_id=ids, **flags)))
+        receive([667, 19501], [90, 91])
+        receive([19567], [92], q_append=1)
+        self.assertEqual(inspector['cqList'], {667: 90, 19501: 91, 19567: 92})
+        receive([19567], [93], q_append=1)
+        self.assertEqual(inspector['cqList'][19567], 93)
+        receive([667], [94])
+        self.assertEqual(inspector['cqList'], {667: 94})
+        receive([], [])
+        self.assertEqual(inspector['cqList'], {})
+
+    def test_quest_refresh_does_not_consume_pending_reads(self):
+        cls = dict(callCount=3)
+        self.env['lol']['core']['quests'] = dict(QuestInspector=cls)
+        updates = []
+        quest = Publisher()
+        quest['setName'] = lambda name: quest.dispatch('questUpdate')
+        def ack():
+            cls['callCount'] -= 1
+        def native(event):
+            inspector['statusCount'] += 1
+            self.call('__lcQuestAck', inspector)
+        inspector = dict(createQuest=lambda kind: quest, statusCount=1, lockUpdate=True,
+                         questNameUpdateHandler=lambda: updates.append('name'),
+                         questUpdate=lambda: updates.append('hidden'),
+                         __lcUpdateOrig=ack, __lcStatusOrig=native)
+        for status in (1, 0, 1):
+            self.call('__lcStatusDispatch', inspector,
+                      dict(param=dict(type=387, q_type=0, status=status, name=123, q_refresh=1)))
+            self.assertEqual(quest['available'], status)
+            self.assertTrue(inspector['lockUpdate'])
+        self.assertEqual(updates, ['name', 'hidden', 'name'])
+        self.assertEqual((cls['callCount'], inspector['statusCount']), (3, 1))
+        self.call('__lcStatusDispatch', inspector, dict(param=dict(type=398)))
+        self.assertEqual((cls['callCount'], inspector['statusCount']), (2, 2))
+
     def test_quest_status_scope_only_skips_unrelated_markers_and_coalesces_map_redraws(self):
         marks, paints = [], []
         inspector = {}
@@ -1096,6 +1138,31 @@ class Lifecycle(unittest.TestCase):
         self.assertIs(replacement.prototype['Clear'], self.functions['__lcTimeoutClear'])
         self.call('__lcInstallTimeout')
         self.assertIs(self.env['lol']['utils']['Timeout'], replacement)
+
+    def test_clan_diplomacy_ignores_late_roster_updates(self):
+        inspector = Publisher()
+        self.env['lol']['core']['clans'] = dict(ClanEvent=dict(
+            NEW_CLAN_MEMBER_ADDED='add', CLAN_LIST_UPDATE='update',
+            CLAN_STANDING_UPDATE='standing', STANDING_COST='cost'))
+        calls = []
+        panel = dict(clanInspector=inspector, buildClanList=lambda: calls.append('members'),
+                     updateMemberList=lambda: calls.append('members'),
+                     buildStandingList=lambda: calls.append('clans'),
+                     standingCost=lambda: calls.append('cost'),
+                     __lcLeaveMembersOrig=lambda: calls.append('leave'),
+                     __lcCloseClanOrig=lambda: calls.append('close'))
+        for event, method in (('add', 'buildClanList'), ('update', 'updateMemberList'),
+                              ('standing', 'buildStandingList'), ('cost', 'standingCost')):
+            inspector.addEventListener(event, panel, panel[method])
+        self.call('__lcLeaveMembers', panel)
+        for event in ('standing', 'update', 'add', 'cost'):
+            inspector.dispatch(event)
+        panel['__lcLeaveStandingOrig'] = lambda: calls.append('back')
+        self.call('__lcLeaveStanding', panel)
+        inspector.dispatch('cost')
+        self.call('__lcCloseClan', panel)
+        self.assertEqual(calls, ['leave', 'clans', 'cost', 'back', 'close'])
+        self.assertFalse(inspector.listeners)
 
     def test_effect_panel_releases_original_source_and_timer(self):
         source, replacement = Publisher(), Publisher()

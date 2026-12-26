@@ -104,7 +104,7 @@ class EmitterProfiles(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.store.item(row['uniq']))
         self.assertGreater(ch.hp,before[0])
 
-    async def test_real_fire_now_uses_3_6_9_batteries_without_new_unit_price(self):
+    async def test_real_fire_now_uses_1_2_3_batteries_without_new_unit_price(self):
         row = self.s.inv.give_pieces(1570,1)[0]
         self.store.update_item(row['uniq'],slot=inventory.PRIMARY,ammo_type=6190,ammo_count=10)
         f,rc = self.s.combat,self.case.rc
@@ -122,8 +122,9 @@ class EmitterProfiles(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([p['num_shots'] for c,p in self.frames if c == 'faAim'],[pellets])
                 self.finish_timer(f.aim)
                 current = self.store.item(row['uniq'])
-                self.assertEqual((current['ammo_count'],f.ap),(10-pellets,200-cost))
-                wear=pellets*combat.WEAR_PER_ROUND*inventory.wear_multiplier(current,self.s.character())
+                spent = mode + 1
+                self.assertEqual((current['ammo_count'],f.ap),(10-spent,200-cost))
+                wear=spent*combat.WEAR_PER_ROUND*inventory.wear_multiplier(current,self.s.character())
                 self.assertGreaterEqual(current['brk'],10000-math.ceil(wear))
                 self.assertLessEqual(current['brk'],10000-math.floor(wear))
         self.assertEqual(observed,[(3,3),(6,6),(9,9)])

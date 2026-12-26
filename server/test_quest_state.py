@@ -24,6 +24,7 @@ from testkit import run_cases  # noqa: E402
 
 def session(store, level=10, char_id=1):
     s = server.Session.__new__(server.Session)
+    s.spec_quest_statuses = {}
     s.char_id = char_id
     s.account = None
     s.on_map = False

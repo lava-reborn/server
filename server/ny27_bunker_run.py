@@ -30,11 +30,11 @@ class Offer(NamedTuple):
 
 def refresh_gate(s):
     if (getattr(getattr(s, 'loc', None), 'id', None) != arena.OASIS or getattr(s, 'on_map', True)
-            or not hasattr(s, 'cmd_q_status')):
+            or not hasattr(s, 'send_quest_status')):
         return
     s._quest_status_snapshot = None
     for kind in (quests.BUNKER_LEAD, quests.BUNKER_READY, quests.BUNKER_SOLO, quests.BUNKER_RETURN):
-        rooms._deliver_to(s, s.cmd_q_status, {'q_type': kind})
+        rooms._deliver_to(s, s.send_quest_status, kind)
 
 
 def waiting(offer, players):

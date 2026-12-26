@@ -44,6 +44,25 @@ def __lcInstallTimeout():
     replacement.__lcPatched = True
     lol.utils.Timeout = replacement
 
+def __lcLeaveMembers():
+    # Members and diplomacy reuse clanPan. A late roster event must not refill it.
+    events = lol.core.clans.ClanEvent
+    this.clanInspector.removeEventListener(events.NEW_CLAN_MEMBER_ADDED, this, this.buildClanList)
+    this.clanInspector.removeEventListener(events.CLAN_LIST_UPDATE, this, this.updateMemberList)
+    this.__lcLeaveMembersOrig()
+
+def __lcLeaveStanding():
+    events = lol.core.clans.ClanEvent
+    this.clanInspector.removeEventListener(events.STANDING_COST, this, this.standingCost)
+    this.__lcLeaveStandingOrig()
+
+def __lcCloseClan():
+    # Native kill closes the members page, but skips the diplomacy listeners.
+    events = lol.core.clans.ClanEvent
+    this.clanInspector.removeEventListener(events.CLAN_STANDING_UPDATE, this, this.buildStandingList)
+    this.clanInspector.removeEventListener(events.STANDING_COST, this, this.standingCost)
+    this.__lcCloseClanOrig()
+
 def __lcEffectsInit():
     this.__lcEffectsSource = this.master.gamer.effects
     this.__lcEffectsDisposed = False
@@ -429,11 +448,33 @@ def __lcMiniUpdate(event):
         this.onEnterFrame = None
     this.__lcMiniUpdateOrig()
 
+def __lcQuestList(event):
+    # A chest hand-in adds one task. Native q_list replaces the type-to-ID
+    # map still needed by late static replies from the initial journal.
+    pending = this.cqList
+    this.__lcQuestListOrig(event)
+    if event.param.q_append and pending:
+        kind = event.param.q_types[0]
+        pending[kind] = this.cqList[kind]
+        this.cqList = pending
+
 def __lcStatusDispatch(event):
     # Only the synchronous status handler carries this scope. Explicit
     # refreshes, hand-ins and asynchronous name updates still reach everyone.
-    this.__lcReading = event.param.type
-    this.__lcStatusOrig(event)
+    data = event.param
+    this.__lcReading = data.type
+    if data.q_refresh:
+        # Keep the native quest model and marker events, without completing a pending read.
+        quest = this.createQuest(data.type)
+        quest.addEventListener("questUpdate", this, this.questNameUpdateHandler)
+        quest.q_type = data.q_type
+        quest.available = data.status
+        if data.status:
+            quest.setName(data.name)
+        else:
+            this.questUpdate()
+    else:
+        this.__lcStatusOrig(event)
 
 def __lcKillProgress(event):
     this.__lcProgress = event.param
@@ -1044,6 +1085,9 @@ def patches(Asm, undef):
     bodies = {name: (params, body) for name, params, body in functions}
     wraps = []
     for path, method, keep, helper in (
+        (('gpui', 'ClanInterface'), 'killClanMembersPage', '__lcLeaveMembersOrig', '__lcLeaveMembers'),
+        (('gpui', 'ClanInterface'), 'killStandingPage', '__lcLeaveStandingOrig', '__lcLeaveStanding'),
+        (('gpui', 'ClanInterface'), 'kill', '__lcCloseClanOrig', '__lcCloseClan'),
         (('gpui', 'LocationInterface'), 'init', '__lcLocationInitOrig', '__lcLocationInit'),
         (('gpui', 'LocationInterface'), 'kill', '__lcLocationKillOrig', '__lcLocationKill'),
         # Disable only the obsolete top-up advertisement. Do not suppress
@@ -1065,6 +1109,7 @@ def patches(Asm, undef):
         (('core', 'quests', 'QuestInspector'), 'q_di_bring_l_obj', '__lcBringOrig', '__lcBringProgress'),
         (('core', 'quests', 'QuestInspector'), 'q_di_del_obj', '__lcDeliverOrig', '__lcDeliverProgress'),
         (('core', 'quests', 'QuestInspector'), 'updateCall', '__lcUpdateOrig', '__lcQuestAck'),
+        (('core', 'quests', 'QuestInspector'), 'q_list', '__lcQuestListOrig', '__lcQuestList'),
         (('core', 'quests', 'QuestInspector'), 'questStatus', '__lcStatusOrig', '__lcStatusDispatch'),
         (('core', 'location', 'CharInfo'), 'checkColor', '__lcColorOrig', '__lcBossColor'),
         (('core', 'location', 'CharInfo'), 'animationNum', '__lcDamageOrig', '__lcDamageNumber'),

@@ -63,6 +63,8 @@ def __bpRead():
         else:
             return
         factory.sendCall()
+        if factory.__itemBlocked:
+            return
 
 def __bpText(clip, name, x, y, width, text, align):
     clip.createTextField(name, clip.getNextHighestDepth(), x, y, width, 19)

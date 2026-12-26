@@ -487,9 +487,23 @@ class Rewards(base.ShopFixture):
         self.inv.ss_heap_c(dict(obj=oid, num=2))
         self.inv.use_delete(dict(obj=oid))
         with self.assertRaises(bank_storage.Refused):
-            bank_storage.transfer(self.inv, oid, 1, 1, True)
+            bank_storage.transfer(self.inv, oid, 1, 1, True)  # stale quantity
+        bank_storage.transfer(self.inv, oid, 5, 7, True, grouped=True)
+        rewards.restore_snow(self.store, self.cid)
+        self.assertEqual(self.inv.bag_pieces(), {tid: 2})
+        self.assertTrue(rewards.snow_shortage(self.store.db, self.aid, self.cid, 3))
+        self.assertIsNone(rewards.snow_shortage(self.store.db, self.aid, self.cid, 2))
+        with storage.atomic(self.store.db):
+            with self.assertRaises(ValueError):
+                rewards.spend_snow(self.store, self.cid, 12, 'frozen_time')
+        deposit, = self.inv.rows(slots=(inventory.BANK,))
+        self.assertEqual(deposit['count'], 5)
+        bank_storage.transfer(self.inv, inventory.oid_of(deposit), 5, 5, False, grouped=True)
         with patch.object(self.inv, 'npc_reachable', return_value=True):
             self.inv.bank_legacy_transfer(dict(obj=oid), True)
+            rewards.restore_snow(self.store, self.cid)
+            self.assertFalse(self.inv.bag_pieces())
+            self.inv.bank_legacy_transfer(dict(obj=oid), False)
         stack, = self.inv.rows()
         self.assertEqual((stack['uniq'], stack['count'], stack['slot']), (row['uniq'], 7, inventory.BAG))
         online = SimpleNamespace(by_char={self.cid: self.s})
@@ -533,6 +547,21 @@ class Rewards(base.ShopFixture):
                 self.assertEqual(self.store.item(row['uniq']), row)
         self.inv.ss_use(dict(type=inventory.USE_DELETE, obj=inventory.oid_of(ordinary)))
         self.assertIsNone(self.store.item(ordinary['uniq']))
+
+    def test_personal_doses_group_in_bank_only(self):
+        import bank_storage
+        import inventory
+        import gold_trade
+        tid = ny.FROZEN_TIME
+        self.assertFalse(gold_trade.transferable(tid))
+        self.assertFalse(inventory._bank_quest_type(tid))
+        first = self.inv.create(tid)
+        self.inv.create(tid)
+        bank_storage.transfer(self.inv, inventory.oid_of(first), 2, 2, True, grouped=True)
+        stack, = self.inv.rows(slots=(inventory.BANK,))
+        self.assertEqual(stack['count'], 2)
+        bank_storage.transfer(self.inv, inventory.oid_of(stack), 2, 2, False, grouped=True)
+        self.assertEqual([r['count'] for r in self.inv.rows(slots=(inventory.BAG,))], [1, 1])
 
     def test_collection_bank_rejected_by_both_clients(self):
         import inventory

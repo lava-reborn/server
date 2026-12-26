@@ -219,6 +219,7 @@ for tid, base, title, stat, value in ((60100, 4919, 'Индейка', 'hp', 93),
 FROST_HAT = 1008
 # Season lifetime and character binding are independent. Purchased tree gifts
 # stay tradable, while the certificate, vaccine and souvenir stay personal.
+BANK_STACKABLE = frozenset((*DOSES, SNOWFLAKE))
 SEASONAL_PERSONAL = frozenset((*DOSES, *PARCELS, *CAMP_TOYS))
 PERSONAL = SEASONAL_PERSONAL | {CERTIFICATE, BARMALEY_VACCINE, FROST_HAT}
 NO_DISCARD = PERSONAL.union(TREE_GIFTS)

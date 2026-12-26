@@ -44,7 +44,7 @@ POSTS = (
     (((23, 17), (20, 51), (43, 75), (53, 98)), ((12, 32), (31, 86))),
 )
 # Approach lanes by the tank building and the eastern wall.
-RESERVES = ((29, 86), (59, 78))
+RESERVES = ((29, 89), (59, 78))
 # Visual resources only. Do not inherit the trader's or event bosses' NPC IDs.
 ROLE_RESOURCES = {
     'rookie': 'mob-m18',

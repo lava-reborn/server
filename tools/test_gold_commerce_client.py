@@ -467,6 +467,63 @@ class GoldCommerceClient(unittest.TestCase):
         self.assertEqual(self.sent, [])
         self.assertEqual(self.transfers, [False])
 
+    def test_catalogue_drop_only_submits_to_player_bag(self):
+        calls = []
+        panel = dict(visavisBag_mc='shop', bag_mc='bag',
+                     __gcSendOrig=lambda: calls.append('send'))
+        for target in ('shop', None, 'outside'):
+            panel['currDDOperation'] = dict(fromSlot='shop', toSlot=target,
+                                            failedOperation=lambda: calls.append('unlock'))
+            self.methods['sendTransferToServer'].invoke(panel, [])
+            self.assertIsNone(panel['currDDOperation'])
+        for source, target in (('shop', 'bag'), ('bag', 'shop'), ('bag', 'bag')):
+            panel['currDDOperation'] = dict(fromSlot=source, toSlot=target)
+            self.methods['sendTransferToServer'].invoke(panel, [])
+        self.assertEqual(calls, ['unlock'] * 3 + ['send'] * 3)
+
+    def test_rejected_purchase_leaves_stock_in_place_and_starts_next(self):
+        self.env['lol']['gpui']['DDEvents'] = dict(TRANSFER_ERROR='failed')
+        first = {'from': 'shop', 'fromPos': 4, 'pos': 0}
+        second = {'from': 'bag'}
+        trade = dict(visavisBag='shop', transferStack=Arr([first, second]), __gcBusy=True,
+                     dispatchEvent=self.calls.append, requestTranfer=self.calls.append,
+                     __gcApplyOrig=lambda ok: self.fail('unexpected native restock'))
+        self.methods['applyTransfer'].invoke(trade, [False])
+        self.assertEqual(self.calls, [dict(type='failed'), second])
+        self.assertEqual(trade['transferStack'], [second])
+        self.assertFalse(trade['__gcBusy'])
+
+    def test_successful_purchase_and_failed_sale_keep_native_processing(self):
+        for source, success in (('shop', True), ('bag', False), ('bag', True)):
+            queue = Arr([{'from': source}])
+            trade = dict(visavisBag='shop', transferStack=queue,
+                         __gcApplyOrig=lambda ok: self.calls.append((queue.shift()['from'], ok)))
+            self.methods['applyTransfer'].invoke(trade, [success])
+            self.assertEqual(self.calls.pop(), (source, success))
+
+    def test_cancel_quantity_and_server_rejection_unlock_only_their_own_items(self):
+        for cancel_first in (True, False):
+            alert = {}
+            self.env['lol']['core']['SceneShifter']['openNewWindow'] = lambda name: dict(content=alert)
+            queued = dict(failedOperation=lambda: self.calls.append('old'))
+            current = dict(failedOperation=lambda: self.calls.append('new'))
+            panel = dict(currDDOperation=current, ddOperation_arr=Arr([queued]),
+                         trade=dict(__nyReason='Лимит'))
+            error = self.methods['moveItemError']
+            if cancel_first:
+                error.invoke(panel, [])
+                self.assertEqual(panel['ddOperation_arr'], [queued])
+                self.assertFalse(alert)
+            error.invoke(panel, [dict(type='failed')])
+            self.assertEqual(alert['label'], 'Лимит')
+            if not cancel_first:
+                self.assertIs(panel['currDDOperation'], current)
+                error.invoke(panel, [])
+            self.assertEqual(self.calls, ['new', 'old'] if cancel_first else ['old', 'new'])
+            self.calls.clear()
+            self.assertFalse(panel['ddOperation_arr'])
+            self.assertIsNone(panel['currDDOperation'])
+
     def test_bulk_transfers_are_serialized_without_shifting_another_sale(self):
         started = []
         trade = dict(__gcRequestOrig=started.append, transferStack=Arr(['one', 'two']),

@@ -2004,23 +2004,6 @@ def fn_season_transfer_ack():
     return a
 
 
-def fn_season_trade_error():
-    a = Asm()
-    a.var("this").member("trade", "__nyReason").iftrue("season")
-    a.push(0).var("this").push("__nyErrorOrig").op("callmethod").op("return")
-    a.label("season")
-    a.push("alert", 1).var("lol").member("core", "SceneShifter")
-    a.push("openNewWindow").op("callmethod").member("content").push("label")
-    a.var("this").member("trade", "__nyReason").op("setmember")
-    # Same rollback as TradeInterface.moveItemError, without the money alert.
-    a.push(0, 0).var("this").member("ddOperation_arr").push("shift").op("callmethod")
-    a.push("failedOperation").op("callmethod").op("pop")
-    a.push(0).var("this").member("currDDOperation", "fromItemMc").push("unblockItem").op("callmethod").op("pop")
-    a.push(0).var("this").member("currDDOperation").push("failedOperation").op("callmethod").op("pop")
-    a.var("this").push("currDDOperation", UNDEF).op("setmember")
-    return a
-
-
 def fn_home_ack():
     """Attendance.cmdAck(obj): the original, then for a home registered
     (`this.id == Attendance.SET_HOME && obj.param.res == 0`) the same top
@@ -2504,6 +2487,27 @@ def sendCall():
     return Compiler(Asm, UNDEF).functions(source)[0][2]
 
 
+def fn_item_send_call():
+    """Keep filtered item reads queued until the scene accepts them again."""
+    from avm_codegen import Compiler
+    source = """
+def sendCall():
+    factory = lol.core.objects.ItemFactory
+    queue = factory.callStack
+    if not len(queue):
+        return
+    message = queue.shift()
+    factory.callCount = factory.callCount + 1
+    if not factory._ref.XMC.Send(message):
+        factory.callCount = factory.callCount - 1
+        queue.unshift(message)
+        factory.__itemBlocked = True
+        return
+    factory.__itemBlocked = False
+"""
+    return Compiler(Asm, UNDEF).functions(source)[0][2]
+
+
 def fn_quest_refresh_npcs():
     """Restart NPC reads with one timer; preserve pending reads and action acks."""
     a = Asm()
@@ -2519,6 +2523,10 @@ def fn_quest_filter_resume():
     """Resume pending reads after the connection's scene filter is updated."""
     a = Asm()
     a.push(0).var("this").push("__questFilterOrig").op("callmethod").op("pop")
+    a.push("items").var("lol").member("core", "objects", "ItemFactory").op("definelocal")
+    a.var("items").member("__itemBlocked").op("not").iftrue("effects")
+    a.push(0).var("items").push("sendCall").op("callmethod").op("pop")
+    a.label("effects")
     a.push("fx").var("lol").member("core", "effects", "EffectsFactory").op("definelocal")
     a.var("fx").member("callStack", "length").op("not").iftrue("quests")
     a.push(0).var("fx").push("sendCall").op("callmethod").op("pop")
@@ -3090,8 +3098,6 @@ def injected(training=None):
          (), fn_site_nothing()),
         (("core", "player", "StuffManager"), "transferAck", "__nyAckOrig",
          ("obj",), fn_season_transfer_ack()),
-        (("gpui", "TradeInterface"), "moveItemError", "__nyErrorOrig",
-         (), fn_season_trade_error()),
         (("gpui", "TradeInterface"), "init", "__siteTradeInitOrig",
          (), fn_site_hide("__siteTradeInitOrig", (), ("addGold_btn",))),
         (("gpui", "TradeInterface"), "goToUserPage", "__siteTradeGoldOrig",
@@ -3231,6 +3237,8 @@ def injected(training=None):
     from effects_client import patches as effect_patches
     effects = effect_patches(Asm, UNDEF)
     wraps += effects['wraps']
+    a.var("lol").member("core", "objects", "ItemFactory").push("sendCall")
+    a.function((), fn_item_send_call()).op("setmember")
     # EffectsFactory.sendCall is static, not a prototype method.
     a.var("lol").member("core", "effects", "EffectsFactory").push("sendCall")
     a.function((), effects["send_call"]).op("setmember")

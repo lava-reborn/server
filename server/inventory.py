@@ -102,7 +102,7 @@ log = logging.getLogger("lava")
 @lru_cache(maxsize=4096)
 def _bank_quest_type(type_id):
     """Cache only the static filter flag, never ownership or transfer eligibility."""
-    return bool((items.params_of(type_id) or {}).get('quest'))
+    return type_id not in new_year.BANK_STACKABLE and bool((items.params_of(type_id) or {}).get('quest'))
 
 
 # --- the oid ----------------------------------------------------------------
@@ -3691,7 +3691,7 @@ class Inventory:
                 return
             if (row['type_id'] == prison_armbands.TYPE
                     or (putting and row['type_id'] in new_year.DELIVERY_ITEMS)
-                    or (putting and row['type_id'] in (new_year.DAILY_GIFT, new_year.BANANA, new_year.SNOWFLAKE, new_year.YAGA_KEY))):
+                    or (putting and row['type_id'] in (new_year.DAILY_GIFT, new_year.BANANA, new_year.YAGA_KEY))):
                 self.ack(RES_REFUSED)
                 return
             if putting and self.bank_weight() + weight_of(row) > self.bank_max():

@@ -280,12 +280,15 @@ def round_wear(rounds, rate=None, rng=None):
 def pull(si, mode, ammo):
     """Return (projectiles, rounds) for the actual magazine.
 
-    Ordinary shotguns spend one shell for a pellet charge. The public emitter
-    shotgun is an explicit exception: each of its 3/6/9 energy projectiles
-    consumes one battery. Private simulator template IDs keep their old rules.
+    The public emitter fires three rays per battery, up to 1/2/3 batteries.
+    Other shotguns, including private templates, spend one shell per charge.
     """
     shots = si["fire_mods"][mode]
-    if si.get("weapon_type") == items.SHOTGUN and si.get('type') != 1570:
+    if si.get("weapon_type") == items.SHOTGUN:
+        if si.get("type") == 1570:
+            capacity = mode + 1
+            rounds = min(capacity, ammo)
+            return shots * rounds // capacity, rounds
         return shots, 1
     shots = min(shots, ammo)
     return shots, shots
