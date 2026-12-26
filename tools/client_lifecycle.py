@@ -44,6 +44,20 @@ def __lcInstallTimeout():
     replacement.__lcPatched = True
     lol.utils.Timeout = replacement
 
+def __lcLeaveMembers():
+    # Members and diplomacy reuse clanPan. A late roster event must not refill it.
+    events = lol.core.clans.ClanEvent
+    this.clanInspector.removeEventListener(events.NEW_CLAN_MEMBER_ADDED, this, this.buildClanList)
+    this.clanInspector.removeEventListener(events.CLAN_LIST_UPDATE, this, this.updateMemberList)
+    this.__lcLeaveMembersOrig()
+
+def __lcCloseClan():
+    # Native kill closes the members page, but skips the diplomacy listeners.
+    events = lol.core.clans.ClanEvent
+    this.clanInspector.removeEventListener(events.CLAN_STANDING_UPDATE, this, this.buildStandingList)
+    this.clanInspector.removeEventListener(events.STANDING_COST, this, this.standingCost)
+    this.__lcCloseClanOrig()
+
 def __lcEffectsInit():
     this.__lcEffectsSource = this.master.gamer.effects
     this.__lcEffectsDisposed = False
@@ -1044,6 +1058,8 @@ def patches(Asm, undef):
     bodies = {name: (params, body) for name, params, body in functions}
     wraps = []
     for path, method, keep, helper in (
+        (('gpui', 'ClanInterface'), 'killClanMembersPage', '__lcLeaveMembersOrig', '__lcLeaveMembers'),
+        (('gpui', 'ClanInterface'), 'kill', '__lcCloseClanOrig', '__lcCloseClan'),
         (('gpui', 'LocationInterface'), 'init', '__lcLocationInitOrig', '__lcLocationInit'),
         (('gpui', 'LocationInterface'), 'kill', '__lcLocationKillOrig', '__lcLocationKill'),
         # Disable only the obsolete top-up advertisement. Do not suppress

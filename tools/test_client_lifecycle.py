@@ -1097,6 +1097,28 @@ class Lifecycle(unittest.TestCase):
         self.call('__lcInstallTimeout')
         self.assertIs(self.env['lol']['utils']['Timeout'], replacement)
 
+    def test_clan_diplomacy_ignores_late_roster_updates(self):
+        inspector = Publisher()
+        self.env['lol']['core']['clans'] = dict(ClanEvent=dict(
+            NEW_CLAN_MEMBER_ADDED='add', CLAN_LIST_UPDATE='update',
+            CLAN_STANDING_UPDATE='standing', STANDING_COST='cost'))
+        calls = []
+        panel = dict(clanInspector=inspector, buildClanList=lambda: calls.append('members'),
+                     updateMemberList=lambda: calls.append('members'),
+                     buildStandingList=lambda: calls.append('clans'),
+                     standingCost=lambda: calls.append('cost'),
+                     __lcLeaveMembersOrig=lambda: calls.append('leave'),
+                     __lcCloseClanOrig=lambda: calls.append('close'))
+        for event, method in (('add', 'buildClanList'), ('update', 'updateMemberList'),
+                              ('standing', 'buildStandingList'), ('cost', 'standingCost')):
+            inspector.addEventListener(event, panel, panel[method])
+        self.call('__lcLeaveMembers', panel)
+        for event in ('standing', 'update', 'add', 'cost'):
+            inspector.dispatch(event)
+        self.call('__lcCloseClan', panel)
+        self.assertEqual(calls, ['leave', 'clans', 'cost', 'close'])
+        self.assertFalse(inspector.listeners)
+
     def test_effect_panel_releases_original_source_and_timer(self):
         source, replacement = Publisher(), Publisher()
         self.gamer['effects'] = source

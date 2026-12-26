@@ -57,6 +57,9 @@ class BunkerTest(unittest.TestCase):
         from ny27_bunker import BUNKER_IDS
         for bunker in BUNKER_IDS:
             loc = world.location(bunker)
+            # The antenna hut beside the tanks is solid, with a lane along its front.
+            for x, y in ((28, 80), (29, 82), (31, 84), (29, 86), (28, 87)):
+                self.assertIn(y * loc.width + x, loc.obstacles)
             exits = travel.exit_sides(loc)
             self.assertEqual(exits, {645: 'a', 646: 'a'})
             queue = [loc.entry_cell()]
@@ -68,6 +71,7 @@ class BunkerTest(unittest.TestCase):
                         queue.append(other)
             for cell in exits:
                 self.assertTrue(set(progression.hex_neighbours(cell, loc.width, loc.height)) & reached)
+            self.assertIn(89 * loc.width + 29, reached)
             previous = set()
             for size in range(1, 6):
                 team = queue[:size]
