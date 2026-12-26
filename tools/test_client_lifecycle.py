@@ -1140,8 +1140,11 @@ class Lifecycle(unittest.TestCase):
         self.call('__lcLeaveMembers', panel)
         for event in ('standing', 'update', 'add', 'cost'):
             inspector.dispatch(event)
+        panel['__lcLeaveStandingOrig'] = lambda: calls.append('back')
+        self.call('__lcLeaveStanding', panel)
+        inspector.dispatch('cost')
         self.call('__lcCloseClan', panel)
-        self.assertEqual(calls, ['leave', 'clans', 'cost', 'close'])
+        self.assertEqual(calls, ['leave', 'clans', 'cost', 'back', 'close'])
         self.assertFalse(inspector.listeners)
 
     def test_effect_panel_releases_original_source_and_timer(self):

@@ -58,8 +58,12 @@ def spendable_snow(db, cid, owned):
     return balance(owned) - banked
 
 
-def snow_shortage(db, aid, cid, price):
-    have = spendable_snow(db, cid, keys(db, aid, cid))
+class ExchangeRefused(ValueError):
+    """Expected hand-in refusal. Roll back the quest before notifying the player."""
+
+
+def snow_shortage(db, aid, cid, price, *, owned=None):
+    have = spendable_snow(db, cid, keys(db, aid, cid) if owned is None else owned)
     if have < price:
         return f'Не хватает снежинок. Нужно {price}, у тебя {have} в рюкзаке.'
     return None
@@ -76,8 +80,11 @@ def spend_snow(store, cid, level, kind):
     charge = EXCHANGES[kind][0]
     # Store the paid price so a balance rebuild never reprices earlier trades.
     key = f'{prefix}{serial}:{charge}'
-    if not ny.enabled('exchange') or charge <= 0 or spendable_snow(store.db, cid, owned) < charge:
+    if not ny.enabled('exchange') or charge <= 0:
         raise ValueError('Snowflake exchange unavailable')
+    reason = snow_shortage(store.db, aid, cid, charge, owned=owned)
+    if reason:
+        raise ExchangeRefused(reason)
     if not ledger.grant_locked(store.db, aid, cid, key, level):
         raise ValueError('Duplicate snowflake exchange')
 

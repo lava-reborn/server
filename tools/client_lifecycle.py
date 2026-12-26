@@ -51,6 +51,11 @@ def __lcLeaveMembers():
     this.clanInspector.removeEventListener(events.CLAN_LIST_UPDATE, this, this.updateMemberList)
     this.__lcLeaveMembersOrig()
 
+def __lcLeaveStanding():
+    events = lol.core.clans.ClanEvent
+    this.clanInspector.removeEventListener(events.STANDING_COST, this, this.standingCost)
+    this.__lcLeaveStandingOrig()
+
 def __lcCloseClan():
     # Native kill closes the members page, but skips the diplomacy listeners.
     events = lol.core.clans.ClanEvent
@@ -1071,6 +1076,7 @@ def patches(Asm, undef):
     wraps = []
     for path, method, keep, helper in (
         (('gpui', 'ClanInterface'), 'killClanMembersPage', '__lcLeaveMembersOrig', '__lcLeaveMembers'),
+        (('gpui', 'ClanInterface'), 'killStandingPage', '__lcLeaveStandingOrig', '__lcLeaveStanding'),
         (('gpui', 'ClanInterface'), 'kill', '__lcCloseClanOrig', '__lcCloseClan'),
         (('gpui', 'LocationInterface'), 'init', '__lcLocationInitOrig', '__lcLocationInit'),
         (('gpui', 'LocationInterface'), 'kill', '__lcLocationKillOrig', '__lcLocationKill'),

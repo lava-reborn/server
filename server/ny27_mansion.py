@@ -313,6 +313,7 @@ class Mansion(arena.Fight):
             store.update_quest(self.qid, state, task['complete'])
         _, _, lower, upper, self.boss, self.gun, self.weapon_class = tier(self.level)
         self.cleared = progress(runtime.store, self.cid, self.day)
+        self.missed_first = self.cleared & FIRST != FIRST
         if (isinstance(previous, Mansion) and previous.qid == self.qid and previous.done
                 and not previous.upstairs and previous.cleared & FIRST == FIRST):
             self.cleared |= FIRST
@@ -503,7 +504,10 @@ class Mansion(arena.Fight):
             return True
 
         # A defeated guard leaves a bag. Only a pickup counts towards the quest.
-        if self.cleared == ALL or self.upstairs:
+        if self.upstairs and self.missed_first:
+            hint = 'Забери подарки из мешков. На первом этаже остались подарки.'
+            short = 'Вернись через люк за подарками первого этажа.'
+        elif self.cleared == ALL:
             hint = 'Забери подарки из мешков. Когда соберёшь все 10, вернись к Деду Морозу.'
             short = 'Проверь мешки и вернись к Деду Морозу.'
         else:

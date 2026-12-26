@@ -5168,12 +5168,16 @@ class Session:
             character.__dict__.update(before)
             self.fee_shown, self.skill_shown = fee_shown, skill_shown
             self._quest_status_snapshot = None
-            log.exception("  !!    quest operation failed for character %s", self.char_id)
+            if not isinstance(exc, ny27_rewards.ExchangeRefused):
+                log.exception("  !!    quest operation failed for character %s", self.char_id)
         finally:
             if had_send:
                 self.send = original_send
             else:
                 del self.send
+        if isinstance(failed, ny27_rewards.ExchangeRefused):
+            self.season_quest_refusal(str(failed))
+            return False
         if isinstance(failed, (storage.CommitError, residence.StaleState)):
             # A lost database reply can mean COMMIT already succeeded. Never
             # save the old purse/stats over it or continue with stale items.
@@ -5586,12 +5590,6 @@ class Session:
             return
         if self.oversized_bunker_party(quest):
             return
-        if quest.type == ny27_quests.CERT_EXCHANGE:
-            import ny27_certificate
-            reason = ny27_certificate.exchange_error(STORE, self.char_id)
-            if reason:
-                self.season_quest_refusal(reason)
-                return
         if quest.type in ny27_quests.TYPES and (
                 not ny27_quests.contact(self, p.get("mob"), quest.type)
                 or not ny27_quests.available(self, STORE, quest.type)):
@@ -5599,13 +5597,6 @@ class Session:
             return
         if not self.quest_npc_reachable(p.get("mob")):
             return
-        if quest.type in ny27_quests.SNOW_EXCHANGES:
-            kind = ny27_quests.SNOW_EXCHANGES[quest.type]
-            price = ny27_rewards.EXCHANGES[kind][0]
-            reason = ny27_rewards.snow_shortage(STORE.db, self.active['account_id'], self.char_id, price)
-            if reason:
-                self.season_quest_refusal(reason)
-                return
         if quest.type == ny27_quests.MANSION_ENTRY:
             if (p.get('obj_idx', 0) != 0 or not ny27_runtime.ready(self)
                     or not ny27_runtime.at_mansion_hatch(self) or self.resume_loading
@@ -6068,7 +6059,7 @@ class Session:
         if next_chest:
             step = quests.get(next_chest)
             progress = step.fresh_progress()
-            STORE.take_quest(self.char_id, next_chest, progress, step.is_complete(progress))
+            next_id = STORE.take_quest(self.char_id, next_chest, progress, step.is_complete(progress))
         elif quest.type in ny27_quests.YAGA_QUESTS:
             ny27_quests.navigator_marks(STORE, self.char_id)
         self.fee_shown.pop(q_id, None)
@@ -6123,7 +6114,12 @@ class Session:
         if quest.type in ny27_quests.YAGA_OPEN:
             self.send("lch", lostUser=int(p["mob"]))
         if next_chest:
-            self.cmd_q_list({})
+            # Flash appends tasks by ID. Re-reading unchanged missions emits phantom
+            # kill/delivery notifications. Web expects a complete journal snapshot.
+            if self.via_gateway:
+                self.cmd_q_list({})
+            else:
+                self.send("q_list", q_id=[next_id], q_types=[next_chest])
         if way:
             return q_id, quest
 
