@@ -124,6 +124,22 @@ class BankStacks(unittest.TestCase):
         self.assertEqual(self.inv.total_weight(), total)
         self.assertEqual([self.store.item(r['uniq']) for r in full + partial], full + partial)
 
+    def test_holiday_buns_stale_group_then_one_and_all(self):
+        buns = [self.make(1, type_id=60132) for _ in range(28)]
+        request = dict(obj=inventory.oid_of(buns[0]), bank_count=1, bank_group=1,
+                       bank_expected=27, bank_request=1)
+        self.inv.bank_put(request)
+        self.assertEqual(self.inv.banked(), [])
+        self.inv.bank_put(dict(request, bank_expected=28, bank_request=2))
+        self.assertEqual(len(self.inv.banked()), 1)
+        self.inv.bank_put(dict(request, obj=inventory.oid_of(buns[-1]), bank_count=27, bank_request=3))
+        self.assertEqual([r['count'] for r in self.inv.banked()], [28])
+        self.inv.bank_get(dict(request, bank_count=28, bank_expected=28, bank_request=4))
+        self.assertEqual(self.inv.banked(), [])
+        rows = [r for r in self.inv.carried() if r['type_id'] == 60132]
+        self.assertEqual(sum(r['count'] for r in rows), 28)
+        self.assertTrue(all(r['use_count'] == 1 for r in rows))
+
     def test_visual_kits_move_by_quantity_both_ways_without_pooling_charges(self):
         full = [self.make(1, type_id=6072) for _ in range(20)]
         partial = self.make(1, type_id=6072, use_count=4)
