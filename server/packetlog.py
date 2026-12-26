@@ -7,10 +7,13 @@ Financial/error loggers retain their existing synchronous handlers.
 import asyncio
 import logging
 import re
+import time
+from types import SimpleNamespace
 
 log = logging.getLogger('lava.traffic')
 SECRET_KEYS = frozenset(('hash', 'password', 'passwd', 'credential', 'token', 'secret'))
 COMMAND = re.compile(rb'^([A-Za-z_][A-Za-z_0-9]{0,31});')
+SHOT_COMMANDS = frozenset(('faShot', 'faHit', 'faWall', 'faMiss'))
 
 
 class MalformedFrame(ValueError):
@@ -39,7 +42,34 @@ def outgoing(command, params, data):
         if any(key.lower() in SECRET_KEYS for key in params):
             log.info('  S->C  %s %s', command, redact(params))
         else:
+            if command == 'faAim':
+                stream = _combat_stream()
+                if stream is not None:
+                    stream.write_shots(((command, params, data),))
+                    return
             log.info('  S->C  %s', data[:-1].decode('utf-8', 'replace'))
+
+
+def _combat_stream():
+    handlers = [h for h in log.handlers if h.level <= logging.INFO]
+    if (len(handlers) == 1 and type(handlers[0]) is BatchStream
+            and handlers[0].standard_format()):
+        return handlers[0]
+    return None
+
+
+def outgoing_shots(parts):
+    """Keep one line per frame, even when the socket gets a single write."""
+    stream = _combat_stream()
+    if stream is not None:
+        if not log.isEnabledFor(logging.INFO):
+            return
+        if all(cmd in SHOT_COMMANDS and not any(k.lower() in SECRET_KEYS for k in params)
+               for cmd, params, _ in parts):
+            stream.write_shots(parts)
+            return
+    for command, params, data in parts:
+        outgoing(command, params, data)
 
 
 class BatchStream(logging.Handler):
@@ -55,25 +85,58 @@ class BatchStream(logging.Handler):
         self.chars = 0
         self.timer = None
 
+    def standard_format(self):
+        sink = self.sink
+        fmt = sink.formatter
+        return (not log.propagate and not log.filters
+                and logging.getLogRecordFactory() is logging.LogRecord
+                and not self.filters and type(sink) is logging.StreamHandler
+                and all(type(f) is FlushBefore for f in sink.filters)
+                and type(fmt) is logging.Formatter
+                and getattr(fmt, '_fmt', None) == '%(asctime)s %(message)s')
+
+    def write_shots(self, parts):
+        # The default console only uses time and message. Reuse its timestamp
+        # within a millisecond, retaining the same lock, buffer and flush order.
+        stamp = None
+        self.acquire()
+        try:
+            for _, _, data in parts:
+                try:
+                    ms = time.time_ns() // 1_000_000
+                    if stamp != ms:
+                        clock = SimpleNamespace(created=ms / 1000, msecs=ms % 1000)
+                        fmt = self.sink.formatter
+                        prefix = fmt.formatTime(clock, fmt.datefmt) + '   S->C  '
+                        stamp = ms
+                    self._append(prefix + data[:-1].decode('utf-8', 'replace') + self.sink.terminator)
+                except Exception:
+                    self.handleError(logging.LogRecord(log.name, logging.INFO, __file__, 0,
+                                                       'writing grouped shot', (), None))
+        finally:
+            self.release()
+
     def emit(self, record):
         if not self.sink.filter(record):
             return
         try:
-            line = self.sink.format(record) + self.sink.terminator
-            if self.pending and (len(self.pending) >= self.max_records
-                                 or self.chars + len(line) > self.max_chars):
-                self.flush()
-            self.pending.append(line)
-            self.chars += len(line)
-            if len(self.pending) >= self.max_records or self.chars >= self.max_chars:
-                self.flush()
-            elif self.timer is None:
-                try:
-                    self.timer = asyncio.get_running_loop().call_later(self.delay, self.flush)
-                except RuntimeError:
-                    self.flush()
+            self._append(self.sink.format(record) + self.sink.terminator)
         except Exception:
             self.handleError(record)
+
+    def _append(self, line):
+        if self.pending and (len(self.pending) >= self.max_records
+                             or self.chars + len(line) > self.max_chars):
+            self.flush()
+        self.pending.append(line)
+        self.chars += len(line)
+        if len(self.pending) >= self.max_records or self.chars >= self.max_chars:
+            self.flush()
+        elif self.timer is None:
+            try:
+                self.timer = asyncio.get_running_loop().call_later(self.delay, self.flush)
+            except RuntimeError:
+                self.flush()
 
     def flush(self):
         self.acquire()

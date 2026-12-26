@@ -3020,14 +3020,21 @@ class Store:
         row that is somebody's is left alone, words and all."""
         owner = int(loot_owner)
         with self.db:
-            # Large piles in the local SQLite load test can contain thousands
-            # of serials. Keep all chunks in the same transaction, below the
-            # SQLite parameter limit, with the original ownership checks.
-            if (isinstance(self.db, storage.SqliteDB) and
-                    isinstance(uniqs, (list, tuple)) and len(uniqs) >= 32):
+            # Keep all chunks in one transaction. PostgreSQL also benefits
+            # on small piles because each statement costs a round trip.
+            pg = storage.using_postgres(self.db)
+            if isinstance(uniqs, (list, tuple)) and len(uniqs) >= (2 if pg else 32):
+                if pg:
+                    uniqs = sorted(map(int, uniqs))
                 for start in range(0, len(uniqs), 256):
                     ids = tuple(map(int, uniqs[start:start + 256]))
                     marks = ','.join('?' for _ in ids)
+                    if pg:
+                        # Take item locks in the same order as pickup before
+                        # touching trophies, even across chunk boundaries.
+                        self.db.execute(
+                            f'SELECT uniq FROM items WHERE char_id=? AND uniq IN ({marks}) '
+                            'ORDER BY uniq FOR UPDATE', (owner, *ids)).fetchall()
                     self.db.execute(
                         'DELETE FROM trophies WHERE registered_at IS NULL AND uniq IN '
                         f'(SELECT uniq FROM items WHERE char_id=? AND uniq IN ({marks}))',

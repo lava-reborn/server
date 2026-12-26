@@ -76,6 +76,47 @@ def raises(fn, *exc):
 
 
 store = fresh_store()
+
+
+def check_atomic(db):
+    notices = []
+
+    def notice(diag):
+        notices.append(diag.sqlstate)
+
+    db.raw.add_notice_handler(notice)
+    try:
+        db.execute("CREATE TEMP TABLE atomic_probe (id INTEGER PRIMARY KEY)")
+        db.commit()
+        with storage.atomic(db):
+            db.execute("INSERT INTO atomic_probe VALUES (1)")
+            with storage.atomic(db):
+                db.execute("INSERT INTO atomic_probe VALUES (2)")
+                db.commit()
+            ok(db.raw.info.transaction_status == psycopg.pq.TransactionStatus.INTRANS,
+               "inner commit leaves the outer transaction open")
+        ok(db.raw.info.transaction_status == psycopg.pq.TransactionStatus.IDLE,
+           "outer commit finishes the transaction")
+
+        def caught_failure():
+            with storage.atomic(db):
+                db.execute("INSERT INTO atomic_probe VALUES (3)")
+                try:
+                    with storage.atomic(db):
+                        db.execute("INSERT INTO atomic_probe VALUES (4)")
+                        raise ValueError("injected nested failure")
+                except ValueError:
+                    pass
+
+        ok(raises(caught_failure, RuntimeError), "caught inner failure prevents commit")
+        ok([row["id"] for row in db.execute("SELECT id FROM atomic_probe ORDER BY id").fetchall()]
+           == [1, 2], "nested writes commit or roll back together")
+        ok("25001" not in notices, "no BEGIN inside an existing transaction")
+    finally:
+        db.raw.remove_notice_handler(notice)
+
+
+check_atomic(store.db)
 # A temporary relation shadows the persistent one in the search path.
 store.db.execute("CREATE TEMP TABLE trophies (visible_only INTEGER) ON COMMIT DROP")
 ok(store.db.columns("trophies") == {"visible_only"}, "columns respects search_path")
@@ -598,7 +639,15 @@ ok(store.clear_ground(0, T) == 0 and store.item(keep)["char_id"] == char_id
 ear2 = store.create_trophy(0, 2048, 1492, 6, words())
 store.lay_down({ear2["uniq"]: T + 10}, (100, None, None), 4363)
 store.lay_down({keep: T + 100}, (100, None, None), 4363)
-store.sweep_ground([late, ear2["uniq"], keep], 0)
+with storage.atomic(store.db):
+    extra = [store.create_item(0, 6910, 4)["uniq"] for _ in range(256)]
+    store.lay_down(dict.fromkeys(extra, T + 10), (100, None, None), 4363)
+with patch.object(store.db, "execute", wraps=store.db.execute) as sweep_sql:
+    store.sweep_ground([late, ear2["uniq"], keep, *extra], 0)
+ok(sum(call.args[0].startswith("DELETE") for call in sweep_sql.call_args_list) == 6,
+   "ground expiry batches deletes across the 256-item boundary")
+ok(not store.db.execute("SELECT uniq FROM items WHERE uniq = ANY(?)", (extra,)).fetchall(),
+   "both ground batches expired")
 ok(store.item(late) is None and store.item(ear2["uniq"]) is None
    and store.trophy(ear2["uniq"]) is None and store.item(keep)["char_id"] == char_id
    and store.on_ground(0) == []
