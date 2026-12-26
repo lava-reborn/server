@@ -2004,23 +2004,6 @@ def fn_season_transfer_ack():
     return a
 
 
-def fn_season_trade_error():
-    a = Asm()
-    a.var("this").member("trade", "__nyReason").iftrue("season")
-    a.push(0).var("this").push("__nyErrorOrig").op("callmethod").op("return")
-    a.label("season")
-    a.push("alert", 1).var("lol").member("core", "SceneShifter")
-    a.push("openNewWindow").op("callmethod").member("content").push("label")
-    a.var("this").member("trade", "__nyReason").op("setmember")
-    # Same rollback as TradeInterface.moveItemError, without the money alert.
-    a.push(0, 0).var("this").member("ddOperation_arr").push("shift").op("callmethod")
-    a.push("failedOperation").op("callmethod").op("pop")
-    a.push(0).var("this").member("currDDOperation", "fromItemMc").push("unblockItem").op("callmethod").op("pop")
-    a.push(0).var("this").member("currDDOperation").push("failedOperation").op("callmethod").op("pop")
-    a.var("this").push("currDDOperation", UNDEF).op("setmember")
-    return a
-
-
 def fn_home_ack():
     """Attendance.cmdAck(obj): the original, then for a home registered
     (`this.id == Attendance.SET_HOME && obj.param.res == 0`) the same top
@@ -3090,8 +3073,6 @@ def injected(training=None):
          (), fn_site_nothing()),
         (("core", "player", "StuffManager"), "transferAck", "__nyAckOrig",
          ("obj",), fn_season_transfer_ack()),
-        (("gpui", "TradeInterface"), "moveItemError", "__nyErrorOrig",
-         (), fn_season_trade_error()),
         (("gpui", "TradeInterface"), "init", "__siteTradeInitOrig",
          (), fn_site_hide("__siteTradeInitOrig", (), ("addGold_btn",))),
         (("gpui", "TradeInterface"), "goToUserPage", "__siteTradeGoldOrig",

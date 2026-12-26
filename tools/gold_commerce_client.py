@@ -551,6 +551,18 @@ def __gcBuyAnswer(event):
     # Native purchase preserves money, weight and stock rules and the ACK queue.
     return this.__gcBuyOrig(item, pending.n)
 
+def __gcSendTransfer():
+    # The shop is a catalogue. A drop anywhere but the player's bag is
+    # local cancellation, not a transfer between two inventory slots.
+    op = this.currDDOperation
+    if not op:
+        return
+    if op.fromSlot == this.visavisBag_mc and op.toSlot != this.bag_mc:
+        this.currDDOperation = None
+        op.failedOperation()
+        return
+    return this.__gcSendOrig()
+
 def __gcRequestTransfer(transfer):
     if this.__gcBusy:
         return
@@ -558,7 +570,14 @@ def __gcRequestTransfer(transfer):
     return this.__gcRequestOrig(transfer)
 
 def __gcApplyTransfer(success):
-    this.__gcApplyOrig(success)
+    # A rejected buy never removed the stock item. Native rollback removes
+    # and reinserts it at the *destination* index, changing catalogue order.
+    head = this.transferStack[0]
+    if not success and head and this.visavisBag and head["from"] == this.visavisBag:
+        this.transferStack.shift()
+        this.dispatchEvent({"type":lol.gpui.DDEvents.TRANSFER_ERROR})
+    else:
+        this.__gcApplyOrig(success)
     this.__gcBusy = False
     if not this.__gcDead and len(this.transferStack) > 0:
         this.requestTranfer(this.transferStack[0])
@@ -577,10 +596,17 @@ def __gcKill():
     this.__gcPending = None
     return this.__gcKillOrig()
 
-def __gcMoveError():
-    if this.currDDOperation:
-        return this.__gcMoveErrorOrig()
-    operation = this.ddOperation_arr.shift()
+def __gcMoveError(event):
+    # exchangeCancel calls directly, before enqueueing. A transfer event
+    # instead belongs to the queue head, even during a new drag.
+    if not event:
+        operation = this.currDDOperation
+        this.currDDOperation = None
+    else:
+        operation = this.ddOperation_arr.shift()
+        if this.trade.__nyReason:
+            alert = lol.core.SceneShifter.openNewWindow("alert")
+            alert.content.label = this.trade.__nyReason
     if operation:
         operation.failedOperation()
 '''
@@ -609,6 +635,7 @@ def patches(Asm, undef):
         (('core', 'player', 'Trade'), 'requestTranfer', '__gcRequestOrig', '__gcRequestTransfer'),
         (('core', 'player', 'Trade'), 'applyTransfer', '__gcApplyOrig', '__gcApplyTransfer'),
         (('core', 'player', 'Trade'), 'kill', '__gcKillOrig', '__gcKill'),
+        (('gpui', 'TradeInterface'), 'sendTransferToServer', '__gcSendOrig', '__gcSendTransfer'),
         (('gpui', 'TradeInterface'), 'moveItemError', '__gcMoveErrorOrig', '__gcMoveError'),
     ):
         params, body = bodies[helper]
