@@ -254,6 +254,18 @@ class Journey(base.ShopFixture):
             self.assertIsNone(self.store.item(cert['uniq']))
             self.assertEqual(s.character().spec_cost(), (0, 0))
             self.assertEqual(self.store.money(self.cid)[1], 7000)
+
+            import progression
+            self.store.finish_quest(0, self.cid, 367)
+            for exam in (387, 398):
+                s.cmd_q_status(dict(q_type=exam))
+                self.assertEqual(self.frames[-1][1]['status'], 0)
+            for action, expected in ((progression.UPD_LEARN, 1), (progression.UPD_FORGET, 0)):
+                start = len(self.frames)
+                s.training_upd(dict(s_status=action, obj='8'))
+                statuses = {p['type']: p['status'] for cmd, p in self.frames[start:] if cmd == 'q_status'}
+                self.assertEqual(statuses, {387: expected, 398: expected})
+                self.assertEqual(self.store.money(self.cid)[1], 7000)
         asyncio.run(exercise())
 
     def test_mansion_loadouts_are_private(self):
@@ -616,12 +628,13 @@ class Journey(base.ShopFixture):
                 self.assertEqual(len(s.combat.rc.mobs), count)
                 s.combat.rc._step()
 
-            def kill(count):
+            def kill(count, *, skip_first=False):
                 rc = s.combat.rc
-                for mob in list(rc.mobs.values())[:count]:
+                for i, mob in enumerate(list(rc.mobs.values())[:count]):
                     rc.apply_damage(s.combat, mob, mob.hp, mob.sp)
                     rc.kill(mob, s.combat)
-                    self.take_gift(s, mob)
+                    if i or not skip_first:
+                        self.take_gift(s, mob)
 
             def leave():
                 s.cmd_chWorld({})
@@ -666,7 +679,26 @@ class Journey(base.ShopFixture):
             self.now += 86400
             self.accept_gifts(s)
             enter(4)
+            kill(4, skip_first=True)
+            import travel
+            s.pos = next(c for c in mansion.STAIRS if travel.side_at(s.loc, c) == 'a')
+            s.cmd_chWorld({'to': 1})
+            s.cmd_lenter({})
+            s.combat.rc._step()
+            kill(6)
             leave()
+            self.assertEqual(s.inv.bag_pieces()[ny.STOLEN_GIFT], 9)
+            enter(1)
+            kill(1, skip_first=True)
+            s.pos = next(c for c in mansion.STAIRS if travel.side_at(s.loc, c) == 'a')
+            s.cmd_chWorld({'to': 1})
+            self.assertFalse(s.room.ny_fight.upstairs)
+            leave()
+            enter(1)
+            kill(1)
+            leave()
+            self.assertEqual(s.inv.bag_pieces()[ny.STOLEN_GIFT], 10)
+            take(expected=False)
             self.assertFalse(self.store.quest_done(self.cid, 19511))
         with patch.object(self.server, 'NY_TEST_COMMANDS', False):
             asyncio.run(exercise())

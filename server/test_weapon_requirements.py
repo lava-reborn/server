@@ -137,7 +137,7 @@ cid, _ = store.create_character(acc, "Requirements", 0, 1)
 ch = progression.Character.load(store, cid)
 ch.skill[progression.SHOOTING][0] = 20
 frames, messages = [], []
-sess = SimpleNamespace(char_id=cid, pid=1, room=None, character=lambda: ch,
+sess = SimpleNamespace(char_id=cid, pid=1, room=None, character=lambda: ch, spec_quest_statuses={},
                        send=lambda cmd, **p: frames.append((cmd, p)), answer=messages.append)
 sess.combat = combat.Fighter(sess)
 inv = sess.inv = inventory.Inventory(sess, store)

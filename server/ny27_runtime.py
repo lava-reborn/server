@@ -179,6 +179,8 @@ class Runtime:
             if blocked:
                 return blocked
             fight = mansion.Mansion(self, players[0], now)
+            if fight.cleared == mansion.ALL:
+                return 'Второй этаж уже пройден. Проверь мешки на первом этаже.'
         else:
             fight = arena.Fight(self, route, players, now)
         try:
@@ -209,7 +211,7 @@ class Runtime:
             fight = getattr(s.room, 'ny_fight', None)
             now = time.time()
             if (not isinstance(fight, mansion.Mansion) or fight.cid != s.char_id
-                    or fight.cleared != mansion.FIRST or not fight.done
+                    or fight.cleared & mansion.FIRST != mansion.FIRST or fight.upstairs or not fight.done
                     or not ready(s) or not ny.enabled('quests', now)):
                 return 'Сначала зачистите первый этаж особняка.'
             return self.launch('santas', [s], now)

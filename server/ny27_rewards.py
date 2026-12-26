@@ -50,10 +50,18 @@ def limit_reached(db, aid, kind):
     return remaining_exchanges(db, aid, kind) == 0
 
 
+def spendable_snow(db, cid, owned):
+    import inventory
+    banked = db.execute('SELECT COALESCE(SUM(count), 0) AS total FROM items '
+                        'WHERE char_id=? AND type_id=? AND slot=?',
+                        (cid, ny.SNOWFLAKE, inventory.BANK)).fetchone()['total']
+    return balance(owned) - banked
+
+
 def snow_shortage(db, aid, cid, price):
-    have = balance(keys(db, aid, cid))
+    have = spendable_snow(db, cid, keys(db, aid, cid))
     if have < price:
-        return f'Не хватает снежинок. Нужно {price}, у тебя {have}.'
+        return f'Не хватает снежинок. Нужно {price}, у тебя {have} в рюкзаке.'
     return None
 
 
@@ -68,7 +76,7 @@ def spend_snow(store, cid, level, kind):
     charge = EXCHANGES[kind][0]
     # Store the paid price so a balance rebuild never reprices earlier trades.
     key = f'{prefix}{serial}:{charge}'
-    if not ny.enabled('exchange') or charge <= 0 or balance(owned) < charge:
+    if not ny.enabled('exchange') or charge <= 0 or spendable_snow(store.db, cid, owned) < charge:
         raise ValueError('Snowflake exchange unavailable')
     if not ledger.grant_locked(store.db, aid, cid, key, level):
         raise ValueError('Duplicate snowflake exchange')
@@ -148,6 +156,12 @@ def sync_stack_locked(db, cid, tid, amount):
         raise RuntimeError('Quest item update outside transaction')
     rows = db.execute('SELECT uniq, count, slot FROM items WHERE char_id=? AND type_id=? ORDER BY uniq',
                       (cid, tid)).fetchall()
+    if tid == ny.SNOWFLAKE:
+        # The ledger covers both slots. Keep bank deposits intact on login and grants.
+        amount -= sum(r['count'] for r in rows if r['slot'] == inventory.BANK)
+        if amount < 0:
+            raise ValueError('Banked snow exceeds ledger balance')
+        rows = [r for r in rows if r['slot'] != inventory.BANK]
     redundant = rows[1:] if amount else rows
     for row in redundant:
         db.execute('DELETE FROM items WHERE uniq=?', (row['uniq'],))
@@ -310,7 +324,7 @@ def collection(store, cid, label, at_snowman):
         aid = ledger.account(store.db, cid)
         owned = keys(store.db, aid, cid)
         seasonal = ny.enabled('exchange')
-        left = balance(owned) if seasonal else 0
+        left = spendable_snow(store.db, cid, owned) if seasonal else 0
         if not label:
             opened = [name for name, key in LOOKS.items() if key in owned]
             if 'look_шар' in owned:

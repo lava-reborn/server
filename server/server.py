@@ -626,6 +626,7 @@ class Session:
         self.fee_shown = {}
         # Base skill requirements on carried talks, last shown to this client.
         self.skill_shown = {}
+        self.spec_quest_statuses = {}
         # Items, slots and the open stall: inventory.py. Reads the character
         # off this session, so it needs no update when the character changes.
         self.inv = inventory.Inventory(self, STORE)
@@ -4316,6 +4317,9 @@ class Session:
             # usrUp carries that (progression.moves_vitals).
             self.push_vitals()
         self.push_money()
+        # Flash retains previously queried exam offers across NPC visits.
+        for quest_type in self.spec_quest_statuses.get(idx, ()):
+            self.cmd_q_status(dict(q_type=quest_type))
 
     def cmd_ss_get_si(self, p):
         """Static info for one item type.
@@ -5058,6 +5062,8 @@ class Session:
         if not quest:
             self.send("q_status", type=quest_type, status=0, name=0, q_type=0)
             return
+        for idx in quest.requires_spec:
+            self.spec_quest_statuses.setdefault(idx, set()).add(quest_type)
         state = self.quest_status_state(quest_type)
         status = int(bool(self.quest_available(quest, state)))
         name = ny27_quests.quest_name_id(self, STORE, quest, state)

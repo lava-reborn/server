@@ -314,7 +314,7 @@ class Mansion(arena.Fight):
         _, _, lower, upper, self.boss, self.gun, self.weapon_class = tier(self.level)
         self.cleared = progress(runtime.store, self.cid, self.day)
         if (isinstance(previous, Mansion) and previous.qid == self.qid and previous.done
-                and not previous.upstairs and previous.cleared == FIRST):
+                and not previous.upstairs and previous.cleared & FIRST == FIRST):
             self.cleared |= FIRST
         self.upstairs = self.cleared & FIRST == FIRST
         self.key = (upper if self.upstairs else lower, id(self))
@@ -344,7 +344,9 @@ class Mansion(arena.Fight):
                     x, y = COURTYARD_GUARDS[slot]
                     room.npcs[eid] = npc._replace(cell=y * room.loc.width + x)
                 self.slots[eid] = slot
-        if len(self.slots) != (10 if self.upstairs else 4) - self.cleared.bit_count():
+        # A player can collect upstairs gifts before returning for a missed courtyard bag.
+        floor = ALL ^ FIRST if self.upstairs else FIRST
+        if len(self.slots) != (floor & ~self.cleared).bit_count():
             raise ValueError('Missing NY_House combatants')
         rc = combat.room_combat(room, self.runtime.store)
         for mob in rc.mobs.values():
@@ -501,7 +503,7 @@ class Mansion(arena.Fight):
             return True
 
         # A defeated guard leaves a bag. Only a pickup counts towards the quest.
-        if self.cleared == ALL:
+        if self.cleared == ALL or self.upstairs:
             hint = 'Забери подарки из мешков. Когда соберёшь все 10, вернись к Деду Морозу.'
             short = 'Проверь мешки и вернись к Деду Морозу.'
         else:
