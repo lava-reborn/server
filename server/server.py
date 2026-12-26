@@ -587,6 +587,8 @@ class Session:
         # characters table: Character.save does not carry these two columns,
         # so nothing overwrites a rental on the way out.
         self.transport = None
+        self.admin_look = None
+        self.admin_look_timer = None
         self.boss_switch_until = 0.0
         self.residence_timer = None
         self.loc = world.location(START_LOC)
@@ -1218,6 +1220,9 @@ class Session:
         if getattr(self, "residence_timer", None) is not None:
             self.residence_timer.cancel()
             self.residence_timer = None
+        if getattr(self, "admin_look_timer", None) is not None:
+            self.admin_look_timer.cancel()
+            self.admin_look_timer = None
         # Whatever fails in here, the transport still closes: a socket left
         # open by a bug in one subsystem would otherwise hold up shutdown()
         # and keep a ghost in every room it was in.
@@ -1406,6 +1411,12 @@ class Session:
         self.schedule_residence()
         kind = row["transport_type"] if row is not None else None
         self.transport = (int(kind), int(row["transport_until"] or 0))             if kind else None
+        look = row["admin_look"] if row is not None else None
+        look_until = row["admin_look_until"] if row is not None else None
+        self.admin_look = (int(look), int(look_until) if look_until else None) if look else None
+        if self.admin_look_now():
+            self.inv.look = self.admin_look_now()
+            self.schedule_admin_look()
 
     def schedule_residence(self):
         timer = getattr(self, "residence_timer", None)
@@ -1653,6 +1664,92 @@ class Session:
         log.info("  ..    the rental of type %d has run out", type_id)
         return None
 
+    def admin_look_now(self):
+        """Temporary administrator-assigned look res, or 0 when absent/expired."""
+        look = getattr(self, "admin_look", None)
+        if not look:
+            return 0
+        res, until = look
+        if until is not None and until <= time.time():
+            self.admin_look = None
+            if self.char_id:
+                STORE.save_character_state(self.char_id, admin_look=None,
+                                           admin_look_until=None)
+            log.info("  ..    the admin look %d has expired", res)
+            return 0
+        return res
+
+    def admin_look_for(self, char_id):
+        """Active admin look override for any character id, online or stored."""
+        if char_id == self.char_id:
+            return self.admin_look_now()
+        other = session_for(char_id)
+        if other is not None:
+            return other.admin_look_now()
+        row = STORE.character(char_id)
+        if row is None or not row["admin_look"]:
+            return 0
+        until = row["admin_look_until"]
+        if until is not None and int(until) <= time.time():
+            return 0
+        return int(row["admin_look"])
+
+    def schedule_admin_look(self):
+        timer = getattr(self, "admin_look_timer", None)
+        if timer is not None:
+            timer.cancel()
+        self.admin_look_timer = None
+        look = getattr(self, "admin_look", None)
+        if not look or self.closed:
+            return
+        _res, until = look
+        if until is None:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self.admin_look_timer = loop.call_later(
+            max(0.0, until - time.time()), self.expire_admin_look)
+
+    def expire_admin_look(self):
+        self.admin_look_timer = None
+        look = getattr(self, "admin_look", None)
+        if not self.char_id or not look:
+            return
+        _res, until = look
+        if until is None or until > time.time():
+            self.schedule_admin_look()
+            return
+        self.admin_look = None
+        STORE.save_character_state(self.char_id, admin_look=None,
+                                   admin_look_until=None)
+        if not self.closed:
+            self._refresh_admin_look()
+
+    def _refresh_admin_look(self):
+        """Update appearance in memory and refresh viewers when safe."""
+        rows = self.inv.rows(slots=inventory.BODY_SLOTS)
+        self.inv.look = self.inv.effective_look(rows)
+        if self.closed or self.on_map or self.room is None:
+            return False
+        can_reload = (not self.room.ws
+                      and not self.combat.dead
+                      and not self.combat.in_combat()
+                      and not self.inv.trade
+                      and not self.inv.bank
+                      and not self.barter.deal
+                      and getattr(self, "training_effects", None) is None)
+        if can_reload:
+            self.pos = self.live_cell()
+            self.enter_location()
+            return True
+        if not self.combat.in_combat():
+            self.room.broadcast(
+                ("lch", dict(newUser=self.pid, pos=self.live_cell(), rtype=-1)),
+                exclude=self)
+        return False
+
     # --- character -------------------------------------------------------
     def current_account(self):
         if not self.account or not self.hash:
@@ -1795,6 +1892,7 @@ class Session:
                         # Reattach the absolute status deadline as well as the
                         # transport; a retained body never gains extra P time.
                         old.schedule_residence()
+                        old.schedule_admin_look()
                         old.resume_loading = True
                         old.online_counter = self.online_counter
                         old.ny_trade_alerts = self.ny_trade_alerts
@@ -3168,6 +3266,31 @@ class Session:
         self.send_player_info()
         return "%s: %s на %d дн., скорость x%s" % (
             self.nick, vehicle["name"], days, vehicle["speed_mod"])
+
+    def admin_set_look(self, res=0, minutes=None):
+        """Assign or clear a temporary admin-only body look (res/personages/<res>)."""
+        if not self.char_id:
+            return "персонаж не выбран"
+        parsed_res, duration, err = parse_admin_look(res, minutes)
+        if err is not None:
+            return err
+        if parsed_res == 0:
+            self.admin_look = None
+            self.schedule_admin_look()
+            STORE.save_character_state(self.char_id, admin_look=None,
+                                       admin_look_until=None)
+            self._refresh_admin_look()
+            return "%s: облик снят" % self.nick
+        until = int(time.time()) + duration * 60 if duration is not None else None
+        self.admin_look = (parsed_res, until)
+        STORE.save_character_state(self.char_id, admin_look=parsed_res,
+                                   admin_look_until=until)
+        self.schedule_admin_look()
+        self._refresh_admin_look()
+        title = sets.ADMIN_LOOKS[parsed_res]
+        if duration is not None:
+            return "%s: облик «%s» (%d) на %d мин." % (self.nick, title, parsed_res, duration)
+        return "%s: облик «%s» (%d)" % (self.nick, title, parsed_res)
 
     def admin_warehouse_reward(self, prepare=False):
         """Prepare a local box test; grant and daily claim remain native."""
@@ -7195,6 +7318,27 @@ def admin_progress_text(kind, args, state):
     return "уровень: %s" % state
 
 
+def parse_admin_look(res, minutes=None):
+    """Validate admin look action arguments -> (res, duration_minutes, error)."""
+    try:
+        parsed_res = int(0 if res is None else res)
+    except (TypeError, ValueError):
+        return None, None, "отказ: нужен номер облика"
+    if parsed_res == 0:
+        return 0, None, None
+    if parsed_res not in sets.ADMIN_LOOKS:
+        return None, None, "отказ: неизвестный облик %d" % parsed_res
+    if minutes is None or minutes == "":
+        return parsed_res, None, None
+    try:
+        duration = int(minutes)
+    except (TypeError, ValueError):
+        return None, None, "отказ: срок должен быть целым числом минут"
+    if duration <= 0:
+        return None, None, "отказ: срок должен быть положительным числом минут"
+    return parsed_res, min(duration, sets.ADMIN_LOOK_MAX_MINUTES), None
+
+
 def refused_gift(type_id):
     """What an admin's gift of this type is refused with, or None: closed P
     models (PREMIUM_REFUSED) and models retired by name
@@ -7289,6 +7433,8 @@ def apply_admin_action(row):
             return sess.admin_give(args["type_id"], args.get("count", 1))
         if kind == "transport":
             return sess.admin_transport(args["type_id"], args.get("days"))
+        if kind == "look":
+            return sess.admin_set_look(args.get("res", 0), args.get("minutes"))
         if kind == "goto":
             return sess.admin_goto(args.get("loc_id"), args.get("gx"),
                                    args.get("gy"))
@@ -7347,6 +7493,21 @@ def apply_admin_action(row):
             row["char_id"], transport_type=type_id,
             transport_until=transport.until_after(days))
         return "выдан на %d дн. (не в игре)" % days
+    if kind == "look":
+        parsed_res, duration, err = parse_admin_look(args.get("res", 0), args.get("minutes"))
+        if err is not None:
+            return err
+        if parsed_res == 0:
+            STORE.save_character_state(row["char_id"], admin_look=None,
+                                       admin_look_until=None)
+            return "облик снят (не в игре)"
+        until = int(time.time()) + duration * 60 if duration is not None else None
+        STORE.save_character_state(row["char_id"], admin_look=parsed_res,
+                                   admin_look_until=until)
+        title = sets.ADMIN_LOOKS[parsed_res]
+        if duration is not None:
+            return "облик «%s» (%d) на %d мин. (не в игре)" % (title, parsed_res, duration)
+        return "облик «%s» (%d) (не в игре)" % (title, parsed_res)
     if kind == "goto":
         loc_id = args.get("loc_id")
         if loc_id is None:
