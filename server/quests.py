@@ -1935,7 +1935,8 @@ def recount(quest, progress, have, complete=None):
 
 def bring_progress(store, char_id, have):
     """The bag changed: every instance in the log the bag decides
-    (Quest.counts_bag) against what it holds now (have: type -> pieces).
+    (Quest.counts_bag) against what it holds now. Supply a type -> pieces
+    mapping or a reader that takes the required types for this recount.
 
     Returns the q_di_* frames to push, one per instance whose count moved,
     having stored each. BringObjQuest.update reads obj_num against what it
@@ -1948,11 +1949,25 @@ def bring_progress(store, char_id, have):
     in, or one that shows a hand-in the bag no longer covers -- which the
     hand-in counts again anyway (server.py Session.cmd_q_co).
     """
-    out = []
+    active = []
     for row in store.quests(char_id):
         quest = get(row["type"])
-        if not quest or not quest.counts_bag:
-            continue
+        if quest and quest.counts_bag:
+            active.append((row, quest))
+    if not active:
+        return []
+    if callable(have):
+        import craft
+        needed = set()
+        for _, quest in active:
+            if quest.kind == DEL_OBJ:
+                needed.add(quest.obj)
+            else:
+                for obj, _count in quest.wants():
+                    needed.update(craft.quest_item_types(quest, obj))
+        have = have(needed)
+    out = []
+    for row, quest in active:
         progress, moved = recount(quest, json.loads(row["progress_json"]), have, row["complete"])
         if not moved:
             continue

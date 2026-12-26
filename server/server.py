@@ -693,8 +693,7 @@ class Session:
             for command, params, _ in parts:
                 self._send(command, params)
             return
-        for command, params, chunk in parts:
-            packetlog.outgoing(command, params, chunk)
+        packetlog.outgoing_shots(parts)
         self.writer.write(data)
         outbound.observe(self, len(data))
 
@@ -5134,8 +5133,7 @@ class Session:
         a command that changed the bag is done."""
         if self.closed or not self.char_id:
             return
-        for cmd, params in quests.bring_progress(STORE, self.char_id,
-                                                 self.inv.bag_pieces()):
+        for cmd, params in quests.bring_progress(STORE, self.char_id, self.inv.bag_pieces):
             self.send(cmd, **params)
         # What a craft row asks of the bag beyond its things moves with it
         # (a salvage's broken gun, fee_ready).

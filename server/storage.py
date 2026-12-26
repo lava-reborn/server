@@ -60,7 +60,10 @@ def atomic(db):
     if not depth:
         db.commit()
         db._atomic_failed = False
-        db.execute("BEGIN IMMEDIATE" if isinstance(db, SqliteDB) else "BEGIN")
+        # With autocommit=False psycopg sends BEGIN before the first statement,
+        # even if that statement is itself BEGIN. SQLite still needs the lock.
+        if isinstance(db, SqliteDB):
+            db.execute("BEGIN IMMEDIATE")
     db._atomic_depth = depth + 1
     try:
         yield db

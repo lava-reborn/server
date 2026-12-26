@@ -72,6 +72,44 @@ class QuestTransactions(unittest.TestCase):
         fields["slot"] = inventory.BAG
         return self.store.create_item(self.cid, type_id, root, **fields)
 
+    def test_recount_without_item_objectives_skips_items_but_checks_fees(self):
+        message = quests.Quest(dict(type=900098, kind="del_obj", name="message", give=[1], take=[1]))
+        with patch.dict(quests.QUESTS, {message.type: message}):
+            self.store.take_quest(self.cid, message.type, message.fresh_progress(), True)
+            with patch.object(self.s.inv, 'bag_pieces', side_effect=AssertionError), \
+                    patch.object(self.s, 'fee_recount') as fees:
+                self.s.count_bag()
+                fees.assert_called_once_with()
+        self.assertEqual(self.frames, [])
+
+    def test_recount_reads_once_for_bring_and_delivery_and_rechecks_locks(self):
+        delivery = quests.Quest(dict(type=900098, kind="del_obj", name="delivery",
+                                     give=[1], take=[1], obj=6104))
+        with patch.dict(quests.QUESTS, {delivery.type: delivery}):
+            qids = [self.store.take_quest(self.cid, q.type, q.fresh_progress(), False)
+                    for q in (self.q, delivery)]
+            first = self.give(6043)
+            second = self.give(6104)
+            self.give(6106)
+            with patch.object(self.s.inv, 'bag_pieces', wraps=self.s.inv.bag_pieces) as read:
+                self.s.count_bag()
+                read.assert_called_once_with({6043, 6104})
+            self.assertEqual([p['q_id'] for _, p in self.frames], qids)
+            self.assertTrue(all(self.store.quest(i)['complete'] for i in qids))
+            self.frames.clear()
+            self.s.count_bag()
+            self.assertEqual(self.frames, [])
+            self.s.inv.locked.add(first['uniq'])
+            self.store.update_item(second['uniq'], slot=inventory.BANK)
+            self.s.count_bag()
+            self.assertEqual([p['complete'] for _, p in self.frames], [0, 0])
+            self.assertFalse(any(self.store.quest(i)['complete'] for i in qids))
+            self.s.inv.locked.remove(first['uniq'])
+            self.store.update_item(second['uniq'], slot=inventory.BAG)
+            self.frames.clear()
+            self.s.count_bag()
+            self.assertEqual([p['complete'] for _, p in self.frames], [1, 1])
+
     def take_ready(self):
         self.give(6043)
         progress = self.q.bag_progress(self.s.inv.bag_pieces())

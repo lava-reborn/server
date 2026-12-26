@@ -5286,11 +5286,10 @@ class RoomCombat:
         if gone:
             viewers = [f for f in self.fighters() if f.loot == cell]
             if viewers:
-                for uniq in gone:
-                    if uniq not in bag.pending_removals:
-                        row = self.store.item(uniq)
-                        if row is not None:
-                            bag.remember_removal(row)
+                missing = [u for u in gone if u not in bag.pending_removals]
+                for row in _ground_items(self.store, missing):
+                    if row is not None:
+                        bag.remember_removal(row)
             self.store.sweep_ground(gone, LOOT_OWNER)
             # Only publish removals after persistence has succeeded.
             shown = [bag.pending_removals.pop(u) for u in gone if u in bag.pending_removals]
