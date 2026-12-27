@@ -1148,6 +1148,10 @@ def pickup_ack(fighter, rows, partial=False, confirmed=False, remaining=()):
         fighter.ack(RES_OK)
 
 
+class _StaleSwap(Exception):
+    """A competing write changed one side of an equipment swap."""
+
+
 class Inventory:
     """Everything one connection does with items. Owned by server.Session.
 
@@ -2161,10 +2165,32 @@ class Inventory:
                 self.ack(RES_REFUSED)
                 return
             row = dict(row, slot=dst, count=1)
+        elif displaced:
+            # A swap is one operation. Verify both original owners and slots
+            # in the write itself; a stale half must roll the whole swap back.
+            try:
+                with storage.atomic(self.store.db):
+                    changed = self.store.db.execute(
+                        "UPDATE items SET slot=CASE WHEN uniq=? THEN ? ELSE ? END "
+                        "WHERE char_id=? AND ((uniq=? AND slot=? AND count=?) "
+                        "OR (uniq=? AND slot=? AND count=?))",
+                        (row["uniq"], dst, src, self.char_id,
+                         row["uniq"], src, row["count"],
+                         displaced["uniq"], dst, displaced["count"])).rowcount
+                    if changed != 2:
+                        raise _StaleSwap
+            except _StaleSwap:
+                self.ack(RES_REFUSED)
+                return
+            except storage.CommitError:
+                self.close_after_uncertain_commit()
+                return
+            except Exception:
+                log.exception("Equipment swap failed for character %s", self.char_id)
+                self.ack(RES_REFUSED)
+                return
         else:
             self.store.update_item(row["uniq"], slot=dst)
-            if displaced:
-                self.store.update_item(displaced["uniq"], slot=src)
         self.ack(RES_OK)
         if PRIMARY in (src, dst):
             # Only an accepted move changes the active weapon. An unrelated

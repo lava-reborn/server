@@ -14,7 +14,7 @@ log = logging.getLogger('lava.traffic')
 SECRET_KEYS = frozenset(('hash', 'password', 'passwd', 'credential', 'token', 'secret'))
 COMMAND = re.compile(rb'^([A-Za-z_][A-Za-z_0-9]{0,31});')
 SHOT_COMMANDS = frozenset(('faShot', 'faHit', 'faWall', 'faMiss'))
-COMBAT_FRAMES = SHOT_COMMANDS | {'faAim', 'usrUp', 'userMove'}
+COMBAT_FRAMES = SHOT_COMMANDS | {'faAim', 'usrUp', 'userMove', 'ss_obj_move'}
 
 
 class MalformedFrame(ValueError):

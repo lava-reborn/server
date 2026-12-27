@@ -305,6 +305,31 @@ class InventoryPieceReads(unittest.TestCase):
             self.assertEqual(self.inv.reclaim_pieces(6101, 9), 9)
         self.assertEqual(self.store.item(bank['uniq'])['count'], 3)
 
+    def test_stale_weapon_swap_rolls_back_first_slot_and_never_announces_success(self):
+        first = self.give(inventory.STARTER_PISTOL, slot=inventory.PRIMARY)
+        other = self.give(inventory.STARTER_PISTOL, slot=inventory.SECONDARY)
+        self.store.update_item(other['uniq'], slot=inventory.BAG)
+        before = self.inv.rows()
+        changes = []
+        self.s.character = lambda: NS(level=20)
+        self.s.room = None
+        self.s.combat = NS(primary_changed=lambda: changes.append(True))
+        move = {'obj': inventory.oid_of(first), 'from': inventory.PRIMARY, 'to': inventory.SECONDARY}
+        with patch.object(combat.Fighter, 'refuse_recovery', return_value=False), \
+                patch.object(inventory, 'wearable', return_value=True):
+            with patch.object(self.inv, 'in_slot', return_value=other):
+                self.inv.ss_move(move)
+            self.assertEqual(self.inv.rows(), before)
+            self.assertEqual(self.frames, [('cmdAck', {'res': inventory.RES_REFUSED})])
+            self.assertFalse(changes)
+            self.store.update_item(other['uniq'], slot=inventory.SECONDARY)
+            self.frames.clear()
+            self.inv.ss_move(move)
+        self.assertEqual(self.store.item(first['uniq'])['slot'], inventory.SECONDARY)
+        self.assertEqual(self.store.item(other['uniq'])['slot'], inventory.PRIMARY)
+        self.assertEqual(changes, [True])
+        self.assertEqual([cmd for cmd, _ in self.frames], ['cmdAck', 'ss_obj_move'])
+
     def test_owner_slot_and_lock_changes_are_seen_after_previous_filtered_read(self):
         row = self.give(count=5)
         self.assertEqual(self.store.items_of(self.cid, type_id=6101, slots=(inventory.BAG,)), [row])

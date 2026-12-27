@@ -32,7 +32,7 @@ class PacketLog(unittest.TestCase):
 
     def test_individual_combat_frames_use_the_same_ordered_console_path(self):
         stream, batch = self.shot_stream()
-        names = ('userMove', 'faAim', 'faShot', 'faHit', 'faMiss', 'faWall', 'usrUp')
+        names = ('userMove', 'faAim', 'faShot', 'faHit', 'faMiss', 'faWall', 'usrUp', 'ss_obj_move')
         with patch.object(packetlog.log, 'info', side_effect=AssertionError):
             for name in names:
                 packetlog.outgoing(name, {'id': 42}, (name + ';id=42;\0').encode())
