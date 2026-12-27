@@ -306,6 +306,13 @@ def _costume_sets():
 
 _EXTRA_SETS, _EXTRA_SET_OF, _EXTRA_ITEMS = _costume_sets()
 
+# Temporary character skins assigned exclusively by administrators (res -> title).
+# Kept outside SETS/_EXTRA_SETS so players cannot obtain or see them as clothing sets.
+ADMIN_LOOKS = {
+    85: 'Дед Мороз',
+}
+ADMIN_LOOK_MAX_MINUTES = 30 * 24 * 60
+
 
 _SEALED = False
 

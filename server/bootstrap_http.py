@@ -60,6 +60,7 @@ import map_labels
 import ny27_quests
 from functools import lru_cache
 import own_items
+import sets
 import transport
 import world
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -403,7 +404,7 @@ ADMIN_ONLINE_ROW = '''<tr>
 ADMIN_CHAR = '''<div class=card>
 <h3>{name} <span class=dim>· {login}{banned}</span></h3>
 <div class=dim>#{char_id} · <span class=num>{afro}</span> афро ·
-<span class=num>{gold}</span> голды · локация <span class=num>{loc}</span></div>
+<span class=num>{gold}</span> голды · локация <span class=num>{loc}</span>{look_badge}</div>
 <form class=act method=post action="/admin/do"><div class=row>
  <input type=hidden name=kind value=money><input type=hidden name=char_id value={char_id}>
  <input type=hidden name=q value="{name}">
@@ -436,6 +437,14 @@ ADMIN_CHAR = '''<div class=card>
  <select name=type_id>{cars}</select>
  <input type=number name=days placeholder="дней" title="по умолчанию 365">
  <button type=submit>Выдать</button>
+</div></form>
+<form class=act method=post action="/admin/do"><div class=row>
+ <input type=hidden name=kind value=look><input type=hidden name=char_id value={char_id}>
+ <input type=hidden name=q value="{name}">
+ <label>Облик</label>
+ <select name=res>{looks}</select>
+ <input type=number name=minutes placeholder="минут" title="пусто - пока не снимут">
+ <button type=submit>Применить</button>
 </div></form>
 <form class=act method=post action="/admin/do"><div class=row>
  <input type=hidden name=kind value=goto><input type=hidden name=char_id value={char_id}>
@@ -630,6 +639,12 @@ TRANSPORT_OPTIONS = "".join(
     for v in sorted(transport.TABLE.values(), key=lambda v: int(v["type"]))
     if not transport.premium(v["type"])
 ) + '<option value="0">0 · снять транспорт</option>'
+
+LOOK_OPTIONS = "".join(
+    '<option value="%d">%d · %s</option>'
+    % (int(res), int(res), escape(title))
+    for res, title in sorted(sets.ADMIN_LOOKS.items())
+) + '<option value="0">0 · снять облик</option>'
 
 
 # And when it does not: the client is the player's own copy, so the launcher
@@ -979,7 +994,9 @@ class Handler(BaseHTTPRequestHandler):
                     banned=" · <b>забанен</b>" if ch["banned"] else "",
                     afro=ch["afro"], gold=ch["gold"] // 100,
                     loc=ch["loc"] if ch["loc"] is not None else "-",
-                    cars=TRANSPORT_OPTIONS)
+                    look_badge=self._look_badge(ch, now),
+                    cars=TRANSPORT_OPTIONS,
+                    looks=LOOK_OPTIONS)
                 for ch in found)
 
         log_rows = self._log_rows(recent)
@@ -1055,10 +1072,36 @@ class Handler(BaseHTTPRequestHandler):
                     args = {}
                 what = ("остановка через %s с" % args.get("seconds", "?")
                         if what == "stop" else "отмена остановки")
+            elif what == "look":
+                try:
+                    args = json.loads(r["args_json"] or "{}")
+                except ValueError:
+                    args = {}
+                res = args.get("res", 0)
+                if not res:
+                    what = "облик: снять"
+                else:
+                    title = sets.ADMIN_LOOKS.get(res, str(res))
+                    mins = args.get("minutes")
+                    what = ("облик: %s (%s) на %s мин." % (title, res, mins)
+                            if mins else "облик: %s (%s)" % (title, res))
             out.append("<tr><td>%s</td><td>%s</td><td>%s</td></tr>"
                        % (escape(r["admin"]), escape(str(what)),
                           escape(r["result"] or "ждёт очереди")))
         return "".join(out) or "<tr><td colspan=3 class=dim>пусто</td></tr>"
+
+    @staticmethod
+    def _look_badge(ch, now):
+        res = ch.get("admin_look")
+        if not res:
+            return ""
+        until = ch.get("admin_look_until")
+        if until is not None and int(until) <= now:
+            return ""
+        title = escape(sets.ADMIN_LOOKS.get(int(res), str(res)))
+        if until is not None:
+            return " · облик: <b>%s (%d)</b> до %s МСК" % (title, int(res), stopwarn.msk(until))
+        return " · облик: <b>%s (%d)</b>" % (title, int(res))
 
     @staticmethod
     def _day(when):
@@ -1195,6 +1238,27 @@ class Handler(BaseHTTPRequestHandler):
                                  type_id=num("type_id"),
                                  days=num("days") or None)
                 note = "Транспорт поставлен в очередь"
+            elif kind == "look":
+                res = num("res", -1)
+                raw_min = one("minutes")
+                minutes = None
+                bad_min = False
+                if raw_min and res != 0:
+                    try:
+                        minutes = int(raw_min)
+                    except ValueError:
+                        bad_min = True
+                    else:
+                        bad_min = minutes <= 0
+                if res < 0 or (res != 0 and res not in sets.ADMIN_LOOKS):
+                    note = "Облик: выберите облик из списка или 0 для снятия"
+                elif bad_min:
+                    note = "Облик: срок в минутах должен быть положительным числом или пустым"
+                else:
+                    store.admin_push(who, "look", char_id=char_id,
+                                     res=res, minutes=minutes)
+                    note = ("Снятие облика поставлено в очередь" if res == 0
+                            else "Смена облика поставлена в очередь")
             elif kind == "goto":
                 loc = one("loc")
                 if loc:

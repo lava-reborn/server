@@ -320,6 +320,10 @@ try:
           [False, False, True])
     check("  ..и сам транспорт помечен премиальным только у этих двух",
           sorted(t for t in transport.TABLE if transport.premium(t)), [GAZ_P, SAUCER_P])
+    check("в карточке есть выбор облика Деда Мороза (85) и снятие (0)",
+          ['<option value="85">85 · Дед Мороз</option>' in body,
+           '<option value="0">0 · снять облик</option>' in body],
+          [True, True])
     code, body = get(HTTP_PORT, "/admin?q=TES", cookie=COOKIE)
     check("регистр не важен", "Начислить" in body, True)
     code, body = get(HTTP_PORT, "/admin?q=" + urllib.parse.quote("такогонет"),
@@ -577,6 +581,49 @@ try:
     check("выдан крылатый ламантин", after["transport_type"], 16)
     check("и он действительно стократный",
           transport.speed_mod(16) > 50, True)
+
+    print("\nоблик администратора")
+    queue("look", res=999)
+    check("очередь разобрана", wait_done(), True)
+    check("неизвестный облик не в игре отклонён",
+          (last_result("look"), row(_char_id)["admin_look"]),
+          ("отказ: неизвестный облик 999", None))
+    post(HTTP_PORT, "/admin/do",
+         {"kind": "look", "char_id": str(_char_id), "res": "85", "minutes": "30"},
+         cookie=COOKIE)
+    check("очередь разобрана", wait_done(), True)
+    after = row(_char_id)
+    check("облик Деда Мороза записан не в игре со сроком",
+          (after["admin_look"], after["admin_look_until"] is not None), (85, True))
+    _code, body = get(HTTP_PORT, "/admin?q=tes", cookie=COOKIE)
+    check("панель показывает активный облик в карточке", "Дед Мороз (85)" in body, True)
+
+    cl = Client()
+    cl.enter()
+    cl.send("lenter;accept=1;")
+    cl.frames(0.6)
+    cl.send("ss_get;target=0;slot=11;")
+    ack = [f for f in cl.frames(0.8) if f.startswith("ss_ack")]
+    check("при входе с активным обликом ss_ack несёт set_res=85",
+          any("set_res=85" in f for f in ack), True)
+    post(HTTP_PORT, "/admin/do",
+         {"kind": "look", "char_id": str(_char_id), "res": "0"},
+         cookie=COOKIE)
+    check("очередь разобрана", wait_done(), True)
+    frames = cl.frames(1.0)
+    check("снятие облика в мирной локации перезагружает локацию (lcall)",
+          any(f.startswith("lcall") for f in frames), True)
+    cl.send("lenter;accept=1;")
+    cl.frames(0.6)
+    cl.send("ss_get;target=0;slot=11;")
+    ack = [f for f in cl.frames(0.8) if f.startswith("ss_ack")]
+    check("после снятия ss_ack без set_res",
+          bool(ack) and all("set_res=" not in f for f in ack), True)
+    cl.close()
+    time.sleep(1.5)
+    after = row(_char_id)
+    check("после выхода снятый облик остался снятым",
+          (after["admin_look"], after["admin_look_until"]), (None, None))
 
     print("\nвыкинуть из игры")
     cl = Client()

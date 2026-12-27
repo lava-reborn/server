@@ -1792,7 +1792,7 @@ class Inventory:
         held = fighter.ap > fighter.ap_max
         if held:
             fighter.ap = fighter.ap_max
-        look, was = look_of(rows), self.look
+        look, was = self.effective_look(rows), self.look
         self.look = look
         if not push:
             return
@@ -1822,6 +1822,16 @@ class Inventory:
             fighter.c_ap()
         if look != was:
             self.push_look(rows)
+
+    def effective_look(self, rows, char_id=None):
+        """Character figure: active admin override if any, otherwise worn set look."""
+        if char_id is None or char_id == self.char_id:
+            getter = getattr(self.sess, "admin_look_now", None)
+            override = getter() if callable(getter) else 0
+        else:
+            getter = getattr(self.sess, "admin_look_for", None)
+            override = getter(char_id) if callable(getter) else 0
+        return override or look_of(rows)
 
     def push_look(self, rows=None):
         """This character's figure changed: show it to the rest of the room.
@@ -1979,7 +1989,7 @@ class Inventory:
                 rows = self.rows(char_id, slots=slots)
             o_list = self.equipment_list(char_id, mask, rows)
             if mask & MASK_WEAR:
-                look = look_of(rows)
+                look = self.effective_look(rows, char_id)
         else:
             # Nobody we know: bare hands and no clothes, one entry per slot.
             o_list = []

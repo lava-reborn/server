@@ -893,6 +893,11 @@ CHARACTER_COLUMNS = [
     # does not write these, so a rental is not clobbered on the way out.
     ("transport_type", "INTEGER"),
     ("transport_until", "INTEGER"),
+    # Temporary administrator-assigned character appearance (res/personages/<res>)
+    # and optional epoch second when it reverts to normal. Character.save does
+    # not write these, so an active skin survives logout until cleared or expired.
+    ("admin_look", "INTEGER"),
+    ("admin_look_until", "INTEGER"),
     # How many 50 kg expansions of the bank storage were bought
     # (inventory.bank_increase). The storage itself needs no table: its
     # contents are items rows with slot = inventory.BANK. Character.save
