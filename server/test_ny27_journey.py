@@ -268,6 +268,21 @@ class Journey(base.ShopFixture):
                             if cmd == 'q_status' and p.get('q_refresh')}
                 self.assertEqual(statuses, {387: expected, 398: expected})
                 self.assertEqual(self.store.money(self.cid)[1], 7000)
+
+            # Use the unlocked slot at Shooting 10, below the old exam level 12.
+            s.training_upd(dict(s_status=progression.UPD_LEARN, obj='4'))
+            self.assertEqual(s.character().spec[4][0], 0)
+            s.character().gain_spec_xp(4, 11500, premium=False)
+            s.character().save(self.store)
+            with patch.object(self.server.outbound, 'close_writer'):
+                s.close(force=True)
+            restored = self.player(self.cid)
+            self.assertEqual(restored.character().spec[4][:2], [2, 250])
+            for exam in (382, 393):
+                restored.cmd_q_status(dict(q_type=exam))
+                self.assertEqual(self.frames[-1][1]['status'], 1)
+            self.assertEqual(self.store.money(self.cid)[1], 7000)
+            self.assertEqual(self.store.spec_slots(self.cid), 5)
         asyncio.run(exercise())
 
     def test_mansion_loadouts_are_private(self):

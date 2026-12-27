@@ -453,6 +453,7 @@ def recover_water_stone(store, char_id):
 BERT_CERTIFICATE = 3742
 BERT_EXCHANGE_SPECS = {4: 2, 366: 4, 1829: 3, 1895: 6, 1971: 5, 2128: 7}
 BERT_EXCHANGES = frozenset(BERT_EXCHANGE_SPECS)
+MANUAL_EXAMS = range(379, 401)
 RECOVERABLE_STEPS = (
     (889, (893,), 4197), (890, (894,), 4198),
     (891, (895,), 4199), (892, (896,), 4200),
@@ -787,6 +788,9 @@ class Quest:
                              % (self.type, unknown))
         self.rew_spec_xp = [(SPEC_KEYS[k], int(v)) for k, v in spec_xp.items() if int(v) > 0]
         self.requires_spec = [SPEC_KEYS[k] for k in needs]
+        if self.type in MANUAL_EXAMS:
+            # Show the same skill threshold the trainer uses, including for old saves.
+            self.level = progression.SPEC_MIN_SKILL[self.requires_spec[0]]
         # A lesson stops at the top (the docstring's until_max).
         self.until_max = bool(row.get("until_max"))
         if self.until_max and not (self.rew_xp or self.rew_spec_xp):
@@ -1010,12 +1014,12 @@ class Quest:
         return any(t in paid for t, _n in other.wants())
 
     def base_level_ready(self, level):
-        """Bert's displayed level is an effective Shooting threshold.
+        """Bert exchanges and book exams display effective skill thresholds.
 
         Those exchanges defer to training_skill_ready; ordinary quests
         retain their independent base character-level requirement.
         """
-        return self.type in BERT_EXCHANGES or self.level <= level
+        return self.type in BERT_EXCHANGES or self.type in MANUAL_EXAMS or self.level <= level
 
     def over_cap(self, level):
         """Past max_level: the quest is no longer this player's."""
@@ -1559,7 +1563,7 @@ def served(q, k, line):
     server serves it: the start carries its daily note and any skill goal
     after the original overlay (_say_per_day). What the suites hold the laid
     texts to (every «laid over the table's» check)."""
-    if 379 <= q.type <= 400:
+    if q.type in MANUAL_EXAMS:
         return _exam_text(q, k, line)
     if q.type in (161, 162, 634, 635, 882, 883) and k in (START, NOTFINISH):
         line = line.replace('они появятся за 5 минут до завершения турнира',
