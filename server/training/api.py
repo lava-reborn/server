@@ -30,6 +30,11 @@ def local_equipment(viewer, actor, params):
     return read(viewer, actor, params)
 
 
+def preload_local_loadout():
+    from training import load_profile
+    load_profile.contents()
+
+
 def preload():
     if enabled():
         from training import session

@@ -3023,9 +3023,11 @@ class Store:
             # Keep all chunks in one transaction. PostgreSQL also benefits
             # on small piles because each statement costs a round trip.
             pg = storage.using_postgres(self.db)
-            if isinstance(uniqs, (list, tuple)) and len(uniqs) >= (2 if pg else 32):
-                if pg:
-                    uniqs = sorted(map(int, uniqs))
+            if pg:
+                # Even a single trophy must wait for an in-flight pickup.
+                # Otherwise its metadata can be deleted using the old owner.
+                uniqs = sorted(map(int, uniqs))
+            if pg or (isinstance(uniqs, (list, tuple)) and len(uniqs) >= 32):
                 for start in range(0, len(uniqs), 256):
                     ids = tuple(map(int, uniqs[start:start + 256]))
                     marks = ','.join('?' for _ in ids)

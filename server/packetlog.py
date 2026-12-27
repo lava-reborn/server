@@ -14,6 +14,7 @@ log = logging.getLogger('lava.traffic')
 SECRET_KEYS = frozenset(('hash', 'password', 'passwd', 'credential', 'token', 'secret'))
 COMMAND = re.compile(rb'^([A-Za-z_][A-Za-z_0-9]{0,31});')
 SHOT_COMMANDS = frozenset(('faShot', 'faHit', 'faWall', 'faMiss'))
+COMBAT_FRAMES = SHOT_COMMANDS | {'faAim', 'usrUp', 'userMove'}
 
 
 class MalformedFrame(ValueError):
@@ -42,7 +43,7 @@ def outgoing(command, params, data):
         if any(key.lower() in SECRET_KEYS for key in params):
             log.info('  S->C  %s %s', command, redact(params))
         else:
-            if command == 'faAim':
+            if command in COMBAT_FRAMES:
                 stream = _combat_stream()
                 if stream is not None:
                     stream.write_shots(((command, params, data),))

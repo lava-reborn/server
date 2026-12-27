@@ -33,6 +33,89 @@ class Publisher(dict):
 
 
 class Lifecycle(unittest.TestCase):
+    def test_only_retiring_large_location_skips_per_bag_removal(self):
+        for size in (0, 1, 63, 64, 400):
+            bags = dict(length=size)
+            calls = []
+            loc = dict(lootBagList=bags, __lcWorldKillOrig=lambda: calls.append(bags['length']))
+            self.call('__lcWorldKill', loc)
+            self.assertEqual(calls, [size if size < 64 else 0])
+
+    def test_new_bag_focus_shortcut_preserves_live_lookup_and_replacement(self):
+        calls = []
+        manager = dict(sf_arr=Arr(), __lcFocusOrig=lambda obj: calls.append(obj) or 'native')
+        for index in range(400):
+            target = dict(_name='lootBag_' + str(index), pos=index, driver=True)
+            self.call('__lcFocus', manager, target)
+            self.assertEqual(len(calls), index)
+            self.assertEqual(self.call('__lcFocus', manager, target), 'native')
+            focus = dict(target=target)
+            manager['sf_arr'].append(focus)
+            self.assertIs(self.call('__lcFocus', manager, target), focus)
+            target['scObj'] = True
+        existing = dict(_name='lootBag_3', pos=3, driver=True, scObj=True)
+        self.assertEqual(self.call('__lcFocus', manager, existing), 'native')
+        self.assertEqual(self.call('__lcFocus', manager, dict(_name='player', pos=3, driver=True)), 'native')
+
+    def test_short_walk_preserves_absolute_cells_and_search_bounds(self):
+        import math
+        self.env['Math'].update(abs=abs, min=min, max=max, floor=math.floor)
+        for start, end in (((0, 0), (2, 1)), ((15, 16), (12, 14)), ((28, 38), (29, 39))):
+            calls = []
+            def search(x, y, u, v, left, top, width, height):
+                calls.append((left, top, width, height))
+                self.assertEqual((left + x, top + y), (start[0] + 7, start[1] + 9))
+                self.assertEqual((left + u, top + v), (end[0] + 7, end[1] + 9))
+                self.assertGreaterEqual(min(left - 7, top - 9, x, y, u, v), 0)
+                self.assertLessEqual(left + width, 37)
+                self.assertLessEqual(top + height, 49)
+                self.assertLess(max(x, u), width)
+                self.assertLess(max(y, v), height)
+                self.assertLess(width * height, 1200)
+                return result
+            result = [[end[0] + 7, end[1] + 9]]
+            self.assertIs(self.call('__lcSearchWay', dict(__lcSearchWayOrig=search),
+                                    *start, *end, 7, 9, 30, 40), result)
+            self.assertEqual(len(calls), 1)
+
+    def test_walk_retries_original_grid_for_detours_or_incomplete_routes(self):
+        import math
+        self.env['Math'].update(abs=abs, min=min, max=max, floor=math.floor)
+        original = (5, 6, 8, 6, 0, 0, 64, 128)
+        for candidate in ([], [[7, 6]], [[8, 6]] * 7, None):
+            calls = []
+            def search(*args):
+                calls.append(args)
+                return fallback if args == original else candidate
+            fallback = [[6, 6], [7, 6], [8, 6]]
+            self.assertIs(self.call('__lcSearchWay', dict(__lcSearchWayOrig=search), *original), fallback)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(calls[-1], original)
+        for args in ((1, 1, 14, 1), (2, 2, 2, 2), (-1, 2, 2, 2), (63, 3, 64, 4)):
+            calls = []
+            self.call('__lcSearchWay', dict(__lcSearchWayOrig=lambda *a: calls.append(a)),
+                      *args, 0, 0, 64, 128)
+            self.assertEqual(calls, [args + (0, 0, 64, 128)])
+
+    def test_clan_appearance_refreshes_only_the_affected_label(self):
+        self.env['lol']['core']['player'] = dict(Gamer=dict(ID=0))
+        calls = []
+        labels = [dict(id=i, __lcClanNameOrig=lambda i=i: calls.append(i))
+                  for i in range(101000000, 101000050)]
+        for label in labels:
+            for other in labels:
+                self.call('__lcClanName', label, dict(type='OTHER_CLAN_MEMBER_ARRIVED',
+                                                      body=dict(id=other['id'])))
+        self.assertEqual(calls, [label['id'] for label in labels])
+        for event in (None, dict(type='OTHER_CLAN_MEMBER_ARRIVED', body=dict(id=0)),
+                      dict(type='OTHER_CLAN_MEMBER_ARRIVED', body={}),
+                      dict(type='CLAN_INVITE_ANSWER_SUCCES', body=dict(id=101000003)),
+                      dict(type='NEW_CLAN_MEMBER_ADDED', body=dict(id=101000003))):
+            calls.clear()
+            for label in labels:
+                self.call('__lcClanName', label, event)
+            self.assertEqual(calls, [label['id'] for label in labels])
+
     def test_camera_only_writes_corrections_and_stops_the_affected_slide(self):
         import math
         from avm_test import execute

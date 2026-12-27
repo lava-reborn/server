@@ -66,7 +66,7 @@ class LocalOpponent:
         self.enemy_heals_left = 20
         self.heal_below = 60
         self.rules = SimpleNamespace(ammo_modifiers=True)
-        self.store = accounts.Store.temporary()
+        self.store = controller.new_load_store() if endurance else accounts.Store.temporary()
         try:
             # Flash keeps remote players and their items for the session.
             # One reserved identity/serial range per creator bounds repeat tests.

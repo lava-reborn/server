@@ -13,6 +13,8 @@ class PacketLog(unittest.TestCase):
         # Combat fixtures can silence logging globally when collected together.
         self.addCleanup(logging.disable, logging.root.manager.disable)
         logging.disable(logging.NOTSET)
+        for logger in (logging.getLogger('lava'), packetlog.log):
+            self.enterContext(patch.object(logger, 'disabled', False))
 
     def shot_stream(self):
         stream = io.StringIO()
@@ -27,6 +29,19 @@ class PacketLog(unittest.TestCase):
         self.addCleanup(logger.setLevel, logger.level)
         logger.setLevel(logging.INFO)
         return stream, batch
+
+    def test_individual_combat_frames_use_the_same_ordered_console_path(self):
+        stream, batch = self.shot_stream()
+        names = ('userMove', 'faAim', 'faShot', 'faHit', 'faMiss', 'faWall', 'usrUp')
+        with patch.object(packetlog.log, 'info', side_effect=AssertionError):
+            for name in names:
+                packetlog.outgoing(name, {'id': 42}, (name + ';id=42;\0').encode())
+        self.assertEqual([line.split('   S->C  ')[1] for line in stream.getvalue().splitlines()],
+                         [name + ';id=42;' for name in names])
+        self.assertNotIn('usrUp', packetlog.SHOT_COMMANDS)
+        with patch.object(batch.sink, 'filters', [lambda record: False]):
+            packetlog.outgoing('usrUp', {}, b'usrUp;hidden;\0')
+        self.assertEqual(len(stream.getvalue().splitlines()), len(names))
 
     def test_aim_keeps_console_format_filters_and_redaction(self):
         stream, batch = self.shot_stream()

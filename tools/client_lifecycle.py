@@ -86,6 +86,16 @@ def __lcInfoNick(id):
     this.__lcInfoPlayer = this.player
     this.__lcInfoParty = lol.core.party.PartyManager.getInstance()
 
+def __lcClanName(event):
+    # ClanInspector broadcasts one entity for both userInfo and fellow.
+    # Only its label changes. Our own clan and general membership events
+    # can change every relation colour, so keep the full native refresh.
+    if event and event.type == "OTHER_CLAN_MEMBER_ARRIVED" and event.body:
+        changed = event.body.id
+        if changed and changed != lol.core.player.Gamer.ID and this.id != None and changed != this.id:
+            return
+    this.__lcClanNameOrig()
+
 def __lcInfoKill():
     if this.__lcInfoDisposed:
         return
@@ -165,6 +175,32 @@ def __lcSceneInit():
         cursor.__lcKeys = lol.core.SceneShifter.hotKeyManager
         cursor.__lcWalker = this.__lcGamer.walker
         cursor.__lcMenu = lol.core.SceneShifter.contextMenuManager
+
+def __lcSearchWay(x1, y1, x2, y2, zx, zy, ww, hh):
+    dx = Math.abs(x2 - x1)
+    dy = Math.abs(y2 - y1)
+    span = Math.max(dx, dy)
+    # A hex step changes either coordinate by at most one. Leaving the
+    # padded box and coming back takes at least dx + 2*(px+1) steps
+    # (or dy + 2*(py+1)), strictly more than limit. Thus all shortest
+    # paths, including native tie breaks, fit if the result passes below.
+    if (span > 0 and span <= 12 and ww * hh >= 1200
+            and x1 >= 0 and y1 >= 0 and x2 >= 0 and y2 >= 0
+            and x1 < ww and x2 < ww and y1 < hh and y2 < hh):
+        limit = span + 3
+        px = Math.floor((limit - dx) / 2)
+        py = Math.floor((limit - dy) / 2)
+        left = Math.max(0, Math.min(x1, x2) - px)
+        top = Math.max(0, Math.min(y1, y2) - py)
+        width = Math.min(ww, Math.max(x1, x2) + px + 1) - left
+        height = Math.min(hh, Math.max(y1, y2) + py + 1) - top
+        path = this.__lcSearchWayOrig(x1 - left, y1 - top, x2 - left, y2 - top, zx + left, zy + top, width, height)
+        if path and len(path) > 0 and len(path) <= limit:
+            last = path[len(path) - 1]
+            if last[0] == x2 + zx and last[1] == y2 + zy:
+                return path
+    # Detours, inaccessible cells and large moves keep the original search.
+    return this.__lcSearchWayOrig(x1, y1, x2, y2, zx, zy, ww, hh)
 
 def __lcFinishPart(obj):
     # LocWalker starts the next edge before finishPart. Native depth sorting
@@ -674,6 +710,14 @@ def __lcFromLib(linkID):
             art[linkID] = image
     return image
 
+def __lcWorldKill():
+    # Master discards this Location on transition. Its only removeBag
+    # listener is the retiring scene, which releases all focuses on kill.
+    # Avoid walking and sorting that scene again for each discarded cell.
+    if this.lootBagList and len(this.lootBagList) >= 64:
+        this.lootBagList.length = 0
+    return this.__lcWorldKillOrig()
+
 def __lcFocus(target):
     # Newly created characters and bags are appended just before setColor.
     entries = this.sf_arr
@@ -681,6 +725,12 @@ def __lcFocus(target):
         tail = entries[len(entries) - 1]
         if tail and tail.target == target:
             return tail
+    # addBag attaches a new clip and installs its focus before assigning
+    # scObj. Only its first registration can skip the linear lookup.
+    if target and target.driver and not target.scObj and not target.__lcBagFocus:
+        if target._name == "lootBag_" + target.pos:
+            target.__lcBagFocus = True
+            return
     return this.__lcFocusOrig(target)
 
 def __lcDepthIndex(obj):
@@ -1097,6 +1147,7 @@ def patches(Asm, undef):
         (('services', 'HotKeyFilter'), 'getFilter', '__lcFilterOrig', '__lcFilter'),
         (('core', 'location', 'DisplayLocScene'), 'init', '__lcSceneInitOrig', '__lcSceneInit'),
         (('core', 'location', 'DisplayLocScene'), 'showArea', '__lcShowAreaOrig', '__lcShowArea'),
+        (('core', 'location', 'Location'), 'kill', '__lcWorldKillOrig', '__lcWorldKill'),
         (('display', 'SpriteFocusManager'), 'getFocus', '__lcFocusOrig', '__lcFocus'),
         (('core', 'location', 'DisplayLocScene'), 'finishPart', '__lcFinishPartOrig', '__lcFinishPart'),
         (('core', 'location', 'DisplayLocScene'), 'placeWalker', '__lcPlaceOrig', '__lcPlaceWalker'),
@@ -1139,6 +1190,8 @@ def patches(Asm, undef):
         (('core', 'effects', 'DisplayFX'), 'init', '__lcEffectsInitOrig', '__lcEffectsInit'),
         (('core', 'effects', 'DisplayFX'), 'kill', '__lcEffectsKillOrig', '__lcEffectsKill'),
         (('core', 'location', 'CharInfo'), 'setNick', '__lcInfoNickOrig', '__lcInfoNick'),
+        (('core', 'location', 'CharInfo'), 'clanNameUpdate', '__lcClanNameOrig', '__lcClanName'),
+        (('core', 'location', 'LocationGrid'), 'searchWay', '__lcSearchWayOrig', '__lcSearchWay'),
         (('core', 'location', 'CharInfo'), 'kill', '__lcInfoKillOrig', '__lcInfoKill'),
         (('core', 'location', 'CharInfo'), 'prepareTimer', '__lcPrepareTimerOrig', '__lcPrepareTimer'),
     ):

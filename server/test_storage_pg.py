@@ -23,6 +23,7 @@ import os
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -637,6 +638,28 @@ ok(store.clear_ground(0, T) == 0 and store.item(keep)["char_id"] == char_id
    and store.db.execute("SELECT COUNT(*) c FROM ground").fetchone()["c"] == 1,
    "строка земли у чужой вещи стирается, сама вещь — нет")
 ear2 = store.create_trophy(0, 2048, 1492, 6, words())
+single = store.create_trophy(0, 2048, 1492, 6, words())["uniq"]
+store.lay_down({single: T + 10}, (100, None, None), 4363)
+# Start expiry while the new owner is still invisible to other transactions.
+expiry = accounts.Store(db=storage.PostgresDB(DSN))
+try:
+    pid = expiry.db.execute("SELECT pg_backend_pid() AS pid").fetchone()["pid"]
+    expiry.db.commit()
+    with ThreadPoolExecutor(1) as pool:
+        with storage.atomic(store.db):
+            store.pick_up([single], char_id, 2048)
+            sweep = pool.submit(expiry.sweep_ground, [single], 0)
+            deadline = time.monotonic() + 5
+            while not store.db.execute(
+                    "SELECT pg_backend_pid() = ANY(pg_blocking_pids(?)) AS waiting",
+                    (pid,)).fetchone()["waiting"]:
+                assert not sweep.done() and time.monotonic() < deadline, "expiry did not wait for pickup"
+                time.sleep(0.01)
+        sweep.result(timeout=5)
+finally:
+    expiry.close()
+ok(store.item(single)["char_id"] == char_id and store.trophy(single) is not None,
+   "concurrent expiry preserves the picked-up trophy and its history")
 store.lay_down({ear2["uniq"]: T + 10}, (100, None, None), 4363)
 store.lay_down({keep: T + 100}, (100, None, None), 4363)
 with storage.atomic(store.db):
