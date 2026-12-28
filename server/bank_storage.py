@@ -25,12 +25,7 @@ def key(row):
     return (row['type_id'], row['root']) + tuple(row[f] for f in STATE)
 
 
-def _locked_rows(store, char_id, slot=None, *, type_ids=None):
-    """Reserve existing item rows as well as their owner on PostgreSQL.
-
-    SQLite already reserves its writer in storage.atomic. The fixed id
-    order also keeps concurrent bank operations' row-lock order consistent.
-    """
+def _read_rows(store, char_id, slot=None, *, type_ids=None, lock=False):
     sql = 'SELECT * FROM items WHERE char_id = ?'
     args = [char_id]
     if slot is not None:
@@ -43,9 +38,34 @@ def _locked_rows(store, char_id, slot=None, *, type_ids=None):
         sql += ' AND type_id IN (%s)' % ', '.join('?' for _ in type_ids)
         args.extend(type_ids)
     sql += ' ORDER BY uniq'
-    if storage.using_postgres(store.db):
+    if lock and storage.using_postgres(store.db):
         sql += ' FOR UPDATE'
     return [dict(row) for row in store.db.execute(sql, args).fetchall()]
+
+
+def _locked_rows(store, char_id, slot=None, *, type_ids=None):
+    """Reserve existing item rows as well as their owner on PostgreSQL.
+
+    SQLite already reserves its writer in storage.atomic. The fixed id
+    order also keeps concurrent bank operations' row-lock order consistent.
+    """
+    return _read_rows(store, char_id, slot, type_ids=type_ids, lock=True)
+
+
+def _has_mergeable(rows, limit, locked):
+    """True when at least one pair of compatible rows can be merged."""
+    groups = {}
+    for row in rows:
+        if row['uniq'] in locked or not 1 <= row['count'] <= limit:
+            continue
+        group = key(row)
+        if group is None:
+            continue
+        previous = groups.get(group)
+        if previous is not None and previous + row['count'] <= limit:
+            return True
+        groups[group] = row['count']
+    return False
 
 
 def consolidate(store, char_id, slot, *, type_ids=None, limit=MAX_COUNT, locked=()):
@@ -56,6 +76,12 @@ def consolidate(store, char_id, slot, *, type_ids=None, limit=MAX_COUNT, locked=
     """
     if not 1 <= limit <= MAX_COUNT:
         raise ValueError('Invalid heap limit')
+    # Avoid locking the character and every item row FOR UPDATE when an
+    # unlocked snapshot already has no compatible stacks to merge.
+    if not getattr(store.db, '_atomic_depth', 0):
+        rows = _read_rows(store, char_id, slot, type_ids=type_ids, lock=False)
+        if rows and not _has_mergeable(rows, limit, locked):
+            return rows
     with storage.atomic(store.db):
         if not store.lock_quest_character(char_id):
             raise Refused('Персонаж не найден')

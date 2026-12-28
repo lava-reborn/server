@@ -628,6 +628,7 @@ class Session:
         self.fee_shown = {}
         # Base skill requirements on carried talks, last shown to this client.
         self.skill_shown = {}
+        self._skill_quest_types = {}
         self.spec_quest_statuses = {}
         # Items, slots and the open stall: inventory.py. Reads the character
         # off this session, so it needs no update when the character changes.
@@ -5130,6 +5131,12 @@ class Session:
         return all(self.character().skill[i][0] >= level
                    for i, level in quest.complete_skills)
 
+    def _forget_skill_quest(self, q_id):
+        self.skill_shown.pop(q_id, None)
+        types = getattr(self, "_skill_quest_types", None)
+        if types is not None:
+            types.pop(q_id, None)
+
     def skill_gate(self, params):
         """A talk can be taken before its skill goal, but not handed in.
 
@@ -5140,14 +5147,32 @@ class Session:
         quest = quests.get(params.get("q_type", 0) or 0)
         if quest is None or not quest.complete_skills or not self.char_id:
             return params
+        q_id = int(params.get("q_id", 0) or 0)
         ready = self.skills_ready(quest)
-        self.skill_shown[int(params.get("q_id", 0) or 0)] = ready
+        self.skill_shown[q_id] = ready
+        types = getattr(self, "_skill_quest_types", None)
+        if types is None:
+            types = {}
+            self._skill_quest_types = types
+        types[q_id] = quest.type
         return dict(params, complete=int(bool(params.get("complete")) and ready))
 
     def skill_recount(self):
         """A skill changed: tell the journal only when its level goal crosses."""
         if not self.skill_shown or self.closed or not self.char_id:
             return
+        types = getattr(self, "_skill_quest_types", None)
+        if types is not None:
+            changed = False
+            for q_id, shown in self.skill_shown.items():
+                q_type = types.get(q_id)
+                quest = quests.get(q_type) if q_type is not None else None
+                if quest is None or not quest.complete_skills \
+                        or self.skills_ready(quest) != shown:
+                    changed = True
+                    break
+            if not changed:
+                return
         for row in STORE.quests(self.char_id):
             quest = quests.get(row["type"])
             if row["q_id"] not in self.skill_shown or quest is None \
@@ -5271,6 +5296,7 @@ class Session:
         character = self.character()
         before = copy.deepcopy(character.__dict__)
         fee_shown, skill_shown = dict(self.fee_shown), dict(self.skill_shown)
+        skill_types = dict(getattr(self, "_skill_quest_types", {}))
         original_send = self.send
         had_send = "send" in self.__dict__
         frames = []
@@ -5290,6 +5316,8 @@ class Session:
             character.__dict__.clear()
             character.__dict__.update(before)
             self.fee_shown, self.skill_shown = fee_shown, skill_shown
+            if hasattr(self, "_skill_quest_types"):
+                self._skill_quest_types = skill_types
             self._quest_status_snapshot = None
             if not isinstance(exc, ny27_rewards.ExchangeRefused):
                 log.exception("  !!    quest operation failed for character %s", self.char_id)
@@ -6006,7 +6034,7 @@ class Session:
                 return
             STORE.finish_quest(q_id, self.char_id, quest.type, require_active=True)
             self.fee_shown.pop(q_id, None)
-            self.skill_shown.pop(q_id, None)
+            self._forget_skill_quest(q_id)
             self._quest_status_snapshot = None
             self.answer("Аренда клановой базы оплачена из казны до следующей субботы, 19:55 по Москве.")
             self.send("cmdAck", res=0)
@@ -6186,7 +6214,7 @@ class Session:
         elif quest.type in ny27_quests.YAGA_QUESTS:
             ny27_quests.navigator_marks(STORE, self.char_id)
         self.fee_shown.pop(q_id, None)
-        self.skill_shown.pop(q_id, None)
+        self._forget_skill_quest(q_id)
         for obj, num in reward:
             given = self.inv.give_pieces(obj, num)
             setcraft.keep_wear(worn, given, self.inv)
@@ -6479,7 +6507,7 @@ class Session:
         quest = quests.get(row["type"])
         STORE.drop_quest(q_id, self.char_id)
         self.fee_shown.pop(q_id, None)
-        self.skill_shown.pop(q_id, None)
+        self._forget_skill_quest(q_id)
         if row['type'] in ny27_quests.YAGA_QUESTS:
             if self.on_map:
                 self.send_marks()
@@ -7074,6 +7102,136 @@ class Session:
         return True
 
 
+# Pure read-only item-catalogue frames that may interleave inside one
+# ss_get_di burst without touching inventory rows or session state.
+DI_BATCH_READONLY = frozenset(("ss_get_di", "ss_get_si", "ss_get_s_si"))
+DI_BATCH_MAX = 64
+
+
+def _di_prefetch_oids(sess, frames):
+    """Parsed DB-backed OIDs for one contiguous read-only ss_get_di burst."""
+    if (sess.closed or getattr(sess, "training_ground", None) is not None
+            or getattr(sess, "inv", None) is None):
+        return []
+    if CHEATS and sess.room is not None and any(
+            actor.peer == "local-test-bot" for actor in sess.room.players):
+        return []
+    oids = []
+    for name, params in frames:
+        if name != "ss_get_di":
+            continue
+        parsed = inventory.parse_oid(params.get("obj"))
+        if not parsed:
+            continue
+        uniq = parsed[0]
+        if mobs.VIRTUAL_BASE <= uniq < training_ground.SERIAL_BASE:
+            continue
+        oids.append(parsed)
+    return oids
+
+
+async def _dispatch_raw_frames(sess, writer, raw_frames, loop, yield_at):
+    """Decode and dispatch one socket read's complete frames.
+
+    Consecutive read-only item-info requests (ss_get_di, optionally
+    interleaved with ss_get_si / ss_get_s_si) are prefetched in one batch
+    and discarded before any other command or event-loop yield.
+    """
+    idx = 0
+    total = len(raw_frames)
+    while idx < total:
+        # drain/read may both complete immediately while a socket has
+        # buffered traffic. Yield between complete commands so one
+        # connection cannot starve combat timers and other players.
+        if loop.time() >= yield_at:
+            await asyncio.sleep(0)
+            yield_at = loop.time() + COMMAND_TIME_SLICE
+        # Closed under our feet (a relogin elsewhere, a kick): the
+        # rest of what this socket sent is not read at all, see
+        # Session.handle.
+        if sess.closed or sess.writer is not writer:
+            break
+        raw = raw_frames[idx]
+        idx += 1
+        if raw == b"<policy-file-request/>":
+            writer.write(POLICY)
+            continue
+        try:
+            name, params = decode(raw)
+        except Exception as exc:
+            packetlog.malformed(raw, exc)
+            # One answer to every command the client waits on, even
+            # one that cannot be read (a modified client's
+            # «c_ga;gold=nan;»): its name says whether it waits,
+            # and a silence would hand every later reply to the
+            # wrong handler.
+            if bad_frame_expects_ack(raw):
+                sess.send("cmdAck", res=bad_frame_res(raw))
+            continue
+        if name in DI_BATCH_READONLY and idx < total:
+            run = [(name, params)]
+            di_count = int(name == "ss_get_di")
+            while idx < total and di_count < DI_BATCH_MAX:
+                nxt = raw_frames[idx]
+                if nxt == b"<policy-file-request/>":
+                    break
+                try:
+                    n_name, n_params = decode(nxt)
+                except Exception:
+                    break
+                if n_name not in DI_BATCH_READONLY:
+                    break
+                run.append((n_name, n_params))
+                if n_name == "ss_get_di":
+                    di_count += 1
+                idx += 1
+            oids = _di_prefetch_oids(sess, run) if di_count >= 2 else []
+            prefetched_inv = sess.inv if len(oids) >= 2 else None
+            if prefetched_inv is not None:
+                try:
+                    prefetched_inv.prefetch_di(oids)
+                except Exception:
+                    log.exception("  !!    ss_get_di prefetch failed; falling back to per-item reads")
+                    prefetched_inv.clear_di_prefetch()
+            try:
+                for step, (r_name, r_params) in enumerate(run):
+                    if step > 0 and loop.time() >= yield_at:
+                        if prefetched_inv is not None:
+                            prefetched_inv.clear_di_prefetch()
+                        await asyncio.sleep(0)
+                        yield_at = loop.time() + COMMAND_TIME_SLICE
+                        if sess.closed or sess.writer is not writer:
+                            break
+                        rest_oids = _di_prefetch_oids(sess, run[step:])
+                        if len(rest_oids) >= 2:
+                            prefetched_inv = sess.inv
+                            try:
+                                prefetched_inv.prefetch_di(rest_oids)
+                            except Exception:
+                                log.exception("  !!    ss_get_di prefetch failed; falling back to per-item reads")
+                                prefetched_inv.clear_di_prefetch()
+                    if sess.closed or sess.writer is not writer:
+                        break
+                    sess.handle(r_name, r_params)
+                    if sess.resumed is not None:
+                        SESSIONS.discard(sess)
+                        sess = sess.resumed
+                        SESSIONS.add(sess)
+                        break
+            finally:
+                if prefetched_inv is not None:
+                    prefetched_inv.clear_di_prefetch()
+            if sess.closed or sess.writer is not writer:
+                break
+            continue
+        sess.handle(name, params)
+        if sess.resumed is not None:
+            SESSIONS.discard(sess)
+            sess = sess.resumed
+            SESSIONS.add(sess)
+    return sess, yield_at
+
+
 async def handle_client(reader, writer):
     loop = asyncio.get_running_loop()
     yield_at = loop.time() + COMMAND_TIME_SLICE
@@ -7087,38 +7245,8 @@ async def handle_client(reader, writer):
             data = await reader.read(4096)
             if not data:
                 break
-            for raw in fr.feed(data):
-                # drain/read may both complete immediately while a socket has
-                # buffered traffic. Yield between complete commands so one
-                # connection cannot starve combat timers and other players.
-                if loop.time() >= yield_at:
-                    await asyncio.sleep(0)
-                    yield_at = loop.time() + COMMAND_TIME_SLICE
-                # Closed under our feet (a relogin elsewhere, a kick): the
-                # rest of what this socket sent is not read at all, see
-                # Session.handle.
-                if sess.closed or sess.writer is not writer:
-                    break
-                if raw == b"<policy-file-request/>":
-                    writer.write(POLICY)
-                    continue
-                try:
-                    name, params = decode(raw)
-                except Exception as exc:
-                    packetlog.malformed(raw, exc)
-                    # One answer to every command the client waits on, even
-                    # one that cannot be read (a modified client's
-                    # «c_ga;gold=nan;»): its name says whether it waits,
-                    # and a silence would hand every later reply to the
-                    # wrong handler.
-                    if bad_frame_expects_ack(raw):
-                        sess.send("cmdAck", res=bad_frame_res(raw))
-                    continue
-                sess.handle(name, params)
-                if sess.resumed is not None:
-                    SESSIONS.discard(sess)
-                    sess = sess.resumed
-                    SESSIONS.add(sess)
+            sess, yield_at = await _dispatch_raw_frames(
+                sess, writer, fr.feed(data), loop, yield_at)
             if sess.closed or sess.writer is not writer:
                 break
             await writer.drain()

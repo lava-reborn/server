@@ -67,7 +67,7 @@ SUITES+=(prison_armband_storage)
 # Cross-channel RMT audit and transactional rollback use the production dialect too.
 SUITES+=(transfer_log)
 # Filtered inventory and registered-trophy DI use native production SQL.
-SUITES+=(inventory_piece_reads trophy_di_reads)
+SUITES+=(inventory_piece_reads trophy_di_reads bank_query_batching)
 mkdir -p "$OUT"
 : > "$OUT/results"
 rm -f "$OUT/results.rerun"
