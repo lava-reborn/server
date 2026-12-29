@@ -1421,13 +1421,16 @@ rect = new(flash.geom.Rectangle, 0 - this._parent._x, 0 - this._parent._y,
     compiler.statements(a, ast.parse("""
 actor = actors[key]
 if actor:
-    visible = rect.contains(actor._x, actor._y)
-    # Char.activate also re-arms the FIRE frame handler when already active.
-    if actor.isActive != visible or actor.__behavior == "fire" or actor.__behavior == None:
-        actor.activate(visible)
-    panel = labels[key]
-    if panel and panel._visible != visible:
-        panel._visible = visible
+    # Detached clips can remain in playerList without coordinates.
+    x = actor._x
+    if x != None:
+        visible = rect.contains(x, actor._y)
+        # Char.activate also re-arms the FIRE frame handler when already active.
+        if actor.isActive != visible or actor.__behavior == "fire" or actor.__behavior == None:
+            actor.activate(visible)
+        panel = labels[key]
+        if panel and panel._visible != visible:
+            panel._visible = visible
 """).body)
     a.push(True).iftrue('next')
     a.label('done').push(None).op('return')

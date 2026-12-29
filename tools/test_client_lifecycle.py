@@ -874,6 +874,23 @@ class Lifecycle(unittest.TestCase):
             self.call('__lcStatusDispatch', inspector, dict(param=dict(type=14)))
         self.assertIsNone(inspector['__lcReading'])
 
+    def test_scene_area_skips_detached_clips_but_accepts_reused_id_at_zero(self):
+        def rectangle(x, y, width, height):
+            return dict(contains=lambda a, b: 0 <= a < width and 0 <= b < height)
+        self.functions['__lcShowArea'].closure['flash'] = dict(geom=dict(Rectangle=rectangle))
+        changes = []
+        panel = dict(_visible=True)
+        scene = dict(_parent=dict(_x=0, _y=0), viewArea=dict(width=100, height=100),
+                     leftRightIndention=0, topBottomIndention=0,
+                     playerList={42: dict(activate=changes.append), 7: None},
+                     helperObjects={42: panel})
+        self.call('__lcShowArea', scene)
+        self.assertFalse(changes)
+        self.assertTrue(panel['_visible'])
+        scene['playerList'][42] = dict(_x=0, _y=0, isActive=False, activate=changes.append)
+        self.call('__lcShowArea', scene)
+        self.assertEqual(changes, [True])
+
     def test_scene_area_keeps_edge_rules_firing_and_labels_on_camera_return(self):
         def rectangle(x, y, width, height):
             return dict(contains=lambda a, b: x <= a < x + width and y <= b < y + height)
