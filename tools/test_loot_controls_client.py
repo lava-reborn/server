@@ -283,6 +283,181 @@ class LootControls(unittest.TestCase):
         self.assertEqual([c[0] if isinstance(c, tuple) else c for c in self.calls],
                          ['remove', 'loot', 'kill'])
 
+    def test_batch_depth_matches_native_insertion_with_wide_and_sparse_fronts(self):
+        import random
+        rng = random.Random(117)
+        for size in (64, 128):
+            rows = Arr()
+            for i in range(40):
+                left = rng.randrange(48)
+                right = left + rng.randrange(18)
+                # SceneObject.front is ordered by x. A sparse front can
+                # skip a column, and the first match wins for repeated x.
+                front = Arr([dict(x=left, y=i), dict(x=right, y=40-i)])
+                rows.append(dict(left=front[0], right=front[-1], front=front, serial=i))
+
+            def collision(obj, other):
+                x = obj['point']['x']
+                y = next((p['y'] for p in other['front'] if p['x'] == x), None)
+                return 1 if y is not None and obj['point']['y'] > y else -1
+
+            expected = list(rows)
+            for i in range(size):
+                x, y = rng.randrange(64), rng.randrange(50)
+                point = dict(x=x, y=y)
+                obj = dict(point=point, left=point, right=point, front=Arr([point]), serial=i+40)
+                j = len(expected)
+                while j and collision(obj, expected[j-1]) != 1:
+                    j -= 1
+                expected.insert(j, obj)
+                rows.append(obj)
+            depth = dict(objectList=rows, getSimpleCollision=collision)
+            self.call('__bagOrder', {}, depth, 40)
+            self.assertIs(depth['objectList'], rows)
+            self.assertEqual(rows, expected)
+            self.assertTrue(depth['redrawSceneFlag'])
+
+    def test_batch_depth_uses_first_front_cell_and_inserts_ties_before_it(self):
+        front = Arr([dict(x=0, y=8), dict(x=0, y=1), dict(x=3, y=4)])
+        obstacle = dict(left=front[0], right=front[-1], front=front)
+        def bag(x, y, label):
+            point = dict(x=x, y=y)
+            return dict(point=point, left=point, right=point, front=Arr([point]), label=label)
+        low, tie, high = bag(0, 3, 'low'), bag(0, 8, 'tie'), bag(0, 9, 'high')
+        gap, same = bag(1, 15, 'gap'), bag(0, 3, 'same')
+        rows = Arr([obstacle, low, tie, high, gap, same])
+        self.call('__bagOrder', {}, dict(objectList=rows), 1)
+        self.assertEqual(rows, [same, gap, low, tie, obstacle, high])
+
+    def test_bag_removal_checks_identity_with_gaps_and_stale_depths(self):
+        import math
+        self.functions['__bagRemoveObject'].closure.update(Math=dict(floor=math.floor))
+        def make(i):
+            clip = dict(getDepth=lambda: i * 3)
+            row = dict(sprite=clip, __lootRow=True)
+            clip['scObj'] = row
+            return row
+        rows = Arr(make(i) for i in range(160))
+        original = list(rows)
+        expected = list(rows)
+        calls = []
+        depth = dict(objectList=rows, __bagRemoveObjectOrig=calls.append)
+        for i in (0, 100, 159, 32, 57, 91):
+            clip = original[i]['sprite']
+            expected.remove(original[i])
+            self.call('__bagRemoveObject', depth, clip)
+            self.assertEqual(rows, expected)
+        self.assertFalse(calls)
+        stale = rows[0]['sprite']
+        stale['getDepth'] = lambda: 9999
+        for clip in (stale, make(10)['sprite'], dict(scObj=dict(__lootRow=False))):
+            self.call('__bagRemoveObject', depth, clip)
+            self.assertIs(calls[-1], clip)
+            self.assertEqual(rows, expected)
+
+    def test_live_snapshot_batches_only_active_scene_additions_and_marks_ownership(self):
+        origin = dict(x=1, y=0)
+        rows = Arr([dict(left=origin, right=origin, point=origin, front=Arr([origin]))])
+        def sort(row):
+            self.fail('unexpected incremental sort')
+        depth = dict(objectList=rows, sortDisplayList=sort,
+                     getSimpleCollision=lambda a, b: 1 if a['point']['y'] > b['point']['y'] else -1)
+        marked = []
+        location = dict(dispatchEvent=lambda e: marked.append(e['pos']))
+        scene = dict(currentLocation=location, depthManager=depth)
+        self.env['lol']['core']['SceneShifter']['locationScreen'] = dict(displayLoc=scene)
+        def receive(packet):
+            for pos in packet['param']['hex']:
+                point = dict(x=1, y=pos)
+                row = dict(left=point, right=point, point=point)
+                rows.append(row)
+                depth['sortDisplayList'].invoke(depth, [row])
+        location['__ownLootOrig'] = receive
+        data = dict(s_status=1, hex=Arr(range(64, 0, -1)), own_hex=Arr([2, 4]))
+        self.call('__ownLoot', location, dict(param=data))
+        self.assertEqual(marked, [2, 4])
+        self.assertEqual([row['point']['y'] for row in rows], list(range(65)))
+        self.assertIs(depth['sortDisplayList'], sort)
+        calls = []
+        location['__ownLootOrig'] = lambda p: calls.append(depth['sortDisplayList'])
+        self.call('__ownLoot', location, dict(param=dict(s_status=0, hex=data['hex'])))
+        self.assertFalse(location['__ownBags'][2])
+        self.call('__ownLoot', location, dict(param=dict(s_status=1, hex=Arr(range(63)))))
+        scene['__lcDisposed'] = True
+        self.call('__ownLoot', location, dict(param=data))
+        scene.update(currentLocation={}, __lcDisposed=False)
+        self.call('__ownLoot', location, dict(param=data))
+        self.assertEqual(calls, [sort] * 4)
+
+    def test_batch_depth_fallback_replays_only_appended_rows_and_restores_sort(self):
+        existing = dict(left=dict(x=1), right=dict(x=200))
+        rows = Arr([existing])
+        added = [dict(serial=i) for i in range(64)]
+        seen = []
+
+        def sort(obj):
+            seen.append((obj['serial'], len(rows)))
+
+        depth = dict(objectList=rows, sortDisplayList=sort)
+        location = dict(lootBagList=added, addEventListener=lambda *args: None)
+
+        def init():
+            for obj in added:
+                rows.append(obj)
+                depth['sortDisplayList'].invoke(depth, [obj])
+            raise ValueError('interrupted')
+
+        scene = dict(currentLocation=location, depthManager=depth, __ownBagsInitOrig=init)
+        with self.assertRaises(ValueError):
+            self.call('__ownBagsInit', scene)
+        self.assertIs(depth['sortDisplayList'], sort)
+        self.assertEqual(seen, [(i, i + 2) for i in range(64)])
+        self.assertEqual(rows, [existing] + added)
+
+    def test_dense_scene_keeps_every_hover_click_exit_and_removal(self):
+        import math
+        registered, clicks = [], []
+        mouse = dict(addListener=registered.append, removeListener=lambda f: None)
+        for fn in self.functions.values():
+            fn.closure.update(Math=dict(floor=math.floor), Mouse=mouse)
+        core = dict(_xmouse=0)
+        scene = dict(core_mc=core)
+        focuses = []
+
+        def add(i):
+            x = i * 48 - 192
+            clip = dict(_totalframes=1, _ymouse=0,
+                        getBounds=lambda c: dict(xMin=x-10, xMax=x+10, yMin=-8, yMax=8))
+            focus = dict(runtime=False, flareTarget=clip, activated=True, tag=i,
+                         __bagFocusKillOrig=lambda: None, onMouseDown=lambda: clicks.append(i))
+
+            def move():
+                focus['mouseOvered'] = abs(core['_xmouse'] - x) <= 10
+
+            focus['onMouseMove'] = focus['__onMouseMove'] = move
+            self.call('__bagIndex', {}, scene, focus)
+            focuses.append(focus)
+
+        for i in range(312):
+            add(i)
+        grid = scene['__bagGrid']
+        self.assertEqual(len(registered), 1)
+        for i in range(312):
+            core['_xmouse'] = i * 48 - 192
+            self.call('__bagSweep', grid)
+            self.assertEqual([f['tag'] for f in grid['over']], [i])
+            self.call('__bagPress', grid)
+            if i:
+                self.assertFalse(focuses[i-1]['mouseOvered'])
+        self.assertEqual(clicks, list(range(312)))
+        self.call('__bagFocusKill', focuses[-1])
+        self.call('__bagPress', grid)
+        self.assertEqual(len(clicks), 312)
+        self.assertFalse(grid['over'])
+        add(311)
+        self.call('__bagSweep', grid)
+        self.assertIs(grid['over'][0], focuses[-1])
+
     def test_stationary_bag_move_keeps_edges_and_exit_after_camera_jump(self):
         clip = dict(_totalframes=1, getBounds=lambda c: dict(xMin=-10, xMax=10, yMin=-5, yMax=5))
         def move():

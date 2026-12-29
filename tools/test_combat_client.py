@@ -394,6 +394,40 @@ class CombatClient(unittest.TestCase):
         self.call('__bfRemotePrimary', equip, dict(param=dict(to=512, obj='0')))
         self.assertIsNone(equip['primaryItem'])
 
+    def test_remote_snapshot_clears_only_explicit_empty_slots(self):
+        for method, field, size in (('Hands', 'action_arr', 2), ('Wear', 'slots_arr', 6)):
+            hook = '__bfRemote' + method
+            slots = Arr([dict(item=dict(id=i + 1)) for i in range(size)])
+            events = []
+            def remove(slot, item):
+                self.assertIs(item, slot['item'])
+                events.append(item['id'])
+                slot['item'] = None
+            ids = Arr(['abc'] + ['0'] * (size - 1))
+            equip = {field: slots, 'isGamer': True, 'removeItem': remove,
+                     hook + 'Orig': events.append, 'wear_arr': ids}
+            self.call(hook, equip, ids)
+            equip['isGamer'] = False
+            partial = Arr(['0'])
+            self.call(hook, equip, partial)
+            self.assertEqual(events, [ids, partial])
+            arg = ids if method == 'Hands' else None
+            self.call(hook, equip, arg)
+            self.call(hook, equip, arg)
+            self.assertEqual(events[2:], list(range(2, size + 1)) + [arg, arg])
+            self.assertEqual(slots[0]['item']['id'], 1)
+
+    def test_remote_inspect_snapshot_tracks_wear_updates(self):
+        events = []
+        wear = Arr(['abc'] * 6)
+        equip = dict(isGamer=False, wear_arr=wear, __bfRemotePrimaryOrig=events.append)
+        for dest, oid in ((256, '0'), (261, 'def')):
+            self.call('__bfRemotePrimary', equip, dict(param={'from': dest, 'to': dest, 'obj': oid}))
+        equip['isGamer'] = True
+        self.call('__bfRemotePrimary', equip, dict(param={'from': 257, 'to': 257, 'obj': '0'}))
+        self.assertEqual(list(wear), ['0'] + ['abc'] * 4 + ['def'])
+        self.assertEqual(len(events), 3)
+
     def test_remote_weapon_and_clothes_keep_native_item_processing(self):
         events = []
         equip = dict(isGamer=False, __bfRemotePrimaryOrig=events.append)

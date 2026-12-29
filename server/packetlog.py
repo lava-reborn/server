@@ -82,6 +82,8 @@ class BatchStream(logging.Handler):
     def __init__(self, sink):
         super().__init__(sink.level)
         self.sink = sink
+        self._stamp = None
+        self._prefix = None
         self.pending = []
         self.chars = 0
         self.timer = None
@@ -99,18 +101,21 @@ class BatchStream(logging.Handler):
     def write_shots(self, parts):
         # The default console only uses time and message. Reuse its timestamp
         # within a millisecond, retaining the same lock, buffer and flush order.
-        stamp = None
         self.acquire()
         try:
             for _, _, data in parts:
                 try:
                     ms = time.time_ns() // 1_000_000
-                    if stamp != ms:
+                    fmt = self.sink.formatter
+                    # One broadcast invokes write_shots separately for each viewer.
+                    # Retain only the formatted timestamp, never a packet or its fields.
+                    stamp = (ms, fmt, fmt.datefmt, fmt.default_time_format,
+                             fmt.default_msec_format, fmt.converter)
+                    if self._stamp != stamp:
                         clock = SimpleNamespace(created=ms / 1000, msecs=ms % 1000)
-                        fmt = self.sink.formatter
-                        prefix = fmt.formatTime(clock, fmt.datefmt) + '   S->C  '
-                        stamp = ms
-                    self._append(prefix + data[:-1].decode('utf-8', 'replace') + self.sink.terminator)
+                        self._prefix = fmt.formatTime(clock, fmt.datefmt) + '   S->C  '
+                        self._stamp = stamp
+                    self._append(self._prefix + data[:-1].decode('utf-8', 'replace') + self.sink.terminator)
                 except Exception:
                     self.handleError(logging.LogRecord(log.name, logging.INFO, __file__, 0,
                                                        'writing grouped shot', (), None))

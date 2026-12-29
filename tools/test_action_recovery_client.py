@@ -1216,6 +1216,29 @@ class ActionRecoveryClient(unittest.TestCase):
                      changeWeapon=lambda:self.call('__bfPanelSwap',panel))
         return panel['changeWeapon'],ack,hands,sent,callbacks
 
+    def test_death_blocks_new_swaps_but_applies_outstanding_ack(self):
+        press,ack,hands,sent,callbacks=self.swap_hands()
+        dispatcher={}
+        self.fx.env['lol']['server']['SCMCommands']=dict(instance=dispatcher)
+        press()
+        press()
+        dispatcher['__lcDeathAt']=2
+        self.global_['__bfMoveIntent']=dict(waitingSwap=True,location=self.master['currentLocation'])
+        ack()
+        self.assertIsNone(self.global_['__bfMoveIntent'])
+        self.assertEqual([h['item']['id'] for h in hands],['B','A'])
+        press()
+        self.call('__bfRequest8',self.master['gamer']['equipment'])
+        dispatcher.clear()
+        self.master['currentState']='dead'
+        press()
+        self.assertEqual(len(sent),1)
+        self.assertFalse(callbacks)
+        self.master['currentState']='loc'
+        press()
+        ack()
+        self.assertEqual([h['item']['id'] for h in hands],['A','B'])
+
     def test_double_swap_returns_to_original_hands_using_confirmed_slots(self):
         for before,expected in (
                 (('A','B'),[(513,512,'B'),(513,512,'A')]),
@@ -1309,6 +1332,17 @@ class ActionRecoveryClient(unittest.TestCase):
                     self.master['gamer']['equipment']=dict(other=True)
                 ack()
                 self.assertEqual((len(sent),callbacks),(1,[]))
+
+    def test_death_cancels_swap_waiting_for_shot_recovery(self):
+        press,ack,_,sent,callbacks=self.swap_hands()
+        self.global_['__bfRecoveryUntil']=200
+        press()
+        self.assertTrue(self.global_['__bfPendingInput'])
+        self.fx.env['lol']['server']['SCMCommands']=dict(instance=dict(__lcDeathAt=1))
+        self.now=200
+        self.call('__bfDrainInput',None)
+        self.assertIsNone(self.global_['__bfPendingInput'])
+        self.assertEqual((sent,callbacks),([],[]))
 
     def test_double_swap_during_committed_recovery_cancels_only_unsent_toggle(self):
         press,ack,_,sent,callbacks=self.swap_hands()

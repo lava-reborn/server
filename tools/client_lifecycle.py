@@ -9,6 +9,80 @@ import struct
 from avm_codegen import Compiler
 
 SOURCE = '''
+def __lcUserUpdate(event):
+    # Master and PlayerRegister forward the same XMLConnection event.
+    # sendNotification creates a new event per packet, even for equal values.
+    if not event or event.type != "usrUp" or not this.XMC or event.target != this.XMC:
+        return this.__lcUserUpdateOrig(event)
+    if event.__lcUpdatedEntity == this:
+        event.__lcUpdatedEntity = None
+        return
+    this.__lcUserUpdateOrig(event)
+    event.__lcUpdatedEntity = this
+
+def __lcEnqueue(cmd):
+    this.__lcEnqueueOrig(cmd)
+    # The server has already killed us. Remember the one-based position
+    # without dispatching the event ahead of damage, movement or ACKs.
+    # UniSCCommand.params is still empty until execute(). The server uses
+    # dead=0 only for the local player. Do not parse the entire command twice.
+    if cmd.messID == "lch" and cmd._source and cmd._source.indexOf(";dead=0;") >= 0:
+        this.__lcDeathAt = len(this.sequence)
+
+def __lcFlushChat(batch):
+    panel = batch.panel
+    event = batch.event
+    batch.panel = None
+    batch.event = None
+    if panel:
+        panel.__lcShowChannelOrig(event)
+
+def __lcShowChannel(event):
+    # Keep every chat event, bubble and history entry. Only combine paints
+    # of the same visible local channel within one synchronous dispatch.
+    batch = _global.__lcChatBatch
+    if batch:
+        if batch.panel and (batch.panel != this or event.group != 0):
+            _global.__lcFlushChat(batch)
+        if event.group == 0 and not this.__pmCurrent:
+            batch.panel = this
+            batch.event = event
+            return
+    return this.__lcShowChannelOrig(event)
+
+def __lcDrain():
+    # XMLConnection only appends. Keep the native 40 ms budget without
+    # growing the AVM1 call stack or shifting the whole queue per packet.
+    queue = this.sequence
+    previous = _global.__lcChatBatch
+    batch = None
+    if len(queue) > 1:
+        batch = {"panel":None, "event":None}
+    _global.__lcChatBatch = batch
+    i = 0
+    active = True
+    try:
+        while active and i < len(queue):
+            command = queue[i]
+            i = i + 1
+            if command:
+                command.execute()
+                active = getTimer() - this.currentTime < 40
+            else:
+                active = False
+    finally:
+        _global.__lcChatBatch = previous
+        if i > 0:
+            queue.splice(0, i)
+            if this.__lcDeathAt:
+                if this.__lcDeathAt <= i:
+                    this.__lcDeathAt = None
+                else:
+                    this.__lcDeathAt = this.__lcDeathAt - i
+
+        if batch and batch.panel:
+            _global.__lcFlushChat(batch)
+
 def __lcTimeout(target, callback, delay):
     this.target = target
     this.callback = callback
@@ -80,11 +154,83 @@ def __lcEffectsKill():
     this.__lcEffectsSource = None
     this.__lcEffectsKillOrig()
 
+def __lcSubscribeLabel(kind, owner, callback):
+    # LEventDispatcher normally scans the entire queue for a duplicate.
+    # setNick registers each fresh panel once per event. Preserve native
+    # queue creation, event order and deduplication for repeat registrations.
+    queue = this["__q_" + kind]
+    if owner == this.__lcNewLabel and callback and not this.__lcSeen[kind]:
+        this.__lcSeen[kind] = True
+        if queue and len(queue) >= 16:
+            queue.push([owner, callback])
+            return
+    this.__lcAddOrig(kind, owner, callback)
+
+def __lcInitLabel(id, party, clan):
+    native = lol.events.LEventDispatcher.prototype.addEventListener
+    if this.id != None or not native or party.addEventListener != native or clan.addEventListener != native:
+        this.__lcInfoNickOrig(id)
+        return
+    managers = [party, clan]
+    i = 0
+    try:
+        while i < 2:
+            manager = managers[i]
+            manager.__lcNewLabel = this
+            manager.__lcSeen = {}
+            manager.__lcAddOrig = native
+            manager.addEventListener = _global.__lcSubscribeLabel
+            i = i + 1
+        this.__lcInfoNickOrig(id)
+    finally:
+        while i > 0:
+            i = i - 1
+            manager = managers[i]
+            manager.addEventListener = native
+            manager.__lcNewLabel = None
+            manager.__lcSeen = None
+            manager.__lcAddOrig = None
+
 def __lcInfoNick(id):
     this.__lcInfoDisposed = False
-    this.__lcInfoNickOrig(id)
+    if this._parent and this._parent._parent.helperObjects and this.id == None:
+        _global.__lcInitLabel.apply(this, [id, lol.core.party.PartyManager.getInstance(), lol.core.clans.ClanInspector.getInstance()])
+    else:
+        this.__lcInfoNickOrig(id)
     this.__lcInfoPlayer = this.player
     this.__lcInfoParty = lol.core.party.PartyManager.getInstance()
+    # DisplayLocScene.addNick publishes the panel by id before setNick.
+    # Route per-player notifications once per scene instead of calling every
+    # nameplate for every actor. Other clan subscriptions remain native.
+    scene = this._parent._parent
+    if scene and scene.helperObjects and scene.helperObjects[id] == this and not this.__lcLabelScene:
+        inspector = lol.core.clans.ClanInspector.getInstance()
+        kind = lol.core.clans.ClanEvent.OTHER_CLAN_MEMBER_ARRIVED
+        if not scene.__lcLabels:
+            scene.__lcLabels = []
+            scene.__lcInspector = inspector
+            inspector.addEventListener(kind, scene, _global.__lcLabelEvent)
+        if scene.__lcInspector == inspector:
+            inspector.removeEventListener(kind, this, this.clanNameUpdate)
+            scene.__lcLabels.push(this)
+            this.__lcLabelScene = scene
+
+def __lcLabelEvent(event):
+    if this.__lcDisposed:
+        return
+    changed = event.body.id
+    if changed and changed != lol.core.player.Gamer.ID:
+        panel = this.helperObjects[changed]
+        if panel and panel.__lcLabelScene == this and not panel.__lcInfoDisposed:
+            panel.clanNameUpdate(event)
+        return
+    # Our own clan can change every relation colour.
+    i = len(this.__lcLabels)
+    while i > 0:
+        i = i - 1
+        panel = this.__lcLabels[i]
+        if panel and not panel.__lcInfoDisposed:
+            panel.clanNameUpdate(event)
 
 def __lcClanName(event):
     # ClanInspector broadcasts one entity for both userInfo and fellow.
@@ -100,6 +246,16 @@ def __lcInfoKill():
     if this.__lcInfoDisposed:
         return
     this.__lcInfoDisposed = True
+    scene = this.__lcLabelScene
+    if scene:
+        this.__lcLabelScene = None
+        if not scene.__lcDisposed:
+            i = len(scene.__lcLabels)
+            while i > 0:
+                i = i - 1
+                if scene.__lcLabels[i] == this:
+                    scene.__lcLabels.splice(i, 1)
+                    break
     inspector = lol.core.quests.QuestInspector.sInstance
     if inspector:
         inspector.removeEventListener("update", this, this.setNPCMark)
@@ -158,7 +314,27 @@ def __lcUnlisten(source, events, target):
         source.removeEventListener(events[i], target)
         i = i + 1
 
+def __lcFormatEvent(template, data):
+    # Only split the template. Substitutions can contain ampersands and
+    # depend on current equipment, damage and player names.
+    events = lol.services.GameEvents
+    if kind(template) != "string":
+        return events.__lcFormatOrig(template, data)
+    parts = template.split("&")
+    if len(parts) % 2 == 0:
+        return events.__lcFormatOrig(template, data)
+    result = parts[0]
+    i = 1
+    while i < len(parts):
+        result = result + events.getProp(parts[i], data) + parts[i + 1]
+        i = i + 2
+    return result
+
 def __lcSceneInit():
+    events = lol.services.GameEvents
+    if events and events.parseString and not events.__lcFormatOrig:
+        events.__lcFormatOrig = events.parseString
+        events.parseString = _global.__lcFormatEvent
     _global.__lcStopTimer(this, "areaInterval")
     this.__lcDisposed = False
     this.__lcState = lol.core.SceneShifter._ref
@@ -260,9 +436,11 @@ def __lcActors(rows, players):
     inverted = False
     while i <= size:
         row = rows[i]
-        if i < size and row and row.type == "dynamic" and row.sprite and row.sprite.id != None and players[row.sprite.id] == row.sprite and row.sprite._y != None:
-            y = row.sprite._y
-            depth = row.sprite.getDepth()
+        # A loot row is a depth barrier. Avoid its MovieClip getter every frame.
+        sprite = row and not row.__lootRow and row.type == "dynamic" and row.sprite
+        if sprite and sprite.id != None and players[sprite.id] == sprite and sprite._y != None:
+            y = sprite._y
+            depth = sprite.getDepth()
             if i > start and (y < lastY or depth < lastDepth):
                 inverted = True
             lastY = y
@@ -325,6 +503,8 @@ def __lcDetachCharacter(actor):
             item.removeEventListener("itemUpdate", actor, actor.primItemUpdate)
 
 def __lcRemoveCharacter(event):
+    if this.currentLocation and this.currentLocation.__lcReplacing:
+        return
     key = event
     if event and event.player:
         key = event.player.id
@@ -332,12 +512,41 @@ def __lcRemoveCharacter(event):
         _global.__lcDetachCharacter(this.playerList[key])
     return this.__lcRemoveCharacterOrig(event)
 
+def __lcDetachLabels(scene, manager, kinds):
+    # Compact in place so live listeners retain both their order and the
+    # queue object. Native per-panel kill still releases every other resource.
+    k = 0
+    while k < len(kinds):
+        queue = manager["__q_" + kinds[k]]
+        k = k + 1
+        if queue and len(queue) >= 16:
+            i = 0
+            keep = 0
+            while i < len(queue):
+                entry = queue[i]
+                if not entry or not entry[0] or entry[0].__lcLabelScene != scene:
+                    if keep != i:
+                        queue[keep] = entry
+                    keep = keep + 1
+                i = i + 1
+            if keep < i:
+                queue.splice(keep, i - keep)
+
 def __lcSceneKill():
     if this.__lcDisposed:
         return
     this.__lcDisposed = True
     _global.__lcStopTimer(this, "areaInterval")
     _global.__lcStopTimer(this, "spt_int")
+    if this.__lcInspector:
+        this.__lcInspector.removeEventListener(lol.core.clans.ClanEvent.OTHER_CLAN_MEMBER_ARRIVED, this, _global.__lcLabelEvent)
+        if len(this.__lcLabels) >= 16:
+            c = lol.core.clans.ClanEvent
+            p = lol.core.party.PartyEvent
+            _global.__lcDetachLabels(this, this.__lcInspector, [c.CLAN_LIST_UPDATE, c.CLAN_LEAVE_SUCCES, c.KICKED_FROM_CLAN, c.CLAN_INVITE_ANSWER_SUCCES, c.NEW_CLAN_MEMBER_ADDED])
+            _global.__lcDetachLabels(this, lol.core.party.PartyManager.getInstance(), [p.JOIN_TO_PARTY, p.DISBAND_PARTY, p.KICKED_FROM_PARTY, p.LEAVE_PARTY, p.PARTY_LIST_REFRESH])
+        this.__lcInspector = None
+        this.__lcLabels = None
     # Native scene kill never calls kill on the surviving name/health panels.
     _global.__lcDetachCharacters(this.playerList)
     _global.__lcKillHelpers(this.helperObjects)
@@ -367,10 +576,13 @@ def __lcSceneKill():
             builder.clearFronts()
         if builder.obstBM:
             builder.clearObstacles()
-    # This bitmap belongs to the retired scene, not SourceLibrary. Release
-    # its full-location pixel buffer before native kill drops the managers.
+    # Transfer at most one static bitmap to the next scene.
     if this.bg_mc and this.bg_mc.backgroundBM:
-        this.bg_mc.backgroundBM.dispose()
+        cached = _global.__lcBackdropCache
+        if cached and cached.image == this.bg_mc.backgroundBM:
+            cached.retired = True
+        else:
+            this.bg_mc.backgroundBM.dispose()
         this.bg_mc.backgroundBM = None
     this.__lcSceneKillOrig()
     this.__lcState = None
@@ -638,6 +850,7 @@ def __lcGlobalKill():
     return this.__lcGlobalKillOrig()
 
 def __lcMapInit():
+    _global.__lcDropBackdrop()
     if this.__lcMapDisposed:
         return
     this.__lcMapMenu = lol.core.SceneShifter.contextMenuManager
@@ -663,6 +876,49 @@ def __lcMapKill():
     this.__lcMapWalker = None
     this.__lcMapModel = None
     this.__lcMapKillOrig()
+
+def __lcDropBackdrop():
+    last = _global.__lcBackdropCache
+    _global.__lcBackdropCache = None
+    if last and last.retired:
+        last.image.dispose()
+
+def __lcBackdrop(info):
+    # Reattach only the finished static layer. Never retain a grid, a
+    # location, a display clip, or any of the actors drawn above it.
+    last = _global.__lcBackdropCache
+    back = info.back
+    if not back or back.fx or back.resType != "lib" or not back.id or back.id.substring(len(back.id) - 4) != ".jpg" or len(info.bgDecorations) > 0:
+        _global.__lcDropBackdrop()
+        return this.__lcBackdropOrig(info)
+    src = lol.display.SourceLibrary._lib.store_arr[info.libraryID]
+    grid = lol.core.Master.getInstance().currentLocation.locationGrid
+    if not src or src.status != "loaded" or src.cont_mc._totalframes != 1 or not grid or not grid.zone_arr:
+        _global.__lcDropBackdrop()
+        return this.__lcBackdropOrig(info)
+    w = grid.gridW * lol.core.location.LocationGrid.cellW
+    h = grid.gridH * lol.core.location.LocationGrid.cellH
+    if w <= 0 or h <= 0 or w * h > 5000000:
+        _global.__lcDropBackdrop()
+        return this.__lcBackdropOrig(info)
+    # Zone overlays depend on their ordered grid coordinates.
+    cells = []
+    i = 0
+    while i < len(grid.zone_arr):
+        cells.push(grid.zone_arr[i].num)
+        i = i + 1
+    zones = cells.join(",")
+    if last and last.retired and last.key == src.cont_mc.__lcBackdropKey and last.lib == info.libraryID and last.loc == info.locID and last.id == back.id and last.zones == zones and last.image.width == w and last.image.height == h:
+        this.backgroundBM = last.image
+        this.attachBitmap(last.image, 1)
+        last.retired = False
+        return
+    _global.__lcDropBackdrop()
+    this.__lcBackdropOrig(info)
+    if this.backgroundBM and this.backgroundBM.width == w and this.backgroundBM.height == h:
+        src.cont_mc.__lcBackdropKey = {}
+        saved = {"key":src.cont_mc.__lcBackdropKey, "lib":info.libraryID, "image":this.backgroundBM, "loc":info.locID, "id":back.id, "zones":zones}
+        _global.__lcBackdropCache = saved
 
 def __lcLocationSources(locInfo):
     # LocGen has just populated zone_arr in locInfo.zones order. Remove
@@ -710,13 +966,41 @@ def __lcFromLib(linkID):
             art[linkID] = image
     return image
 
+def __lcLoadLocation(locID):
+    if _global.__lcBackdropCache and _global.__lcBackdropCache.loc != locID:
+        _global.__lcDropBackdrop()
+    # A second lcall can replace an in-flight Location before lenter.
+    # Its constructor already subscribed to roster and combat events.
+    pending = this.generatedLoc
+    if pending and pending.master and pending.master.currentLocation != pending:
+        pending.kill()
+    return this.__lcLoadLocationOrig(locID)
+
+def __lcLoaded(event):
+    # Duplicate completion would enqueue a second lenterAck. Only one
+    # lenter arrives, leaving the other callback to consume the next cmdAck.
+    scene = this.generatedLoc
+    if not scene or scene.__lcLoadedOnce:
+        return
+    scene.__lcLoadedOnce = True
+    return this.__lcLoadedOrig(event)
+
 def __lcWorldKill():
     # Master discards this Location on transition. Its only removeBag
     # listener is the retiring scene, which releases all focuses on kill.
     # Avoid walking and sorting that scene again for each discarded cell.
     if this.lootBagList and len(this.lootBagList) >= 64:
         this.lootBagList.length = 0
-    return this.__lcWorldKillOrig()
+    master = this.master
+    if not master or master.currentLocation != this or not master.lloaded or not master.lgetted:
+        return this.__lcWorldKillOrig()
+    # Master.lenter immediately replaces the entire display in this case.
+    this.__lcReplacing = True
+    try:
+        result = this.__lcWorldKillOrig()
+    finally:
+        this.__lcReplacing = False
+    return result
 
 def __lcFocus(target):
     # Newly created characters and bags are appended just before setColor.
@@ -741,6 +1025,20 @@ def __lcDepthIndex(obj):
     if last >= 0 and rows[last] == obj:
         return last
     return this.__lcDepthIndexOrig(obj)
+
+def __lcSearchBottom(obj):
+    # Bottom-up insertion only accepts +1 from getSimpleCollision. Reject
+    # non-intersecting fronts before invoking its point and front getters.
+    rows = this.objectList
+    x = obj.point.x
+    i = len(rows)
+    while i > 0:
+        i = i - 1
+        row = rows[i]
+        if row != obj and (not row.left or not row.right or row.left.x <= x and row.right.x >= x):
+            if this.getSimpleCollision(obj, row) == 1:
+                return i + 1
+    return 0
 
 def __lcSearchTop(obj):
     # A sparse front can bracket x without a single cell at that x
@@ -1147,6 +1445,9 @@ def patches(Asm, undef):
         (('services', 'HotKeyFilter'), 'getFilter', '__lcFilterOrig', '__lcFilter'),
         (('core', 'location', 'DisplayLocScene'), 'init', '__lcSceneInitOrig', '__lcSceneInit'),
         (('core', 'location', 'DisplayLocScene'), 'showArea', '__lcShowAreaOrig', '__lcShowArea'),
+        (('core', 'location', 'DisplayLocBackground'), 'createBack', '__lcBackdropOrig', '__lcBackdrop'),
+        (('core', 'location', 'LocGen'), 'locLoaded', '__lcLoadedOrig', '__lcLoaded'),
+        (('core', 'location', 'LocGen'), 'loadLocDescription', '__lcLoadLocationOrig', '__lcLoadLocation'),
         (('core', 'location', 'Location'), 'kill', '__lcWorldKillOrig', '__lcWorldKill'),
         (('display', 'SpriteFocusManager'), 'getFocus', '__lcFocusOrig', '__lcFocus'),
         (('core', 'location', 'DisplayLocScene'), 'finishPart', '__lcFinishPartOrig', '__lcFinishPart'),
@@ -1154,6 +1455,10 @@ def patches(Asm, undef):
         (('core', 'location', 'DisplayLocScene'), 'onEnterFrame', '__lcSceneFrameOrig', '__lcSceneFrame'),
         (('core', 'location', 'DisplayLocScene'), 'removePlayer', '__lcRemoveCharacterOrig', '__lcRemoveCharacter'),
         (('core', 'location', 'DisplayLocScene'), 'kill', '__lcSceneKillOrig', '__lcSceneKill'),
+        (('services', 'ChatPan'), 'showChannel', '__lcShowChannelOrig', '__lcShowChannel'),
+        (('core', 'player', 'Entity'), 'userUpdate', '__lcUserUpdateOrig', '__lcUserUpdate'),
+        (('server', 'SCMCommands'), 'add', '__lcEnqueueOrig', '__lcEnqueue'),
+        (('server', 'SCMCommands'), 'executeNextCommand', '__lcDrainOrig', '__lcDrain'),
         (('core', 'location', 'CursorManager'), 'kill', '__lcCursorKillOrig', '__lcCursorKill'),
         (('gpui', 'view', 'SlideWindowContainer'), 'kill', '__lcSlideKillOrig', '__lcSlideKill'),
         (('core', 'quests', 'QuestInspector'), 'q_di_kill_mobs', '__lcKillOrig', '__lcKillProgress'),
@@ -1177,6 +1482,7 @@ def patches(Asm, undef):
         (('core', 'location', 'LocBuilder'), 'buildScene', '__lcBuildOrig', '__lcBuild'),
         (('display', 'SpriteSource'), 'getFromLib', '__lcFromLibOrig', '__lcFromLib'),
         (('core', 'location', 'LDepthManager'), 'getIndex', '__lcDepthIndexOrig', '__lcDepthIndex'),
+        (('core', 'location', 'LDepthManager'), 'searchFromBottom', '__lcSearchBottomOrig', '__lcSearchBottom'),
         (('core', 'location', 'LDepthManager'), 'searchFromTop', '__lcSearchTopOrig', '__lcSearchTop'),
         (('core', 'location', 'LDepthManager'), 'zSort', '__lcSortOrig', '__lcSort'),
         (('core', 'location', 'LDepthManager'), 'findCollisions', '__lcFindOrig', '__lcFind'),

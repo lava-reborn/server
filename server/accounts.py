@@ -1000,6 +1000,9 @@ def migrate(db):
         for col, decl in wanted:
             if col not in have:
                 db.add_column(table, col, decl)
+    # 'shown' is added above on older databases.
+    db.execute("CREATE INDEX IF NOT EXISTS trophies_public_slots ON trophies (owner, shown) "
+               "WHERE registered_at IS NOT NULL AND shown IS NOT NULL")
     # Freeze legacy buffs at upgrade time, even before their owner's first login.
     # Repeated game/site migrations must not move an existing checkpoint.
     db.execute('UPDATE char_effects SET checkpoint_at=? WHERE checkpoint_at IS NULL',
@@ -4111,6 +4114,13 @@ class Store:
                             (int(uniq), int(owner))).rowcount
         self.db.commit()
         return n == 1
+
+    def trophy_show(self, owner):
+        """Read the slot count and occupied public slots in one snapshot."""
+        return self.db.execute(
+            "SELECT c.trophy_places, t.shown, t.uniq, t.type_id FROM characters c "
+            "LEFT JOIN trophies t ON t.owner = c.id AND t.registered_at IS NOT NULL "
+            "AND t.shown IS NOT NULL WHERE c.id = ?", (int(owner),)).fetchall()
 
     def shown_trophies(self, owner):
         """A character's show (trophies.show_of): {place: entry} of the

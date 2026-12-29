@@ -912,6 +912,45 @@ class InventoryGroups(unittest.TestCase):
             self.assertEqual([call[1] for call in calls],
                              [dict(id=str(i), remote=not gamer) for i in range(1000)])
 
+    def test_large_snapshot_uses_one_shot_identity_check_only_inside_native_add(self):
+        rows = Arr([dict(id='already')])
+        checks = []
+        def check(item):
+            checks.append(item['id'])
+            return any(row['id'] == item['id'] for row in rows)
+        bag = dict(getItems=lambda: rows, itemList=rows, __igExistsOrig=check)
+        def add(slot, item, *_):
+            self.assertFalse(self.call('Bag', 'chekExist', slot, item))
+            rows.append(item)
+            self.assertTrue(self.call('Bag', 'chekExist', slot, item))
+        owner = dict(isGamer=True, bag=bag, createItem=lambda oid, remote: dict(id=oid),
+                     addItem=add, checkFullSet=lambda: None)
+        ids = ['already'] + [str(i) for i in range(500)]
+        self.call('PersEquip', 'parseBag', owner, Arr(ids + ids))
+        self.assertEqual([row['id'] for row in rows], ids)
+        self.assertEqual(checks, ids[1:])
+        self.assertIsNone(bag.get('__igChecked'))
+
+    def test_failed_or_changed_snapshot_falls_back_to_native_duplicate_check(self):
+        rows, checks = Arr(), []
+        bag = dict(getItems=lambda: rows, itemList=rows, __igExistsOrig=checks.append)
+        def add(slot, item, *_):
+            if item['id'] == '0':
+                rows.extend([item, dict(id='extra')])
+                return
+            self.call('Bag', 'chekExist', slot, item)
+            raise RuntimeError('interrupted')
+        owner = dict(isGamer=True, bag=bag, createItem=lambda oid, remote: dict(id=str(oid)),
+                     addItem=add, checkFullSet=lambda: None)
+        with self.assertRaises(RuntimeError):
+            self.call('PersEquip', 'parseBag', owner, Arr(range(100)))
+        self.assertEqual(checks, [dict(id='1')])
+        self.assertIsNone(bag.get('__igChecked'))
+        rows.clear()
+        with self.assertRaises(RuntimeError):
+            self.call('PersEquip', 'parseBag', owner, Arr(range(1, 100)))
+        self.assertIsNone(bag.get('__igChecked'))
+
     def test_repeat_snapshot_does_not_duplicate_quick_medicine_or_native_add_events(self):
         existing = dict(id='1')
         added = []

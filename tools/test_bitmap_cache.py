@@ -53,6 +53,26 @@ class BitmapCache(unittest.TestCase):
         self.assertIs(self.get(owner, 3), image)
         self.assertEqual(owner['frames'], [3])
 
+    def test_only_cached_directional_poses_can_skip_seeking_the_hidden_clip(self):
+        for path, frame, total, skip in (
+                ('personages/0/0_fist_run.swf', 3, 114, True),
+                ('mobs/1/1_fist_die.swf', 122, 122, True),
+                ('classes/FireArm/rifle_0_fire.swf', 9, 18, True),
+                ('classes/ColdArm/knife_0_fight.swf', 8, 18, True),
+                ('classes/FireArm/example/ico.swf', 3, 18, False),
+                ('effects/hit.swf', 3, 18, False),
+                ('personages/0/0_fist_run.swf', 2, 114, False),
+                ('personages/0/0_fist_run.swf', 3, 113, False),
+                ('personages/0/0_fist_run.swf', 115, 114, False)):
+            with self.subTest(path=path, frame=frame, total=total):
+                owner = self.source()
+                owner['sourceURL'] = 'file:///local/res/' + path
+                owner['cont_mc'].update(_totalframes=total, _currentframe=1)
+                original = self.get(owner, frame)
+                self.assertIs(self.get(owner, frame), original)
+                self.assertEqual(owner['frames'], [] if skip else [frame])
+                self.assertEqual(owner['frame_arr'][frame]['offset']['dx'], frame)
+
     def test_body_and_weapon_keep_separate_offsets_on_turns_and_eviction(self):
         # AnimationFactory.renderFrame uses the body pivot as the origin of
         # copyPixels. A weapon can share the frame number but not the pivot.
@@ -67,6 +87,10 @@ class BitmapCache(unittest.TestCase):
             owner['__bcGetOrig'] = render
             return owner
         body, weapon = layer(-30, -94), layer(-17, -63)
+        body['sourceURL'] = '/personages/0/0_rifle_run.swf'
+        weapon['sourceURL'] = '/classes/FireArm/rifle_0_run.swf'
+        for source in (body, weapon):
+            source['cont_mc'].update(_totalframes=114, _currentframe=1)
         other = self.source(512, 512)
         for direction in range(8):
             for step in (1, 1, 2, 7, 14, 1):
@@ -83,6 +107,8 @@ class BitmapCache(unittest.TestCase):
                         self.get(other, i + 1)
                     self.assertIsNone(body['frame_arr'][frame]['bitmap'])
                     self.assertIsNone(weapon['frame_arr'][frame]['bitmap'])
+        self.assertEqual(body['frames'], [])
+        self.assertEqual(weapon['frames'], [])
         for source in (body, weapon, other):
             self.wraps['kill'].invoke(source, [])
         self.assertEqual(self.env['_global']['__bcBytes'], 0)

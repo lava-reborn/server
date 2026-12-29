@@ -56,6 +56,26 @@ class PacketLog(unittest.TestCase):
         self.assertNotIn('private', stream.getvalue())
         self.assertIn('<hidden>', stream.getvalue())
 
+    def test_single_frame_calls_reuse_timestamp_but_never_payload_or_new_format(self):
+        stream, batch = self.shot_stream()
+        fmt = batch.sink.formatter
+
+        async def scenario():
+            with patch.object(fmt, 'formatTime', wraps=fmt.formatTime) as formatted, \
+                    patch('time.time_ns', return_value=1700000000123000000):
+                for i in range(100):
+                    packetlog.outgoing('usrUp', {'id': i}, ('usrUp;id=%d;\0' % i).encode())
+                self.assertEqual(formatted.call_count, 1)
+                fmt.datefmt = 'changed-%S'
+                packetlog.outgoing('faShot', {}, b'faShot;id=0;\0')
+                self.assertEqual(formatted.call_count, 2)
+                batch.flush()
+        asyncio.run(scenario())
+        lines = stream.getvalue().splitlines()
+        self.assertEqual([x.split('   S->C  ')[1] for x in lines[:-1]],
+                         ['usrUp;id=%d;' % i for i in range(100)])
+        self.assertTrue(lines[-1].startswith('changed-'))
+
     def test_grouped_shots_match_console_across_millisecond_and_flush_boundaries(self):
         stream, batch = self.shot_stream()
         parts = [(cmd, {'id': i}, ('%s;id=%d;\0' % (cmd, i)).encode())

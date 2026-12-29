@@ -33,6 +33,79 @@ class Publisher(dict):
 
 
 class Lifecycle(unittest.TestCase):
+    def test_first_label_registration_keeps_order_and_native_fallbacks(self):
+        calls = []
+        def native(*args):
+            calls.append(args)
+        self.env['lol']['events']['LEventDispatcher'] = dict(prototype=dict(addEventListener=native))
+        party, clan = [dict(addEventListener=native, __q_join=Arr([[i, i] for i in range(16)]))
+                       for _ in range(2)]
+        panel, other = {}, dict(id=19)
+        callback = lambda: None
+        def register(id):
+            for manager in (party, clan):
+                fn = manager['addEventListener']
+                for owner in (panel, panel, other):
+                    fn.invoke(manager, ['join', owner, callback])
+                fn.invoke(manager, ['empty', panel, callback])
+        panel['__lcInfoNickOrig'] = register
+        self.call('__lcInitLabel', panel, 18, party, clan)
+        for manager in (party, clan):
+            self.assertIs(manager['addEventListener'], native)
+            self.assertEqual(len(manager['__q_join']), 17)
+            self.assertEqual(manager['__q_join'][-1], [panel, callback])
+        self.assertEqual(calls, [('join', panel, callback), ('join', other, callback),
+                                 ('empty', panel, callback)] * 2)
+        def fail(id):
+            raise ValueError('failed registration')
+        panel['__lcInfoNickOrig'] = fail
+        with self.assertRaises(ValueError):
+            self.call('__lcInitLabel', panel, 18, party, clan)
+        for manager in (party, clan):
+            self.assertIs(manager['addEventListener'], native)
+            self.assertIsNone(manager.get('__lcNewLabel'))
+
+    def test_first_label_cleanup_is_stable_and_scene_local(self):
+        old, live = dict(retiring=True), dict(retiring=False)
+        for size in (0, 15, 16, 100, 500):
+            for step in (1, 2, 7):
+                listeners = Arr()
+                for i in range(size):
+                    owner = dict(__lcLabelScene=live if i % step else old)
+                    listeners.append([owner, i])
+                expected = [entry for entry in listeners if size < 16 or entry[0]['__lcLabelScene'] is live]
+                untouched = Arr(listeners)
+                manager = dict(__q_join=listeners, __q_other=untouched)
+                for _ in range(2):
+                    self.call('__lcDetachLabels', None, old, manager, Arr(['join', 'absent']))
+                    self.assertIs(manager['__q_join'], listeners)
+                    self.assertEqual(listeners, expected)
+                    self.assertEqual(len(untouched), size)
+
+    def test_location_completion_cannot_claim_next_weapon_ack(self):
+        calls = []
+        loader = dict(generatedLoc=None, __lcLoadedOrig=calls.append)
+        self.call('__lcLoaded', loader, 'late')
+        for tag in ('first', 'respawn'):
+            loader['generatedLoc'] = dict(id=128)
+            self.call('__lcLoaded', loader, tag)
+            self.call('__lcLoaded', loader, 'duplicate')
+            loader['generatedLoc'] = None
+            self.call('__lcLoaded', loader, 'closed')
+        self.assertEqual(calls, ['first', 'respawn'])
+
+    def test_new_location_load_releases_only_superseded_pending_scene(self):
+        calls = []
+        master = dict(currentLocation=None)
+        loader = dict(__lcLoadLocationOrig=lambda loc: calls.append(loc))
+        self.call('__lcLoadLocation', loader, 128)
+        scene = dict(master=master, kill=lambda: calls.append('kill'))
+        loader['generatedLoc'] = scene
+        self.call('__lcLoadLocation', loader, 128)
+        master['currentLocation'] = scene
+        self.call('__lcLoadLocation', loader, 129)
+        self.assertEqual(calls, [128, 'kill', 128, 129])
+
     def test_only_retiring_large_location_skips_per_bag_removal(self):
         for size in (0, 1, 63, 64, 400):
             bags = dict(length=size)
@@ -96,6 +169,81 @@ class Lifecycle(unittest.TestCase):
             self.call('__lcSearchWay', dict(__lcSearchWayOrig=lambda *a: calls.append(a)),
                       *args, 0, 0, 64, 128)
             self.assertEqual(calls, [args + (0, 0, 64, 128)])
+
+    def test_clan_labels_share_one_listener_per_scene_and_release_it(self):
+        inspector, party = Publisher(), Publisher()
+        kind = 'OTHER_CLAN_MEMBER_ARRIVED'
+        self.env['lol']['core'].update(
+            clans=dict(ClanInspector=dict(getInstance=lambda: inspector),
+                       ClanEvent=dict(OTHER_CLAN_MEMBER_ARRIVED=kind)),
+            player=dict(Gamer=dict(ID=0)))
+        scene = self.scene()
+        scene['helperObjects'] = {}
+        self.call('__lcSceneInit', scene)
+        calls = []
+
+        def add(i):
+            panel = self.info_panel(party, Publisher())
+            panel.update(id=i, _parent=dict(_parent=scene),
+                         clanNameUpdate=lambda event: calls.append(i))
+            scene['helperObjects'][i] = panel
+            inspector.addEventListener(kind, panel, panel['clanNameUpdate'])
+            self.call('__lcInfoNick', panel, i)
+            return panel
+
+        labels = [add(i) for i in range(100)]
+        self.assertEqual(len(inspector.listeners), 1)
+        event, target, fn = inspector.listeners[0]
+        self.assertEqual(event, kind)
+        self.assertIs(target, scene)
+
+        def notify(i):
+            fn.invoke(target, [dict(type=kind, body=dict(id=i))])
+
+        for i in range(1, 100):
+            notify(i)
+        self.assertEqual(calls, list(range(1, 100)))
+        calls.clear()
+        labels[42]['kill']()
+        notify(42)
+        self.assertFalse(calls)
+        add(42)
+        notify(42)
+        self.assertEqual(calls, [42])
+        calls.clear()
+        notify(0)
+        self.assertEqual(sorted(calls), list(range(100)))
+        self.call('__lcSceneKill', scene)
+        self.assertFalse(inspector.listeners)
+        self.assertIsNone(scene['__lcLabels'])
+        notify(0)
+        self.assertEqual(len(calls), 100)
+
+    def test_bottom_search_matches_native_for_ties_gaps_and_moving_rows(self):
+        import random
+        rng = random.Random(117)
+        actor = dict(point=dict(x=0, y=0))
+        rows = Arr()
+        for i in range(150):
+            x = rng.randrange(30)
+            rows.append(dict(left=dict(x=x), right=dict(x=x + rng.randrange(6)),
+                             y=rng.randrange(20), serial=i))
+        rows.insert(28, actor)
+        rows.append(dict(serial=151))
+
+        def collision(obj, row):
+            x = obj['point']['x']
+            if not row.get('left') or not row['left']['x'] <= x <= row['right']['x']:
+                return 0
+            return 1 if obj['point']['y'] > row['y'] else -1
+
+        dm = dict(objectList=rows, getSimpleCollision=collision)
+        for x in range(-1, 37):
+            for y in (0, 5, 10, 20):
+                actor['point'] = dict(x=x, y=y)
+                expected = next((i + 1 for i in reversed(range(len(rows)))
+                                 if rows[i] is not actor and collision(actor, rows[i]) == 1), 0)
+                self.assertEqual(self.call('__lcSearchBottom', dm, actor), expected)
 
     def test_clan_appearance_refreshes_only_the_affected_label(self):
         self.env['lol']['core']['player'] = dict(Gamer=dict(ID=0))
@@ -717,6 +865,254 @@ class Lifecycle(unittest.TestCase):
         for name, args, body in patches(w.Asm, w.UNDEF)['globals']:
             fn = Function(args, body.assemble(), self.env)
             self.global_[name] = self.functions[name] = fn
+
+    def test_static_backdrop_reuses_only_pixels_and_invalidates_changed_inputs(self):
+        zones = Arr([dict(num=7), dict(num=50)])
+        grid = dict(gridW=64, gridH=128, zone_arr=zones)
+        self.master['currentLocation'] = dict(locationGrid=grid)
+        self.env['lol']['core'].update(Master=dict(getInstance=lambda: self.master),
+                                        location=dict(LocationGrid=dict(cellW=40, cellH=15)))
+        source = dict(status='loaded', cont_mc=dict(_totalframes=1))
+        self.env['lol']['display'] = dict(SourceLibrary=dict(_lib=dict(store_arr=dict(city=source))))
+        info = dict(locID=128, libraryID='city', back=dict(id='city.jpg', resType='lib', fx=''),
+                    bgDecorations=Arr())
+        draws, hits, disposed = [], [], []
+        def render():
+            def native(data):
+                draws.append(data)
+                view['backgroundBM'] = dict(width=grid['gridW']*40, height=grid['gridH']*15,
+                                            dispose=lambda: disposed.append(True))
+            view = dict(__lcBackdropOrig=native, attachBitmap=lambda b, d: hits.append((b, d)))
+            self.call('__lcBackdrop', view, info)
+            image = view['backgroundBM']
+            scene = self.scene()
+            scene['bg_mc'] = view
+            self.call('__lcSceneInit', scene)
+            self.call('__lcSceneKill', scene)
+            self.assertIsNone(view['backgroundBM'])
+            return image
+        image = render()
+        grid['zone_arr'] = Arr([dict(num=7, busy=True), dict(num=50)])
+        self.assertIs(render(), image)
+        self.assertEqual(hits, [(image, 1)])
+        self.assertEqual(len(draws), 1)
+        self.assertFalse(disposed)
+        self.assertTrue(grid['zone_arr'][0]['busy'])
+        for target, key, value in (
+            (grid['zone_arr'][0], 'num', 9), (grid, 'gridH', 127),
+            (info, 'locID', 129), (info['back'], 'id', 'other.jpg'),
+            (source, 'cont_mc', dict(_totalframes=1))
+        ):
+            target[key] = value
+            fresh = render()
+            self.assertIsNot(fresh, image)
+            self.assertIs(render(), fresh)
+            image = fresh
+        image['width'] = -1
+        self.assertIsNot(render(), image)
+        for target, key, value in (
+            (info['back'], 'fx', 'water'), (info['back'], 'resType', 'ext'),
+            (info['back'], 'id', 'other.png'), (info, 'bgDecorations', Arr([1])),
+            (source, 'status', 'loading'), (source['cont_mc'], '_totalframes', 2),
+            (grid, 'gridH', 256)
+        ):
+            previous = target[key]
+            target[key] = value
+            self.assertIsNot(render(), render())
+            self.assertIsNone(self.global_.get('__lcBackdropCache'))
+            target[key] = previous
+            render()
+        self.call('__lcDropBackdrop')
+        self.call('__lcDropBackdrop')
+        self.assertEqual(len(disposed), len(draws))
+
+    def test_event_formatter_keeps_dynamic_values_and_adjacent_fields(self):
+        calls = []
+        def get_prop(key, data):
+            calls.append(key)
+            return data[key]
+        events = dict(getProp=get_prop, __lcFormatOrig=lambda template, data: 'fallback')
+        self.env['lol']['services'] = dict(GameEvents=events)
+        data = dict(nickname='A&B', health_damage='7', stamina_damage='')
+        template = '&nickname&: &health_damage&&stamina_damage&'
+        def render(text):
+            return self.call('__lcFormatEvent', events, text, data)
+        self.assertEqual(render(template), 'A&B: 7')
+        data.update(nickname='Другой', health_damage='', stamina_damage='3')
+        self.assertEqual(render(template), 'Другой: 3')
+        self.assertEqual(calls, ['nickname', 'health_damage', 'stamina_damage'] * 2)
+        self.assertEqual(render('Бой завершён'), 'Бой завершён')
+        self.assertEqual(render('&nickname'), 'fallback')
+        self.assertEqual(render(None), 'fallback')
+
+    def test_health_update_is_forwarded_once_per_xml_event(self):
+        channel, calls = dict(active=True), []
+        player = dict(XMC=channel, __lcUserUpdateOrig=lambda e: calls.append(e['param']['hcur']))
+        def update(event):
+            self.call('__lcUserUpdate', player, event)
+        values = [120, 74, 74, 107, 0, 120]
+        for health in values:
+            event = dict(type='usrUp', target=channel, param=dict(hcur=health, scur=20))
+            update(event)
+            update(event)
+            self.assertIsNone(event.get('__lcUpdatedEntity'))
+        self.assertEqual(calls, values)
+        # Direct updates and notifications on a different connection remain native.
+        for event in (dict(param=dict(hcur=16)), dict(type='usrUp', target={}, param=dict(hcur=27))):
+            update(event)
+            update(event)
+        self.assertEqual(calls[-4:], [16, 16, 27, 27])
+
+    def test_health_update_does_not_hide_failures_or_skip_a_replacement_player(self):
+        channel, calls = dict(active=True), []
+        event = dict(type='usrUp', target=channel, param=dict(hcur=30))
+        def fail(e):
+            raise RuntimeError('interrupted')
+        player = dict(XMC=channel, __lcUserUpdateOrig=fail)
+        with self.assertRaises(RuntimeError):
+            self.call('__lcUserUpdate', player, event)
+        self.assertIsNone(event.get('__lcUpdatedEntity'))
+        player['__lcUserUpdateOrig'] = lambda e: calls.append('first')
+        other = dict(XMC=channel, __lcUserUpdateOrig=lambda e: calls.append('second'))
+        self.call('__lcUserUpdate', player, event)
+        self.call('__lcUserUpdate', other, event)
+        self.assertEqual(calls, ['first', 'second'])
+
+    def test_death_position_follows_fifo_before_params_are_parsed(self):
+        queue, seen = Arr(), []
+        owner = dict(sequence=queue, currentTime=0, __lcEnqueueOrig=queue.append)
+        self.functions['__lcDrain'].closure['getTimer'] = lambda: 40
+        for wire, expected in [('lch;dead=10;', None), ('lch;newUser=1;', None),
+                               ('lch;dead=0;', 3), ('cmdAck;res=0;', 3)]:
+            cmd = dict(messID=wire.split(';')[0], _source=wire, params={},
+                       execute=lambda wire=wire: seen.append(wire))
+            self.call('__lcEnqueue', owner, cmd)
+            self.assertEqual(owner.get('__lcDeathAt'), expected)
+        for expected in [2, 1, None, None]:
+            self.call('__lcDrain', owner)
+            self.assertEqual(owner.get('__lcDeathAt'), expected)
+        self.assertEqual(seen, ['lch;dead=10;', 'lch;newUser=1;', 'lch;dead=0;', 'cmdAck;res=0;'])
+
+    def test_death_marker_clears_on_failed_dispatch(self):
+        def fail():
+            raise ValueError('failed command')
+        queue = Arr()
+        owner = dict(sequence=queue, currentTime=0, __lcEnqueueOrig=queue.append)
+        self.call('__lcEnqueue', owner, dict(messID='lch', _source='lch;dead=0;', execute=fail))
+        with self.assertRaises(ValueError):
+            self.call('__lcDrain', owner)
+        self.assertFalse(owner.get('__lcDeathAt'))
+        self.assertFalse(queue)
+
+    def test_bulk_retirement_only_during_immediate_replacement(self):
+        calls = []
+        master = dict(lloaded=False, lgetted=True)
+        loc = dict(master=master)
+        master['currentLocation'] = loc
+        scene = dict(currentLocation=loc, __lcRemoveCharacterOrig=calls.append)
+        def remove():
+            self.call('__lcRemoveCharacter', scene, 7)
+        loc['__lcWorldKillOrig'] = remove
+        self.call('__lcWorldKill', loc)
+        self.assertEqual(calls, [7])
+        master['lloaded'] = True
+        self.call('__lcWorldKill', loc)
+        self.assertEqual(calls, [7])
+        remove()
+        self.assertEqual(calls, [7, 7])
+        def fail():
+            raise ValueError('failed transition')
+        loc['__lcWorldKillOrig'] = fail
+        with self.assertRaises(ValueError):
+            self.call('__lcWorldKill', loc)
+        self.assertFalse(loc['__lcReplacing'])
+
+    def test_death_enqueued_during_failed_dispatch_keeps_its_fifo_position(self):
+        queue, seen = Arr(), []
+        owner = dict(sequence=queue, currentTime=0, __lcEnqueueOrig=queue.append)
+        self.functions['__lcDrain'].closure['getTimer'] = lambda: 40
+
+        def receive_then_fail():
+            self.call('__lcEnqueue', owner, dict(messID='lch', _source='lch;dead=0;',
+                                                  execute=lambda: seen.append('death')))
+            raise ValueError('failed command')
+
+        queue.extend([dict(execute=receive_then_fail), dict(execute=lambda: seen.append('ack'))])
+        with self.assertRaises(ValueError):
+            self.call('__lcDrain', owner)
+        self.assertEqual(owner['__lcDeathAt'], 2)
+        self.call('__lcDrain', owner)
+        self.assertEqual(seen, ['ack'])
+        self.assertEqual(owner['__lcDeathAt'], 1)
+        self.call('__lcDrain', owner)
+        self.assertEqual(seen, ['ack', 'death'])
+        self.assertFalse(owner.get('__lcDeathAt'))
+        self.assertFalse(queue)
+
+    def test_local_chat_burst_paints_latest_once_per_dispatch_slice(self):
+        seen, paints = [], []
+        panel = dict(__lcShowChannelOrig=lambda e: paints.append(e['index']))
+        def deliver(index):
+            seen.append(index)
+            self.call('__lcShowChannel', panel, dict(group=0, index=index))
+        queue = Arr([dict(execute=lambda i=i: deliver(i)) for i in range(300)])
+        owner = dict(sequence=queue, currentTime=0)
+        self.functions['__lcDrain'].closure['getTimer'] = lambda: len(seen) // 5
+        self.call('__lcDrain', owner)
+        self.assertEqual(paints, [199])
+        owner['currentTime'] = 40
+        self.call('__lcDrain', owner)
+        self.assertEqual(seen, list(range(300)))
+        self.assertEqual(paints, [199, 299])
+        self.assertFalse(self.global_.get('__lcChatBatch'))
+
+    def test_chat_switch_and_exception_flush_without_leaking_into_next_frame(self):
+        paints = []
+        panel = dict(__lcShowChannelOrig=lambda e: paints.append(e['group']))
+        def deliver(group):
+            self.call('__lcShowChannel', panel, dict(group=group))
+        def fail():
+            deliver(0)
+            deliver(-1)
+            self.assertEqual(paints, [0, -1])
+            deliver(0)
+            raise RuntimeError('interrupted')
+        queue = Arr([dict(execute=fail), dict(execute=lambda: deliver(1))])
+        with self.assertRaises(RuntimeError):
+            self.call('__lcDrain', dict(sequence=queue, currentTime=0))
+        self.assertEqual(paints, [0, -1, 0])
+        self.assertEqual(len(queue), 1)
+        self.assertFalse(self.global_.get('__lcChatBatch'))
+        deliver(0)
+        self.assertEqual(paints[-2:], [0, 0])
+
+    def test_command_burst_keeps_fifo_budget_and_appends(self):
+        seen = []
+        queue = Arr()
+        def run(i):
+            seen.append(i)
+            if i == 5:
+                queue.append(dict(execute=lambda: run(6000)))
+        queue.extend(dict(execute=lambda i=i: run(i)) for i in range(6000))
+        owner = dict(sequence=queue, currentTime=0)
+        self.functions['__lcDrain'].closure['getTimer'] = lambda: len(seen) // 10
+        self.call('__lcDrain', owner)
+        self.assertEqual(len(seen), 400)
+        while queue:
+            owner['currentTime'] = len(seen) // 10
+            before = len(queue)
+            self.call('__lcDrain', owner)
+            self.assertLess(len(queue), before)
+        self.assertEqual(seen, list(range(6001)))
+
+    def test_command_failure_consumes_only_attempted_prefix(self):
+        def fail():
+            raise ValueError('failed command')
+        last = dict(execute=lambda: None)
+        queue = Arr([dict(execute=fail), last])
+        with self.assertRaises(ValueError):
+            self.call('__lcDrain', dict(sequence=queue, currentTime=0))
+        self.assertEqual(queue, [last])
 
     def timer(self, owner):
         value = self.next_timer

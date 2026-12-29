@@ -651,11 +651,22 @@ def __igAddHeal(item):
     if this.__igHealSortTimer == None:
         this.__igHealSortTimer = setInterval(_global.__igFlushHealSort, 40, this)
 
+def __igExists(item):
+    # parseBag already checked this exact item against the snapshot index.
+    # Consume the hint before any addItem listener can run.
+    if item and this.__igChecked == item:
+        this.__igChecked = None
+        return False
+    return this.__igExistsOrig(item)
+
 def __igParseBag(arr):
     # Native parseBag calls addItem with check_set enabled for every bag
     # item. Bag contents do not change worn sets: recount once at the end.
     known = {}
-    previous = this.bag.getItems()
+    bag = this.bag
+    previous = bag.getItems()
+    expected = len(previous)
+    indexed = len(arr) >= 64
     i = 0
     while i < len(previous):
         known["i" + String(previous[i].id)] = True
@@ -664,7 +675,16 @@ def __igParseBag(arr):
     while i < len(arr):
         item = this.createItem(arr[i], not this.isGamer)
         if item and not known["i" + String(item.id)]:
-            this.addItem(this.bag, item, None, False)
+            if indexed and bag == this.bag and bag.itemList == previous and len(previous) == expected:
+                bag.__igChecked = item
+                try:
+                    this.addItem(bag, item, None, False)
+                finally:
+                    bag.__igChecked = None
+                expected = expected + 1
+            else:
+                indexed = False
+                this.addItem(this.bag, item, None, False)
             known["i" + String(item.id)] = True
         i = i + 1
     this.checkFullSet()
@@ -765,6 +785,7 @@ def patches(Asm, undef):
         ('core.objects', 'ItemFactory', 'initializeItem', '__igStaticOrig', '__igStatic'),
         ('core.objects', 'Item', 'itemUpdate', '__igItemUpdateOrig', '__igItemUpdate'),
         ('core.player', 'PersEquip', 'addHealItem', '__igAddHealOrig', '__igAddHeal'),
+        ('core.player', 'Bag', 'chekExist', '__igExistsOrig', '__igExists'),
         ('core.player', 'PersEquip', 'parseBag', '__igParseBagOrig', '__igParseBag'),
         ('core.player', 'PersEquip', 'ss_ack', '__igEquipmentAckOrig', '__igEquipmentAck'),
         ('core.player', 'PersEquip', 'kill', '__igEquipKillOrig', '__igEquipKill'),
