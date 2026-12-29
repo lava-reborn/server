@@ -700,7 +700,12 @@ def check_container(label, version, body):
         # except our marked DoAction and new bitmap must remain identical.
         w.patch_ceiling(original, 3840, 2160)
         w.modal_cleanup(original)
+        w.panel_timer_cleanup(original)
         if label == "real client":
+            buttons = [payload for code, payload, _ in actual
+                       if code == 39 and b"playThis\0setInterval\0" in payload]
+            check("currency animations keep one unload handler each",
+                  [payload.count(b"onUnload\0") for payload in buttons], [1, 1])
             check("only one modal background unload hook is installed",
                   sum(t[1].count(b"__lcModalUnload") for t in actual if t[0] == 39), 1)
         from reflash_art import without_artwork as without_reflash_artwork

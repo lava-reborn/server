@@ -65,6 +65,23 @@ class Lifecycle(unittest.TestCase):
             self.assertIs(manager['addEventListener'], native)
             self.assertIsNone(manager.get('__lcNewLabel'))
 
+    def test_label_registration_preserves_existing_handlers_and_repeat_semantics(self):
+        for size in (0, 1, 3, 7, 12, 15, 16, 35, 500):
+            panel, other = dict(id=1), dict(id=2)
+            callback = lambda: None
+            initial = [[dict(id=100 + i), callback] for i in range(size)]
+            queue = Arr(initial)
+            def native(kind, owner, fn):
+                self.assertEqual(kind, 'join')
+                queue[:] = [pair for pair in queue
+                            if pair[0] is not owner or pair[1] is not fn]
+                queue.push([owner, fn])
+            manager = dict(__q_join=queue, __lcNewLabel=panel, __lcSeen={}, __lcAddOrig=native)
+            for owner in (panel, other, panel, other, panel):
+                self.call('__lcSubscribeLabel', manager, 'join', owner, callback)
+            self.assertIs(manager['__q_join'], queue)
+            self.assertEqual(queue, initial + [[other, callback], [panel, callback]])
+
     def test_first_label_cleanup_is_stable_and_scene_local(self):
         old, live = dict(retiring=True), dict(retiring=False)
         for size in (0, 15, 16, 100, 500):
@@ -113,6 +130,80 @@ class Lifecycle(unittest.TestCase):
             loc = dict(lootBagList=bags, __lcWorldKillOrig=lambda: calls.append(bags['length']))
             self.call('__lcWorldKill', loc)
             self.assertEqual(calls, [size if size < 64 else 0])
+
+    def test_actor_focus_survives_splices_replacements_and_new_scenes(self):
+        def walker():
+            return dict(id=0, _name='walker0', scObj=True)
+        actor, other = walker(), dict(id=7)
+        focus = dict(target=actor)
+        entries = Arr([dict(target=other), focus, dict(target=other)])
+        calls = []
+        def lookup(target):
+            calls.append(target)
+            return next((i for i, f in enumerate(entries) if f['target'] is target), None)
+        manager = dict(sf_arr=entries, getIndex=lookup, __lcFocusOrig=lambda obj: 'native')
+        for _ in range(30):
+            self.assertIs(self.call('__lcFocus', manager, actor), focus)
+        self.assertEqual(len(calls), 1)
+        entries.pop(0)
+        self.assertIs(self.call('__lcFocus', manager, actor), focus)
+        self.assertIs(self.call('__lcFocus', manager, actor), focus)
+        self.assertEqual(len(calls), 2)
+        replacement = walker()
+        entries[0] = dict(target=replacement)
+        self.assertFalse(self.call('__lcFocus', manager, actor))
+        self.assertIs(self.call('__lcFocus', manager, replacement), entries[0])
+        entries.clear()
+        entries.extend([dict(target=other), dict(target=actor), dict(target=other)])
+        self.assertIs(self.call('__lcFocus', manager, actor), entries[1])
+        self.assertEqual(self.call('__lcFocus', manager, dict(id=0, _name='walker0')), 'native')
+        self.assertEqual(self.call('__lcFocus', manager, dict(id=0, _name='panel', scObj=True)), 'native')
+
+    def test_loot_focus_index_rechecks_identity_after_removal_and_replacement(self):
+        calls = []
+        entries = Arr()
+        def native(target):
+            calls.append(target)
+            return next((i for i, f in enumerate(entries) if f['target'] is target), None)
+        manager = dict(sf_arr=entries, __lcFocusIndexOrig=native)
+        manager['getIndex'] = lambda target: self.call('__lcFocusIndex', manager, target)
+        for pos in range(80):
+            target = dict(_name='lootBag_' + str(pos), pos=pos, driver=True)
+            self.call('__lcFocus', manager, target)
+            entries.append(dict(target=target))
+            target['scObj'] = True
+        for i, entry in enumerate(entries):
+            self.assertIs(self.call('__lcFocus', manager, entry['target']), entry)
+            self.assertEqual(manager['getIndex'](entry['target']), i)
+        self.assertEqual(calls, [])
+        focus = entries[40]
+        bag = focus['target']
+        self.assertIs(self.call('__lcFocus', manager, bag), focus)
+        self.assertEqual(manager['getIndex'](bag), 40)
+        self.assertEqual(calls, [])
+        calls.clear()
+        entries.pop(0)
+        self.assertIs(self.call('__lcFocus', manager, bag), focus)
+        self.assertEqual(manager['getIndex'](bag), 39)
+        self.assertEqual(len(calls), 1)
+        # A new clip can have the same cell and name as the retired bag.
+        entries[39] = dict(target=dict(_name='lootBag_40', pos=40, scObj=True, driver=True))
+        self.assertFalse(self.call('__lcFocus', manager, bag))
+        self.assertEqual(len(calls), 2)
+        # Repeated removals shift the next bag into the same index.
+        calls.clear()
+        for _ in range(10):
+            target = entries[5]['target']
+            self.assertIs(self.call('__lcFocus', manager, target), entries[5])
+            self.assertEqual(manager['getIndex'](target), 5)
+            entries.pop(5)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(manager['getIndex'](entries[-1]['target']), len(entries) - 1)
+        self.assertEqual(len(calls), 1)
+        player = dict(id=1)
+        entries.insert(0, dict(target=player))
+        self.assertEqual(manager['getIndex'](player), 0)
+        self.assertEqual(len(calls), 2)
 
     def test_new_bag_focus_shortcut_preserves_live_lookup_and_replacement(self):
         calls = []
@@ -509,6 +600,57 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(loader['__lcWarm'], {'one.png': True, 'two.png': True})
         enter([])
         self.assertEqual(set(images), {'shared.png'})
+
+    def test_return_to_same_backdrop_reuses_only_live_static_pixels(self):
+        src = dict(status='loaded', cont_mc=dict(_totalframes=1))
+        self.env['lol']['display'] = dict(SourceLibrary=dict(_lib=dict(store_arr=dict(city=src))))
+        info = dict(locID=128, libraryID='city', back=dict(id='city.jpg', resType='lib', fx=''),
+                    bgDecorations=Arr())
+        location = dict(locInfo=info, locationGrid=dict(gridW=64, gridH=128, zone_arr=Arr([dict(num=7)])))
+        self.master['currentLocation'] = location
+        self.env['lol']['core'].update(Master=dict(getInstance=lambda: self.master),
+                                        location=dict(LocationGrid=dict(cellW=40, cellH=15)))
+        def native(name):
+            return dict(width=1024, height=1024)
+        src['__lcFromLibOrig'] = native
+        view = dict(attachBitmap=lambda *args: None)
+        def paint(_):
+            view['backgroundBM'] = dict(width=2560, height=1920, dispose=lambda: None)
+        view['__lcBackdropOrig'] = paint
+        seen = []
+        def build():
+            seen.append([self.call('__lcFromLib', src, str(i) + '.png') for i in range(5)])
+            self.call('__lcBackdrop', view, info)
+        builder = dict(currentLocation=location, __lcBuildOrig=build)
+        def visit():
+            self.call('__lcBuild', builder)
+            scene = self.scene()
+            scene['bg_mc'] = view
+            self.call('__lcSceneInit', scene)
+            self.call('__lcSceneKill', scene)
+            self.assertIsNone(src['__lcArt'])
+            self.assertEqual(self.global_['__lcBackdropCache']['artBytes'], 16777216)
+        visit()
+        visit()
+        for i in range(4):
+            self.assertIs(seen[0][i], seen[1][i])
+        self.assertIsNot(seen[0][4], seen[1][4])
+        seen[1][1]['width'] = -1
+        visit()
+        self.assertIsNot(seen[1][1], seen[2][1])
+        src['cont_mc'] = dict(_totalframes=1)
+        visit()
+        self.assertIsNot(seen[2][0], seen[3][0])
+        info['locID'] = 129
+        visit()
+        self.assertIsNot(seen[3][0], seen[4][0])
+        src['sourceURL'] = 'city.swf?v=2'
+        visit()
+        self.assertIsNot(seen[4][0], seen[5][0])
+        self.call('__lcDropBackdrop')
+        self.assertIsNone(self.global_['__lcBackdropCache'])
+        visit()
+        self.assertIsNot(seen[5][0], seen[6][0])
 
     def test_duplicate_static_art_shares_pixels_only_during_one_build(self):
         def draw(name):
@@ -1388,6 +1530,23 @@ class Lifecycle(unittest.TestCase):
         self.assertIsNone(panel['timer_mc']['onEnterFrame'])
         for source, event, handler in events:
             self.assertFalse(source.listeners)
+
+    def test_repeated_daily_status_keeps_one_reset_and_the_latest_server_count(self):
+        inspector = {}
+        inspector['TimerForResetDailyes'] = self.timer(inspector)
+        unrelated = self.timer(dict(active=True))
+
+        def update(event):
+            self.assertIsNone(inspector['TimerForResetDailyes'])
+            inspector['daily_quest_count_available'] = event['param']['daily_available']
+            inspector['TimerForResetDailyes'] = self.timer(inspector)
+
+        inspector['__lcDailyStatusOrig'] = update
+        for count in (5, 5, 3, 0, 4) * 20:
+            self.call('__lcDailyStatus', inspector, dict(param=dict(daily_available=count)))
+            self.assertEqual(inspector['daily_quest_count_available'], count)
+            self.assertEqual(set(self.timers), {unrelated, inspector['TimerForResetDailyes']})
+        self.assertEqual(self.cleared, [0] + list(range(2, 101)))
 
     def test_cursor_kill_clears_its_exit_timer_including_handle_zero(self):
         native_calls = []

@@ -3499,11 +3499,30 @@ def modal_cleanup(tags):
         tags[i] = (code, join_tags(payload[:4], frames), long_header)
 
 
+def panel_timer_cleanup(tags):
+    # The two currency animations pause on their last frame. Their original
+    # playThis clears the interval only if the clip survives for 50 seconds.
+    signature = b"t\0clearInterval\0playThis\0setInterval\0"
+    stop = Asm()
+    stop.var("this").member("t").push(1, "clearInterval").op("callfunc").op("pop")
+    hook = Asm().var("this").push("onUnload").function((), stop).op("setmember").assemble()
+    for i, (code, payload, long_header) in enumerate(tags):
+        if code != 39 or signature not in payload or b"onUnload\0" in payload:
+            continue
+        frames = split_tags(b"\x08\0\0\0\0\0" + payload[4:])
+        for j, (kind, body, long_frame) in enumerate(frames):
+            if kind == 12 and len(body) == 104 and signature in body and body.endswith(b"\x3d\x3c\0"):
+                frames[j] = (kind, body[:-1] + hook + b"\0", long_frame)
+                tags[i] = (code, join_tags(payload[:4], frames), long_header)
+                break
+
+
 def inject(tags, training=None):
     """Put the DoAction before the first ShowFrame, replacing an earlier one."""
     tags = [t for t in tags if not (t[0] == 12 and MARK.encode() in t[1])]
     tags = without_online_art(tags)
     modal_cleanup(tags)
+    panel_timer_cleanup(tags)
     from reflash_art import without_artwork as without_reflash_artwork
     tags = without_reflash_artwork(tags)
     from chat_tabs import artwork as private_tab_artwork

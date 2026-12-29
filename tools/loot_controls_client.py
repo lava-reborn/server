@@ -204,7 +204,7 @@ def __ownLoot(obj):
             i = i + 1
     # A full snapshot can arrive after initBags, while the scene is live.
     # Only batch additions to the matching scene. Keep removals synchronous.
-    if p.s_status == 1 and p.hex and len(p.hex) >= 64:
+    if p.s_status == 1 and p.hex and len(p.hex) >= 40:
         scene = lol.core.SceneShifter.locationScreen.displayLoc
         if scene and scene.currentLocation == this and not scene.__lcDisposed:
             return _global.__bagBatch(scene, this, obj)

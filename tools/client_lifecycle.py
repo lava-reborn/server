@@ -161,7 +161,7 @@ def __lcSubscribeLabel(kind, owner, callback):
     queue = this["__q_" + kind]
     if owner == this.__lcNewLabel and callback and not this.__lcSeen[kind]:
         this.__lcSeen[kind] = True
-        if queue and len(queue) >= 16:
+        if queue and len(queue) >= 1:
             queue.push([owner, callback])
             return
     this.__lcAddOrig(kind, owner, callback)
@@ -696,6 +696,12 @@ def __lcMiniUpdate(event):
         this.onEnterFrame = None
     this.__lcMiniUpdateOrig()
 
+def __lcDailyStatus(event):
+    # Each location entry sends q_sys again. Native q_sys stores only
+    # the latest interval ID, so retire the previous one before replacing it.
+    _global.__lcStopTimer(this, "TimerForResetDailyes")
+    this.__lcDailyStatusOrig(event)
+
 def __lcQuestList(event):
     # A chest hand-in adds one task. Native q_list replaces the type-to-ID
     # map still needed by late static replies from the initial journal.
@@ -908,7 +914,7 @@ def __lcBackdrop(info):
         cells.push(grid.zone_arr[i].num)
         i = i + 1
     zones = cells.join(",")
-    if last and last.retired and last.key == src.cont_mc.__lcBackdropKey and last.lib == info.libraryID and last.loc == info.locID and last.id == back.id and last.zones == zones and last.image.width == w and last.image.height == h:
+    if last and last.retired and last.key == src.cont_mc.__lcBackdropKey and last.lib == info.libraryID and last.url == src.sourceURL and last.loc == info.locID and last.id == back.id and last.zones == zones and last.image.width == w and last.image.height == h:
         this.backgroundBM = last.image
         this.attachBitmap(last.image, 1)
         last.retired = False
@@ -917,7 +923,7 @@ def __lcBackdrop(info):
     this.__lcBackdropOrig(info)
     if this.backgroundBM and this.backgroundBM.width == w and this.backgroundBM.height == h:
         src.cont_mc.__lcBackdropKey = {}
-        saved = {"key":src.cont_mc.__lcBackdropKey, "lib":info.libraryID, "image":this.backgroundBM, "loc":info.locID, "id":back.id, "zones":zones}
+        saved = {"key":src.cont_mc.__lcBackdropKey, "url":src.sourceURL, "lib":info.libraryID, "image":this.backgroundBM, "loc":info.locID, "id":back.id, "zones":zones}
         _global.__lcBackdropCache = saved
 
 def __lcLocationSources(locInfo):
@@ -936,13 +942,22 @@ def __lcLocationSources(locInfo):
 
 def __lcBuild():
     # The same exported PNG may be placed many times. Share its read-only
-    # pixels for this synchronous build, never its position, clip or depth.
-    name = this.currentLocation.locInfo.libraryID
+    # pixels, never its position, clip or depth. Reuse across builds only
+    # for the same retired backdrop and the exact loaded library instance.
+    info = this.currentLocation.locInfo
+    name = info.libraryID
     src = lol.display.SourceLibrary._lib.store_arr[name]
     if not src or src.status != "loaded" or src.cont_mc._totalframes != 1:
         return this.__lcBuildOrig()
-    src.__lcArt = {}
-    src.__lcArtBytes = 0
+    last = _global.__lcBackdropCache
+    if (last and last.retired and last.art and last.key == src.cont_mc.__lcBackdropKey
+            and last.lib == name and last.loc == info.locID and last.url == src.sourceURL):
+        src.__lcArt = last.art
+        src.__lcArtBytes = last.artBytes
+        last.art = None
+    else:
+        src.__lcArt = {}
+        src.__lcArtBytes = 0
     _global.__lcBuildOnce(this, src, _global.__lcLastProp)
 
 def __lcBuildOnce(builder, src, previous):
@@ -950,18 +965,26 @@ def __lcBuildOnce(builder, src, previous):
     # the last attached image, and only during the synchronous build.
     _global.__lcLastProp = {}
     builder.__lcBuildOrig()
+    saved = _global.__lcBackdropCache
+    info = builder.currentLocation.locInfo
+    if (saved and not saved.retired and saved.key == src.cont_mc.__lcBackdropKey
+            and saved.lib == info.libraryID and saved.loc == info.locID):
+        saved.art = src.__lcArt
+        saved.artBytes = src.__lcArtBytes
 
 def __lcFromLib(linkID):
     art = this.__lcArt
     if art == None or not linkID or linkID.substring(len(linkID) - 4) != ".png":
         return this.__lcFromLibOrig(linkID)
     cached = art[linkID]
-    if cached:
+    if cached and cached.width > 0 and cached.height > 0:
         return cached
     image = this.__lcFromLibOrig(linkID)
     if image and image.width > 0 and image.height > 0:
         size = image.width * image.height * 4
-        if this.__lcArtBytes + size <= 4194304:
+        # Up to 16 MiB of pixels already attached to this scene. The
+        # backdrop owns at most one library, never the scene or its clips.
+        if size <= 4194304 and this.__lcArtBytes + size <= 16777216:
             this.__lcArtBytes = this.__lcArtBytes + size
             art[linkID] = image
     return image
@@ -1005,6 +1028,12 @@ def __lcWorldKill():
 def __lcFocus(target):
     # Newly created characters and bags are appended just before setColor.
     entries = this.sf_arr
+    # Actor highlights repeatedly query the same clip during combat.
+    # An index can move on any removal. Never reuse it by player id.
+    if target and target.__lcActorSlot != None and entries:
+        entry = entries[target.__lcActorSlot]
+        if entry and entry.target == target:
+            return entry
     if entries and len(entries) > 0:
         tail = entries[len(entries) - 1]
         if tail and tail.target == target:
@@ -1014,8 +1043,42 @@ def __lcFocus(target):
     if target and target.driver and not target.scObj and not target.__lcBagFocus:
         if target._name == "lootBag_" + target.pos:
             target.__lcBagFocus = True
+            if entries != None:
+                target.__lcFocusSlot = len(entries)
+            return
+    if target and target.__lcBagFocus and target.scObj and entries and this.getIndex:
+        index = this.getIndex(target)
+        if index != None:
+            return entries[index]
+        return
+    if target and target.scObj and target.id != None and entries and this.getIndex:
+        if target._name == "walker" + target.id:
+            index = this.getIndex(target)
+            target.__lcActorSlot = index
+            if index != None:
+                return entries[index]
             return
     return this.__lcFocusOrig(target)
+
+def __lcFocusIndex(target):
+    # Removing a bag looks up the same clip three times. Consecutive
+    # removals often shift the next bag into that same slot. Store only
+    # a numeric hint and recheck identity after every callback or splice.
+    if target and target.__lcBagFocus:
+        entries = this.sf_arr
+        index = this.__lcBagSlot
+        if index != None and entries[index] and entries[index].target == target:
+            return index
+        # The append slot stays valid until an earlier focus is removed.
+        index = target.__lcFocusSlot
+        if index == None or not entries[index] or entries[index].target != target:
+            index = len(entries) - 1
+            if index < 0 or entries[index].target != target:
+                index = this.__lcFocusIndexOrig(target)
+            target.__lcFocusSlot = index
+        this.__lcBagSlot = index
+        return index
+    return this.__lcFocusIndexOrig(target)
 
 def __lcDepthIndex(obj):
     # addBag and addPlayer append before sorting. The sprite depth may
@@ -1449,6 +1512,7 @@ def patches(Asm, undef):
         (('core', 'location', 'LocGen'), 'locLoaded', '__lcLoadedOrig', '__lcLoaded'),
         (('core', 'location', 'LocGen'), 'loadLocDescription', '__lcLoadLocationOrig', '__lcLoadLocation'),
         (('core', 'location', 'Location'), 'kill', '__lcWorldKillOrig', '__lcWorldKill'),
+        (('display', 'SpriteFocusManager'), 'getIndex', '__lcFocusIndexOrig', '__lcFocusIndex'),
         (('display', 'SpriteFocusManager'), 'getFocus', '__lcFocusOrig', '__lcFocus'),
         (('core', 'location', 'DisplayLocScene'), 'finishPart', '__lcFinishPartOrig', '__lcFinishPart'),
         (('core', 'location', 'DisplayLocScene'), 'placeWalker', '__lcPlaceOrig', '__lcPlaceWalker'),
@@ -1465,6 +1529,7 @@ def patches(Asm, undef):
         (('core', 'quests', 'QuestInspector'), 'q_di_bring_l_obj', '__lcBringOrig', '__lcBringProgress'),
         (('core', 'quests', 'QuestInspector'), 'q_di_del_obj', '__lcDeliverOrig', '__lcDeliverProgress'),
         (('core', 'quests', 'QuestInspector'), 'updateCall', '__lcUpdateOrig', '__lcQuestAck'),
+        (('core', 'quests', 'QuestInspector'), 'q_sys', '__lcDailyStatusOrig', '__lcDailyStatus'),
         (('core', 'quests', 'QuestInspector'), 'q_list', '__lcQuestListOrig', '__lcQuestList'),
         (('core', 'quests', 'QuestInspector'), 'questStatus', '__lcStatusOrig', '__lcStatusDispatch'),
         (('core', 'location', 'CharInfo'), 'checkColor', '__lcColorOrig', '__lcBossColor'),
