@@ -16,6 +16,25 @@ import widescreen as w
 
 
 SOURCE = '''
+# Test-only timing. changePrimary fires inside the ACK, not the later
+# ss_obj_move. Attribute only the ACK that actually triggered the event.
+def __deathAdd(cmd):
+    if _root.probeSwapAt and cmd.messID == "cmdAck":
+        cmd.probeArrival = getTimer()
+        cmd.probeAhead = len(this.sequence)
+        cmd.probeExecute = cmd.execute
+        cmd.execute = _global.__deathAck
+    return this.probeAdd(cmd)
+
+def __deathAck():
+    previous = _root.probeCurrentAck
+    this.probeStart = getTimer()
+    _root.probeCurrentAck = this
+    try:
+        this.probeExecute()
+    finally:
+        _root.probeCurrentAck = previous
+
 def __deathProbe(url):
     _root.tick = _root.tick + 1
     master = lol.core.Master.getInstance()
@@ -32,25 +51,39 @@ def __deathProbe(url):
     report.party_listeners = len(lol.core.party.PartyManager.getInstance().__q_PARTY_LIST_REFRESH or [])
     report.now = getTimer()
     report.frames = _root.probeFrames or 0
+    # Per sample, so a slow initial load cannot hide later combat stalls.
+    report.frame_gap_ms = _root.probeFrameGap or 0
+    report.frames_over_100ms = _root.probeSlowFrames or 0
+    _root.probeFrameGap = 0
+    _root.probeSlowFrames = 0
     report.swaps = _root.probeSwaps or 0
     report.swap_last_ms = _root.probeSwapLast or 0
     report.swap_max_ms = _root.probeSwapMax or 0
+    if _root.probeSwapQueue != None:
+        report.swap_queue_ms = _root.probeSwapQueue
+        report.swap_ahead = _root.probeSwapAhead
+        report.swap_to_ack_ms = _root.probeSwapToAck
     report.transfers = len(master.gamer.equipment.transferStack or [])
     if not _root.probeActivated and master.gamer.playerInfo.name and master.persGen.xmlInfoLoaded:
         _root.probeActivated = True
         master.persGen.activatePlayer(0)
-    if master.currentState == "dead" and not _root.probeResurrecting:
-        _root.probeResurrecting = True
+    # A new scene may already be dead by the next one-second sample.
+    # Suppress duplicate requests only for the same location instance.
+    if master.currentState == "dead" and master.currentLocation and not master.currentLocation.__probeResurrecting:
+        master.currentLocation.__probeResurrecting = True
         # Stray bullets can kill the observer between scripted deaths too.
         # Count each actual resurrection request once, not only /probe-death.
         _root.probeDeaths = (_root.probeDeaths or 0) + 1
         master.resurrector.resurrect(0)
     if master.currentState == "loc" and master.currentLocation.locInfo.locID and _root.tick >= 14:
-        _root.probeResurrecting = False
+        master.currentLocation.__probeResurrecting = False
         if _root.probeWaiting:
             _root.probeWaiting = False
         if not _root.probeSwapInstalled:
             _root.probeSwapInstalled = True
+            dispatcher = lol.server.SCMCommands.getInstance()
+            dispatcher.probeAdd = dispatcher.add
+            dispatcher.add = _global.__deathAdd
             master.gamer.equipment.addEventListener("changePrimary", _global, _global.__deathSwapped)
         if _root.tick % 3 == 2 and not _root.probeWaiting and len(master.gamer.equipment.transferStack) == 0:
             _root.probeSwapAt = getTimer()
@@ -74,11 +107,16 @@ def __deathProbe(url):
 
 def __deathFrame():
     _root.probeFrames = (_root.probeFrames or 0) + 1
+    now = getTimer()
+    if _root.probeLastFrame:
+        gap = now - _root.probeLastFrame
+        _root.probeFrameGap = Math.max(_root.probeFrameGap or 0, gap)
+        if gap > 100:
+            _root.probeSlowFrames = (_root.probeSlowFrames or 0) + 1
+        if not _root.probeFirstLoc:
+            _root.probeStartupGap = Math.max(_root.probeStartupGap or 0, gap)
+    _root.probeLastFrame = now
     if not _root.probeFirstLoc:
-        now = getTimer()
-        if _root.probeLastFrame:
-            _root.probeStartupGap = Math.max(_root.probeStartupGap or 0, now - _root.probeLastFrame)
-        _root.probeLastFrame = now
         master = lol.core.Master.getInstance()
         if master.currentState == "loc" and master.currentLocation.locInfo.locID:
             _root.probeFirstLoc = now
@@ -87,6 +125,12 @@ def __deathSwapped(event):
     if _root.probeSwapAt:
         elapsed = getTimer() - _root.probeSwapAt
         _root.probeSwaps = (_root.probeSwaps or 0) + 1
+        ack = _root.probeCurrentAck
+        _root.probeSwapQueue = None
+        if ack and ack.probeArrival >= _root.probeSwapAt:
+            _root.probeSwapQueue = ack.probeStart - ack.probeArrival
+            _root.probeSwapAhead = ack.probeAhead
+            _root.probeSwapToAck = ack.probeArrival - _root.probeSwapAt
         _root.probeSwapLast = elapsed
         _root.probeSwapMax = Math.max(_root.probeSwapMax or 0, elapsed)
         _root.probeSwapAt = None

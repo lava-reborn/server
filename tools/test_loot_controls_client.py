@@ -286,7 +286,7 @@ class LootControls(unittest.TestCase):
     def test_batch_depth_matches_native_insertion_with_wide_and_sparse_fronts(self):
         import random
         rng = random.Random(117)
-        for size in (64, 128, 40, 63):
+        for size in (64, 128, 40, 63, 24, 28, 32, 36, 39):
             rows = Arr()
             for i in range(40):
                 left = rng.randrange(48)
@@ -382,8 +382,8 @@ class LootControls(unittest.TestCase):
         location['__ownLootOrig'] = lambda p: calls.append(depth['sortDisplayList'])
         self.call('__ownLoot', location, dict(param=dict(s_status=0, hex=data['hex'])))
         self.assertFalse(location['__ownBags'][2])
-        self.call('__ownLoot', location, dict(param=dict(s_status=1, hex=Arr(range(39)))))
-        for size in (40, 63):
+        self.call('__ownLoot', location, dict(param=dict(s_status=1, hex=Arr(range(23)))))
+        for size in (24, 39, 40, 63):
             self.call('__ownLoot', location, dict(param=dict(s_status=1, hex=Arr(range(size)))))
             self.assertIs(calls.pop(), self.functions['__bagDefer'])
             self.assertIs(depth['sortDisplayList'], sort)

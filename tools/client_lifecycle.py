@@ -29,6 +29,22 @@ def __lcEnqueue(cmd):
     if cmd.messID == "lch" and cmd._source and cmd._source.indexOf(";dead=0;") >= 0:
         this.__lcDeathAt = len(this.sequence)
 
+def __lcChatRemove(event):
+    player = event.player
+    result = this.__lcChatRemoveOrig(event)
+    # addPlayer registers this exact callback. Keep it if the list still
+    # contains the player, including a re-entry during removal.
+    if player and player.removeEventListener and this.userInfoUpdate and this.userList:
+        items = this.userList.getList()
+        if items != None:
+            i = 0
+            while i < len(items):
+                if items[i].data == player:
+                    return result
+                i = i + 1
+            player.removeEventListener(lol.events.PlayerEvent.UPDATE_INFO, this, this.userInfoUpdate)
+    return result
+
 def __lcFlushChat(batch):
     panel = batch.panel
     event = batch.event
@@ -1418,20 +1434,28 @@ rect = new(flash.geom.Rectangle, 0 - this._parent._x, 0 - this._parent._y,
     a.var('actors').op('enumerate2').label('next')
     a.push('key').op('stackswap').op('definelocal')
     a.var('key').push(None).op('equals2').iftrue('done')
+    a.push('actor').var('actors').var('key').op('getmember').op('definelocal')
+    a.var('actor').op('not').iftrue('next')
+    a.push('x').var('actor').member('_x').op('definelocal')
+    a.var('x').push(undef).op('equals2').iftrue('detached')
     compiler.statements(a, ast.parse("""
-actor = actors[key]
-if actor:
-    # Detached clips can remain in playerList without coordinates.
-    x = actor._x
-    if x != None:
-        visible = rect.contains(x, actor._y)
-        # Char.activate also re-arms the FIRE frame handler when already active.
-        if actor.isActive != visible or actor.__behavior == "fire" or actor.__behavior == None:
-            actor.activate(visible)
-        panel = labels[key]
-        if panel and panel._visible != visible:
-            panel._visible = visible
+visible = rect.contains(x, actor._y)
+# Char.activate also re-arms the FIRE frame handler when already active.
+if actor.isActive != visible or actor.__behavior == "fire" or actor.__behavior == None:
+    actor.activate(visible)
+panel = labels[key]
+if panel and panel._visible != visible:
+    panel._visible = visible
 """).body)
+    a.push(True).iftrue('next')
+    # Enumerate2 already captured the keys. Only drop the stale display
+    # reference, never a dying clip, a replacement, or a registered player.
+    a.label('detached')
+    compiler.expression(a, ast.parse(
+        "key != 0 and not actor._parent and not actor.scObj and not actor.activate "
+        "and not labels[key] and actors[key] == actor", mode="eval").body)
+    a.op('not').iftrue('next')
+    a.var('actors').var('key').op('delete').op('pop')
     a.push(True).iftrue('next')
     a.label('done').push(None).op('return')
     return a
@@ -1522,6 +1546,7 @@ def patches(Asm, undef):
         (('core', 'location', 'DisplayLocScene'), 'onEnterFrame', '__lcSceneFrameOrig', '__lcSceneFrame'),
         (('core', 'location', 'DisplayLocScene'), 'removePlayer', '__lcRemoveCharacterOrig', '__lcRemoveCharacter'),
         (('core', 'location', 'DisplayLocScene'), 'kill', '__lcSceneKillOrig', '__lcSceneKill'),
+        (('services', 'ChatPan'), 'removePlayer', '__lcChatRemoveOrig', '__lcChatRemove'),
         (('services', 'ChatPan'), 'showChannel', '__lcShowChannelOrig', '__lcShowChannel'),
         (('core', 'player', 'Entity'), 'userUpdate', '__lcUserUpdateOrig', '__lcUserUpdate'),
         (('server', 'SCMCommands'), 'add', '__lcEnqueueOrig', '__lcEnqueue'),

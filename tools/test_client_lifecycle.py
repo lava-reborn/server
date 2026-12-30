@@ -874,6 +874,27 @@ class Lifecycle(unittest.TestCase):
             self.call('__lcStatusDispatch', inspector, dict(param=dict(type=14)))
         self.assertIsNone(inspector['__lcReading'])
 
+    def test_scene_area_prunes_only_detached_display_entries(self):
+        def rectangle(*args):
+            return dict(contains=lambda x, y: True)
+        self.functions['__lcShowArea'].closure['flash'] = dict(geom=dict(Rectangle=rectangle))
+        active = []
+        actors = {0: dict(id=0), 1: dict(_parent=dict(name='scene')),
+                  2: dict(scObj=dict(id=2)), 3: dict(activate=active.append),
+                  4: dict(id=4), 5: dict(_x=0, _y=0, activate=active.append)}
+        for i in range(1000, 1200):
+            actors[i] = dict(id=i)
+        scene = dict(_parent=dict(_x=0, _y=0), viewArea=dict(width=100, height=100),
+                     leftRightIndention=0, topBottomIndention=0,
+                     playerList=actors, helperObjects={4: dict(_visible=True)})
+        self.call('__lcShowArea', scene)
+        self.assertEqual(set(actors), set(range(6)))
+        self.assertEqual(active, [True])
+        actors[1000] = dict(_x=0, _y=0, activate=active.append)
+        self.call('__lcShowArea', scene)
+        self.assertIn(1000, actors)
+        self.assertEqual(active, [True, True, True])
+
     def test_scene_area_skips_detached_clips_but_accepts_reused_id_at_zero(self):
         def rectangle(x, y, width, height):
             return dict(contains=lambda a, b: 0 <= a < width and 0 <= b < height)
@@ -1207,6 +1228,42 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(seen, ['ack', 'death'])
         self.assertFalse(owner.get('__lcDeathAt'))
         self.assertFalse(queue)
+
+    def test_chat_roster_releases_only_departed_player_callback(self):
+        self.env['lol']['events']['PlayerEvent']['UPDATE_INFO'] = 'uiUpd'
+        player = Publisher()
+        other = Publisher()
+        items = Arr([dict(data=other)])
+        chat = dict(userList=dict(getList=lambda: items), userInfoUpdate=lambda: None)
+        party = lambda: None
+        panel = dict(id=45)
+        def remove(event):
+            self.assertIs(event['player'], player)
+            items.pop()
+            return 7
+        chat['__lcChatRemoveOrig'] = remove
+        player.addEventListener('uiUpd', chat, party)
+        player.addEventListener('uiUpd', panel, chat['userInfoUpdate'])
+        other.addEventListener('uiUpd', chat, chat['userInfoUpdate'])
+        for _ in range(50):
+            items.append(dict(data=player))
+            player.addEventListener('uiUpd', chat, chat['userInfoUpdate'])
+            self.assertEqual(self.call('__lcChatRemove', chat, dict(player=player)), 7)
+            self.assertEqual(player.listeners, [('uiUpd', chat, party),
+                                                ('uiUpd', panel, chat['userInfoUpdate'])])
+            self.assertEqual(len(other.listeners), 1)
+
+    def test_chat_roster_preserves_reentry_during_removal(self):
+        self.env['lol']['events']['PlayerEvent']['UPDATE_INFO'] = 'uiUpd'
+        player = Publisher()
+        items = Arr()
+        chat = dict(userList=dict(getList=lambda: items), userInfoUpdate=lambda: None)
+        def reenter(event):
+            items.append(dict(data=player))
+            player.addEventListener('uiUpd', chat, chat['userInfoUpdate'])
+        chat['__lcChatRemoveOrig'] = reenter
+        self.call('__lcChatRemove', chat, dict(player=player))
+        self.assertEqual(player.listeners, [('uiUpd', chat, chat['userInfoUpdate'])])
 
     def test_local_chat_burst_paints_latest_once_per_dispatch_slice(self):
         seen, paints = [], []
