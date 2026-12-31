@@ -424,6 +424,7 @@ class Asm:
     def __init__(self):
         self.parts = []            # bytes, or ("branch", op, label)
         self.labels = {}
+        self.registers = {}
 
     def op(self, name):
         self.parts.append(bytes([OPS[name]]))
@@ -435,7 +436,14 @@ class Asm:
         return self
 
     def var(self, name):
+        if name in self.registers:
+            return self.push(Reg(self.registers[name]))
         return self.push(name).op("getvar")
+
+    def store_register(self, name):
+        # StoreRegister copies the stack top without consuming it.
+        self.parts.append(struct.pack("<BHB", 0x87, 1, self.registers[name]))
+        return self.op("pop")
 
     def member(self, *names):
         for n in names:
@@ -460,13 +468,21 @@ class Asm:
         return self
 
     def function(self, params, body):
-        """DefineFunction (0x9B), anonymous: leaves the function on the stack."""
+        """Emit an anonymous function, using DefineFunction2 for local registers."""
         code = body.assemble()
         p = b"\x00" + struct.pack("<H", len(params))
+        count = len(body.registers)
+        if count:
+            # Register zero is reserved. Keep flags and parameter registers
+            # at zero so this, arguments and all parameters stay named.
+            p += struct.pack('<BH', count + 1, 0)
         for name in params:
+            if count:
+                p += b'\0'
             p += name.encode("utf-8") + b"\x00"
         p += struct.pack("<H", len(code))
-        self.parts.append(b"\x9B" + struct.pack("<H", len(p)) + p + code)
+        opcode = b'\x8E' if count else b'\x9B'
+        self.parts.append(opcode + struct.pack("<H", len(p)) + p + code)
         return self
 
     def assemble(self):
@@ -3543,6 +3559,7 @@ def inject(tags, training=None):
 def disassemble(code):
     """Opcode names in order, descending into function bodies."""
     names = {v: k for k, v in OPS.items()}
+    names.update({0x87: "storeregister", 0x8E: "function2"})
     names.update({0x96: "push", 0x9B: "function", 0x9D: "iftrue", 0x83: "geturl"})
     out, i = [], 0
     while i < len(code):

@@ -73,5 +73,5 @@ def __chatRender(rows, group):
 
 
 def patches(Asm, undef):
-    name, args, body = Compiler(Asm, undef).functions(SOURCE)[0]
+    name, args, body = Compiler(Asm, undef).functions(SOURCE, register_locals=('__chatRender',))[0]
     return dict(wraps=((('services', 'ChatPan'), 'showMessage', '__chatRenderOrig', args, body),))

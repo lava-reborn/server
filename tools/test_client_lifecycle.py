@@ -33,6 +33,51 @@ class Publisher(dict):
 
 
 class Lifecycle(unittest.TestCase):
+    def test_chat_roster_coalesces_only_adjacent_size_reads(self):
+        calls = []
+        def schedule(*args):
+            calls.append(args)
+            jobs.append(dict(obj=users, func=args[0], param=None))
+            users['onEnterFrame'] = dispatch
+        jobs = Arr()
+        dispatch = object()
+        users = dict(listItemLink='chatItem', doLater=schedule, methodTable=jobs,
+                     doLaterDispatcher=dispatch)
+        self.env['lol']['gpui'] = dict(GPUIObject=dict(prototype=dict(doLater=schedule)))
+        panel = dict(userList=users, __lcChatInitUsersOrig=lambda: 17)
+        for _ in range(2):
+            self.assertEqual(self.call('__lcChatInitUsers', panel), 17)
+        later = users['doLater']
+        self.assertIs(later, self.functions['__lcChatLater'])
+        self.assertIs(users['__lcChatLaterOrig'], schedule)
+        for _ in range(140):
+            later.invoke(users, ['chekSize'])
+        self.assertEqual(calls, [('chekSize',)])
+        later.invoke(users, ['resize'])
+        later.invoke(users, ['chekSize'])
+        later.invoke(users, ['chekSize', Arr([4])])
+        self.assertEqual(calls[1:], [('resize',), ('chekSize',), ('chekSize', [4])])
+        # A previous dispatch, a different owner or a replaced callback
+        # must not suppress the next native request.
+        jobs.clear()
+        later.invoke(users, ['chekSize'])
+        jobs[-1]['obj'] = {'other': True}
+        later.invoke(users, ['chekSize'])
+        jobs[-1]['param'] = Arr([5])
+        later.invoke(users, ['chekSize'])
+        users['onEnterFrame'] = object()
+        later.invoke(users, ['chekSize'])
+        self.assertEqual(calls[4:], [('chekSize',)] * 4)
+
+    def test_chat_roster_leaves_custom_schedulers_and_other_lists_alone(self):
+        native = lambda: None
+        self.env['lol']['gpui'] = dict(GPUIObject=dict(prototype=dict(doLater=native)))
+        for link, later in [('partyItem', native), ('chatItem', lambda: None)]:
+            users = dict(listItemLink=link, doLater=later)
+            self.call('__lcChatInitUsers', dict(userList=users, __lcChatInitUsersOrig=lambda: None))
+            self.assertIs(users['doLater'], later)
+            self.assertNotIn('__lcChatLaterOrig', users)
+
     def test_first_label_registration_keeps_order_and_native_fallbacks(self):
         calls = []
         def native(*args):
@@ -204,6 +249,65 @@ class Lifecycle(unittest.TestCase):
         entries.insert(0, dict(target=player))
         self.assertEqual(manager['getIndex'](player), 0)
         self.assertEqual(len(calls), 2)
+
+    def test_sequential_focus_after_splice_rechecks_each_clip(self):
+        calls = []
+        targets = [dict(pos=i, __lcBagFocus=True, __lcFocusSlot=i) for i in range(50)]
+        entries = Arr(dict(target=t) for t in targets[1:])
+        def native(t):
+            calls.append(t)
+            return next((i for i, f in enumerate(entries) if f['target'] is t), None)
+        manager = dict(sf_arr=entries, __lcFocusIndexOrig=native)
+        for i, target in enumerate(targets[1:]):
+            self.assertEqual(self.call('__lcFocusIndex', manager, target), i)
+        self.assertEqual(len(calls), 1)
+        entries[20] = dict(target=dict(pos=21))
+        self.assertIsNone(self.call('__lcFocusIndex', manager, targets[21]))
+
+    def test_scattered_bag_removals_recheck_identity_after_shifts(self):
+        import math
+        self.env['Math']['floor'] = math.floor
+        entries, calls = Arr(), []
+        def native(target):
+            calls.append(target)
+            return next((i for i, f in enumerate(entries) if f['target'] is target), None)
+        manager = dict(sf_arr=entries, __lcFocusIndexOrig=native)
+        for i in range(256):
+            bag = dict(_name='lootBag_' + str(i), driver=True, pos=i)
+            self.call('__lcFocus', manager, bag)
+            entries.append(dict(target=bag))
+            bag['scObj'] = True
+        for i in (0, 130, 61, 190, 118, 43, 216):
+            target = entries[i]['target']
+            self.assertEqual(self.call('__lcFocusIndex', manager, target), i)
+            entries.pop(i)
+        self.assertFalse(calls)
+        target = entries[130]['target']
+        entries[130] = dict(target=dict(pos=target['pos'], __lcBagSerial=target['__lcBagSerial']))
+        self.assertIsNone(self.call('__lcFocusIndex', manager, target))
+        target = entries[170]['target']
+        entries[len(entries)//2] = dict(target=dict(id=5))
+        self.assertEqual(self.call('__lcFocusIndex', manager, target), 170)
+        self.assertEqual(len(calls), 1)
+
+    def test_mixed_focus_search_handles_player_runs_at_both_ends(self):
+        import math
+        self.env['Math']['floor'] = math.floor
+        calls = []
+        bags = [dict(__lcBagFocus=True, __lcBagSerial=i+1, pos=i) for i in range(120)]
+        entries = Arr(dict(target=dict(id=i)) for i in range(40))
+        entries.extend(dict(target=t) for t in bags[:60])
+        entries.extend(dict(target=dict(id=i)) for i in range(40, 100))
+        entries.extend(dict(target=t) for t in bags[60:])
+        entries.extend(dict(target=dict(id=i)) for i in range(100, 160))
+        manager = dict(sf_arr=entries, __lcFocusIndexOrig=calls.append)
+        for i in (0, 60, 59, 119, 43, 61):
+            index = self.call('__lcFocusIndex', manager, bags[i])
+            self.assertIs(entries[index]['target'], bags[i])
+            entries.pop(index)
+        self.assertFalse(calls)
+        self.assertIsNone(self.call('__lcFocusIndex', manager, bags[61]))
+        self.assertIs(calls[0], bags[61])
 
     def test_new_bag_focus_shortcut_preserves_live_lookup_and_replacement(self):
         calls = []
@@ -1184,6 +1288,91 @@ class Lifecycle(unittest.TestCase):
         self.assertFalse(owner.get('__lcDeathAt'))
         self.assertFalse(queue)
 
+    def test_retiring_chat_roster_removes_each_row_and_layouts_even_on_error(self):
+        calls = []
+        items = Arr(range(35))
+        def quick(index):
+            calls.append(items.pop(index))
+        def remove(index):
+            quick(index)
+            calls.append('immediate')
+        proto = dict(quickRemoveItem=quick, removeItem=remove,
+                     chekSize=lambda: calls.append('size'), align=lambda: calls.append('align'))
+        self.env['lol']['gpui'] = dict(controls=dict(GPUIList=dict(prototype=proto)))
+        users = dict(proto, items_arr=items, listItemLink='chatItem')
+        master = dict(lloaded=True, lgetted=True)
+        loc = dict(master=master)
+        self.shifter['chat'] = dict(location=loc, userList=users)
+        master['currentLocation'] = loc
+
+        def leave():
+            while items:
+                users['removeItem'](0)
+            return 9
+        loc['__lcWorldKillOrig'] = leave
+        self.assertEqual(self.call('__lcWorldKill', loc), 9)
+        self.assertEqual(calls, list(range(35)) + ['size', 'align'])
+        self.assertIs(users['removeItem'], remove)
+
+        def fail():
+            users['removeItem'](0)
+            raise ValueError('interrupted')
+        items.extend([55, 56, 57])
+        loc['__lcWorldKillOrig'] = fail
+        with self.assertRaises(ValueError):
+            self.call('__lcWorldKill', loc)
+        self.assertIs(users['removeItem'], remove)
+        self.assertEqual(calls[-3:], [55, 'size', 'align'])
+        self.assertEqual(items, [56, 57])
+
+        for key, custom in [('listItemLink', 'party'), ('quickRemoveItem', self.fail),
+                            ('align', self.fail), ('chekSize', self.fail)]:
+            items[:] = [1, 2]
+            users[key], old = custom, users[key]
+            loc['__lcWorldKillOrig'] = leave
+            self.call('__lcWorldKill', loc)
+            self.assertEqual(calls[-4:], [1, 'immediate', 2, 'immediate'])
+            users[key] = old
+
+    def test_dense_redraw_uses_live_depths_and_preserves_non_loot_calls(self):
+        import random
+        rng = random.Random(919)
+        for size in (159, 160, 1040):
+            for start in (0, 3, size // 2, size):
+                first = max(0, start - 2)
+                order = list(range(size))
+                shuffled = order[first:]
+                rng.shuffle(shuffled)
+                order[first:] = shuffled
+                depths = {tag: index + 10 for index, tag in enumerate(order)}
+                depths[order[-1]] = size + 27  # a hole after a removal
+                at = {depth: tag for tag, depth in depths.items()}
+                calls = []
+                def swap(tag, depth):
+                    calls.append(tag)
+                    old = depths[tag]
+                    self.assertTrue(depth != old or tag % 3 == 0)
+                    other = at.get(depth)
+                    del at[old]
+                    if other is not None:
+                        at[old], depths[other] = other, old
+                    at[depth], depths[tag] = tag, depth
+                rows = Arr()
+                for tag in range(size):
+                    clip = dict(getDepth=lambda t=tag: depths[t],
+                                swapDepths=lambda depth, t=tag: swap(t, depth))
+                    rows.append(dict(sprite=clip, _sprite=clip, __lootRow=tag % 3 != 0))
+                manager = dict(objectList=rows, reservedDepthsNum=10, fromDepth=start,
+                               __lcRedrawOrig=lambda: calls.append('native'))
+                self.call('__lcRedraw', manager)
+                if size < 160:
+                    self.assertEqual(calls, ['native'])
+                    continue
+                self.assertEqual(manager['fromDepth'], size)
+                self.assertEqual([depths[i] for i in range(size)], list(range(10, size + 10)))
+                self.assertEqual([i for i in calls if i % 3 == 0],
+                                 [i for i in range(first, size) if i % 3 == 0])
+
     def test_bulk_retirement_only_during_immediate_replacement(self):
         calls = []
         master = dict(lloaded=False, lgetted=True)
@@ -1280,7 +1469,7 @@ class Lifecycle(unittest.TestCase):
         self.call('__lcDrain', owner)
         self.assertEqual(seen, list(range(300)))
         self.assertEqual(paints, [199, 299])
-        self.assertFalse(self.global_.get('__lcChatBatch'))
+        self.assertFalse(self.global_.get('__lcDispatch'))
 
     def test_chat_switch_and_exception_flush_without_leaking_into_next_frame(self):
         paints = []
@@ -1298,7 +1487,7 @@ class Lifecycle(unittest.TestCase):
             self.call('__lcDrain', dict(sequence=queue, currentTime=0))
         self.assertEqual(paints, [0, -1, 0])
         self.assertEqual(len(queue), 1)
-        self.assertFalse(self.global_.get('__lcChatBatch'))
+        self.assertFalse(self.global_.get('__lcDispatch'))
         deliver(0)
         self.assertEqual(paints[-2:], [0, 0])
 
@@ -1975,6 +2164,41 @@ class Lifecycle(unittest.TestCase):
             for publisher in (equipment, item):
                 self.assertEqual(len(publisher.listeners), 1)
                 self.assertIs(publisher.listeners[0][1], live)
+
+    def test_returning_player_does_not_share_a_name_with_fading_clips(self):
+        core = dict(live=True)
+        helper = object()
+        players, panels = {}, {}
+        def leave(event):
+            self.assertEqual(players[7]['_name'], 'walker7')
+            panels[7] = None
+            return 42
+        scene = dict(core_mc=core, playerList=players, helperObjects=panels,
+                     __lcRemoveCharacterOrig=leave)
+        names = set()
+        for arg in (7, dict(player=dict(id=7))) * 12:
+            actor = players[7] = dict(_parent=core, _name='walker7', id=7)
+            panels[7] = helper
+            self.assertEqual(self.call('__lcRemoveCharacter', scene, arg), 42)
+            self.assertIs(players[7], actor)
+            self.assertNotEqual(actor['_name'], 'walker7')
+            self.assertNotIn(actor['_name'], names)
+            names.add(actor['_name'])
+
+        # Never rename an active actor, a custom clip or a reentrant replacement.
+        actor = players[7] = dict(_parent=core, _name='walker7', id=7)
+        panels[7] = helper
+        scene['__lcRemoveCharacterOrig'] = lambda _: None
+        self.call('__lcRemoveCharacter', scene, 7)
+        self.assertEqual(actor['_name'], 'walker7')
+        panels[7] = None
+        actor['_name'] = 'custom'
+        self.call('__lcRemoveCharacter', scene, 7)
+        self.assertEqual(actor['_name'], 'custom')
+        actor['_name'] = 'walker7'
+        scene['__lcRemoveCharacterOrig'] = lambda _: players.update({7: dict(actor, driver=object())})
+        self.call('__lcRemoveCharacter', scene, 7)
+        self.assertEqual((actor['_name'], players[7]['_name']), ('walker7', 'walker7'))
 
     def test_removal_detaches_equipment_before_native_fade_for_id_and_event(self):
         for arg in (0, dict(player=dict(id=0))):

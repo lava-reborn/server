@@ -29,6 +29,25 @@ def __lcEnqueue(cmd):
     if cmd.messID == "lch" and cmd._source and cmd._source.indexOf(";dead=0;") >= 0:
         this.__lcDeathAt = len(this.sequence)
 
+def __lcChatInitUsers():
+    users = this.userList
+    if users and users.listItemLink == "chatItem" and users.doLater and users.doLater == lol.gpui.GPUIObject.prototype.doLater:
+        users.__lcChatLaterOrig = users.doLater
+        users.doLater = _global.__lcChatLater
+    return this.__lcChatInitUsersOrig()
+
+def __lcChatLater():
+    # ScrollPan.content schedules a size check on every read. One chat
+    # row reads it four times. Merge adjacent checks only in the same
+    # pending queue, leaving immediate layout and all other jobs intact.
+    if len(arguments) == 1 and arguments[0] == "chekSize":
+        jobs = this.methodTable
+        if jobs and len(jobs) and this.onEnterFrame == this.doLaterDispatcher:
+            last = jobs[len(jobs) - 1]
+            if last.obj == this and last.func == "chekSize" and last.param == None:
+                return
+    return this.__lcChatLaterOrig.apply(this, arguments)
+
 def __lcChatRemove(event):
     player = event.player
     result = this.__lcChatRemoveOrig(event)
@@ -56,7 +75,7 @@ def __lcFlushChat(batch):
 def __lcShowChannel(event):
     # Keep every chat event, bubble and history entry. Only combine paints
     # of the same visible local channel within one synchronous dispatch.
-    batch = _global.__lcChatBatch
+    batch = _global.__lcDispatch
     if batch:
         if batch.panel and (batch.panel != this or event.group != 0):
             _global.__lcFlushChat(batch)
@@ -70,11 +89,11 @@ def __lcDrain():
     # XMLConnection only appends. Keep the native 40 ms budget without
     # growing the AVM1 call stack or shifting the whole queue per packet.
     queue = this.sequence
-    previous = _global.__lcChatBatch
+    previous = _global.__lcDispatch
     batch = None
     if len(queue) > 1:
         batch = {"panel":None, "event":None}
-    _global.__lcChatBatch = batch
+    _global.__lcDispatch = batch
     i = 0
     active = True
     try:
@@ -87,7 +106,7 @@ def __lcDrain():
             else:
                 active = False
     finally:
-        _global.__lcChatBatch = previous
+        _global.__lcDispatch = previous
         if i > 0:
             queue.splice(0, i)
             if this.__lcDeathAt:
@@ -471,6 +490,8 @@ def __lcActors(rows, players):
 def __lcSceneFrame():
     # Keep the native depth/camera event. Never advance LocWalker or dispatch
     # position/finishPart from a render callback.
+    if this.__bagQueue:
+        _global.__bagPaint(this)
     redraw = this.depthManager.redrawSceneFlag
     this.__lcSceneFrameOrig()
     _global.__lcProject.apply(this, [])
@@ -525,8 +546,18 @@ def __lcRemoveCharacter(event):
     if event and event.player:
         key = event.player.id
     if this.playerList:
-        _global.__lcDetachCharacter(this.playerList[key])
-    return this.__lcRemoveCharacterOrig(event)
+        retired = this.playerList[key]
+        _global.__lcDetachCharacter(retired)
+    result = this.__lcRemoveCharacterOrig(event)
+    # The clip keeps fading after native removal. A returning player can
+    # already need the same walker name, which aliases depth lookups in AVM1.
+    # Leave the animation and its timeout on the original clip.
+    if (retired and retired._parent and retired._parent == this.core_mc
+            and retired._name == "walker" + key and this.playerList[key] == retired
+            and this.helperObjects and not this.helperObjects[key]):
+        this.__lcFadeID = (this.__lcFadeID or 0) + 1
+        retired._name = "__lcFading" + this.__lcFadeID
+    return result
 
 def __lcDetachLabels(scene, manager, kinds):
     # Compact in place so live listeners retain both their order and the
@@ -1034,11 +1065,29 @@ def __lcWorldKill():
     if not master or master.currentLocation != this or not master.lloaded or not master.lgetted:
         return this.__lcWorldKillOrig()
     # Master.lenter immediately replaces the entire display in this case.
+    # Each native removeItem calls quickRemoveItem, chekSize and align.
+    # Retire the rows and their listeners immediately, then lay out this
+    # list once. A failed transition may still leave visible rows.
+    chat = lol.core.SceneShifter.chat
+    remove = None
+    if chat and chat.location == this:
+        users = chat.userList
+        if users and users.listItemLink == "chatItem" and users.items_arr and len(users.items_arr) > 1:
+            proto = lol.gpui.controls.GPUIList.prototype
+            if (users.removeItem and users.removeItem == proto.removeItem
+                and users.quickRemoveItem and users.quickRemoveItem == proto.quickRemoveItem
+                and users.align == proto.align and users.chekSize == proto.chekSize):
+                remove = users.removeItem
+                users.removeItem = users.quickRemoveItem
     this.__lcReplacing = True
     try:
         result = this.__lcWorldKillOrig()
     finally:
         this.__lcReplacing = False
+        if remove:
+            users.removeItem = remove
+            users.chekSize()
+            users.align()
     return result
 
 def __lcFocus(target):
@@ -1061,6 +1110,8 @@ def __lcFocus(target):
             target.__lcBagFocus = True
             if entries != None:
                 target.__lcFocusSlot = len(entries)
+                this.__lcBagSerial = (this.__lcBagSerial or 0) + 1
+                target.__lcBagSerial = this.__lcBagSerial
             return
     if target and target.__lcBagFocus and target.scObj and entries and this.getIndex:
         index = this.getIndex(target)
@@ -1076,6 +1127,30 @@ def __lcFocus(target):
             return
     return this.__lcFocusOrig(target)
 
+def __lcFindBag(target):
+    # Removing a focus preserves the order of the remaining bag serials.
+    # Skip intervening players, but only accept the exact clip.
+    entries = this.sf_arr
+    if target.__lcBagSerial and len(entries) >= 96:
+        lo = 0
+        hi = len(entries)
+        while lo < hi:
+            mid = Math.floor((lo + hi) / 2)
+            i = mid
+            while i < hi and not entries[i].target.__lcBagSerial:
+                i = i + 1
+            if i == hi:
+                hi = mid
+                continue
+            other = entries[i].target
+            if other == target:
+                return i
+            if other.__lcBagSerial < target.__lcBagSerial:
+                lo = i + 1
+            else:
+                hi = mid
+    return this.__lcFocusIndexOrig(target)
+
 def __lcFocusIndex(target):
     # Removing a bag looks up the same clip three times. Consecutive
     # removals often shift the next bag into that same slot. Store only
@@ -1088,13 +1163,41 @@ def __lcFocusIndex(target):
         # The append slot stays valid until an earlier focus is removed.
         index = target.__lcFocusSlot
         if index == None or not entries[index] or entries[index].target != target:
-            index = len(entries) - 1
-            if index < 0 or entries[index].target != target:
-                index = this.__lcFocusIndexOrig(target)
+            # Removing an earlier entry shifts the rest of the list.
+            # Sequential lookups may still hit the next slot.
+            index = (this.__lcBagSlot or 0) + 1
+            if not entries[index] or entries[index].target != target:
+                index = len(entries) - 1
+                if index < 0 or entries[index].target != target:
+                    index = _global.__lcFindBag.apply(this, [target])
             target.__lcFocusSlot = index
         this.__lcBagSlot = index
         return index
     return this.__lcFocusIndexOrig(target)
+
+def __lcRedraw():
+    rows = this.objectList
+    base = this.reservedDepthsNum
+    size = len(rows)
+    if size < 160:
+        return this.__lcRedrawOrig()
+    # Match the native dirty suffix. A swap can change another clip's
+    # depth, so read it at the time of use. For a stationary loot row
+    # SceneObject.__get__sprite simply returns _sprite.
+    i = this.fromDepth - 2
+    if i < 0:
+        i = 0
+    while i < size:
+        row = rows[i]
+        depth = i + base
+        if row.__lootRow and row._sprite:
+            sprite = row._sprite
+            if sprite.getDepth() != depth:
+                sprite.swapDepths(depth)
+        else:
+            row.sprite.swapDepths(depth)
+        i = i + 1
+    this.fromDepth = size
 
 def __lcDepthIndex(obj):
     # addBag and addPlayer append before sorting. The sprite depth may
@@ -1498,7 +1601,10 @@ def unload_unused(Asm):
 
 
 def patches(Asm, undef):
-    functions = Compiler(Asm, undef).functions(SOURCE)
+    functions = Compiler(Asm, undef).functions(SOURCE, register_locals=(
+        '__lcRedraw',
+        '__lcFindBag', '__lcFocusIndex', '__lcSearchBottom', '__lcActors', '__lcOrderRun',
+    ))
     functions.append(('__lcShowArea', (), show_area(Asm, undef)))
     functions.append(('__lcKillHelpers', ('helpers',), kill_helpers(Asm)))
     functions.append(('__lcDetachCharacters', ('helpers',), kill_helpers(Asm, characters=True)))
@@ -1546,6 +1652,7 @@ def patches(Asm, undef):
         (('core', 'location', 'DisplayLocScene'), 'onEnterFrame', '__lcSceneFrameOrig', '__lcSceneFrame'),
         (('core', 'location', 'DisplayLocScene'), 'removePlayer', '__lcRemoveCharacterOrig', '__lcRemoveCharacter'),
         (('core', 'location', 'DisplayLocScene'), 'kill', '__lcSceneKillOrig', '__lcSceneKill'),
+        (('services', 'ChatPan'), 'initUsers', '__lcChatInitUsersOrig', '__lcChatInitUsers'),
         (('services', 'ChatPan'), 'removePlayer', '__lcChatRemoveOrig', '__lcChatRemove'),
         (('services', 'ChatPan'), 'showChannel', '__lcShowChannelOrig', '__lcShowChannel'),
         (('core', 'player', 'Entity'), 'userUpdate', '__lcUserUpdateOrig', '__lcUserUpdate'),
@@ -1574,6 +1681,7 @@ def patches(Asm, undef):
         (('core', 'location', 'LocGen'), 'loadSources', '__lcLocationSourcesOrig', '__lcLocationSources'),
         (('core', 'location', 'LocBuilder'), 'buildScene', '__lcBuildOrig', '__lcBuild'),
         (('display', 'SpriteSource'), 'getFromLib', '__lcFromLibOrig', '__lcFromLib'),
+        (('core', 'location', 'LDepthManager'), 'displayByDepths', '__lcRedrawOrig', '__lcRedraw'),
         (('core', 'location', 'LDepthManager'), 'getIndex', '__lcDepthIndexOrig', '__lcDepthIndex'),
         (('core', 'location', 'LDepthManager'), 'searchFromBottom', '__lcSearchBottomOrig', '__lcSearchBottom'),
         (('core', 'location', 'LDepthManager'), 'searchFromTop', '__lcSearchTopOrig', '__lcSearchTop'),

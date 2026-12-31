@@ -90,7 +90,10 @@ class Compiler:
             if isinstance(n,ast.Assign):
                 assert len(n.targets)==1
                 t=n.targets[0]
-                if isinstance(t,ast.Name):
+                if isinstance(t, ast.Name) and t.id in a.registers:
+                    self.expression(a, n.value)
+                    a.store_register(t.id)
+                elif isinstance(t,ast.Name):
                     a.push(t.id);self.expression(a,n.value);a.op('definelocal')
                 else:
                     self.expression(a,t.value)
@@ -126,12 +129,33 @@ class Compiler:
             else:raise ValueError('unsupported AVM statement: '+ast.dump(n))
         return a
 
-    def functions(self, source):
+    def functions(self, source, *, register_locals=()):
         out=[]
         for n in ast.parse(source).body:
             assert isinstance(n,ast.FunctionDef)
-            a=self.statements(self.Asm(),n.body)
-            out.append((n.name,tuple(arg.arg for arg in n.args.args),a))
+            params = tuple(arg.arg for arg in n.args.args)
+            a = self.Asm()
+            if n.name in register_locals:
+                # Try blocks use separate assemblers. CallFunction and
+                # NewObject resolve names, so keep their targets named.
+                named = set(params)
+                stores = {}
+                for item in ast.walk(n):
+                    if isinstance(item, ast.Try):
+                        raise ValueError('register locals do not support try blocks')
+                    if isinstance(item, ast.Name) and isinstance(item.ctx, ast.Store):
+                        stores[item.id] = None
+                    if isinstance(item, ast.Call) and isinstance(item.func, ast.Name):
+                        named.add(item.func.id)
+                        if item.func.id == 'new' and item.args and isinstance(item.args[0], ast.Name):
+                            named.add(item.args[0].id)
+                for name in stores:
+                    if name not in named:
+                        a.registers[name] = len(a.registers) + 1
+                if len(a.registers) > 254:
+                    raise ValueError('too many local registers for DefineFunction2')
+            self.statements(a, n.body)
+            out.append((n.name, params, a))
         return out
 
 
