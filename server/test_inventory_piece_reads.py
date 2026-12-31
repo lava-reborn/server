@@ -210,6 +210,28 @@ class InventoryPieceReads(unittest.TestCase):
             self.assertEqual(oid in self.frames[-1][1]['o_list'], slot == inventory.BAG)
             self.assertNotIn(inventory.oid_of(foreign), self.frames[-1][1]['o_list'])
 
+    def test_hands_only_skips_bag_but_still_normalizes_unlocked_legacy_guns(self):
+        held = self.give(25026, slot=inventory.PRIMARY)
+        self.give(count=7)
+        self.give(slot=inventory.BANK)
+        gun = self.give(26185)
+        ammo = items.params_of(26185)['comp_array'][0]
+        self.store.update_item(gun['uniq'], ammo_count=128, ammo_type=ammo)
+        mask = inventory.MASK_HANDS
+        rows = self.inv._own_equipment_rows(mask)
+        self.assertEqual([r['uniq'] for r in rows], [held['uniq'], gun['uniq']])
+        self.inv.locked.add(gun['uniq'])
+        self.inv.ss_get(dict(slot=mask))
+        self.assertEqual(self.store.item(gun['uniq'])['ammo_count'], 128)
+        self.inv.locked.clear()
+        for _ in range(2):
+            self.inv.ss_get(dict(slot=mask))
+            self.assertEqual(self.frames[-1][1]['o_list'], self.inv.equipment_list(self.cid, mask))
+        self.assertEqual(self.store.item(gun['uniq'])['ammo_count'], 100)
+        self.assertEqual([r['count'] for r in self.inv.rows()
+                          if r['type_id'] == ammo and r['slot'] == inventory.BAG], [28])
+        self.assertEqual([r['uniq'] for r in self.inv._own_equipment_rows(mask)], [held['uniq']])
+
     def test_bag_read_conserves_banked_legacy_rounds_exactly_once(self):
         gun = self.give(26185, slot=inventory.BANK)
         ammo = items.params_of(26185)['comp_array'][0]

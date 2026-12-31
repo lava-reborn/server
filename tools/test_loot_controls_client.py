@@ -429,6 +429,24 @@ class LootControls(unittest.TestCase):
         self.assertEqual(self.calls, [('fallback', 44)])
         self.assertEqual([b['pos'] for b in clips], cells)
 
+    def test_depth_probe_cannot_remove_a_different_sprite_at_the_same_depth(self):
+        import math
+        self.functions['__bagRemoveObject'].closure.update(Math=dict(floor=math.floor))
+        def row(i):
+            sprite = dict(getDepth=lambda: i)
+            return dict(sprite=sprite, _sprite=sprite, __lootRow=True)
+
+        rows = Arr(row(i) for i in range(128))
+        depth = dict(objectList=rows, __bagRemoveObjectOrig=self.calls.append)
+        target = rows[64]
+        stale = target['_sprite']
+        stale['scObj'] = target
+        target['sprite'] = dict(getDepth=lambda: 64)
+        self.call('__bagRemoveObject', depth, stale)
+        self.assertEqual(len(rows), 128)
+        self.assertIs(rows[64], target)
+        self.assertEqual(self.calls, [stale])
+
     def test_bag_removal_checks_identity_with_gaps_and_stale_depths(self):
         import math
         self.functions['__bagRemoveObject'].closure.update(Math=dict(floor=math.floor))
@@ -451,6 +469,41 @@ class LootControls(unittest.TestCase):
         stale = rows[0]['sprite']
         stale['getDepth'] = lambda: 9999
         for clip in (stale, make(10)['sprite'], dict(scObj=dict(__lootRow=False))):
+            self.call('__bagRemoveObject', depth, clip)
+            self.assertIs(calls[-1], clip)
+            self.assertEqual(rows, expected)
+
+    def test_walker_removal_requires_current_clip_and_exact_display_row(self):
+        import math
+        self.functions['__bagRemoveObject'].closure.update(Math=dict(floor=math.floor))
+        players = {}
+        probes = []
+        rows = Arr()
+        for i in range(160):
+            def get_depth(i=i):
+                probes.append(i)
+                return i + 10
+            clip = dict(id=i, getDepth=get_depth)
+            row = dict(type='dynamic', sprite=clip)
+            clip['scObj'] = row
+            players[i] = clip
+            rows.append(row)
+        calls = []
+        depth = dict(objectList=rows, reservedDepthsNum=10, target=dict(playerList=players),
+                     __bagRemoveObjectOrig=calls.append)
+        expected = list(rows)
+        for i in (38, 122, 159):
+            self.call('__bagRemoveObject', depth, players[i])
+            expected.remove(players[i]['scObj'])
+            self.assertEqual(rows, expected)
+            self.assertFalse(calls)
+            self.assertLessEqual(len(probes), 1 if i == 38 else 10)
+            probes.clear()
+        stale = players[17]
+        players[17] = dict(id=17)
+        players[25]['scObj'] = players[26]['scObj']
+        players[52]['scObj']['type'] = 'static'
+        for clip in (stale, players[25], players[52]):
             self.call('__bagRemoveObject', depth, clip)
             self.assertIs(calls[-1], clip)
             self.assertEqual(rows, expected)
@@ -532,6 +585,25 @@ class LootControls(unittest.TestCase):
         scene.update(__ownBagAddedOrig=draw, __bagRemovedOrig=remove)
         loc['__ownLootOrig'] = receive
         return scene, loc
+
+    def test_bag_column_only_marks_single_cell_clips(self):
+        scene, loc = self.deferred_scene()
+        self.call('__ownLoot', loc, dict(param=dict(s_status=1, hex=Arr([9]))))
+        first = scene['lootBagList'][0]['scObj']
+        self.assertEqual(first['__lootColumn'], 0)
+        self.call('__ownLoot', loc, dict(param=dict(s_status=0, hex=Arr([9]))))
+        draw = scene['__ownBagAddedOrig']
+
+        def wide(event):
+            draw(event)
+            scene['lootBagList'][-1]['scObj']['right'] = dict(x=2, y=9)
+
+        scene['__ownBagAddedOrig'] = wide
+        self.call('__ownLoot', loc, dict(param=dict(s_status=1, hex=Arr([9]))))
+        replacement = scene['lootBagList'][0]['scObj']
+        self.assertIsNot(first, replacement)
+        self.assertTrue(replacement['__lootRow'])
+        self.assertNotIn('__lootColumn', replacement)
 
     def test_large_snapshot_keeps_model_current_while_clips_span_frames(self):
         scene, loc = self.deferred_scene()
@@ -738,6 +810,51 @@ class LootControls(unittest.TestCase):
         self.call('__bagSweep', grid)
         self.assertIs(grid['over'][0], focuses[-1])
 
+    def test_retiring_bags_clear_hover_once_and_keep_native_cleanup(self):
+        for lit, own, expected in ((False, False, []), (True, False, [False]), (True, True, [])):
+            filters = []
+            grid = dict(bins=None, over=Arr())
+            focus = dict(target=dict(__ownMark=own), __bagFirst=0, __bagLast=0,
+                         __bagGrid=grid, __ownBagFlared=lit, __ownBagFlareOrig=filters.append)
+
+            def kill():
+                self.assertIsNone(focus['__bagGrid'])
+                self.call('__ownBagFlare', focus, False)
+                self.call('__ownBagFlare', focus, False)
+                filters.append('cleared')
+
+            focus['__bagFocusKillOrig'] = kill
+            self.call('__bagFocusKill', focus)
+            self.assertEqual(filters, expected + ['cleared'])
+
+    def test_indexed_bag_reactivation_restores_handlers_and_keeps_native_deactivation(self):
+        clip = dict(_totalframes=1, _xmouse=0, _ymouse=0,
+                    getBounds=lambda c: dict(xMin=-5, xMax=5, yMin=-5, yMax=5))
+        def native(active):
+            self.calls.append(active)
+            focus.update(activated=active, mouseOvered=False)
+            focus.pop('onMouseDown', None)
+            focus.pop('onMouseMove', None)
+        focus = dict(target=dict(pos=0, __lcBagFocus=True), runtime=False, flareTarget=clip,
+                     __bagGrid=dict(bins={}), activated=False, __bagFocusActivateOrig=native,
+                     __onMouseMove=lambda: focus.update(mouseOvered=True),
+                     __onMouseDown=lambda: self.calls.append('click'))
+        for _ in range(3):
+            self.call('__bagFocusActivate', focus, True)
+            self.assertTrue(focus['activated'])
+            focus['onMouseDown'].invoke(focus, [])
+            focus['onMouseMove'].invoke(focus, [])
+            focus['onMouseDown'].invoke(focus, [])
+            self.call('__bagFocusActivate', focus, False)
+            self.assertFalse(focus['activated'])
+            self.assertIsNone(focus['__bagBounds'])
+            self.assertNotIn('onMouseMove', focus)
+            self.assertNotIn('onMouseDown', focus)
+        self.assertEqual(self.calls, ['click', False] * 3)
+        clip['_totalframes'] = 2
+        self.call('__bagFocusActivate', focus, True)
+        self.assertIs(self.calls[-1], True)
+
     def test_stationary_bag_move_keeps_edges_and_exit_after_camera_jump(self):
         clip = dict(_totalframes=1, getBounds=lambda c: dict(xMin=-10, xMax=10, yMin=-5, yMax=5))
         def move():
@@ -754,6 +871,28 @@ class LootControls(unittest.TestCase):
         self.assertFalse(focus['mouseOvered'])
         self.call('__bagFocusActivate', focus, False)
         self.assertIsNone(focus['__bagBounds'])
+
+    def test_indexed_bag_measures_on_first_move_and_rechecks_after_deactivation(self):
+        boxes = [dict(xMin=-5, xMax=5, yMin=-5, yMax=5), {}]
+        clip = dict(_totalframes=1, getBounds=lambda c: boxes.pop(0), _xmouse=50, _ymouse=0)
+        move = lambda: self.calls.append('native')
+        focus = dict(target=dict(pos=0, __lcBagFocus=True), runtime=False, flareTarget=clip,
+                     __onMouseMove=move, __bagFocusActivateOrig=lambda a: focus.update(onMouseMove=move if a else None))
+        self.call('__bagFocusActivate', focus, True)
+        self.assertEqual(len(boxes), 2)
+        focus['onMouseMove'].invoke(focus, [])
+        self.assertFalse(self.calls)
+        clip['_xmouse'] = 0
+        focus['onMouseMove'].invoke(focus, [])
+        self.assertEqual(self.calls, ['native'])
+        self.assertEqual(len(boxes), 1)
+        self.call('__bagFocusActivate', focus, False)
+        self.assertIsNone(focus['__bagBounds'])
+        self.call('__bagFocusActivate', focus, True)
+        focus['onMouseMove'].invoke(focus, [])
+        self.assertIs(focus['onMouseMove'], move)
+        self.assertEqual(self.calls, ['native', 'native'])
+        self.assertFalse(boxes)
 
     def test_move_filter_skips_players_custom_handlers_and_unready_clips(self):
         move = lambda: None

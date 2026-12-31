@@ -480,12 +480,17 @@ def __lcActors(rows, players):
                 inverted = True
             lastY = y
             lastDepth = depth
+            i = i + 1
         else:
             if inverted:
                 _global.__lcOrderRun(rows, start, i)
                 inverted = False
-            start = i + 1
-        i = i + 1
+            # Consecutive loot rows form one barrier. Resume at the next
+            # candidate without touching the clips or changing their order.
+            i = i + 1
+            while i < size and rows[i].__lootRow:
+                i = i + 1
+            start = i
 
 def __lcSceneFrame():
     # Keep the native depth/camera event. Never advance LocWalker or dispatch
@@ -1103,6 +1108,15 @@ def __lcFocus(target):
         tail = entries[len(entries) - 1]
         if tail and tail.target == target:
             return tail
+    # addPlayer registers the fresh walker before publishing it in
+    # playerList or assigning scObj. Remember only its append slot.
+    if target and target.driver and not target.scObj and target.cont_mc and target.__lcActorSlot == None:
+        scene = target._parent._parent
+        if (scene and scene.core_mc == target._parent and scene.cursorManager.sfManager == this
+                and target.id != None and target._name == "walker" + target.id
+                and scene.playerList != None and scene.playerList[target.id] != target and entries != None):
+            target.__lcActorSlot = len(entries)
+            return
     # addBag attaches a new clip and installs its focus before assigning
     # scObj. Only its first registration can skip the linear lookup.
     if target and target.driver and not target.scObj and not target.__lcBagFocus:
@@ -1152,6 +1166,25 @@ def __lcFindBag(target):
     return this.__lcFocusIndexOrig(target)
 
 def __lcFocusIndex(target):
+    # removeFocus calls getIndex after the hover callbacks. A callback
+    # can replace a player or shift the list, so check the clip again.
+    if target and target.__lcActorSlot != None:
+        index = target.__lcActorSlot
+        entries = this.sf_arr
+        entry = entries[index]
+        if entry and entry.target == target:
+            return index
+        # Removing earlier entries shifts a live clip toward the front.
+        # Probe only nearby slots in dense scenes, then use native lookup.
+        if len(entries) >= 96:
+            if index > len(entries):
+                index = len(entries)
+            limit = index - 8
+            while index > 0 and index > limit:
+                index = index - 1
+                entry = entries[index]
+                if entry and entry.target == target:
+                    return index
     # Removing a bag looks up the same clip three times. Consecutive
     # removals often shift the next bag into that same slot. Store only
     # a numeric hint and recheck identity after every callback or splice.
@@ -1217,9 +1250,16 @@ def __lcSearchBottom(obj):
     while i > 0:
         i = i - 1
         row = rows[i]
-        if row != obj and (not row.left or not row.right or row.left.x <= x and row.right.x >= x):
-            if this.getSimpleCollision(obj, row) == 1:
-                return i + 1
+        # Single-cell bags stay put until their clip is removed. All other
+        # fronts remain live, including moving actors and wide scenery.
+        column = row.__lootColumn
+        if column != None:
+            if column != x:
+                continue
+        elif row.left and row.right and (row.left.x > x or row.right.x < x):
+            continue
+        if row != obj and this.getSimpleCollision(obj, row) == 1:
+            return i + 1
     return 0
 
 def __lcSearchTop(obj):

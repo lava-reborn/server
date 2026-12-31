@@ -1962,14 +1962,16 @@ class Inventory:
     def _own_equipment_rows(self, mask):
         if mask & MASK_SESSION or self.bank is not None:
             return self.rows(self.char_id)
-        # A normal equipment reply never lists the bank. Keep legacy magazine
-        # candidates in this same fresh snapshot: normalization also returns
-        # excess rounds to banked weapons' original storage.
+        # Only the requested container belongs in the list. Include legacy
+        # magazines everywhere, even in storage: normalize() re-reads each
+        # candidate under lock before returning any excess ammunition.
         import magazine_migration
+        excluded = (BANK,) if mask & MASK_BAG else (BANK, BAG)
+        marks = ','.join('?' for _ in excluded)
         return [dict(row) for row in self.store.db.execute(
-            "SELECT * FROM items WHERE char_id=? AND "
-            "(slot<>? OR (type_id=? AND ammo_count>?)) ORDER BY uniq",
-            (self.char_id, BANK, magazine_migration.BIZON_DAMAGE_CLIP_A,
+            "SELECT uniq, type_id, root, slot, ammo_count FROM items WHERE char_id=? AND "
+            f"(slot NOT IN ({marks}) OR (type_id=? AND ammo_count>?)) ORDER BY uniq",
+            (self.char_id, *excluded, magazine_migration.BIZON_DAMAGE_CLIP_A,
              magazine_migration.CAPACITY)).fetchall()]
 
     def ss_get(self, p):

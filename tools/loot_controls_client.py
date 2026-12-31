@@ -265,21 +265,31 @@ def __bagDefer(obj):
     return
 
 def __bagRemoveObject(clip):
-    # Dynamic bags are only in objectList. Depths can have gaps after
-    # removals or be stale before redraw. Only splice an exact match.
+    # Walkers and bags are added after the static grid is built. Only
+    # their display row needs removal. Check the live walker on ID reuse.
     item = clip.scObj
     rows = this.objectList
-    if item and item.__lootRow and rows and len(rows) >= 64 and clip.getDepth:
+    if item and rows and len(rows) >= 64 and clip.getDepth and (
+            item.__lootRow or (item.type == "dynamic" and this.target.playerList[clip.id] == clip)):
         key = clip.getDepth()
+        # As in getIndex, try the current depth first. Gaps after splices
+        # and a pending redraw can invalidate it. Never trust depth alone.
+        if this.reservedDepthsNum:
+            index = key - this.reservedDepthsNum
+            if rows[index] == item and item.sprite == clip:
+                rows.splice(index, 1)
+                return
         lo = 0
         hi = len(rows)
         while lo < hi:
             mid = Math.floor((lo + hi) / 2)
             row = rows[mid]
-            sprite = row.sprite
-            if row == item and sprite == clip:
+            if row == item and row.sprite == clip:
                 rows.splice(mid, 1)
                 return
+            # SceneObject.sprite returns _sprite. Use the backing clip for
+            # probes only, never as proof that the removal target matches.
+            sprite = row._sprite or row.sprite
             if not sprite or not sprite.getDepth:
                 break
             if sprite.getDepth() < key:
@@ -492,7 +502,10 @@ def __bagDraw(obj):
         bag = bags[bags.length - 1]
         if bag and bag.pos == obj.pos:
             if bag.scObj:
-                bag.scObj.__lootRow = True
+                row = bag.scObj
+                row.__lootRow = True
+                if row.left and row.left == row.right:
+                    row.__lootColumn = row.left.x
             focus = _global.__ownBagApply(this, bag)
             if focus:
                 _global.__bagIndex(this, focus)
@@ -583,6 +596,7 @@ def __bagFocusKill():
     grid = this.__bagGrid
     if grid:
         this.__bagGrid = None
+    if grid and grid.bins:
         i = 0
         while i < len(grid.over):
             if grid.over[i] == this:
@@ -602,6 +616,16 @@ def __bagFocusKill():
     this.__bagFocusKillOrig()
 
 def __bagFocusActivate(active):
+    # Re-enabling a registered static bag would install the two native
+    # mouse handlers only to replace both immediately. Its first move
+    # still measures the clip, and deactivation still disposes its mask.
+    if active and this.__bagGrid and this.activated == False and this.target.__lcBagFocus:
+        clip = this.flareTarget
+        if clip and clip._totalframes == 1 and clip.getBounds:
+            this.activated = active
+            this.onMouseDown = _global.__bagFocusDown
+            this.onMouseMove = _global.__bagFocusMove
+            return
     this.__bagFocusActivateOrig(active)
     # DisplayLocScene supplies runtime=false for stationary loot only.
     if this.runtime == False and this.target and this.target.pos != None:
@@ -615,19 +639,30 @@ def __bagFocusActivate(active):
                 this.onMouseDown = _global.__bagFocusDown
             clip = this.flareTarget
             if clip and clip._totalframes == 1 and clip.getBounds and this.onMouseMove == this.__onMouseMove:
-                box = clip.getBounds(clip)
-                if box and box.xMin < box.xMax and box.yMin < box.yMax:
-                    box.xMin = box.xMin - 2
-                    box.xMax = box.xMax + 2
-                    box.yMin = box.yMin - 2
-                    box.yMax = box.yMax + 2
-                    this.__bagBounds = box
+                # A registered loot clip can be activated many times without
+                # ever seeing the cursor. Measure only in the first sweep
+                # that reaches it. Keep native handlers on unready fallbacks.
+                if this.target.__lcBagFocus or _global.__bagMeasure(this, clip):
                     this.onMouseMove = _global.__bagFocusMove
+
+def __bagMeasure(focus, clip):
+    box = clip.getBounds(clip)
+    if box and box.xMin < box.xMax and box.yMin < box.yMax:
+        box.xMin = box.xMin - 2
+        box.xMax = box.xMax + 2
+        box.yMin = box.yMin - 2
+        box.yMax = box.yMax + 2
+        focus.__bagBounds = box
+        return box
 
 def __bagFocusMove():
     # Keep coordinates local to the same static clip across camera pans.
     # Always deliver the native exit event, even on a large cursor jump.
     box = this.__bagBounds
+    if not box:
+        box = _global.__bagMeasure(this, this.flareTarget)
+        if not box:
+            this.onMouseMove = this.__onMouseMove
     if box and not this.mouseOvered:
         clip = this.flareTarget
         x = clip._xmouse
@@ -646,7 +681,10 @@ def __bagFocusDown():
 
 def __ownBagFlare(show):
     own = this.target.__ownMark == True
-    if this.__bagGrid and not show and not own and this.__ownBagFlared == False:
+    # Only indexed loot has a first column (zero is valid). The grid is
+    # already detached when native kill calls flare(false) twice, then
+    # clears the clip filters unconditionally.
+    if this.__bagFirst != None and not show and not own and this.__ownBagFlared == False:
         return
     if own and this.__ownBagFlared == True:
         return
@@ -670,6 +708,7 @@ def patches(Asm, undef):
     functions = Compiler(Asm, undef).functions(SOURCE, register_locals=(
         '__bagOrder', '__bagRemoveCell', '__bagRemoved', '__bagRemoveObject',
         '__bagFocusKill', '__bagIndex', '__bagDraw', '__bagSweep',
+        '__bagFocusMove', '__bagMeasure',
     ))
     bodies = {name: (params, body) for name, params, body in functions}
     wraps = []

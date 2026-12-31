@@ -176,6 +176,57 @@ class Lifecycle(unittest.TestCase):
             self.call('__lcWorldKill', loc)
             self.assertEqual(calls, [size if size < 64 else 0])
 
+    def test_walker_focus_hint_tracks_first_registration_and_rechecks_after_splice(self):
+        calls = []
+        entries = Arr([dict(target=dict(id=i)) for i in range(160)])
+        def lookup(target):
+            calls.append(target)
+            return next((i for i, f in enumerate(entries) if f['target'] is target), None)
+        manager = dict(sf_arr=entries, __lcFocusIndexOrig=lookup,
+                       __lcFocusOrig=lambda obj: calls.append(obj) or 'native')
+        manager['getIndex'] = lambda obj: self.call('__lcFocusIndex', manager, obj)
+        scene = dict(cursorManager=dict(sfManager=manager), playerList={})
+        parent = scene['core_mc'] = dict(_parent=scene)
+        actor = dict(id=0, _name='walker0', driver=True, cont_mc=True, _parent=parent)
+        self.assertFalse(self.call('__lcFocus', manager, actor))
+        focus = dict(target=actor)
+        entries.extend([focus, dict(target=dict(id=42))])
+        actor['scObj'] = True
+        scene['playerList'][0] = actor
+        self.assertIs(self.call('__lcFocus', manager, actor), focus)
+        self.assertEqual(manager['getIndex'](actor), 160)
+        self.assertFalse(calls)
+        entries.pop(0)
+        self.assertIs(self.call('__lcFocus', manager, actor), focus)
+        self.assertEqual(manager['getIndex'](actor), 159)
+        self.assertFalse(calls)
+        # Refilling the tail keeps the array large enough that the
+        # actor is no longer near either the old slot or the end.
+        del entries[:20]
+        entries.extend(dict(target=dict(id=i)) for i in range(20))
+        self.assertIs(self.call('__lcFocus', manager, actor), focus)
+        self.assertEqual(len(calls), 1)
+        entries[139] = dict(target=dict(id=0, _name='walker0'))
+        self.assertIsNone(manager['getIndex'](actor))
+        self.assertEqual(len(calls), 2)
+
+    def test_registration_hint_requires_the_owning_scene_and_a_new_clip(self):
+        manager = dict(sf_arr=Arr(), __lcFocusOrig=lambda obj: 'native')
+        scene = dict(cursorManager=dict(sfManager=manager), playerList={})
+        parent = scene['core_mc'] = dict(_parent=scene)
+        actor = dict(id=19, _name='walker19', driver=True, cont_mc=True, _parent=parent)
+        other = dict(sf_arr=Arr(), __lcFocusOrig=lambda obj: 'other')
+        self.assertEqual(self.call('__lcFocus', other, actor), 'other')
+        scene['playerList'][19] = actor
+        self.assertEqual(self.call('__lcFocus', manager, actor), 'native')
+        self.assertNotIn('__lcActorSlot', actor)
+        del scene['playerList']
+        self.assertEqual(self.call('__lcFocus', manager, actor), 'native')
+        scene['playerList'] = {}
+        self.assertFalse(self.call('__lcFocus', manager, actor))
+        self.assertEqual(actor['__lcActorSlot'], 0)
+        self.assertEqual(self.call('__lcFocus', manager, actor), 'native')
+
     def test_actor_focus_survives_splices_replacements_and_new_scenes(self):
         def walker():
             return dict(id=0, _name='walker0', scObj=True)
@@ -439,6 +490,25 @@ class Lifecycle(unittest.TestCase):
                 expected = next((i + 1 for i in reversed(range(len(rows)))
                                  if rows[i] is not actor and collision(actor, rows[i]) == 1), 0)
                 self.assertEqual(self.call('__lcSearchBottom', dm, actor), expected)
+
+    def test_bottom_search_keeps_live_fronts_between_fixed_bags(self):
+        actor = dict(point=dict(x=0, y=4))
+        moving = dict(left=dict(x=2), right=dict(x=3))
+        rows = Arr([dict(__lootColumn=0), moving, actor, dict(__lootColumn=4)])
+        hits = []
+
+        def collide(obj, row):
+            hits.append(row)
+            return 1
+
+        dm = dict(objectList=rows, getSimpleCollision=collide)
+        self.assertEqual(self.call('__lcSearchBottom', dm, actor), 1)
+        self.assertEqual(hits, [rows[0]])
+        moving['left']['x'] = 0
+        self.assertEqual(self.call('__lcSearchBottom', dm, actor), 2)
+        actor['point']['x'] = 4
+        self.assertEqual(self.call('__lcSearchBottom', dm, actor), 4)
+        self.assertEqual(hits, [rows[0], moving, rows[3]])
 
     def test_clan_appearance_refreshes_only_the_affected_label(self):
         self.env['lol']['core']['player'] = dict(Gamer=dict(ID=0))
@@ -1120,6 +1190,30 @@ class Lifecycle(unittest.TestCase):
             scene['depthManager']['redrawSceneFlag'] = True
             self.call('__lcSceneFrame', scene)
             self.assertIs(slots[10], a)
+
+    def test_loot_runs_separate_inverted_player_groups_at_both_ends(self):
+        calls = []
+        self.global_['__lcOrderRun'] = lambda rows, start, end: calls.append((start, end))
+        players = {}
+        rows = Arr()
+        def bags(n):
+            rows.extend(dict(type='dynamic', __lootRow=True) for _ in range(n))
+        def pair():
+            for y in (90, 30):
+                ident = len(players)
+                actor = dict(id=ident, _y=y, getDepth=lambda i=ident: i)
+                players[ident] = actor
+                rows.append(dict(type='dynamic', sprite=actor))
+        bags(10)
+        pair()
+        bags(1040)
+        pair()
+        rows.append(dict(type='static'))
+        pair()
+        bags(3)
+        pair()
+        self.call('__lcActors', {}, rows, players)
+        self.assertEqual(calls, [(10, 12), (1052, 1054), (1055, 1057), (1060, 1062)])
 
     def test_depth_preserves_scenery_bags_and_retired_players(self):
         for barrier in (dict(type='static'), dict(type='dynamic', sprite=dict(id=0)),

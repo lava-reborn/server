@@ -767,6 +767,30 @@ class ActionRecoveryClient(unittest.TestCase):
         self.assertEqual(figure['__bfBursts'],[])
         self.assertIsNone(self.global_['__bfInputTimer'])
 
+    def test_foreign_combat_events_reach_native_handlers_without_local_recovery(self):
+        calls = []
+        recovery = []
+        self.global_['__bfRecovery'] = lambda event: recovery.append(event['param'])
+        wire = dict(__bfRecoveryNotifyOrig=lambda cmd: calls.append(cmd))
+        location = dict(__bfLocationShotOrig=lambda event: calls.append(event))
+        for actor in (1000002, 42, 0):
+            for name in ('faShot', 'caHit', 'caMiss', 'breakMv'):
+                for delay in (0, 360):
+                    params = dict(id=actor, recovery_ms=delay, status=int(delay > 0))
+                    packet = dict(messID=name, params=params)
+                    self.call('__bfRecoveryNotify', wire, packet)
+                    self.assertEqual(calls, [packet])
+                    self.assertEqual(recovery, [] if actor else [params])
+                    calls.clear()
+                    recovery.clear()
+                    if name == 'faShot':
+                        event = dict(param=params)
+                        self.call('__bfLocationShot', location, event)
+                        self.assertEqual(calls, [event])
+                        self.assertEqual(recovery, [] if actor else [params])
+                        calls.clear()
+                        recovery.clear()
+
     def test_move_sent_before_shot_notice_is_retried_once_after_native_refusal(self):
         owner=self.location
         owner['__bfRequestMoveOrig']=lambda cell,splice:self.executed.append(('request',cell))

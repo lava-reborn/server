@@ -344,7 +344,9 @@ def __bfRecovery(obj):
 def __bfRecoveryNotify(cmd):
     _global.__bfQuietHit = (cmd.messID == "faHit" or cmd.messID == "caHit") and cmd.params.no_war
     if cmd.messID == "faShot" or cmd.messID == "caHit" or cmd.messID == "caMiss" or cmd.messID == "breakMv":
-        _global.__bfRecovery({"param":cmd.params})
+        # Foreign actions still reach the scene, but cannot release our input.
+        if not cmd.params.id:
+            _global.__bfRecovery({"param":cmd.params})
     this.__bfRecoveryNotifyOrig(cmd)
     _global.__bfQuietHit = False
     if cmd.messID == "userMove" and not cmd.params.id and cmd.params.path and len(cmd.params.path) > 1:
@@ -377,7 +379,8 @@ def __bfRetryMove(obj):
     _global.__bfDefer(intent.owner, "__bfRequestMoveOrig", intent.args)
 
 def __bfLocationShot(obj):
-    _global.__bfRecovery(obj)
+    if not obj.param.id:
+        _global.__bfRecovery(obj)
     this.__bfLocationShotOrig(obj)
 
 def __bfNextSequence():
