@@ -387,6 +387,56 @@ def __lcSceneInit():
         cursor.__lcWalker = this.__lcGamer.walker
         cursor.__lcMenu = lol.core.SceneShifter.contextMenuManager
 
+def __lcCreateCells():
+    width = this.gridW
+    height = this.gridH
+    cells = []
+    grid = []
+    cls = lol.core.location
+    scale = Math.sqrt(3) / 2
+    n = 0
+    y = 0
+    while y < height:
+        row = []
+        grid[y] = row
+        shift = (y % 2) / 2
+        ry = y * scale
+        x = 0
+        while x < width:
+            cell = new(cls.HexCell, n, x, y, x + shift, ry)
+            cells[n] = cell
+            row[x] = cell
+            n = n + 1
+            x = x + 1
+        y = y + 1
+    this.CellsGrid = grid
+    this.CellsNum = cells
+
+def __lcHexCoord(text, offX, offY, stride):
+    # Only the long, unshifted zone/obstacle strings. Keep the native
+    # decoder authoritative and never return the private template.
+    if kind(text) != "string" or offX or offY or (stride and stride != 5):
+        return this.__lcHexOrig(text, offX, offY, stride)
+    if len(text) < 256 or len(text) > 32768:
+        return this.__lcHexOrig(text, offX, offY, stride)
+    saved = this.__lcZones
+    if stride:
+        saved = this.__lcObstacles
+    if not saved or saved.text != text:
+        saved = {"text":text, "points":this.__lcHexOrig(text, offX, offY, stride)}
+        if stride:
+            this.__lcObstacles = saved
+        else:
+            this.__lcZones = saved
+    points = saved.points
+    result = []
+    i = 0
+    while i < len(points):
+        p = points[i]
+        result[i] = {"x":p.x, "y":p.y, "x16":p.x16, "y16":p.y16}
+        i = i + 1
+    return result
+
 def __lcSearchWay(x1, y1, x2, y2, zx, zy, ww, hh):
     dx = Math.abs(x2 - x1)
     dy = Math.abs(y2 - y1)
@@ -1283,6 +1333,29 @@ def __lcSearchTop(obj):
             i = i + 1
     return i
 
+def __lcSortGrid():
+    # SceneObject.front is an accessor. Read it once per entry. Keep
+    # native first-hit semantics, including repeated x values and holes.
+    columns = this.gridArr
+    x = 0
+    while x < len(columns):
+        column = columns[x]
+        i = 0
+        while i < len(column):
+            obj = column[i]
+            front = obj.front
+            size = len(front)
+            j = 0
+            while j < size:
+                point = front[j]
+                if point.x == x:
+                    obj.currentFrontDepth = point.y
+                    break
+                j = j + 1
+            i = i + 1
+        column.sortOn("currentFrontDepth", Array.NUMERIC)
+        x = x + 1
+
 def __lcNativeSort():
     # A fallback must not add wrappers to every recursive collision check.
     find = this.findCollisions
@@ -1642,7 +1715,7 @@ def unload_unused(Asm):
 
 def patches(Asm, undef):
     functions = Compiler(Asm, undef).functions(SOURCE, register_locals=(
-        '__lcRedraw',
+        '__lcRedraw', '__lcSortGrid', '__lcCreateCells', '__lcHexCoord',
         '__lcFindBag', '__lcFocusIndex', '__lcSearchBottom', '__lcActors', '__lcOrderRun',
     ))
     functions.append(('__lcShowArea', (), show_area(Asm, undef)))
@@ -1725,6 +1798,7 @@ def patches(Asm, undef):
         (('core', 'location', 'LDepthManager'), 'getIndex', '__lcDepthIndexOrig', '__lcDepthIndex'),
         (('core', 'location', 'LDepthManager'), 'searchFromBottom', '__lcSearchBottomOrig', '__lcSearchBottom'),
         (('core', 'location', 'LDepthManager'), 'searchFromTop', '__lcSearchTopOrig', '__lcSearchTop'),
+        (('core', 'location', 'LDepthManager'), 'sortGridArray', '__lcSortGridOrig', '__lcSortGrid'),
         (('core', 'location', 'LDepthManager'), 'zSort', '__lcSortOrig', '__lcSort'),
         (('core', 'location', 'LDepthManager'), 'findCollisions', '__lcFindOrig', '__lcFind'),
         (('core', 'location', 'LDepthManager'), 'turned', '__lcTurnedOrig', '__lcTurned'),
@@ -1738,6 +1812,7 @@ def patches(Asm, undef):
         (('core', 'effects', 'DisplayFX'), 'kill', '__lcEffectsKillOrig', '__lcEffectsKill'),
         (('core', 'location', 'CharInfo'), 'setNick', '__lcInfoNickOrig', '__lcInfoNick'),
         (('core', 'location', 'CharInfo'), 'clanNameUpdate', '__lcClanNameOrig', '__lcClanName'),
+        (('core', 'location', 'LocationGrid'), 'createCells', '__lcCreateCellsOrig', '__lcCreateCells'),
         (('core', 'location', 'LocationGrid'), 'searchWay', '__lcSearchWayOrig', '__lcSearchWay'),
         (('core', 'location', 'CharInfo'), 'kill', '__lcInfoKillOrig', '__lcInfoKill'),
         (('core', 'location', 'CharInfo'), 'prepareTimer', '__lcPrepareTimerOrig', '__lcPrepareTimer'),

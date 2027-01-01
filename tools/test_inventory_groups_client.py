@@ -154,6 +154,230 @@ class InventoryGroups(unittest.TestCase):
                      __igMailPageKillOrig=lambda: 'page closed')
         return owner
 
+    def personal_view(self, items, categories=(0,)):
+        bag = self.bag(False)
+        bag.update(alignEnabled=True, __addItem=self.functions['BagInterface', '__addItem'],
+                   sortMask=Arr([int(i in categories) for i in range(10)]))
+        panel = self.open_panel(dict(bag=bag))
+        panel.update(__igEquipInitOrig=lambda: None,
+                     bagInfo=lambda: bag.update(shown=len(bag['sortList'])),
+                     __igMaskOrig=lambda obj: bag.update(sortMask=obj['sortMask']),
+                     __igMaskBagOrig=lambda obj: None)
+        target = dict(id='bag', items=items, getItems=lambda: items)
+        self.call('EquipInterface', 'init', panel)
+        self.call('StaffInterface', 'initBag', panel, target)
+        return panel, bag
+
+    def change_mask(self, panel, *categories):
+        mask = Arr([int(i in categories) for i in range(10)])
+        self.call('EquipInterface', 'changeMask', panel, dict(sortMask=mask))
+
+    def test_first_visible_snapshot_item_is_available_in_first_frame(self):
+        for hidden in (63, 64, 65, 500):
+            items = Arr([self.item(i, 100+i, 1) for i in range(hidden)] +
+                        [self.item(hidden, 25319, 0), self.item(hidden+1, 25319, 0)])
+            panel, bag = self.personal_view(items)
+            self.call('BagInterface', '_addItem', bag)
+            self.assertIs(bag['itemList'][0]['item'], items[hidden])
+            if hidden >= 64:
+                self.assertIs(bag['itemList'][1]['item'], items[hidden + 1])
+            self.change_mask(panel, 0, 1)
+            self.drain(bag)
+            self.assertEqual([row['item']['id'] for row in bag['itemList']], list(range(len(items))))
+            self.assertEqual(bag['created'], len(items))
+
+    def test_snapshot_preview_is_scoped_to_native_fill_even_after_error(self):
+        items = Arr([self.item(i, 100+i, 1) for i in range(90)])
+        panel, bag = self.personal_view(items)
+        self.assertIsNone(bag.get('__igPreview'))
+        gun = self.item(90, 25319, 0)
+        items.append(gun)
+        self.add(bag, gun)
+        self.assertIs(bag['itemStack'][-1]['item'], gun)
+        self.drain(bag)
+        self.assertIs(bag['itemList'][0]['item'], gun)
+        self.call('BagInterface', 'removeAllItems', bag)
+        def fail(target):
+            raise RuntimeError('interrupted snapshot')
+        panel['__igInitBagOrig'] = fail
+        with self.assertRaises(RuntimeError):
+            self.call('StaffInterface', 'initBag', panel, dict(id='bag', getItems=lambda: items))
+        self.assertFalse(bag.get('__igSnapshot'))
+        self.assertIsNone(bag.get('__igPreview'))
+
+    def test_snapshot_priority_keeps_group_head_and_pending_transfers(self):
+        items = Arr([self.item(i, 100+i, 1) for i in range(90)] +
+                    [self.item(90), self.item(91), self.item(92)])
+        panel, bag = self.personal_view(items, (2,))
+        self.assertIs(bag['itemStack'][0]['item'], items[90])
+        self.drain(bag)
+        self.assertEqual(bag['__igItems']['i90']['group']['units'], 3)
+        self.assertEqual(bag['created'], 1)
+        transfer = self.item(93, 999, 1)
+        items.append(transfer)
+        self.add(bag, transfer)
+        items.extend(self.item(i, 500+i, 1) for i in range(94, 175))
+        items.append(self.item(175, 6067, 2, use_count=3))
+        self.call('StaffInterface', 'initBag', panel, bag['__igModel'])
+        self.assertIs(bag['itemStack'][0]['item'], transfer)
+        self.drain(bag)
+        self.assertEqual(bag['created'], 3)
+
+    def test_snapshot_priority_leaves_quest_filter_and_unready_head_in_order(self):
+        for categories, ready in (((0, 7), True), ((0,), False)):
+            items = Arr([self.item(i, 100+i, 1) for i in range(90)] + [self.item(90, 25319, 0)])
+            items[-1]['inited'] = ready
+            _, bag = self.personal_view(items, categories)
+            self.assertIs(bag['itemStack'][0]['item'], items[0])
+
+    def test_empty_filter_reveals_indexed_card_before_remaining_snapshot_only(self):
+        for transfer in (False, True):
+            items = Arr([self.item(i, 100+i, 1) for i in range(129)])
+            panel, bag = self.personal_view(items)
+            self.call('BagInterface', '_addItem', bag)
+            self.assertFalse(bag['itemList'])
+            self.assertEqual(len(bag['itemStack']), 65)
+            if transfer:
+                incoming = self.item(201, 301, 1)
+                items.append(incoming)
+                self.call('BagInterface', 'addItem', bag, incoming)
+            self.change_mask(panel, 1)
+            self.change_mask(panel, 1)
+            self.assertEqual(len(bag['itemStack']), len(items))
+            self.assertIs(bag['itemStack'][0]['item'], items[64 if transfer else 0])
+            self.drain(bag)
+            self.assertEqual([r['item']['id'] for r in bag['itemList']], [i['id'] for i in items])
+            self.assertEqual(bag['created'], len(items))
+
+    def test_equipment_late_weapon_skips_hidden_cards_but_keeps_all_weight(self):
+        items = Arr([self.item(i, 100+i, 1) for i in range(108)] + [self.item(108, 25319, 0)])
+        panel, bag = self.personal_view(items)
+        self.assertEqual(self.drain(bag), 2)
+        self.assertEqual(bag['created'], 1)
+        self.assertEqual(self.call('BagInterface', 'getTotalItemWeight', bag), 10900)
+        gun = bag['itemList'][0]['item_mc']
+        self.assertIs(gun['item'], items[-1])
+        self.change_mask(panel, 0, 1)
+        self.change_mask(panel, 0, 1)
+        self.assertEqual(len(bag['itemStack']), 108)
+        self.drain(bag)
+        self.assertEqual([r['item']['id'] for r in bag['itemList']], list(range(109)))
+        self.assertIs(bag['itemList'][-1]['item_mc'], gun)
+        self.assertEqual(bag['created'], 109)
+
+    def test_equipment_filter_during_load_and_transfer_preserves_model_order(self):
+        items = Arr([self.item(i, 100+i, i % 2) for i in range(9)])
+        panel, bag = self.personal_view(items)
+        self.functions['BagInterface', '_addItem'].closure['getTimer'] = lambda: bag['created'] * 4
+        self.call('BagInterface', '_addItem', bag)
+        self.change_mask(panel, 1)
+        self.drain(bag)
+        self.assertEqual([r['item']['id'] for r in bag['itemList']], [0, 1, 3, 5, 7])
+        # A transfer can enable another category via the native changeMask event.
+        new = self.item(20, 200, 0)
+        items.insert(2, new)
+        self.call('BagInterface', 'addItem', bag, new, 2)
+        self.drain(bag)
+        self.assertIs(bag['itemList'][2]['item'], new)
+        bag['sortMask'][0] = 1
+        self.call('EquipInterface', 'changeMaskBag', panel, dict(sortMask=bag['sortMask']))
+        removed = items.pop(3)
+        self.call('BagInterface', 'removeItem', bag, removed)
+        self.drain(bag)
+        self.assertEqual([r['item']['id'] for r in bag['itemList']], [i['id'] for i in items])
+        self.assertNotIn('i2', bag['__igItems'])
+
+    def test_empty_filter_initializes_counter_without_creating_a_card(self):
+        for items in (Arr(), Arr([self.item(1)])):
+            panel, bag = self.personal_view(items)
+            self.drain(bag)
+            self.assertEqual((bag['shown'], bag['created']), (0, 0))
+            self.call('StaffInterface', 'kill', panel)
+            self.assertFalse(bag.get('__igModel'))
+
+    def test_refilling_after_last_removal_registers_the_view_once(self):
+        items = Arr([self.item(1)])
+        panel, bag = self.personal_view(items)
+        for i in range(2, 6):
+            self.drain(bag)
+            self.call('BagInterface', 'removeItem', bag, items.pop())
+            items.append(self.item(i))
+            self.add(bag, items[-1])
+            self.assertEqual(len(self.global_['__igViews']), 1)
+        self.call('StaffInterface', 'kill', panel)
+        self.assertFalse(self.global_.get('__igViews'))
+        self.assertFalse(bag['itemStack'])
+
+    def test_equipment_late_info_and_reclassification_reveal_once(self):
+        weapon = self.item(1, 2001, 0, quest=1)
+        pending = self.item(2, 2002, 0)
+        pending['inited'] = False
+        panel, bag = self.personal_view(Arr([weapon, pending]))
+        self.drain(bag)
+        self.assertEqual(bag['created'], 0)
+        self.assertTrue(bag['__igItems']['i1']['deferred'])
+        self.update(weapon, quest=0)
+        self.update(pending, inited=True)
+        self.change_mask(panel, 0)
+        self.drain(bag)
+        self.assertEqual([r['item']['id'] for r in bag['itemList']], [1, 2])
+        self.assertEqual(bag['created'], 2)
+
+    def test_equipment_batch_respects_budget_and_never_batches_live_adds(self):
+        items = Arr([self.item(i, 100+i, 0) for i in range(5)])
+        panel, bag = self.personal_view(items)
+        self.call('BagInterface', '_addItem', bag)
+        self.assertEqual((bag['created'], bag['layouts']), (2, 1))
+        self.functions['BagInterface', '_addItem'].closure['getTimer'] = lambda: bag['created'] * 4
+        self.call('BagInterface', '_addItem', bag)
+        self.assertEqual((bag['created'], bag['layouts']), (3, 2))
+        self.drain(bag)
+        self.functions['BagInterface', '_addItem'].closure['getTimer'] = lambda: 0
+        for i in range(5, 7):
+            items.append(self.item(i, 100+i, 0))
+            self.add(bag, items[-1])
+        self.assertEqual(self.drain(bag), 2)
+        self.assertEqual((bag['created'], bag['layouts']), (7, 6))
+
+    def test_hidden_stack_promotion_quest_and_teardown(self):
+        items = Arr([self.item(1), self.item(2, quest=1), self.item(3), self.item(4)])
+        panel, bag = self.personal_view(items, (7,))
+        self.drain(bag)
+        self.assertEqual([r['item']['id'] for r in bag['itemList']], [2])
+        self.call('BagInterface', 'removeItem', bag, items.pop(0))
+        self.drain(bag)
+        self.assertEqual(bag['created'], 1)
+        self.change_mask(panel, 2)
+        self.drain(bag)
+        self.assertEqual([r['item']['id'] for r in bag['itemList']], [2, 3])
+        self.assertEqual(bag['__igItems']['i3']['group']['units'], 2)
+        self.call('StaffInterface', 'kill', panel)
+        self.assertFalse(bag.get('__igModel'))
+        self.assertFalse(bag.get('__igDeferred'))
+        self.assertFalse(bag['itemStack'])
+        self.assertFalse(self.global_.get('__igViews'))
+
+    def test_mask_churn_cancels_pending_cards_without_discarding_records(self):
+        rng = random.Random(117)
+        items = Arr([self.item(i, 2000+i, rng.randrange(7), quest=int(i % 11 == 0))
+                     for i in range(45)])
+        panel, bag = self.personal_view(items)
+        for _ in range(45):
+            visible = rng.sample(range(8), rng.randrange(9))
+            self.change_mask(panel, *visible)
+            for _ in range(rng.randrange(4)):
+                if bag['itemStack']:
+                    self.call('BagInterface', '_addItem', bag)
+            if rng.randrange(4) == 0:
+                self.drain(bag)
+                needed = [it['id'] for it in items if (7 if it['quest'] else it['rootID']) in visible]
+                self.assertEqual([r['item']['id'] for r in bag['itemList']
+                                  if r['item']['id'] in needed], needed)
+        self.change_mask(panel, *range(8))
+        self.drain(bag)
+        self.assertEqual([r['item']['id'] for r in bag['itemList']], list(range(45)))
+        self.assertEqual(bag['created'], 45)
+
     def test_loot_both_sides_promote_real_items_and_clear_pending_draws(self):
         for root, type_id in ((2, 6067), (2, 6043), (3, 2258), (4, 6097)):
             with self.subTest(root=root):

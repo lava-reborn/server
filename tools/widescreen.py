@@ -3245,6 +3245,13 @@ def injected(training=None):
     for name, params, body in lifecycle['globals']:
         a.var('_global').push(name).function(params, body).op('setmember')
     wraps += lifecycle['wraps']
+    # LDParser.getHexCoord is static, unlike LocationGrid's methods.
+    a.push("__wideCoords").var("lol").member("core", "location", "LDParser").op("definelocal")
+    a.var("__wideCoords").member("getHexCoord").op("not").iftrue("coords_done")
+    a.var("__wideCoords").member("__lcHexOrig").iftrue("coords_done")
+    a.var("__wideCoords").push("__lcHexOrig").var("__wideCoords").member("getHexCoord").op("setmember")
+    a.var("__wideCoords").push("getHexCoord").var("_global").member("__lcHexCoord").op("setmember")
+    a.label("coords_done")
     from cursor_controls_client import patches as cursor_patches
     cursor = cursor_patches(Asm, UNDEF)
     for name, params, body in cursor['globals']:

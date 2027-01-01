@@ -1,4 +1,5 @@
 """Execute cleanup AVM1: repeated transitions retain no retired timers/listeners."""
+import math
 import sys
 from pathlib import Path
 import unittest
@@ -1243,6 +1244,68 @@ class Lifecycle(unittest.TestCase):
         for name, args, body in patches(w.Asm, w.UNDEF)['globals']:
             fn = Function(args, body.assemble(), self.env)
             self.global_[name] = self.functions[name] = fn
+
+    def test_cells_match_native_indices_and_are_fresh_after_respawn(self):
+        def cell(n, x, y, rx, ry):
+            return dict(args=(n, x, y, rx, ry), zone=False, unreachable=False)
+        self.env['Math']['sqrt'] = math.sqrt
+        self.env['lol']['core']['location'] = dict(HexCell=cell)
+        for width, height in ((0, 0), (0, 3), (1, 1), (3, 5), (64, 8)):
+            grid = dict(gridW=width, gridH=height)
+            self.call('__lcCreateCells', grid)
+            old = grid['CellsNum']
+            for item in old:
+                item.update(zone=True, unreachable=True)
+            self.call('__lcCreateCells', grid)
+            self.assertEqual(len(grid['CellsNum']), width * height)
+            self.assertEqual(len(grid['CellsGrid']), height)
+            for y, row in enumerate(grid['CellsGrid']):
+                self.assertEqual(len(row), width)
+                for x, item in enumerate(row):
+                    n = y * width + x
+                    self.assertIs(grid['CellsNum'][n], item)
+                    self.assertIsNot(old[n], item)
+                    self.assertEqual(item, cell(n, x, y, x + .5 * (y % 2), y * 0.8660254037844386))
+
+    def test_map_points_are_private_and_keyed_by_full_data_and_stride(self):
+        calls = []
+        def decode(text, dx, dy, stride):
+            calls.append((text, dx, dy, stride))
+            return Arr([dict(x=12, y=15, x16='c', y16='f')])
+        parser = dict(__lcHexOrig=decode)
+        def read(text, stride=None):
+            return self.call('__lcHexCoord', parser, text, None, None, stride)
+        key = '0102' * 80
+        for stride in (None, 5):
+            first = read(key, stride)
+            first[0]['x'] = 999
+            first.append(None)
+        for stride in (None, 5):
+            self.assertEqual(read(key, stride), [dict(x=12, y=15, x16='c', y16='f')])
+        self.assertEqual(len(calls), 2)
+        read(key[:-1] + '3')
+        read(key, 5)
+        read(key)
+        self.assertEqual([c[0] for c in calls[2:]], [key[:-1] + '3', key])
+        for args in [(key, 1, 0, None), (key, 0, -1, 5), (key, None, None, 6),
+                     ('0102', None, None, None), ('abcd' * 8193, None, None, 5),
+                     (None, None, None, None)]:
+            before = len(calls)
+            for _ in range(2):
+                self.call('__lcHexCoord', parser, *args)
+            self.assertEqual(calls[before:], [args, args])
+        read(key)
+        self.assertEqual(len(calls), before + 2)
+
+    def test_sort_grid_uses_first_front_hit_and_native_numeric_order(self):
+        self.functions['__lcSortGrid'].closure['Array'] = dict(NUMERIC=16)
+        a = dict(front=[dict(x=1, y=12), dict(x=1, y=1)])
+        b = dict(front=[dict(x=0, y=9), dict(x=1, y=3)])
+        c = dict(front=[], currentFrontDepth=7)
+        columns = [Arr(), Arr([a, b, c])]
+        self.call('__lcSortGrid', dict(gridArr=columns))
+        self.assertEqual(columns[1], [b, c, a])
+        self.assertEqual([o['currentFrontDepth'] for o in columns[1]], [3, 7, 12])
 
     def test_static_backdrop_reuses_only_pixels_and_invalidates_changed_inputs(self):
         zones = Arr([dict(num=7), dict(num=50)])

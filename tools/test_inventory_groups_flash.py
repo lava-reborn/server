@@ -48,8 +48,21 @@ def __groupProbe(url):
             _global.__igKey = _global.__groupUniqueKey
         _root.groupStarted = getTimer()
         lol.core.SceneShifter.locationScreen.equip_key()
-    panel = lol.core.SceneShifter._ref.UIPanels.equip.instance.content
+    window = lol.core.SceneShifter._ref.UIPanels.equip.instance
+    # Reading SimpleWindow.content would schedule a resize from the probe.
+    panel = window._content
+    if window and _global.__groupFirstClose and not window.__probeRecount:
+        # Simulate the pending item update between rollBottom and its first frame.
+        window.__probeRecount = True
+        window.doLater(_global, "__igFlushWeights")
     bag = panel.bag_mc
+    if bag and bag.sortMask and not bag.__probeAll:
+        # Exercise every representative regardless of the saved category.
+        # Use the bag event to avoid writing the player's saved filter.
+        bag.__probeAll = True
+        bag.sortMask = [True,True,True,True,True,True,True,True,False,False]
+        bag.resort()
+        panel.changeMaskBag({"sortMask":bag.sortMask})
     if bag:
         report.cards = len(bag.itemList)
         report.queue = len(bag.itemStack)
@@ -64,7 +77,13 @@ def __groupProbe(url):
             i = i + 1
         report.models = ready
         report.other_models = len(models) - ready
-        if ready == _global.__groupExpected and len(bag.itemStack) == 0 and not _root.groupDone:
+        spot = {"x":0,"y":0}
+        panel.localToGlobal(spot)
+        # Flash centers its original stage when the game window grows.
+        lol.core.SceneShifter.linkGame.globalToLocal(spot)
+        report.visible = (window._visible and panel._visible and bag._visible and window._y == window.bottom
+                          and spot.x >= 0 and spot.y >= 0 and spot.x < Stage.width and spot.y < Stage.height)
+        if ready == _global.__groupExpected and len(bag.itemStack) == 0 and report.visible and not _root.groupDone:
             _root.groupDone = getTimer() - _root.groupStarted
         report.load_ms = _root.groupDone
         if _root.groupDone:
@@ -193,6 +212,7 @@ def main():
     if not complete:
         raise AssertionError(('native inventory never finished loading', rows[-3:]))
     row = complete[-1]
+    assert row['visible'] == 'true', row
     assert int(row['models']) == expected, row
     # Three states of one medicine type; unrelated starter items stay native.
     assert int(row['cards']) == (min(expected, 3) + 5 + 6 if mixed else

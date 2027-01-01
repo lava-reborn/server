@@ -170,10 +170,90 @@ def __igDetach(bag, node):
             bag.__igQueueOrig(group.head.item, node.pos)
         _global.__igPaint(bag, group)
 
+def __igHidden(bag, item):
+    # Match the category part of BagInterface.align. Price and skill
+    # filters still belong to the native layout and can change at any time.
+    mask = bag.sortMask
+    if not mask or not bag.alignEnabled or bag.handAlign:
+        return False
+    if mask[item.rootID] and mask[7]:
+        return False
+    if item.getProp("quest"):
+        return not mask[7]
+    return not mask[item.rootID]
+
+def __igReveal(bag):
+    if not bag.__igDeferred or not bag.__igModel:
+        return
+    bag.__igDeferred = False
+    queue = bag.itemStack
+    pending = len(queue)
+    items = bag.__igModel.getItems()
+    i = 0
+    while i < len(items):
+        item = items[i]
+        node = bag.__igItems["i" + String(item.id)]
+        if node and node.deferred and node.item == item:
+            if _global.__igHidden(bag, item):
+                bag.__igDeferred = True
+            else:
+                node.deferred = False
+                bag.__igQueueOrig(item, node.pos)
+        i = i + 1
+    # A newly selected category may already have a fully indexed row.
+    # Let that row paint first when the pane is still empty. Keep the
+    # native FIFO if any queued item is a transfer or has been replaced.
+    if pending and len(queue) > pending and not len(bag.itemList) and not bag.__igPumping:
+        i = 0
+        while i < pending:
+            item = queue[i].item
+            node = bag.__igItems["i" + String(item.id)]
+            if not node or node.item != item or not node.snapshot or node.received:
+                return
+            i = i + 1
+        queue.unshift(queue.splice(pending, 1)[0])
+
+def __igMask(obj):
+    result = this.__igMaskOrig(obj)
+    _global.__igReveal(this.bag_mc)
+    return result
+
+def __igMaskBag(obj):
+    result = this.__igMaskBagOrig(obj)
+    _global.__igReveal(this.bag_mc)
+    return result
+
+def __igPosition(bag, node):
+    # The model can insert an item at an explicit position. Reindex once
+    # after such edits. Appends and removals preserve relative ranks.
+    if bag.__igReindex:
+        items = bag.__igModel.getItems()
+        i = 0
+        while i < len(items):
+            other = bag.__igItems["i" + String(items[i].id)]
+            if other:
+                other.rank = i
+            i = i + 1
+        bag.__igRank = i
+        bag.__igReindex = False
+    rows = bag.itemList
+    lo = 0
+    hi = len(rows)
+    if not hi or bag.__igItems["i" + String(rows[hi - 1].item.id)].rank < node.rank:
+        return hi
+    while lo < hi:
+        mid = Math.floor((lo + hi) / 2)
+        if bag.__igItems["i" + String(rows[mid].item.id)].rank < node.rank:
+            lo = mid + 1
+        else:
+            hi = mid
+    return lo
+
 def __igAdd(item, pos, n):
     if not this.__igEnabled:
         return this.__igQueueOrig(item, pos, n)
-    if not this.__igItems:
+    # An empty index still belongs to this view until teardown.
+    if this.__igItems == None:
         this.__igItems = {}
         this.__igGroups = {}
         this.__igTypes = {}
@@ -196,11 +276,30 @@ def __igAdd(item, pos, n):
         this.__igFirst.allPrev = node
     this.__igFirst = node
     this.__igItems[ident] = node
+    if this.__igModel:
+        node.rank = this.__igRank
+        this.__igRank = this.__igRank + 1
+        if pos != None:
+            this.__igReindex = True
     if this.__bp and not item.inited:
         node.key = "w" + String(item.id)
         _global.__igJoin(this, node, True)
         return
     this.__igQueueOrig(item, pos, n)
+    # During the initial fill only, let the first draw batch skip filtered
+    # rows. Native addItem just appended this entry. Move the entry alone,
+    # leaving model ranks and the order inside each category unchanged.
+    preview = this.__igPreview
+    if preview and preview.mask[item.rootID]:
+        queue = this.itemStack
+        if len(queue) <= 64 or not item.inited or item.getProp("quest"):
+            this.__igPreview = None
+        else:
+            entry = queue.pop()
+            queue.splice(preview.count, 0, entry)
+            preview.count = preview.count + 1
+            if preview.count == 2:
+                this.__igPreview = None
 
 def __igDraw(item, pos):
     if not this.__igEnabled:
@@ -218,6 +317,15 @@ def __igDraw(item, pos):
         return
     if node.group.head != node:
         return
+    if this.__igModel:
+        # Keep every real item in the group and weight model. Only skip
+        # creating a hidden snapshot MovieClip, never a new transfer.
+        if node.snapshot and _global.__igHidden(this, item):
+            node.deferred = True
+            this.__igDeferred = True
+            return
+        node.deferred = False
+        pos = _global.__igPosition(this, node)
     if this.__bp:
         node.__bpQueued = False
         if not _global.__bpAccept(this, node):
@@ -240,7 +348,7 @@ def __igDraw(item, pos):
     node.card = this.bagPan.content["item" + String(item.id)]
     if not node.card:
         return
-    this.__igPriority = node.received
+    this.__igPriority = node.received or (this.__igModel and not node.snapshot)
     node.received = False
     this.__igDrawing = None
     node.retry = None
@@ -249,9 +357,9 @@ def __igDraw(item, pos):
     _global.__igPaint(this, node.group)
 
 def __igAlign():
-    # Keep the existing clear wrapper in the chain. Only defer layouts
-    # inside a bank frame, never a normal add/remove or filter change.
-    if this.__igPumping and this.__bkOwner and not this.__ilClearing:
+    # Only share layouts inside one pump. Transfers and filter changes
+    # outside the batch continue to use the native synchronous layout.
+    if this.__igPumping and not this.__ilClearing and (this.__bkOwner or (this.__igModel and this.__igDrawing.snapshot)):
         this.__igLayoutPending = True
         return
     return this.__igAlignOrig()
@@ -266,6 +374,10 @@ def __igPump():
     if this.__bkOwner:
         limit = 4
         budget = 3
+    elif this.__igModel:
+        # Index hidden rows under the usual budget. Only attach a second
+        # card if the first one was cheap, leaving time for combat.
+        limit = 2
     queue = this.itemStack
     made = 0
     i = 0
@@ -274,7 +386,7 @@ def __igPump():
     this.__igPaintQueue = []
     while i < 64:
         this.__igCreated = False
-        if this.__bp and i > 0 and len(queue) > 1:
+        if (this.__bp or this.__igModel) and i > 0 and len(queue) > 1:
             # Avoid a native progress event per hidden row while indexing.
             # Always let the native pump run the last entry and its cleanup.
             entry = queue.shift()
@@ -288,7 +400,7 @@ def __igPump():
         i = i + 1
         if this.__igCreated:
             made = made + 1
-            if this.__igPriority or made >= limit:
+            if this.__igPriority or made >= limit or (this.__igModel and getTimer() - began >= 3):
                 break
         if this.__igDrawing or this.itemStack != queue or len(queue) == 0 or getTimer() - began >= budget:
             break
@@ -340,7 +452,10 @@ def __igChanged(event):
     key = _global.__igKey(item, this)
     if key == node.key:
         head = node.group.head
-        if head.retry == "waiting":
+        if node.deferred and not _global.__igHidden(this, item):
+            node.deferred = False
+            this.__igQueueOrig(item, node.pos)
+        elif head.retry == "waiting":
             head.retry = "queued"
             this.__igQueueOrig(head.item, head.pos)
         units = _global.__igUnits(item)
@@ -349,6 +464,7 @@ def __igChanged(event):
             node.units = units
             _global.__igPaint(this, node.group)
         return
+    node.deferred = False
     _global.__igDetach(this, node)
     node.key = key
     _global.__igJoin(this, node)
@@ -419,6 +535,9 @@ def __igReset(bag):
             node.card.__igBag = None
         node = node.allNext
     bag.__igDrawing = None
+    bag.__igModel = None
+    bag.__igReindex = False
+    bag.__igDeferred = False
     bag.__igLayoutPending = False
     bag.__bp = None
     bag.__igFirst = None
@@ -451,10 +570,24 @@ def __igInitBag(target):
     bag = this.slots[target.id]
     if bag and (target.id == "bag" or target.id == "lootBag"):
         bag.__igEnabled = True
-    if bag and this.bank and (bag == this.bag_mc or bag == this.visavisBag_mc):
+    if bag and bag.__igPersonal and not bag.__igModel and target.id == "bag":
+        bag.__igModel = target
+        bag.__igRank = 0
+        # A filter can hide every row. In that case no native addItem
+        # event will populate the counter on first open.
+        if not len(bag.itemList):
+            bag.sortList = []
+            this.bagInfo()
+    if bag and (bag.__igModel or (this.bank and (bag == this.bag_mc or bag == this.visavisBag_mc))):
+        mask = bag.sortMask
+        if bag.__igModel and mask and not mask[7] and bag.alignEnabled and not bag.handAlign and not len(bag.itemStack) and not len(bag.itemList):
+            bag.__igPreview = {"mask":mask, "count":0}
         bag.__igSnapshot = True
-        result = this.__igInitBagOrig(target)
-        bag.__igSnapshot = False
+        try:
+            result = this.__igInitBagOrig(target)
+        finally:
+            bag.__igSnapshot = False
+            bag.__igPreview = None
         return result
     return this.__igInitBagOrig(target)
 
@@ -470,7 +603,7 @@ def __igDetachPan(pan):
 def __igReleaseBag(bag):
     if bag:
         _global.__igDetachPan(bag.bagPan)
-    if bag and bag.__igEnabled and bag.__igItems:
+    if bag and bag.__igEnabled and (bag.__igItems != None or bag.__igModel):
         bag.removeAllItems()
 
 def __igStaffKill():
@@ -491,6 +624,7 @@ def __igMailPageKill():
 
 def __igEquipInit():
     this.bag_mc.__igEnabled = True
+    this.bag_mc.__igPersonal = True
     return this.__igEquipInitOrig()
 
 def __igBankInit():
@@ -727,7 +861,9 @@ def __igFlushWeights():
     names = ["equip", "trade", "bank", "barter", "mail"]
     i = 0
     while i < len(names):
-        panel = panels[names[i]].instance.content.weightPan
+        # SimpleWindow.content schedules a resize. During rollBottom that
+        # replaces the slide callback and can leave the window off screen.
+        panel = panels[names[i]].instance._content.weightPan
         if panel:
             panel.count()
         i = i + 1
@@ -775,6 +911,8 @@ def patches(Asm, undef):
         ('gpui', 'MailInterface', 'killNewLetterPage', '__igMailPageKillOrig', '__igMailPageKill'),
         ('gpui', 'StaffInterface', 'clearBag', '__igClearBagOrig', '__igClearBag'),
         ('gpui', 'EquipInterface', 'init', '__igEquipInitOrig', '__igEquipInit'),
+        ('gpui', 'EquipInterface', 'changeMask', '__igMaskOrig', '__igMask'),
+        ('gpui', 'EquipInterface', 'changeMaskBag', '__igMaskBagOrig', '__igMaskBag'),
         ('gpui', 'BankInterface', 'init', '__igBankInitOrig', '__igBankInit'),
         ('gpui', 'MarksAndPlayersPan', 'init', '__igMarksInitOrig', '__igMarksInit'),
         ('gpui', 'MarksAndPlayersPan', 'kill', '__igMarksKillOrig', '__igMarksKill'),

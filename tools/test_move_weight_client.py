@@ -30,9 +30,24 @@ class MoveWeightClient(unittest.TestCase):
 
     def panels(self, opened):
         self.calls = []
-        panels = {name: dict(instance=dict(content=dict(weightPan=dict(
+        panels = {name: dict(instance=dict(_content=dict(weightPan=dict(
             count=lambda name=name: self.calls.append(name))))) for name in opened}
         return self.timers(dict(lol=dict(core=dict(SceneShifter=dict(_ref=dict(UIPanels=panels))))))
+
+    def test_weight_refresh_does_not_schedule_a_window_resize(self):
+        names = ('equip', 'trade', 'bank', 'barter', 'mail')
+        env = self.panels(names)
+
+        class Window(dict):
+            def get(self, key, default=None):
+                if key == 'content':
+                    raise AssertionError('SimpleWindow.content would replace onEnterFrame')
+                return super().get(key, default)
+
+        for obj in env['lol']['core']['SceneShifter']['_ref']['UIPanels'].values():
+            obj['instance'] = Window(obj['instance'])
+        self.flush(env)
+        self.assertEqual(self.calls, list(names))
 
     def test_quantity_refreshes_after_original_update_and_closed_panels_are_ignored(self):
         env = self.panels(('equip', 'trade'))
@@ -51,7 +66,7 @@ class MoveWeightClient(unittest.TestCase):
         item = dict(size=1, weight=0)
         shown = []
         pan = dict(count=lambda: shown.append(item['size'] * item['weight']))
-        panels = dict(trade=dict(instance=dict(content=dict(weightPan=pan))))
+        panels = dict(trade=dict(instance=dict(_content=dict(weightPan=pan))))
         env = self.timers(dict(lol=dict(core=dict(SceneShifter=dict(_ref=dict(UIPanels=panels))))))
         obj = dict(param=dict(size=5000))
         env.update(obj=obj, this=dict(__weightDynamicOrig=lambda obj: item.update(size=obj['param']['size'])))
