@@ -362,6 +362,21 @@ class BankQueryBatching(unittest.TestCase):
                          [('ss_di_heap', 6), ('ss_di_heap', 42)])
         self.assertIsNone(self.s.inv._di_batch)
 
+    def test_partial_first_slice_rebatches_remaining_items(self):
+        rows = [self.make(2258, count=i + 1) for i in range(16)]
+        chunk = b''.join(protocol.frame('ss_get_di', obj=inventory.BigUInt(inventory.oid_of(row)))
+                         for row in rows)
+        # Earlier commands used most of the slice. Only the first reply crosses its deadline.
+        budget = server.COMMAND_TIME_SLICE
+        clock = NS(time=lambda: budget / 2 if self.raw_out else 0)
+        fr = protocol.FrameReader(policy=True, max_frame_bytes=server.MAX_COMMAND_FRAME_BYTES)
+        _, sqls = self.trace_sql(lambda: asyncio.run(server._dispatch_raw_frames(
+            self.s, self.writer, fr.feed(chunk), clock, budget / 4)))
+        self.assertEqual(sum('FROM items WHERE uniq' in sql for sql in sqls), 2)
+        self.assertEqual([int(protocol.decode(f[:-1])[1]['size']) for f in self.raw_out],
+                         list(range(1, 17)))
+        self.assertIsNone(self.s.inv._di_batch)
+
     def test_slow_burst_bounds_rereads_and_keeps_wire_order(self):
         rows = [self.make(2258, count=i + 1) for i in range(16)]
         chunk = b''.join(protocol.frame('ss_get_di', obj=inventory.BigUInt(inventory.oid_of(row)))

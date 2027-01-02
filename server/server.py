@@ -7185,6 +7185,7 @@ async def _dispatch_raw_frames(sess, writer, raw_frames, loop, yield_at):
                 if n_name == "ss_get_di":
                     di_count += 1
                 idx += 1
+            run_started = loop.time()
             slice_start = 0
             window = len(run)
             prefetched_inv = None
@@ -7194,12 +7195,14 @@ async def _dispatch_raw_frames(sess, writer, raw_frames, loop, yield_at):
                         if prefetched_inv is not None:
                             prefetched_inv.clear_di_prefetch()
                             prefetched_inv = None
+                        # A short first slice may have been spent on earlier commands.
+                        # Retry the full tail once in that case. Otherwise bound rereads
+                        # by actual progress to avoid quadratic work on slow bursts.
+                        if slice_start or loop.time() - run_started >= COMMAND_TIME_SLICE:
+                            window = step - slice_start
+                        slice_start = step
                         await asyncio.sleep(0)
                         yield_at = loop.time() + COMMAND_TIME_SLICE
-                        # Read only as far ahead as the previous slice progressed.
-                        # Re-reading the entire tail on every yield costs O(n²).
-                        window = step - slice_start
-                        slice_start = step
                     if sess.closed or sess.writer is not writer:
                         break
                     if step == slice_start and di_count >= 2 and window >= 2:
