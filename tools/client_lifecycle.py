@@ -28,6 +28,100 @@ def __lcEnqueue(cmd):
     # dead=0 only for the local player. Do not parse the entire command twice.
     if cmd.messID == "lch" and cmd._source and cmd._source.indexOf(";dead=0;") >= 0:
         this.__lcDeathAt = len(this.sequence)
+    # A cmdAck has no request id. Only the head of the native call stack
+    # identifies the action. Never pull it out of the incoming FIFO.
+    # Long bursts and room snapshots stay on the normal frame loop. A
+    # partial extra pass there costs a splice without reaching the reply.
+    if (cmd.messID == "cmdAck" and this.__lcSpent == None and not this.__lcDeathAt
+            and len(this.sequence) <= 17):
+        calls = lol.server.XMLCCallStack.callList.cmdAck.commandList
+        master = lol.core.Master.sInstance
+        if calls and len(calls) and master and master.currentState == "loc":
+            call = calls[0]
+            target = call.handler
+            handler = call.handlerFunc
+            player = master.gamer
+            if (player and target and handler and (
+                    (target == player.equipment and handler == target.transferAck)
+                    or (target == player.itemActivator and handler == target.useAck)
+                    or (target == master.currentLocation and handler == target.moveCmdAck))):
+                _global.__lcDrain.apply(this, [True])
+
+def __lcHintCreate(item, left, right, top):
+    hints = lol.gpui.AnnotationManager
+    hints.__lcHintCreateOrig(item, left, right, top)
+    if item and not item.inited:
+        # LEventDispatcher treats the static manager as a function. Give the
+        # deferred callback a real receiver, unique to this hover request.
+        pending = {"item":item}
+        hints.__lcPendingHint = pending
+        item.removeEventListener("itemUpdate", hints, hints.itemUpdate)
+        item.addEventListener("itemUpdate", pending, _global.__lcHintReady)
+
+def __lcHintClear():
+    hints = lol.gpui.AnnotationManager
+    pending = hints.__lcPendingHint
+    if pending:
+        hints.__lcPendingHint = None
+        pending.item.removeEventListener("itemUpdate", pending, _global.__lcHintReady)
+    return hints.__lcHintClearOrig()
+
+def __lcHintReady(event):
+    hints = lol.gpui.AnnotationManager
+    if hints.__lcPendingHint == this and this.item.inited:
+        hints.itemUpdate(event)
+        if this.__lcLot:
+            hints.annotation.__lcLot = this.__lcLot
+
+def __lcAuctionShow():
+    # The preview lives in linkWindow, outside the list. MovieClip references
+    # can resolve to a replacement with the same name, even for the same item.
+    old = lol.core.SceneShifter.linkWindow.itemCont
+    if old and old.__lcLot and old.__lcLot.row:
+        old.__lcLot.row.deleteAnnotation()
+    this.__lcAuctionShowOrig()
+    hints = lol.gpui.AnnotationManager
+    token = {"row":this}
+    this.__lcLot = token
+    this.itemCont.__lcLot = token
+    preview = hints.__lcPendingHint or hints.annotation
+    if preview:
+        preview.__lcLot = token
+
+def __lcAuctionHide():
+    token = this.__lcLot
+    this.__lcLot = None
+    icon = this.itemCont
+    if not token or not icon or icon.__lcLot != token:
+        return
+    icon.__lcLot = None
+    hints = lol.gpui.AnnotationManager
+    preview = hints.__lcPendingHint or hints.annotation
+    if preview and preview.__lcLot == token:
+        if hints.PAUSE_TIMER:
+            hints.PAUSE_TIMER.Clear()
+        if this.item.inited:
+            setID = this.item.getProp("setTypeID")
+            if setID:
+                outfit = lol.core.sets.SetManager.setList[setID]
+                if outfit and not outfit.inited:
+                    outfit.removeEventListener(lol.core.sets.SetObject.UPDATE_SET, hints, hints.setUpdate)
+        this.__lcAuctionHideOrig()
+    else:
+        # ItemContainer.kill also clears the shared annotation. Only detach
+        # this icon if a different window has already opened its own tooltip.
+        if icon.item:
+            icon.item.removeEventListener("itemUpdate", icon)
+            icon.item.removeEventListener("itemUpdate", icon, icon.attachAmmoMode)
+        icon._parent._parent._parent.removeEventListener("enabledContent", icon)
+        icon.removeMovieClip()
+    this.itemCont = None
+
+def __lcAuctionKill():
+    # Removing a row while hovered need not send ROLL_OUT.
+    if this.__lcLot:
+        this.deleteAnnotation()
+    return this.__lcAuctionKillOrig()
 
 def __lcButtonInit():
     # Native init only subscribes to EMouse. It linearly scans every existing
@@ -152,17 +246,35 @@ def __lcShowChannel(event):
             return
     return this.__lcShowChannelOrig(event)
 
-def __lcDrain():
-    # XMLConnection only appends. Keep the native 40 ms budget without
-    # growing the AVM1 call stack or shifting the whole queue per packet.
-    queue = this.sequence
+def __lcDrain(early):
+    # Borrow at most one short slice from the next frame. The marker also
+    # prevents recursive dispatch when executing a command enqueues another.
+    start = this.currentTime
+    budget = 40 - (this.__lcSpent or 0)
+    pending = this.sequence
+    queue = pending
+    if early:
+        # The arriving ACK is last. Never cross an earlier ACK, a room
+        # change, inventory transfer or any unrecognised event.
+        start = getTimer()
+        i = 0
+        while i < len(pending) - 1:
+            kind = pending[i].messID
+            if (kind != "usrUp" and kind != "c_ap" and kind != "faAim"
+                    and kind != "faShot" and kind != "faHit" and kind != "caHit"):
+                return
+            i = i + 1
+        # Commands enqueued by a handler belong to the normal frame.
+        queue = pending.slice()
+        budget = 8
+    this.__lcSpent = 0
     previous = _global.__lcDispatch
     batch = None
     if len(queue) > 1:
         batch = {"panel":None, "event":None, "queue":queue}
     _global.__lcDispatch = batch
     i = 0
-    active = True
+    active = budget > 0
     try:
         while active and i < len(queue):
             command = queue[i]
@@ -181,13 +293,17 @@ def __lcDrain():
             i = i + 1
             if command:
                 command.execute()
-                active = getTimer() - this.currentTime < 40
+                active = getTimer() - start < budget
             else:
                 active = False
     finally:
+        if early:
+            this.__lcSpent = getTimer() - start
+        else:
+            this.__lcSpent = None
         _global.__lcDispatch = previous
         if i > 0:
-            queue.splice(0, i)
+            pending.splice(0, i)
             if this.__lcDeathAt:
                 if this.__lcDeathAt <= i:
                     this.__lcDeathAt = None
@@ -1550,6 +1666,80 @@ def __lcNativeSort():
         this.findCollisions = find
         this.turned = turned
 
+def __lcScenerySort():
+    # The backdrop lives only until the next different location or image.
+    # A match still requires the complete, ordered geometry of this scene.
+    rows = this.objectList
+    back = _global.__lcBackdropCache
+    if (not back or back.retired or back.loc != this.target.currentLocation.locInfo.locID
+            or len(rows) < 32 or len(rows) > 1024):
+        return _global.__lcSort.apply(this, [])
+    saved = back.scenery
+    if saved and len(saved.depths) == len(rows) and _global.__lcFronts(rows, saved.fronts):
+        # Only the recursive collision result is reusable. Insert the new
+        # objects in original order before the native numeric depth sort.
+        i = 0
+        while i < len(rows):
+            row = rows[i]
+            row.minD = saved.depths[i]
+            this.addToGrid(row)
+            i = i + 1
+        rows.sortOn("minD", Array.NUMERIC)
+        this.displayByDepths()
+        this.sortGridArray()
+        return
+    back.scenery = None
+    fronts = _global.__lcFronts(rows, None)
+    if not fronts:
+        return _global.__lcSort.apply(this, [])
+    original = rows.slice()
+    _global.__lcSort.apply(this, [])
+    depths = []
+    i = 0
+    while i < len(original):
+        depths.push(original[i].minD)
+        i = i + 1
+    back.scenery = {"depths":depths, "fronts":fronts}
+
+def __lcFronts(rows, saved):
+    # Store only numbers, never scene objects. Lengths delimit each front,
+    # including holes and repeated x values used by native first-hit lookup.
+    data = saved
+    if not data:
+        data = []
+    k = 0
+    i = 0
+    while i < len(rows):
+        row = rows[i]
+        front = row.front_arr
+        n = len(front)
+        if (row.type != "static" or row.minD != 1 or not n or k + 1 + 2 * n > 8192
+                or row.left != front[0] or row.right != front[n - 1]):
+            return
+        if saved:
+            if data[k] != n:
+                return
+        else:
+            data[k] = n
+        k = k + 1
+        j = 0
+        while j < n:
+            point = front[j]
+            x = point.x
+            y = point.y
+            if kind(x) != "number" or kind(y) != "number":
+                return
+            if saved:
+                if x != data[k] or y != data[k + 1]:
+                    return
+            else:
+                data[k] = x
+                data[k + 1] = y
+            k = k + 2
+            j = j + 1
+        i = i + 1
+    return data
+
 def __lcSort():
     # Native zSort visits scenery in display-list order. A candidate whose
     # horizontal extent misses the current front cannot affect its depth.
@@ -1897,7 +2087,7 @@ def unload_unused(Asm):
 
 def patches(Asm, undef):
     functions = Compiler(Asm, undef).functions(SOURCE, register_locals=(
-        '__lcRedraw', '__lcSortGrid', '__lcFillCells', '__lcHexCoord',
+        '__lcScenerySort', '__lcFronts', '__lcRedraw', '__lcSortGrid', '__lcFillCells', '__lcHexCoord',
         '__lcFindBag', '__lcFocusIndex', '__lcSearchBottom', '__lcActors', '__lcOrderRun',
     ))
     functions.append(('__lcShowArea', (), show_area(Asm, undef)))
@@ -1948,6 +2138,9 @@ def patches(Asm, undef):
         (('core', 'location', 'DisplayLocScene'), 'removePlayer', '__lcRemoveCharacterOrig', '__lcRemoveCharacter'),
         (('core', 'location', 'DisplayLocScene'), 'kill', '__lcSceneKillOrig', '__lcSceneKill'),
         (('core', 'location', 'DisplayLocScene'), 'addNick', '__lcAddNickOrig', '__lcAddNick'),
+        (('gpui', 'AuctionItem'), 'createAnnotation', '__lcAuctionShowOrig', '__lcAuctionShow'),
+        (('gpui', 'AuctionItem'), 'deleteAnnotation', '__lcAuctionHideOrig', '__lcAuctionHide'),
+        (('gpui', 'AuctionItem'), 'kill', '__lcAuctionKillOrig', '__lcAuctionKill'),
         (('gpui', 'controls', 'GPUIButton'), 'init', '__lcButtonInitOrig', '__lcButtonInit'),
         (('services', 'ChatPan'), 'initUsers', '__lcChatInitUsersOrig', '__lcChatInitUsers'),
         (('services', 'ChatPan'), 'removePlayer', '__lcChatRemoveOrig', '__lcChatRemove'),
@@ -1983,7 +2176,7 @@ def patches(Asm, undef):
         (('core', 'location', 'LDepthManager'), 'searchFromBottom', '__lcSearchBottomOrig', '__lcSearchBottom'),
         (('core', 'location', 'LDepthManager'), 'searchFromTop', '__lcSearchTopOrig', '__lcSearchTop'),
         (('core', 'location', 'LDepthManager'), 'sortGridArray', '__lcSortGridOrig', '__lcSortGrid'),
-        (('core', 'location', 'LDepthManager'), 'zSort', '__lcSortOrig', '__lcSort'),
+        (('core', 'location', 'LDepthManager'), 'zSort', '__lcSortOrig', '__lcScenerySort'),
         (('core', 'location', 'LDepthManager'), 'findCollisions', '__lcFindOrig', '__lcFind'),
         (('core', 'location', 'LDepthManager'), 'turned', '__lcTurnedOrig', '__lcTurned'),
         (('display', 'AnimationSprite'), 'display', '__lcDisplayOrig', '__lcDisplay'),

@@ -34,6 +34,109 @@ class Publisher(dict):
 
 
 class Lifecycle(unittest.TestCase):
+    def auction_row(self, ready=True):
+        calls = []
+        hints = dict(PAUSE_TIMER=dict(Clear=lambda: calls.append('timer')))
+        self.env['lol']['gpui'] = dict(AnnotationManager=hints)
+        layer = self.shifter['linkWindow'] = {}
+        parent = dict(removeEventListener=lambda event, icon: calls.append(event))
+        item = Publisher()
+        item.update(inited=ready, getProp=lambda name: None)
+
+        def clear():
+            hints['annotation'] = None
+            item.removeEventListener('itemUpdate', hints, hints['itemUpdate'])
+
+        def create(obj, left, right, top):
+            self.call('__lcHintClear', hints)
+            if obj['inited']:
+                hints['annotation'] = dict(item=obj)
+            else:
+                hints['_item'] = obj
+                obj.addEventListener('itemUpdate', hints, hints['itemUpdate'])
+
+        def update(event):
+            self.call('__lcHintCreate', hints, hints['_item'], 0, 0, 0)
+
+        hints.update(__lcHintClearOrig=clear, __lcHintCreateOrig=create, itemUpdate=update)
+
+        def show():
+            layer['itemCont'] = row['itemCont'] = dict(
+                _parent=dict(_parent=dict(_parent=parent)), removeMovieClip=lambda: calls.append('icon'))
+            self.call('__lcHintCreate', hints, item, 0, 0, 0)
+
+        def hide():
+            calls.append('hide')
+            layer.clear()
+            self.call('__lcHintClear', hints)
+
+        row = dict(item=item, __lcAuctionShowOrig=show, __lcAuctionHideOrig=hide,
+                   deleteAnnotation=self.functions['__lcAuctionHide'], __lcAuctionKillOrig=lambda: calls.append('kill'))
+        self.call('__lcAuctionShow', row)
+        return row, hints, calls
+
+    def finish_auction_item(self, row):
+        item = row['item']
+        item['inited'] = True
+        (event, owner, callback), = item.listeners
+        self.assertEqual(event, 'itemUpdate')
+        callback.invoke(owner, (dict(target=item),))
+        self.assertEqual(item.listeners, [])
+
+    def test_auction_close_disposes_preview_once_even_while_loading(self):
+        for ready in (True, False):
+            row, hints, calls = self.auction_row(ready)
+            self.call('__lcAuctionKill', row)
+            self.call('__lcAuctionHide', row)
+            self.assertEqual(calls, ['timer', 'hide', 'kill'])
+            self.assertEqual(row['item'].listeners, [])
+            self.assertIsNone(row['itemCont'])
+            self.assertIsNone(hints['annotation'])
+
+    def test_auction_rollout_then_close_and_late_item_update(self):
+        row, hints, calls = self.auction_row(False)
+        self.finish_auction_item(row)
+        self.assertIsNotNone(hints['annotation'])
+        self.call('__lcAuctionHide', row)
+        self.call('__lcAuctionKill', row)
+        self.assertEqual(calls, ['timer', 'hide', 'kill'])
+
+    def test_auction_close_preserves_same_item_reopened_after_delayed_load(self):
+        row, hints, calls = self.auction_row(False)
+        self.finish_auction_item(row)
+        self.call('__lcHintCreate', hints, row['item'], 0, 0, 0)
+        replacement = hints['annotation']
+        self.assertIsNotNone(replacement)
+        self.call('__lcAuctionKill', row)
+        self.assertIs(hints['annotation'], replacement)
+        self.assertEqual(calls, ['enabledContent', 'icon', 'kill'])
+
+    def test_auction_replaced_while_loading_cancels_only_its_listener(self):
+        row, hints, calls = self.auction_row(False)
+        icon = row['itemCont']
+        icon.update(item=row['item'], itemUpdate=lambda: None, attachAmmoMode=lambda: None)
+        row['item'].addEventListener('itemUpdate', icon)
+        row['item'].addEventListener('itemUpdate', icon, icon['attachAmmoMode'])
+        first = hints['__lcPendingHint']
+        self.call('__lcHintCreate', hints, row['item'], 0, 0, 0)
+        self.assertIsNot(first, hints['__lcPendingHint'])
+        self.call('__lcAuctionKill', row)
+        self.assertEqual(len(row['item'].listeners), 1)
+        self.assertIs(row['item'].listeners[0][1], hints['__lcPendingHint'])
+        self.finish_auction_item(row)
+        self.assertIs(hints['annotation']['item'], row['item'])
+        self.assertEqual(calls, ['enabledContent', 'icon', 'kill'])
+
+    def test_auction_close_preserves_replacement_annotation_or_reused_clip(self):
+        row, hints, calls = self.auction_row()
+        hints['annotation'] = dict(item=row['item'])
+        self.call('__lcAuctionKill', row)
+        self.assertEqual(calls, ['enabledContent', 'icon', 'kill'])
+        row, hints, calls = self.auction_row()
+        row['itemCont']['__lcLot'] = dict(row='next')
+        self.call('__lcAuctionKill', row)
+        self.assertEqual(calls, ['kill'])
+
     def button(self):
         calls = []
         def listen(*args):
@@ -1692,6 +1795,99 @@ class Lifecycle(unittest.TestCase):
             self.assertTrue(last['visible'])
             self.assertEqual(calls, [] if retired else [('align', ('a', 'b')), ('size', ('a', 'b'))])
 
+    def local_action(self, kind='transferAck'):
+        queue, seen = Arr(), []
+        timer = [0]
+        self.functions['__lcDrain'].closure['getTimer'] = lambda: timer[0]
+        dispatcher = dict(sequence=queue, currentTime=0, __lcEnqueueOrig=queue.append)
+        target = {kind: object()}
+        self.master.update(currentState='loc', currentLocation=target if kind == 'moveCmdAck' else {})
+        self.gamer['equipment' if kind == 'transferAck' else 'itemActivator'] = target
+        entry = dict(handler=target, handlerFunc=target[kind])
+        self.env['lol']['core']['Master'] = dict(sInstance=self.master)
+        self.env['lol']['server'] = dict(XMLCCallStack=dict(callList=dict(cmdAck=dict(commandList=Arr([entry])))))
+        def add(kind, cost=0, action=None):
+            def execute():
+                seen.append(kind)
+                timer[0] += cost
+                if action:
+                    action()
+            command = dict(messID=kind, execute=execute)
+            self.call('__lcEnqueue', dispatcher, command)
+        return dispatcher, entry, seen, add
+
+    def test_combat_reply_advances_fifo_once_without_reentering_or_passing_reply(self):
+        for kind in ('transferAck', 'useAck', 'moveCmdAck'):
+            dispatcher, entry, seen, add = self.local_action(kind)
+            add('faAim')
+            add('faShot', action=lambda: add('cmdAck'))
+            add('faHit')
+            add('c_ap')
+            add('usrUp')
+            add('cmdAck')
+            self.assertEqual(seen, ['faAim', 'faShot', 'faHit', 'c_ap', 'usrUp', 'cmdAck'])
+            add('cmdAck')
+            self.assertEqual(len(dispatcher['sequence']), 2)
+            self.call('__lcDrain', dispatcher)
+            self.assertEqual(seen[-3:], ['cmdAck'] * 3)
+            add('cmdAck')
+            self.assertEqual(len(seen), 9)
+
+    def test_combat_reply_respects_budget_and_keeps_each_update(self):
+        dispatcher, entry, seen, add = self.local_action()
+        for _ in range(16):
+            add('usrUp', 1)
+        add('cmdAck', 1)
+        for _ in range(38):
+            add('usrUp', 1)
+        self.assertEqual(len(seen), 8)
+        dispatcher['currentTime'] = 8
+        self.call('__lcDrain', dispatcher)
+        self.assertEqual(len(seen), 40)
+        dispatcher['currentTime'] = 40
+        self.call('__lcDrain', dispatcher)
+        self.assertEqual(seen, ['usrUp'] * 16 + ['cmdAck'] + ['usrUp'] * 38)
+
+    def test_long_combat_burst_keeps_normal_frame_processing(self):
+        dispatcher, entry, seen, add = self.local_action()
+        for _ in range(180):
+            add('usrUp')
+        add('cmdAck')
+        self.assertFalse(seen)
+        self.call('__lcDrain', dispatcher)
+        self.assertEqual(seen, ['usrUp'] * 180 + ['cmdAck'])
+
+    def test_combat_reply_does_not_skip_other_replies_or_world_changes(self):
+        for barrier in ('lch', 'lenter', 'ss_loot', 'ss_obj_move', 'breakMv', 'cmdAck'):
+            dispatcher, entry, seen, add = self.local_action()
+            callback = entry['handlerFunc']
+            entry['handlerFunc'] = object()
+            add(barrier)
+            entry['handlerFunc'] = callback
+            add('cmdAck')
+            self.assertEqual(seen, [])
+            self.call('__lcDrain', dispatcher)
+            self.assertEqual(seen, [barrier, 'cmdAck'])
+
+    def test_foreign_transfer_dead_character_and_failed_dispatch_stay_safe(self):
+        dispatcher, entry, seen, add = self.local_action()
+        self.gamer['equipment'] = dict(other=True)
+        add('cmdAck')
+        self.assertFalse(seen)
+        dispatcher, entry, seen, add = self.local_action()
+        self.master['currentState'] = 'dead'
+        add('cmdAck')
+        self.assertFalse(seen)
+        dispatcher, entry, seen, add = self.local_action()
+        def fail():
+            raise ValueError('failed shot')
+        add('faShot', action=fail)
+        with self.assertRaises(ValueError):
+            add('cmdAck')
+        self.call('__lcDrain', dispatcher)
+        self.assertEqual(seen, ['faShot', 'cmdAck'])
+        self.assertFalse(self.global_.get('__lcDispatch'))
+
     def test_death_position_follows_fifo_before_params_are_parsed(self):
         queue, seen = Arr(), []
         owner = dict(sequence=queue, currentTime=0, __lcEnqueueOrig=queue.append)
@@ -2814,6 +3010,69 @@ class Lifecycle(unittest.TestCase):
         for status in (503, 503):
             self.call('__lcLoadError', loader, dict(target=src, httpStatus=status))
         self.assertEqual(calls, [url, 503])
+
+    @staticmethod
+    def scenery():
+        rows = Arr()
+        for i in range(32):
+            front = [dict(x=i + x, y=y) for x, y in ((0, 3), (0, 6), (2, 4))]
+            rows.append(dict(type='static', minD=1, front_arr=front, left=front[0],
+                             right=front[-1], sprite=object()))
+        return rows
+
+    def test_repeat_scenery_uses_only_numeric_depths_and_rebuilds_grid_before_sort(self):
+        self.functions['__lcScenerySort'].closure['Array'] = dict(NUMERIC=16)
+        back = self.global_['__lcBackdropCache'] = dict(loc=128)
+        owner = dict(target=dict(currentLocation=dict(locInfo=dict(locID=128))))
+        events = []
+
+        def native():
+            for i, row in enumerate(owner['objectList']):
+                row['minD'] = 12 if i % 2 else 2
+            owner['objectList'].sortOn('minD', 16)
+        owner.update(objectList=self.scenery(), __lcSortOrig=native)
+        self.call('__lcScenerySort', owner)
+        for field in ('fronts', 'depths'):
+            self.assertTrue(all(isinstance(v, int) for v in back['scenery'][field]))
+
+        fresh = self.scenery()
+        owner.update(objectList=fresh.slice(), __lcSortOrig=lambda: self.fail('unexpected rescan'),
+                     addToGrid=events.append, displayByDepths=lambda: events.append('draw'),
+                     sortGridArray=lambda: events.append('grid'))
+        self.call('__lcScenerySort', owner)
+        self.assertEqual(events, list(fresh) + ['draw', 'grid'])
+        self.assertEqual(owner['objectList'], fresh[::2] + fresh[1::2])
+        self.assertEqual([o['minD'] for o in fresh], [2, 12] * 16)
+
+    def test_scenery_cache_rejects_changed_front_order_partial_scenes_and_failed_builds(self):
+        back = self.global_['__lcBackdropCache'] = dict(loc=128)
+        owner = dict(target=dict(currentLocation=dict(locInfo=dict(locID=128))))
+        calls = []
+        owner.update(objectList=self.scenery(), __lcSortOrig=lambda: calls.append('scan'))
+        self.call('__lcScenerySort', owner)
+        saved = back['scenery']
+        for reason in ('middle', 'order', 'actor', 'depth', 'retired', 'location', 'oversize'):
+            with self.subTest(reason=reason):
+                back.update(loc=41 if reason == 'location' else 128, retired=reason == 'retired', scenery=saved)
+                rows = owner['objectList'] = self.scenery()
+                if reason == 'middle':
+                    rows[-1]['front_arr'][1]['y'] += 1
+                elif reason == 'order':
+                    rows.reverse()
+                elif reason == 'actor':
+                    rows[-1]['type'] = 'dynamic'
+                elif reason == 'depth':
+                    rows[-1]['minD'] = 7
+                elif reason == 'oversize':
+                    rows[-1]['front_arr'] *= 1500
+                calls.clear()
+                self.call('__lcScenerySort', owner)
+                self.assertEqual(calls, ['scan'])
+        back['scenery'] = None
+        owner.update(objectList=self.scenery(), __lcSortOrig=lambda: self.fail('sort interrupted'))
+        with self.assertRaisesRegex(AssertionError, 'sort interrupted'):
+            self.call('__lcScenerySort', owner)
+        self.assertIsNone(back['scenery'])
 
     def test_depth_candidates_preserve_order_and_restore_recursive_lists(self):
         import math
