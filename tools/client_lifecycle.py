@@ -29,6 +29,27 @@ def __lcEnqueue(cmd):
     if cmd.messID == "lch" and cmd._source and cmd._source.indexOf(";dead=0;") >= 0:
         this.__lcDeathAt = len(this.sequence)
 
+def __lcButtonInit():
+    # Native init only subscribes to EMouse. It linearly scans every existing
+    # subscriber, even for the three buttons per chat row and one per nameplate
+    # which never consume a double click. Keep custom dispatch and existing
+    # handlers native. A later listener (e.g. a clan row) arms the button once.
+    native = lol.events.LEventDispatcher.prototype
+    button = lol.gpui.controls.GPUIButton
+    if (not native.addEventListener or this.addEventListener != native.addEventListener
+            or this.dispatchEvent != native.dispatchEvent or this.dispatchQueue != native.dispatchQueue
+            or this.doubleClick != button.prototype.doubleClick or this.onDoubleClickHandler
+            or this["__q_" + button.DOUBLE_CLICK]):
+        return this.__lcButtonInitOrig()
+    this.addEventListener = _global.__lcButtonListen
+
+def __lcButtonListen(kind, owner, callback):
+    native = lol.events.LEventDispatcher.prototype.addEventListener
+    if kind == lol.gpui.controls.GPUIButton.DOUBLE_CLICK:
+        this.__lcButtonInitOrig()
+        this.addEventListener = native
+    return native.apply(this, arguments)
+
 def __lcChatInitUsers():
     users = this.userList
     if users and users.listItemLink == "chatItem" and users.doLater and users.doLater == lol.gpui.GPUIObject.prototype.doLater:
@@ -1927,6 +1948,7 @@ def patches(Asm, undef):
         (('core', 'location', 'DisplayLocScene'), 'removePlayer', '__lcRemoveCharacterOrig', '__lcRemoveCharacter'),
         (('core', 'location', 'DisplayLocScene'), 'kill', '__lcSceneKillOrig', '__lcSceneKill'),
         (('core', 'location', 'DisplayLocScene'), 'addNick', '__lcAddNickOrig', '__lcAddNick'),
+        (('gpui', 'controls', 'GPUIButton'), 'init', '__lcButtonInitOrig', '__lcButtonInit'),
         (('services', 'ChatPan'), 'initUsers', '__lcChatInitUsersOrig', '__lcChatInitUsers'),
         (('services', 'ChatPan'), 'removePlayer', '__lcChatRemoveOrig', '__lcChatRemove'),
         (('services', 'ChatPan'), 'showChannel', '__lcShowChannelOrig', '__lcShowChannel'),

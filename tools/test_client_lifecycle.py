@@ -34,6 +34,49 @@ class Publisher(dict):
 
 
 class Lifecycle(unittest.TestCase):
+    def button(self):
+        calls = []
+        def listen(*args):
+            calls.append(args)
+            return 17
+        native = dict(addEventListener=listen, dispatchEvent=object(), dispatchQueue=object())
+        click = object()
+        self.env['lol']['events']['LEventDispatcher'] = dict(prototype=native)
+        self.env['lol']['gpui'] = dict(controls=dict(GPUIButton=dict(
+            DOUBLE_CLICK='onDoubleClick', prototype=dict(doubleClick=click))))
+        button = dict(native, doubleClick=click, __lcButtonInitOrig=lambda: calls.append('mouse'))
+        return button, calls, listen
+
+    def test_idle_buttons_defer_only_global_double_click_registration(self):
+        button, calls, native = self.button()
+        owner, handler = object(), object()
+        for _ in range(141):
+            idle = button.copy()
+            self.call('__lcButtonInit', idle)
+            self.assertIs(idle['addEventListener'], self.functions['__lcButtonListen'])
+        self.assertEqual(calls, [])
+        self.call('__lcButtonInit', button)
+        listen = button['addEventListener']
+        for args in (['rollOver', owner], ['release', owner, handler]):
+            self.assertEqual(listen.invoke(button, args), 17)
+            self.assertIs(button['addEventListener'], listen)
+        self.assertEqual(calls, [('rollOver', owner), ('release', owner, handler)])
+        self.assertEqual(listen.invoke(button, ['onDoubleClick', owner, handler]), 17)
+        self.assertIs(button['addEventListener'], native)
+        button['addEventListener']('onDoubleClick', owner)
+        self.assertEqual(calls[2:], ['mouse', ('onDoubleClick', owner, handler), ('onDoubleClick', owner)])
+
+    def test_existing_double_click_and_nonstandard_buttons_keep_native_init(self):
+        for key in ('__q_onDoubleClick', 'onDoubleClickHandler', 'doubleClick',
+                    'dispatchEvent', 'dispatchQueue', 'addEventListener'):
+            with self.subTest(key=key):
+                button, calls, _ = self.button()
+                button[key] = object()
+                previous = button['addEventListener']
+                self.call('__lcButtonInit', button)
+                self.assertEqual(calls, ['mouse'])
+                self.assertIs(button['addEventListener'], previous)
+
     def test_chat_roster_coalesces_only_adjacent_size_reads(self):
         calls = []
         def schedule(*args):

@@ -60,6 +60,8 @@ def __deathProbe(url):
     report.chatResize = len(lol.core.SceneShifter.chat.__q_chatRes or [])
     report.keys = len(Key._listeners or [])
     report.deaths = _root.probeDeaths or 0
+    report.double_click_listeners = len(lol.utils.EMouse.refDispatcher.__q_onDoubleClick or [])
+    report.return_to_swap_ms = _root.probeReturnToSwap or 0
     report.first_loc_ms = _root.probeFirstLoc or 0
     report.startup_gap_ms = _root.probeStartupGap or 0
     report.party_listeners = len(lol.core.party.PartyManager.getInstance().__q_PARTY_LIST_REFRESH or [])
@@ -71,6 +73,7 @@ def __deathProbe(url):
     _root.probeFrameGap = 0
     _root.probeSlowFrames = 0
     report.swaps = _root.probeSwaps or 0
+    report.swap_refused = _root.probeRefused or 0
     report.swap_last_ms = _root.probeSwapLast or 0
     report.swap_max_ms = _root.probeSwapMax or 0
     if _root.probeSwapQueue != None:
@@ -94,6 +97,8 @@ def __deathProbe(url):
         # Count each actual resurrection request once, not only /probe-death.
         _root.probeDeaths = (_root.probeDeaths or 0) + 1
         _root.probeReturnSwap = _global.__deathSwapOnReturn
+        if _global.__deathSwapOnReturn:
+            _root.probeReturnAt = getTimer()
         master.resurrector.resurrect(0)
     if master.currentState == "loc" and master.currentLocation.locInfo.locID and _root.tick >= 14:
         master.currentLocation.__probeResurrecting = False
@@ -101,6 +106,7 @@ def __deathProbe(url):
             _root.probeWaiting = False
         if not _root.probeSwapInstalled:
             _root.probeSwapInstalled = True
+            master.gamer.equipment.addEventListener("transferAck", _global, _global.__deathTransfer)
             master.gamer.equipment.addEventListener("changePrimary", _global, _global.__deathSwapped)
         # The sample is taken before issuing actions. A swap on the last
         # tick would reach the server after the final client counters.
@@ -147,9 +153,24 @@ def __deathFrame():
         if master.currentState == "loc" and master.currentLocation.locInfo.locID:
             _root.probeFirstLoc = now
 
+def __deathTransfer(event):
+    # StuffManager announces the result before applyTransfer. A rollback
+    # can also fire changePrimary when it puts the weapon back.
+    if _root.probeSwapAt and _root.probeCurrentAck:
+        if event.res == 0:
+            _root.probeCurrentAck.probeAccepted = True
+        else:
+            _root.probeRefused = (_root.probeRefused or 0) + 1
+            _root.probeSwapAt = None
+            _root.probeReturnAt = None
+
 def __deathSwapped(event):
-    if _root.probeSwapAt:
-        elapsed = getTimer() - _root.probeSwapAt
+    if _root.probeSwapAt and _root.probeCurrentAck.probeAccepted:
+        now = getTimer()
+        elapsed = now - _root.probeSwapAt
+        if _root.probeReturnAt:
+            _root.probeReturnToSwap = now - _root.probeReturnAt
+            _root.probeReturnAt = None
         _root.probeSwaps = (_root.probeSwaps or 0) + 1
         ack = _root.probeCurrentAck
         _root.probeSwapQueue = None
@@ -343,7 +364,11 @@ def main():
         # A stray shot may kill the player between the ACK and the next
         # sample. The final counters remain valid on the death screen.
         last = max(rows, key=lambda row: int(row['tick']))
-        assert last['swaps'] == last['deaths'], ('missed return swap', last)
+        refused = int(last['swap_refused'])
+        assert int(last['swaps']) + refused == int(last['deaths']), ('missed return swap', last)
+        if os.environ.get('LAVA_DEATH_IDLE_PEERS') == '1' or not int(os.environ.get('LAVA_DEATH_PEERS', '0')):
+            assert not refused, ('unexpected swap refusal', last)
+        assert not cycles or int(last['swaps']), ('no accepted return swaps', last)
     else:
         assert int(last['swaps']) >= cycles // 2, ('weapon swaps stalled', last)
     assert int(last['transfers']) == 0, last
@@ -355,7 +380,7 @@ def main():
             assert trip['loc'] == ('128' if i % 2 == 0 else '102'), trip
             visits = [r for r in settled if start < int(r['tick']) < start + 5]
             assert visits and visits[-1].get('loc') == ('102' if i % 2 == 0 else '128'), (i, visits)
-    for key in ('resize', 'chatResize', 'keys'):
+    for key in ('resize', 'chatResize', 'keys', 'double_click_listeners'):
         assert int(settled[-1][key]) <= int(settled[0][key]) + 1, (key, settled[0], settled[-1])
     print(json.dumps(dict(cycles=cycles, first=settled[0], last=last,
                           max_primary_listeners=max(counts)), ensure_ascii=False))
