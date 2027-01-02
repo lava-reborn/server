@@ -2815,6 +2815,69 @@ class Lifecycle(unittest.TestCase):
             self.call('__lcLoadError', loader, dict(target=src, httpStatus=status))
         self.assertEqual(calls, [url, 503])
 
+    @staticmethod
+    def scenery():
+        rows = Arr()
+        for i in range(32):
+            front = [dict(x=i + x, y=y) for x, y in ((0, 3), (0, 6), (2, 4))]
+            rows.append(dict(type='static', minD=1, front_arr=front, left=front[0],
+                             right=front[-1], sprite=object()))
+        return rows
+
+    def test_repeat_scenery_uses_only_numeric_depths_and_rebuilds_grid_before_sort(self):
+        self.functions['__lcScenerySort'].closure['Array'] = dict(NUMERIC=16)
+        back = self.global_['__lcBackdropCache'] = dict(loc=128)
+        owner = dict(target=dict(currentLocation=dict(locInfo=dict(locID=128))))
+        events = []
+
+        def native():
+            for i, row in enumerate(owner['objectList']):
+                row['minD'] = 12 if i % 2 else 2
+            owner['objectList'].sortOn('minD', 16)
+        owner.update(objectList=self.scenery(), __lcSortOrig=native)
+        self.call('__lcScenerySort', owner)
+        for field in ('fronts', 'depths'):
+            self.assertTrue(all(isinstance(v, int) for v in back['scenery'][field]))
+
+        fresh = self.scenery()
+        owner.update(objectList=fresh.slice(), __lcSortOrig=lambda: self.fail('unexpected rescan'),
+                     addToGrid=events.append, displayByDepths=lambda: events.append('draw'),
+                     sortGridArray=lambda: events.append('grid'))
+        self.call('__lcScenerySort', owner)
+        self.assertEqual(events, list(fresh) + ['draw', 'grid'])
+        self.assertEqual(owner['objectList'], fresh[::2] + fresh[1::2])
+        self.assertEqual([o['minD'] for o in fresh], [2, 12] * 16)
+
+    def test_scenery_cache_rejects_changed_front_order_partial_scenes_and_failed_builds(self):
+        back = self.global_['__lcBackdropCache'] = dict(loc=128)
+        owner = dict(target=dict(currentLocation=dict(locInfo=dict(locID=128))))
+        calls = []
+        owner.update(objectList=self.scenery(), __lcSortOrig=lambda: calls.append('scan'))
+        self.call('__lcScenerySort', owner)
+        saved = back['scenery']
+        for reason in ('middle', 'order', 'actor', 'depth', 'retired', 'location', 'oversize'):
+            with self.subTest(reason=reason):
+                back.update(loc=41 if reason == 'location' else 128, retired=reason == 'retired', scenery=saved)
+                rows = owner['objectList'] = self.scenery()
+                if reason == 'middle':
+                    rows[-1]['front_arr'][1]['y'] += 1
+                elif reason == 'order':
+                    rows.reverse()
+                elif reason == 'actor':
+                    rows[-1]['type'] = 'dynamic'
+                elif reason == 'depth':
+                    rows[-1]['minD'] = 7
+                elif reason == 'oversize':
+                    rows[-1]['front_arr'] *= 1500
+                calls.clear()
+                self.call('__lcScenerySort', owner)
+                self.assertEqual(calls, ['scan'])
+        back['scenery'] = None
+        owner.update(objectList=self.scenery(), __lcSortOrig=lambda: self.fail('sort interrupted'))
+        with self.assertRaisesRegex(AssertionError, 'sort interrupted'):
+            self.call('__lcScenerySort', owner)
+        self.assertIsNone(back['scenery'])
+
     def test_depth_candidates_preserve_order_and_restore_recursive_lists(self):
         import math
         for name in ('__lcSort', '__lcFind'):

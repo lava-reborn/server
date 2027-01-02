@@ -1550,6 +1550,80 @@ def __lcNativeSort():
         this.findCollisions = find
         this.turned = turned
 
+def __lcScenerySort():
+    # The backdrop lives only until the next different location or image.
+    # A match still requires the complete, ordered geometry of this scene.
+    rows = this.objectList
+    back = _global.__lcBackdropCache
+    if (not back or back.retired or back.loc != this.target.currentLocation.locInfo.locID
+            or len(rows) < 32 or len(rows) > 1024):
+        return _global.__lcSort.apply(this, [])
+    saved = back.scenery
+    if saved and len(saved.depths) == len(rows) and _global.__lcFronts(rows, saved.fronts):
+        # Only the recursive collision result is reusable. Insert the new
+        # objects in original order before the native numeric depth sort.
+        i = 0
+        while i < len(rows):
+            row = rows[i]
+            row.minD = saved.depths[i]
+            this.addToGrid(row)
+            i = i + 1
+        rows.sortOn("minD", Array.NUMERIC)
+        this.displayByDepths()
+        this.sortGridArray()
+        return
+    back.scenery = None
+    fronts = _global.__lcFronts(rows, None)
+    if not fronts:
+        return _global.__lcSort.apply(this, [])
+    original = rows.slice()
+    _global.__lcSort.apply(this, [])
+    depths = []
+    i = 0
+    while i < len(original):
+        depths.push(original[i].minD)
+        i = i + 1
+    back.scenery = {"depths":depths, "fronts":fronts}
+
+def __lcFronts(rows, saved):
+    # Store only numbers, never scene objects. Lengths delimit each front,
+    # including holes and repeated x values used by native first-hit lookup.
+    data = saved
+    if not data:
+        data = []
+    k = 0
+    i = 0
+    while i < len(rows):
+        row = rows[i]
+        front = row.front_arr
+        n = len(front)
+        if (row.type != "static" or row.minD != 1 or not n or k + 1 + 2 * n > 8192
+                or row.left != front[0] or row.right != front[n - 1]):
+            return
+        if saved:
+            if data[k] != n:
+                return
+        else:
+            data[k] = n
+        k = k + 1
+        j = 0
+        while j < n:
+            point = front[j]
+            x = point.x
+            y = point.y
+            if kind(x) != "number" or kind(y) != "number":
+                return
+            if saved:
+                if x != data[k] or y != data[k + 1]:
+                    return
+            else:
+                data[k] = x
+                data[k + 1] = y
+            k = k + 2
+            j = j + 1
+        i = i + 1
+    return data
+
 def __lcSort():
     # Native zSort visits scenery in display-list order. A candidate whose
     # horizontal extent misses the current front cannot affect its depth.
@@ -1897,7 +1971,7 @@ def unload_unused(Asm):
 
 def patches(Asm, undef):
     functions = Compiler(Asm, undef).functions(SOURCE, register_locals=(
-        '__lcRedraw', '__lcSortGrid', '__lcFillCells', '__lcHexCoord',
+        '__lcScenerySort', '__lcFronts', '__lcRedraw', '__lcSortGrid', '__lcFillCells', '__lcHexCoord',
         '__lcFindBag', '__lcFocusIndex', '__lcSearchBottom', '__lcActors', '__lcOrderRun',
     ))
     functions.append(('__lcShowArea', (), show_area(Asm, undef)))
@@ -1983,7 +2057,7 @@ def patches(Asm, undef):
         (('core', 'location', 'LDepthManager'), 'searchFromBottom', '__lcSearchBottomOrig', '__lcSearchBottom'),
         (('core', 'location', 'LDepthManager'), 'searchFromTop', '__lcSearchTopOrig', '__lcSearchTop'),
         (('core', 'location', 'LDepthManager'), 'sortGridArray', '__lcSortGridOrig', '__lcSortGrid'),
-        (('core', 'location', 'LDepthManager'), 'zSort', '__lcSortOrig', '__lcSort'),
+        (('core', 'location', 'LDepthManager'), 'zSort', '__lcSortOrig', '__lcScenerySort'),
         (('core', 'location', 'LDepthManager'), 'findCollisions', '__lcFindOrig', '__lcFind'),
         (('core', 'location', 'LDepthManager'), 'turned', '__lcTurnedOrig', '__lcTurned'),
         (('display', 'AnimationSprite'), 'display', '__lcDisplayOrig', '__lcDisplay'),
