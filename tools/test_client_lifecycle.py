@@ -1740,6 +1740,99 @@ class Lifecycle(unittest.TestCase):
             self.assertTrue(last['visible'])
             self.assertEqual(calls, [] if retired else [('align', ('a', 'b')), ('size', ('a', 'b'))])
 
+    def local_action(self, kind='transferAck'):
+        queue, seen = Arr(), []
+        timer = [0]
+        self.functions['__lcDrain'].closure['getTimer'] = lambda: timer[0]
+        dispatcher = dict(sequence=queue, currentTime=0, __lcEnqueueOrig=queue.append)
+        target = {kind: object()}
+        self.master.update(currentState='loc', currentLocation=target if kind == 'moveCmdAck' else {})
+        self.gamer['equipment' if kind == 'transferAck' else 'itemActivator'] = target
+        entry = dict(handler=target, handlerFunc=target[kind])
+        self.env['lol']['core']['Master'] = dict(sInstance=self.master)
+        self.env['lol']['server'] = dict(XMLCCallStack=dict(callList=dict(cmdAck=dict(commandList=Arr([entry])))))
+        def add(kind, cost=0, action=None):
+            def execute():
+                seen.append(kind)
+                timer[0] += cost
+                if action:
+                    action()
+            command = dict(messID=kind, execute=execute)
+            self.call('__lcEnqueue', dispatcher, command)
+        return dispatcher, entry, seen, add
+
+    def test_combat_reply_advances_fifo_once_without_reentering_or_passing_reply(self):
+        for kind in ('transferAck', 'useAck', 'moveCmdAck'):
+            dispatcher, entry, seen, add = self.local_action(kind)
+            add('faAim')
+            add('faShot', action=lambda: add('cmdAck'))
+            add('faHit')
+            add('c_ap')
+            add('usrUp')
+            add('cmdAck')
+            self.assertEqual(seen, ['faAim', 'faShot', 'faHit', 'c_ap', 'usrUp', 'cmdAck'])
+            add('cmdAck')
+            self.assertEqual(len(dispatcher['sequence']), 2)
+            self.call('__lcDrain', dispatcher)
+            self.assertEqual(seen[-3:], ['cmdAck'] * 3)
+            add('cmdAck')
+            self.assertEqual(len(seen), 9)
+
+    def test_combat_reply_respects_budget_and_keeps_each_update(self):
+        dispatcher, entry, seen, add = self.local_action()
+        for _ in range(16):
+            add('usrUp', 1)
+        add('cmdAck', 1)
+        for _ in range(38):
+            add('usrUp', 1)
+        self.assertEqual(len(seen), 8)
+        dispatcher['currentTime'] = 8
+        self.call('__lcDrain', dispatcher)
+        self.assertEqual(len(seen), 40)
+        dispatcher['currentTime'] = 40
+        self.call('__lcDrain', dispatcher)
+        self.assertEqual(seen, ['usrUp'] * 16 + ['cmdAck'] + ['usrUp'] * 38)
+
+    def test_long_combat_burst_keeps_normal_frame_processing(self):
+        dispatcher, entry, seen, add = self.local_action()
+        for _ in range(180):
+            add('usrUp')
+        add('cmdAck')
+        self.assertFalse(seen)
+        self.call('__lcDrain', dispatcher)
+        self.assertEqual(seen, ['usrUp'] * 180 + ['cmdAck'])
+
+    def test_combat_reply_does_not_skip_other_replies_or_world_changes(self):
+        for barrier in ('lch', 'lenter', 'ss_loot', 'ss_obj_move', 'breakMv', 'cmdAck'):
+            dispatcher, entry, seen, add = self.local_action()
+            callback = entry['handlerFunc']
+            entry['handlerFunc'] = object()
+            add(barrier)
+            entry['handlerFunc'] = callback
+            add('cmdAck')
+            self.assertEqual(seen, [])
+            self.call('__lcDrain', dispatcher)
+            self.assertEqual(seen, [barrier, 'cmdAck'])
+
+    def test_foreign_transfer_dead_character_and_failed_dispatch_stay_safe(self):
+        dispatcher, entry, seen, add = self.local_action()
+        self.gamer['equipment'] = dict(other=True)
+        add('cmdAck')
+        self.assertFalse(seen)
+        dispatcher, entry, seen, add = self.local_action()
+        self.master['currentState'] = 'dead'
+        add('cmdAck')
+        self.assertFalse(seen)
+        dispatcher, entry, seen, add = self.local_action()
+        def fail():
+            raise ValueError('failed shot')
+        add('faShot', action=fail)
+        with self.assertRaises(ValueError):
+            add('cmdAck')
+        self.call('__lcDrain', dispatcher)
+        self.assertEqual(seen, ['faShot', 'cmdAck'])
+        self.assertFalse(self.global_.get('__lcDispatch'))
+
     def test_death_position_follows_fifo_before_params_are_parsed(self):
         queue, seen = Arr(), []
         owner = dict(sequence=queue, currentTime=0, __lcEnqueueOrig=queue.append)

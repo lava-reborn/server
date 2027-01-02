@@ -28,6 +28,24 @@ def __lcEnqueue(cmd):
     # dead=0 only for the local player. Do not parse the entire command twice.
     if cmd.messID == "lch" and cmd._source and cmd._source.indexOf(";dead=0;") >= 0:
         this.__lcDeathAt = len(this.sequence)
+    # A cmdAck has no request id. Only the head of the native call stack
+    # identifies the action. Never pull it out of the incoming FIFO.
+    # Long bursts and room snapshots stay on the normal frame loop. A
+    # partial extra pass there costs a splice without reaching the reply.
+    if (cmd.messID == "cmdAck" and this.__lcSpent == None and not this.__lcDeathAt
+            and len(this.sequence) <= 17):
+        calls = lol.server.XMLCCallStack.callList.cmdAck.commandList
+        master = lol.core.Master.sInstance
+        if calls and len(calls) and master and master.currentState == "loc":
+            call = calls[0]
+            target = call.handler
+            handler = call.handlerFunc
+            player = master.gamer
+            if (player and target and handler and (
+                    (target == player.equipment and handler == target.transferAck)
+                    or (target == player.itemActivator and handler == target.useAck)
+                    or (target == master.currentLocation and handler == target.moveCmdAck))):
+                _global.__lcDrain.apply(this, [True])
 
 def __lcAuctionShow():
     # The preview lives in linkWindow, outside the list. MovieClip references
@@ -198,17 +216,35 @@ def __lcShowChannel(event):
             return
     return this.__lcShowChannelOrig(event)
 
-def __lcDrain():
-    # XMLConnection only appends. Keep the native 40 ms budget without
-    # growing the AVM1 call stack or shifting the whole queue per packet.
-    queue = this.sequence
+def __lcDrain(early):
+    # Borrow at most one short slice from the next frame. The marker also
+    # prevents recursive dispatch when executing a command enqueues another.
+    start = this.currentTime
+    budget = 40 - (this.__lcSpent or 0)
+    pending = this.sequence
+    queue = pending
+    if early:
+        # The arriving ACK is last. Never cross an earlier ACK, a room
+        # change, inventory transfer or any unrecognised event.
+        start = getTimer()
+        i = 0
+        while i < len(pending) - 1:
+            kind = pending[i].messID
+            if (kind != "usrUp" and kind != "c_ap" and kind != "faAim"
+                    and kind != "faShot" and kind != "faHit" and kind != "caHit"):
+                return
+            i = i + 1
+        # Commands enqueued by a handler belong to the normal frame.
+        queue = pending.slice()
+        budget = 8
+    this.__lcSpent = 0
     previous = _global.__lcDispatch
     batch = None
     if len(queue) > 1:
         batch = {"panel":None, "event":None, "queue":queue}
     _global.__lcDispatch = batch
     i = 0
-    active = True
+    active = budget > 0
     try:
         while active and i < len(queue):
             command = queue[i]
@@ -227,13 +263,17 @@ def __lcDrain():
             i = i + 1
             if command:
                 command.execute()
-                active = getTimer() - this.currentTime < 40
+                active = getTimer() - start < budget
             else:
                 active = False
     finally:
+        if early:
+            this.__lcSpent = getTimer() - start
+        else:
+            this.__lcSpent = None
         _global.__lcDispatch = previous
         if i > 0:
-            queue.splice(0, i)
+            pending.splice(0, i)
             if this.__lcDeathAt:
                 if this.__lcDeathAt <= i:
                     this.__lcDeathAt = None
