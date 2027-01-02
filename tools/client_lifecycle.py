@@ -47,6 +47,32 @@ def __lcEnqueue(cmd):
                     or (target == master.currentLocation and handler == target.moveCmdAck))):
                 _global.__lcDrain.apply(this, [True])
 
+def __lcHintCreate(item, left, right, top):
+    hints = lol.gpui.AnnotationManager
+    hints.__lcHintCreateOrig(item, left, right, top)
+    if item and not item.inited:
+        # LEventDispatcher treats the static manager as a function. Give the
+        # deferred callback a real receiver, unique to this hover request.
+        pending = {"item":item}
+        hints.__lcPendingHint = pending
+        item.removeEventListener("itemUpdate", hints, hints.itemUpdate)
+        item.addEventListener("itemUpdate", pending, _global.__lcHintReady)
+
+def __lcHintClear():
+    hints = lol.gpui.AnnotationManager
+    pending = hints.__lcPendingHint
+    if pending:
+        hints.__lcPendingHint = None
+        pending.item.removeEventListener("itemUpdate", pending, _global.__lcHintReady)
+    return hints.__lcHintClearOrig()
+
+def __lcHintReady(event):
+    hints = lol.gpui.AnnotationManager
+    if hints.__lcPendingHint == this and this.item.inited:
+        hints.itemUpdate(event)
+        if this.__lcLot:
+            hints.annotation.__lcLot = this.__lcLot
+
 def __lcAuctionShow():
     # The preview lives in linkWindow, outside the list. MovieClip references
     # can resolve to a replacement with the same name, even for the same item.
@@ -54,11 +80,13 @@ def __lcAuctionShow():
     if old and old.__lcLot and old.__lcLot.row:
         old.__lcLot.row.deleteAnnotation()
     this.__lcAuctionShowOrig()
-    token = {"row":this, "pending":not this.item.inited}
+    hints = lol.gpui.AnnotationManager
+    token = {"row":this}
     this.__lcLot = token
     this.itemCont.__lcLot = token
-    if not token.pending:
-        lol.gpui.AnnotationManager.annotation.__lcLot = token
+    preview = hints.__lcPendingHint or hints.annotation
+    if preview:
+        preview.__lcLot = token
 
 def __lcAuctionHide():
     token = this.__lcLot
@@ -68,9 +96,8 @@ def __lcAuctionHide():
         return
     icon.__lcLot = None
     hints = lol.gpui.AnnotationManager
-    panel = hints.annotation
-    if ((panel and panel.__lcLot == token)
-            or (token.pending and hints._item == this.item and (not panel or panel.item == this.item))):
+    preview = hints.__lcPendingHint or hints.annotation
+    if preview and preview.__lcLot == token:
         if hints.PAUSE_TIMER:
             hints.PAUSE_TIMER.Clear()
         if this.item.inited:

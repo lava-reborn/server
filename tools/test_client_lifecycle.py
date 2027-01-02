@@ -40,20 +40,48 @@ class Lifecycle(unittest.TestCase):
         self.env['lol']['gpui'] = dict(AnnotationManager=hints)
         layer = self.shifter['linkWindow'] = {}
         parent = dict(removeEventListener=lambda event, icon: calls.append(event))
-        item = dict(inited=ready, getProp=lambda name: None)
+        item = Publisher()
+        item.update(inited=ready, getProp=lambda name: None)
+
+        def clear():
+            hints['annotation'] = None
+            item.removeEventListener('itemUpdate', hints, hints['itemUpdate'])
+
+        def create(obj, left, right, top):
+            self.call('__lcHintClear', hints)
+            if obj['inited']:
+                hints['annotation'] = dict(item=obj)
+            else:
+                hints['_item'] = obj
+                obj.addEventListener('itemUpdate', hints, hints['itemUpdate'])
+
+        def update(event):
+            self.call('__lcHintCreate', hints, hints['_item'], 0, 0, 0)
+
+        hints.update(__lcHintClearOrig=clear, __lcHintCreateOrig=create, itemUpdate=update)
+
         def show():
             layer['itemCont'] = row['itemCont'] = dict(
                 _parent=dict(_parent=dict(_parent=parent)), removeMovieClip=lambda: calls.append('icon'))
-            hints['annotation'] = dict(item=item) if ready else None
-            hints['_item'] = None if ready else item
+            self.call('__lcHintCreate', hints, item, 0, 0, 0)
+
         def hide():
             calls.append('hide')
             layer.clear()
-            hints['annotation'] = None
+            self.call('__lcHintClear', hints)
+
         row = dict(item=item, __lcAuctionShowOrig=show, __lcAuctionHideOrig=hide,
                    deleteAnnotation=self.functions['__lcAuctionHide'], __lcAuctionKillOrig=lambda: calls.append('kill'))
         self.call('__lcAuctionShow', row)
         return row, hints, calls
+
+    def finish_auction_item(self, row):
+        item = row['item']
+        item['inited'] = True
+        (event, owner, callback), = item.listeners
+        self.assertEqual(event, 'itemUpdate')
+        callback.invoke(owner, (dict(target=item),))
+        self.assertEqual(item.listeners, [])
 
     def test_auction_close_disposes_preview_once_even_while_loading(self):
         for ready in (True, False):
@@ -61,16 +89,37 @@ class Lifecycle(unittest.TestCase):
             self.call('__lcAuctionKill', row)
             self.call('__lcAuctionHide', row)
             self.assertEqual(calls, ['timer', 'hide', 'kill'])
+            self.assertEqual(row['item'].listeners, [])
             self.assertIsNone(row['itemCont'])
             self.assertIsNone(hints['annotation'])
 
     def test_auction_rollout_then_close_and_late_item_update(self):
         row, hints, calls = self.auction_row(False)
-        row['item']['inited'] = True
-        hints['annotation'] = dict(item=row['item'])
+        self.finish_auction_item(row)
+        self.assertIsNotNone(hints['annotation'])
         self.call('__lcAuctionHide', row)
         self.call('__lcAuctionKill', row)
         self.assertEqual(calls, ['timer', 'hide', 'kill'])
+
+    def test_auction_close_preserves_same_item_reopened_after_delayed_load(self):
+        row, hints, calls = self.auction_row(False)
+        self.finish_auction_item(row)
+        self.call('__lcHintCreate', hints, row['item'], 0, 0, 0)
+        replacement = hints['annotation']
+        self.assertIsNotNone(replacement)
+        self.call('__lcAuctionKill', row)
+        self.assertIs(hints['annotation'], replacement)
+        self.assertEqual(calls, ['enabledContent', 'icon', 'kill'])
+
+    def test_auction_replaced_while_loading_cancels_only_its_listener(self):
+        row, hints, calls = self.auction_row(False)
+        first = hints['__lcPendingHint']
+        self.call('__lcHintCreate', hints, row['item'], 0, 0, 0)
+        self.assertIsNot(first, hints['__lcPendingHint'])
+        self.call('__lcAuctionKill', row)
+        self.finish_auction_item(row)
+        self.assertIs(hints['annotation']['item'], row['item'])
+        self.assertEqual(calls, ['enabledContent', 'icon', 'kill'])
 
     def test_auction_close_preserves_replacement_annotation_or_reused_clip(self):
         row, hints, calls = self.auction_row()

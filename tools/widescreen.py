@@ -3258,6 +3258,14 @@ def injected(training=None):
     for name, params, body in lifecycle['globals']:
         a.var('_global').push(name).function(params, body).op('setmember')
     wraps += lifecycle['wraps']
+    # AnnotationManager owns the shared tooltip, including delayed previews.
+    a.push("__wideHints").var("lol").member("gpui", "AnnotationManager").op("definelocal")
+    a.var("__wideHints").member("create").op("not").iftrue("hints_done")
+    a.var("__wideHints").member("__lcHintCreateOrig").iftrue("hints_done")
+    for method, helper in (("create", "__lcHintCreate"), ("clear", "__lcHintClear")):
+        a.var("__wideHints").push(helper + "Orig").var("__wideHints").member(method).op("setmember")
+        a.var("__wideHints").push(method).var("_global").member(helper).op("setmember")
+    a.label("hints_done")
     # LDParser.getHexCoord is static, unlike LocationGrid's methods.
     a.push("__wideCoords").var("lol").member("core", "location", "LDParser").op("definelocal")
     a.var("__wideCoords").member("getHexCoord").op("not").iftrue("coords_done")
