@@ -343,7 +343,35 @@ def __bfArmorCard():
     if correction:
         this.ArmorClassValue.value.text = Number(this.ArmorClassValue.value.text) - correction
 
+def __bfClearEmptySlots(equip, slots, ids):
+    # Native addItem ignores empty IDs. A remote Player can survive re-entry.
+    if not ids or len(ids) != len(slots):
+        return
+    i = 0
+    while i < len(slots):
+        if ids[i] == "0" and slots[i].item:
+            equip.removeItem(slots[i], slots[i].item)
+        i = i + 1
+
+def __bfRemoteHands(ids):
+    if not this.isGamer:
+        _global.__bfClearEmptySlots(this, this.action_arr, ids)
+    return this.__bfRemoteHandsOrig(ids)
+
+def __bfRemoteWear(ids):
+    if not this.isGamer:
+        snapshot = ids
+        if not snapshot:
+            snapshot = this.wear_arr
+        _global.__bfClearEmptySlots(this, this.slots_arr, snapshot)
+    return this.__bfRemoteWearOrig(ids)
+
 def __bfRemotePrimary(obj):
+    # Inspect reads the deferred wear snapshot again on each profile open.
+    if not this.isGamer and this.wear_arr:
+        dest = obj.param.to
+        if dest >= 256 and dest < 262 and obj.param["from"] == dest and obj.param.obj != None:
+            this.wear_arr[dest - 256] = obj.param.obj
     # Native ss_obj_move constructs a type-0 firearm for an empty hand.
     # Empty snapshots must use PersEquip's existing bare-fist fallback.
     if not this.isGamer and obj.param.to == 512 and obj.param.obj == "0":
@@ -779,6 +807,8 @@ def patches(Asm, undef, *, training=False):
         (('core','player','APManager'), 'syncAPtoServer', '__bfSyncAPOrig', '__bfSyncAP'),
         (('gpui','CharInterface'), 'showKrit', '__bfCritCardOrig', '__bfCritCard'),
         (('gpui','CharInterface'), 'showArmorLevel', '__bfArmorCardOrig', '__bfArmorCard'),
+        (('core','player','PersEquip'), 'parseAction', '__bfRemoteHandsOrig', '__bfRemoteHands'),
+        (('core','player','PersEquip'), 'parseWear', '__bfRemoteWearOrig', '__bfRemoteWear'),
         (('core','player','PersEquip'), 'ss_obj_move', '__bfRemotePrimaryOrig', '__bfRemotePrimary'),
         (('core','objects','FireArm'), 'initialize', '__bfFirearmInitOrig', '__bfFirearmInit'),
         (('core','player','Training'), 'close', '__bfTrainingCloseOrig', '__bfTrainingClose'),

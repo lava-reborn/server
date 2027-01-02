@@ -107,6 +107,29 @@ class TrophyDIReads(unittest.TestCase):
                 self.assertEqual(len(self.store.trophies_of(self.owner)), n)
                 self.assertEqual(self.store.items_of(self.owner), [])
 
+    def test_public_show_uses_one_snapshot_and_reads_live_slot_changes(self):
+        rows = self.register_rows(500, owner=self.foreign)
+        def show():
+            return trophies.show_of(self.store, self.foreign)
+
+        empty = inventory.EMPTY
+        self.assertEqual(show(), [empty] * trophies.START_PLACES)
+        self.store.show_trophy(self.foreign, 1, rows[0]['uniq'])
+        with patch.object(self.store.db, 'execute', wraps=self.store.db.execute) as read:
+            self.assertEqual(str(show()[1]), inventory.oid_of(rows[0]))
+            self.assertEqual(read.call_count, 1)
+        self.store.db.execute('UPDATE characters SET trophy_places=? WHERE id=?',
+                              (9, self.foreign))
+        self.store.db.commit()
+        self.store.show_trophy(self.foreign, 11, rows[0]['uniq'])
+        current = show()
+        self.assertEqual(len(current), trophies.MAX_PLACES)
+        self.assertEqual(current[1], empty)
+        self.assertEqual(str(current[11]), inventory.oid_of(rows[0]))
+        self.store.show_trophy(self.foreign, 11, None)
+        self.assertEqual(show(), [empty] * trophies.MAX_PLACES)
+        self.assertEqual(trophies.show_of(self.store, -1), [])
+
     def test_foreign_public_and_direct_di_keep_identical_metadata_without_open_collection(self):
         row = self.register_rows(owner=self.foreign)[0]
         self.store.show_trophy(self.foreign, 0, row['uniq'])

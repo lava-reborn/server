@@ -368,13 +368,13 @@ def show_of(store, char_id):
     of his show, the trophy standing there or "0". Empty for nobody. An
     entry on a place past the count (START_PLACES moved down) waits there,
     unseen, for the count to come back."""
-    row = store.character(char_id) if char_id else None
-    if row is None:
+    rows = store.trophy_show(char_id) if char_id else []
+    if not rows:
         return []
-    shown = store.shown_trophies(char_id)
+    shown = {int(r["shown"]): r for r in rows if r["shown"] is not None}
     return [BigUInt(inventory.oid(shown[n]["uniq"], shown[n]["type_id"], items.TROPHY))
             if n in shown else inventory.EMPTY
-            for n in range(places(row["trophy_places"]))]
+            for n in range(places(rows[0]["trophy_places"]))]
 
 
 def drop(killer, victim, owner, slot):

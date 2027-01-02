@@ -18,9 +18,9 @@ def __bcGet(frame):
         return this.__bcGetOrig(frame)
     entry = this.frame_arr[frame]
     if entry.bitmap:
-        # SpriteSource stops its hidden timeline on load. Cache hits for
-        # the same pose need no seek, but a different pivot still does.
-        if this.cont_mc._currentframe != frame:
+        # AnimationFactory reads the cached offset for this exact frame.
+        # DisplaySprite still needs its live pivot on the hidden timeline.
+        if not entry.__bcPose and this.cont_mc._currentframe != frame:
             this.cont_mc.gotoAndStop(frame)
         _global.__bcClock = _global.__bcClock + 1
         _global.__bcMissRun = 0
@@ -77,6 +77,13 @@ def __bcStore(owner, frame, bitmap, size, used):
     entry = owner.frame_arr[frame]
     _global.__bcClock = _global.__bcClock + 1
     entry.bitmap = bitmap
+    # Character sheets reserve frames 1 and 2, then eight directions.
+    url = owner.sourceURL
+    if (frame > 2 and url and entry.offset and owner.cont_mc._totalframes >= frame
+            and (owner.cont_mc._totalframes - 2) % 8 == 0):
+        entry.__bcPose = (url.indexOf("/personages/") >= 0 or url.indexOf("/mobs/") >= 0
+                          or (url.indexOf("_0_") >= 0 and (url.indexOf("/classes/FireArm/") >= 0
+                                                           or url.indexOf("/classes/ColdArm/") >= 0)))
     entry.__bcUsed = _global.__bcClock
     if not owner.__bcSlots:
         owner.__bcSlots = []

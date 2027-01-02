@@ -267,6 +267,9 @@ def __bfDrainInput():
     if not pending or pending.waitFor:
         return
     master = lol.core.Master.getInstance()
+    if (pending.method == "__bfRequestSwapOrig" or pending.method == "changeWeapon") and _global.__bfSwapBlocked(master):
+        _global.__bfCancelPending()
+        return
     if master.currentLocation != pending.location:
         _global.__bfClearInput()
         return
@@ -341,7 +344,9 @@ def __bfRecovery(obj):
 def __bfRecoveryNotify(cmd):
     _global.__bfQuietHit = (cmd.messID == "faHit" or cmd.messID == "caHit") and cmd.params.no_war
     if cmd.messID == "faShot" or cmd.messID == "caHit" or cmd.messID == "caMiss" or cmd.messID == "breakMv":
-        _global.__bfRecovery({"param":cmd.params})
+        # Foreign actions still reach the scene, but cannot release our input.
+        if not cmd.params.id:
+            _global.__bfRecovery({"param":cmd.params})
     this.__bfRecoveryNotifyOrig(cmd)
     _global.__bfQuietHit = False
     if cmd.messID == "userMove" and not cmd.params.id and cmd.params.path and len(cmd.params.path) > 1:
@@ -374,7 +379,8 @@ def __bfRetryMove(obj):
     _global.__bfDefer(intent.owner, "__bfRequestMoveOrig", intent.args)
 
 def __bfLocationShot(obj):
-    _global.__bfRecovery(obj)
+    if not obj.param.id:
+        _global.__bfRecovery(obj)
     this.__bfLocationShotOrig(obj)
 
 def __bfNextSequence():
@@ -434,6 +440,9 @@ def __bfPosition(obj):
         _global.__bfVisualFlush(this, figure, False)
     this.__bfPositionOrig(obj)
 
+def __bfSwapBlocked(master):
+    return master.currentState == "dead" or lol.server.SCMCommands.instance.__lcDeathAt
+
 def __bfCurrentSwap(equip, location):
     swap = _global.__bfSwap
     if swap and swap.location == location and swap.panel.equipment == equip and equip.transferStack and swap.transfer == equip.transferStack[0]:
@@ -447,6 +456,8 @@ def __bfPanelSwap():
     if not equip:
         return
     master = lol.core.Master.getInstance()
+    if _global.__bfSwapBlocked(master):
+        return
     if equip.transferStack and len(equip.transferStack) > 0:
         # Only a hotkey/button swap owns a repeat. An inventory transfer
         # must never turn a blocked keypress into a later weapon change.
@@ -483,6 +494,9 @@ def __bfApplyTransfer(success):
         return
     master = lol.core.Master.getInstance()
     if master.currentLocation != swap.location or master.gamer.equipment != this or swap.panel.equipment != this:
+        return
+    if _global.__bfSwapBlocked(master):
+        _global.__bfMoveIntent = None
         return
     move = _global.__bfMoveIntent
     if success and len(this.transferStack) == 0:
@@ -583,6 +597,10 @@ def __bfRequest{i}({args}):
     if master.gamer.acManager:
         master.gamer.acManager.autoFireTargetDead()
 '''
+        if method == 'changePrimary':
+            stop_auto = """    if _global.__bfSwapBlocked(lol.core.Master.getInstance()):
+        return
+""" + stop_auto
         remember = '    _global.__bfMoveIntent = None\n'
         if method == 'movePlayer':
             remember = '''    master = lol.core.Master.getInstance()

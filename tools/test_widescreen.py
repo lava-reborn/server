@@ -22,7 +22,7 @@ import world  # noqa: E402
 from testkit import check, fails  # noqa: E402
 
 
-def validate(code):
+def validate(code, registers=0):
     """Parse function envelopes separately; no jump may leave its body."""
     at, starts, targets, errors = 0, set(), [], []
     while at < len(code):
@@ -46,9 +46,28 @@ def validate(code):
             # GetURL: url and target, two NUL-terminated strings, no more.
             if code[at:end].count(b"\0") != 2 or code[end - 1] != 0:
                 errors.append("malformed GetURL")
-        elif op == 0x9B:
+        elif op == 0x87:
+            if size != 1 or not 0 < code[at] < registers:
+                errors.append("invalid StoreRegister")
+        elif op == 0x96 and size == 2 and code[at] == 4:
+            if not 0 < code[at + 1] < registers:
+                errors.append("invalid Push register")
+        elif op in (0x9B, 0x8E):
+            count = 0
+            if op == 0x8E:
+                # The assembler emits only anonymous functions with named parameters.
+                argc, count, flags = struct.unpack_from("<HBH", code, at + 1)
+                if code[at] or flags or count < 2:
+                    errors.append("invalid DefineFunction2 header")
+                pos = at + 6
+                for _ in range(argc):
+                    if code[pos]:
+                        errors.append("unexpected register parameter")
+                    pos = code.index(b"\0", pos + 1, end) + 1
+                if pos != end - 2:
+                    errors.append("invalid parameter list")
             body_size, = struct.unpack_from("<H", code, end - 2)
-            errors.extend(validate(code[end:end + body_size]))
+            errors.extend(validate(code[end:end + body_size], count))
             end += body_size
         elif op == 0x8F:
             flags = code[at]
@@ -57,7 +76,7 @@ def validate(code):
             if name_end != end:
                 errors.append("malformed ActionTry header")
             for size in sizes:
-                errors.extend(validate(code[end:end + size]))
+                errors.extend(validate(code[end:end + size], registers))
                 end += size
         elif op != 0x96:
             errors.append("unexpected long action %02x" % op)
@@ -73,6 +92,55 @@ def validate(code):
 # --- bytecode, in process --------------------------------------------------
 check("every HUD and frame branch lands inside its own function",
       validate(w.injected()), [])
+
+
+def check_local_registers():
+    from avm_codegen import Compiler
+    from avm_test import execute
+
+    # Nested calls must not overwrite the caller's locals or named arguments.
+    source = """
+def score(n):
+    value = n + this.offset
+    if n > 0:
+        subtotal = this.score(n - 1)
+        return subtotal + value
+    return value
+"""
+    for names in ((), ('score',)):
+        [(name, params, body)] = Compiler(w.Asm, w.UNDEF).functions(source, register_locals=names)
+        code = w.Asm().function(params, body).op('return').assemble()
+        check("only opted-in helpers use DefineFunction2", code[0], 0x8E if names else 0x9B)
+        check("valid anonymous function and branch targets", validate(code), [])
+        obj = {'offset': 2, 'score': execute(code, {})}
+        check("nested calls preserve local variables", obj['score'].invoke(obj, [4]), 20)
+        check("a subsequent invocation starts clean", obj['score'].invoke(obj, [0]), 2)
+    def local_regs(body):
+        [(_, _, asm)] = Compiler(w.Asm, w.UNDEF).functions(
+            'def run(arg):\n    ' + body.replace('\n', '\n    '), register_locals=('run',))
+        return asm.registers
+
+    check("parameter, local function and constructor keep their named bindings",
+          local_regs('arg = 1\nfn = this.make\nctor = this.cls\nobj = new(ctor)\nreturn fn(obj)'),
+          {'obj': 1})
+    check("highest valid register fits the one-byte count",
+          len(local_regs('\n'.join('v%d = 0' % i for i in range(254)))), 254)
+    for case, body in (("overflow", '\n'.join('v%d = 0' % i for i in range(255))),
+                       ("separate try scope", 'try:\n    x = 1\nfinally:\n    x = 2')):
+        try:
+            local_regs(body)
+        except ValueError:
+            rejected = True
+        else:
+            rejected = False
+        check("reject unsafe register allocation for " + case, rejected, True)
+    check("register writes outside the declared range are rejected",
+          validate(b'\x87\x01\0\x02', 2), ['invalid StoreRegister'])
+    check("register reads outside the declared range are rejected",
+          validate(w.Asm().push(w.Reg(2)).assemble(), 2), ['invalid Push register'])
+
+
+check_local_registers()
 
 # A merge of main into location-viewport (ec8cd46) once dropped the two
 # ExtViewFrame wraps from the table and left fn_location_bound defined and
@@ -700,7 +768,12 @@ def check_container(label, version, body):
         # except our marked DoAction and new bitmap must remain identical.
         w.patch_ceiling(original, 3840, 2160)
         w.modal_cleanup(original)
+        w.panel_timer_cleanup(original)
         if label == "real client":
+            buttons = [payload for code, payload, _ in actual
+                       if code == 39 and b"playThis\0setInterval\0" in payload]
+            check("currency animations keep one unload handler each",
+                  [payload.count(b"onUnload\0") for payload in buttons], [1, 1])
             check("only one modal background unload hook is installed",
                   sum(t[1].count(b"__lcModalUnload") for t in actual if t[0] == 39), 1)
         from reflash_art import without_artwork as without_reflash_artwork

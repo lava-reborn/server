@@ -158,10 +158,89 @@ class InventoryPieceReads(unittest.TestCase):
             self.assertEqual(self.inv.bag_pieces()[6101], 7)
             self.assertTrue(all(call.kwargs.get('slots') == (inventory.BAG,)
                                 for call in reads.call_args_list))
+        self.assertEqual(self.inv.bag_pieces({6101}), {6101: 7})
+        self.assertEqual(self.inv.bag_pieces(set()), {})
+        self.assertEqual(self.inv.bag_pieces(set(range(1000)) | {6101}), {6101: 7})
         self.store.update_item(bag['uniq'], slot=inventory.BANK)
         self.store.update_item(held['uniq'], slot=inventory.BAG)
         self.assertEqual(self.inv.bag_pieces()[6101], 4)
+        self.assertEqual(self.inv.bag_pieces({6101}), {6101: 4})
         self.assertEqual(self.store.item(bank['uniq'])['count'], 11)
+
+    def test_own_equipment_matches_full_read_for_every_mask_and_session(self):
+        for slot, kind in zip(inventory.SET_SLOTS, sets.SETS[11002]['members'].values()):
+            self.give(kind, slot=slot)
+        self.give(25026, slot=inventory.PRIMARY)
+        self.give(count=7)
+        self.give(228, slot=inventory.BANK)
+        self.give(count=3)
+        self.give(slot=inventory.BANK)
+        loot = self.give(owner=self.other)
+        self.s.combat = NS(session_items=lambda: [loot])
+        before = self.inv.rows()
+
+        def reply(mask):
+            self.frames.clear()
+            self.inv.ss_get(dict(target=0, slot=mask))
+            self.assertEqual(len(self.frames), 1)
+            cmd, params = self.frames[0]
+            return protocol.frame(cmd, **params)
+
+        for bank in (None, 42):
+            self.inv.bank = bank
+            for mask in range(32):
+                with self.subTest(mask=mask, bank=bank):
+                    with patch.object(self.inv, '_own_equipment_rows', return_value=list(before)):
+                        expected = reply(mask)
+                    self.assertEqual(reply(mask), expected)
+        self.assertEqual(self.inv.rows(), before)
+
+    def test_bag_read_skips_bank_and_tracks_transfers_without_a_cache(self):
+        foreign = self.give(owner=self.other)
+        row = self.give(count=4)
+        with storage.atomic(self.store.db):
+            for _ in range(500):
+                self.give(slot=inventory.BANK)
+        oid = inventory.oid_of(row)
+        for slot in (inventory.BAG, inventory.BANK, inventory.BAG):
+            self.store.update_item(row['uniq'], slot=slot)
+            with patch.object(self.inv, 'normalize_magazines', wraps=self.inv.normalize_magazines) as normalize:
+                self.inv.ss_get(dict(slot=11))
+            self.assertFalse(any(r['slot'] == inventory.BANK for r in normalize.call_args.args[0]))
+            self.assertEqual(oid in self.frames[-1][1]['o_list'], slot == inventory.BAG)
+            self.assertNotIn(inventory.oid_of(foreign), self.frames[-1][1]['o_list'])
+
+    def test_hands_only_skips_bag_but_still_normalizes_unlocked_legacy_guns(self):
+        held = self.give(25026, slot=inventory.PRIMARY)
+        self.give(count=7)
+        self.give(slot=inventory.BANK)
+        gun = self.give(26185)
+        ammo = items.params_of(26185)['comp_array'][0]
+        self.store.update_item(gun['uniq'], ammo_count=128, ammo_type=ammo)
+        mask = inventory.MASK_HANDS
+        rows = self.inv._own_equipment_rows(mask)
+        self.assertEqual([r['uniq'] for r in rows], [held['uniq'], gun['uniq']])
+        self.inv.locked.add(gun['uniq'])
+        self.inv.ss_get(dict(slot=mask))
+        self.assertEqual(self.store.item(gun['uniq'])['ammo_count'], 128)
+        self.inv.locked.clear()
+        for _ in range(2):
+            self.inv.ss_get(dict(slot=mask))
+            self.assertEqual(self.frames[-1][1]['o_list'], self.inv.equipment_list(self.cid, mask))
+        self.assertEqual(self.store.item(gun['uniq'])['ammo_count'], 100)
+        self.assertEqual([r['count'] for r in self.inv.rows()
+                          if r['type_id'] == ammo and r['slot'] == inventory.BAG], [28])
+        self.assertEqual([r['uniq'] for r in self.inv._own_equipment_rows(mask)], [held['uniq']])
+
+    def test_bag_read_conserves_banked_legacy_rounds_exactly_once(self):
+        gun = self.give(26185, slot=inventory.BANK)
+        ammo = items.params_of(26185)['comp_array'][0]
+        self.store.update_item(gun['uniq'], ammo_count=128, ammo_type=ammo)
+        for _ in range(2):
+            self.inv.ss_get(dict(slot=inventory.MASK_BAG))
+            self.assertEqual(self.frames[-1][1]['o_list'], [])
+        self.assertEqual(self.store.item(gun['uniq'])['ammo_count'], 100)
+        self.assertEqual([r['count'] for r in self.inv.banked(ammo)], [28])
 
     def test_foreign_equipment_masks_keep_wire_bytes_without_reading_the_bank(self):
         target = 1000000 + self.other
@@ -247,6 +326,31 @@ class InventoryPieceReads(unittest.TestCase):
         with storage.atomic(self.store.db):
             self.assertEqual(self.inv.reclaim_pieces(6101, 9), 9)
         self.assertEqual(self.store.item(bank['uniq'])['count'], 3)
+
+    def test_stale_weapon_swap_rolls_back_first_slot_and_never_announces_success(self):
+        first = self.give(inventory.STARTER_PISTOL, slot=inventory.PRIMARY)
+        other = self.give(inventory.STARTER_PISTOL, slot=inventory.SECONDARY)
+        self.store.update_item(other['uniq'], slot=inventory.BAG)
+        before = self.inv.rows()
+        changes = []
+        self.s.character = lambda: NS(level=20)
+        self.s.room = None
+        self.s.combat = NS(primary_changed=lambda: changes.append(True))
+        move = {'obj': inventory.oid_of(first), 'from': inventory.PRIMARY, 'to': inventory.SECONDARY}
+        with patch.object(combat.Fighter, 'refuse_recovery', return_value=False), \
+                patch.object(inventory, 'wearable', return_value=True):
+            with patch.object(self.inv, 'in_slot', return_value=other):
+                self.inv.ss_move(move)
+            self.assertEqual(self.inv.rows(), before)
+            self.assertEqual(self.frames, [('cmdAck', {'res': inventory.RES_REFUSED})])
+            self.assertFalse(changes)
+            self.store.update_item(other['uniq'], slot=inventory.SECONDARY)
+            self.frames.clear()
+            self.inv.ss_move(move)
+        self.assertEqual(self.store.item(first['uniq'])['slot'], inventory.SECONDARY)
+        self.assertEqual(self.store.item(other['uniq'])['slot'], inventory.PRIMARY)
+        self.assertEqual(changes, [True])
+        self.assertEqual([cmd for cmd, _ in self.frames], ['cmdAck', 'ss_obj_move'])
 
     def test_owner_slot_and_lock_changes_are_seen_after_previous_filtered_read(self):
         row = self.give(count=5)

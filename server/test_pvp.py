@@ -84,6 +84,9 @@ os.environ["LAVA_NOOB_VALLEY_SAFE"] = "1"
 PORT = free_port()
 DB = os.path.join(tempfile.mkdtemp(), "test.db")
 sys.path.insert(0, HERE)
+# Pin the test map before Store initializes the cached world manifest.
+import testkit  # noqa: E402
+from testkit import check, fails  # noqa: E402
 import accounts   # noqa: E402
 import combat     # noqa: E402
 import inventory  # noqa: E402
@@ -102,9 +105,6 @@ _store.register("quarry", "secret")
 _store.close()
 CRED_A = accounts.credential("hunter", "secret")
 CRED_B = accounts.credential("quarry", "secret")
-
-import testkit  # noqa: E402
-from testkit import check, fails  # noqa: E402
 
 
 # --- the rule, in process -------------------------------------------------------

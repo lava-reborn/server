@@ -80,7 +80,9 @@ class Function:
         return execute(self.body,scope)
 
 
-def execute(code, env):
+def execute(code, env, registers=None):
+    if registers is None:
+        registers = {}
     stack, at = [], 0
     instructions = 0
     while at < len(code):
@@ -106,6 +108,9 @@ def execute(code, env):
                     i = end + 1
                 elif kind in (2, 3):
                     stack.append(None)
+                elif kind == 4:
+                    stack.append(registers.get(payload[i]))
+                    i += 1
                 elif kind == 5:
                     stack.append(bool(payload[i]))
                     i += 1
@@ -114,6 +119,8 @@ def execute(code, env):
                     i += 4
                 else:
                     raise AssertionError(kind)
+        elif op == 0x87:  # StoreRegister leaves the value on the stack.
+            registers[payload[0]] = stack[-1]
         elif op == 0x1C:  # GetVariable
             stack.append(env.get(stack.pop()))
         elif op == 0x34:  # GetTime
@@ -160,12 +167,18 @@ def execute(code, env):
                 value, key = stack.pop(), stack.pop()
                 result[key] = value
             stack.append(result)
-        elif op == 0x9B:  # DefineFunction; body follows the envelope inline
+        elif op in (0x9B, 0x8E):  # DefineFunction, DefineFunction2
             end = payload.index(b"\0")
             name = payload[:end].decode()
             count, = struct.unpack_from("<H",payload,end+1)
             pos,params = end+3,[]
+            if op == 0x8E:
+                assert payload[pos + 1:pos + 3] == b'\0\0'
+                pos += 3
             for _ in range(count):
+                if op == 0x8E:
+                    assert payload[pos] == 0
+                    pos += 1
                 stop = payload.index(b"\0",pos)
                 params.append(payload[pos:stop].decode());pos=stop+1
             size, = struct.unpack_from("<H",payload,pos)
@@ -195,14 +208,14 @@ def execute(code, env):
             blocks = code[at:at + size + catch_size + finally_size]
             at += len(blocks)
             try:
-                execute(blocks[:size], env)
+                execute(blocks[:size], env, registers)
             except Exception:
                 if not flags & 1:
                     raise
-                execute(blocks[size:size + catch_size], env)
+                execute(blocks[size:size + catch_size], env, registers)
             finally:
                 if flags & 2:
-                    execute(blocks[size + catch_size:], env)
+                    execute(blocks[size + catch_size:], env, registers)
         elif op == 0x49:  # Equals2
             b, a = stack.pop(), stack.pop()
             stack.append(a == b)

@@ -1148,6 +1148,10 @@ def pickup_ack(fighter, rows, partial=False, confirmed=False, remaining=()):
         fighter.ack(RES_OK)
 
 
+class _StaleSwap(Exception):
+    """A competing write changed one side of an equipment swap."""
+
+
 class Inventory:
     """Everything one connection does with items. Owned by server.Session.
 
@@ -1329,13 +1333,26 @@ class Inventory:
         return self.store.create_item(char_id or self.char_id, type_id, root, **f)
 
     # --- what a quest counts -------------------------------------------------
-    def bag_pieces(self):
+    def bag_pieces(self, type_ids=None):
         """type id -> pieces in the bag: what a quest that asks for things
         counts (quests.Quest.bring_count) and a hand-in takes. The bag only
         -- not the hands, the body or the bank -- and not what lies on the
         table in a barter (locked). A stack counts its size."""
         out = {}
-        rows = self.rows(slots=(BAG,))
+        if type_ids is None:
+            rows = self.rows(slots=(BAG,))
+        elif not type_ids or not self.char_id:
+            return out
+        elif len(type_ids) > 997:
+            # Keep one snapshot even on SQLite builds limited to 999 parameters.
+            rows = [r for r in self.rows(slots=(BAG,)) if r['type_id'] in type_ids]
+        else:
+            # Keep the identifiers for barter locks and prison bindings.
+            marks = ','.join('?' for _ in type_ids)
+            rows = self.store.db.execute(
+                'SELECT uniq, slot, type_id, count FROM items '
+                f'WHERE char_id=? AND slot=? AND type_id IN ({marks})',
+                (self.char_id, BAG, *type_ids)).fetchall()
         valid_bands = prison_armbands.valid_ids(self.sess, rows)
         for r in rows:
             if r["slot"] == BAG and r["uniq"] not in self.locked:
@@ -1952,6 +1969,21 @@ class Inventory:
                 out += [BigUInt(oid_of(r)) for r in self.sess.combat.session_items()]
         return out
 
+    def _own_equipment_rows(self, mask):
+        if mask & MASK_SESSION or self.bank is not None:
+            return self.rows(self.char_id)
+        # Only the requested container belongs in the list. Include legacy
+        # magazines everywhere, even in storage: normalize() re-reads each
+        # candidate under lock before returning any excess ammunition.
+        import magazine_migration
+        excluded = (BANK,) if mask & MASK_BAG else (BANK, BAG)
+        marks = ','.join('?' for _ in excluded)
+        return [dict(row) for row in self.store.db.execute(
+            "SELECT uniq, type_id, root, slot, ammo_count FROM items WHERE char_id=? AND "
+            f"(slot NOT IN ({marks}) OR (type_id=? AND ammo_count>?)) ORDER BY uniq",
+            (self.char_id, *excluded, magazine_migration.BIZON_DAMAGE_CLIP_A,
+             magazine_migration.CAPACITY)).fetchall()]
+
     def ss_get(self, p):
         """ss_get;target=<id>;slot=<mask> -> ss_ack;o_list=|...|
 
@@ -1977,7 +2009,7 @@ class Inventory:
         rows, look = None, 0
         if char_id:
             if char_id == self.char_id:
-                rows = self.rows(char_id)
+                rows = self._own_equipment_rows(mask)
                 if not self.normalize_magazines(rows):
                     return
             else:
@@ -2145,10 +2177,32 @@ class Inventory:
                 self.ack(RES_REFUSED)
                 return
             row = dict(row, slot=dst, count=1)
+        elif displaced:
+            # A swap is one operation. Verify both original owners and slots
+            # in the write itself; a stale half must roll the whole swap back.
+            try:
+                with storage.atomic(self.store.db):
+                    changed = self.store.db.execute(
+                        "UPDATE items SET slot=CASE WHEN uniq=? THEN ? ELSE ? END "
+                        "WHERE char_id=? AND ((uniq=? AND slot=? AND count=?) "
+                        "OR (uniq=? AND slot=? AND count=?))",
+                        (row["uniq"], dst, src, self.char_id,
+                         row["uniq"], src, row["count"],
+                         displaced["uniq"], dst, displaced["count"])).rowcount
+                    if changed != 2:
+                        raise _StaleSwap
+            except _StaleSwap:
+                self.ack(RES_REFUSED)
+                return
+            except storage.CommitError:
+                self.close_after_uncertain_commit()
+                return
+            except Exception:
+                log.exception("Equipment swap failed for character %s", self.char_id)
+                self.ack(RES_REFUSED)
+                return
         else:
             self.store.update_item(row["uniq"], slot=dst)
-            if displaced:
-                self.store.update_item(displaced["uniq"], slot=src)
         self.ack(RES_OK)
         if PRIMARY in (src, dst):
             # Only an accepted move changes the active weapon. An unrelated

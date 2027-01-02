@@ -202,27 +202,320 @@ def __ownLoot(obj):
         while p.hex and i < p.hex.length:
             this.__ownBags[p.hex[i]] = False
             i = i + 1
+    # A full snapshot can arrive after initBags, while the scene is live.
+    # Only batch additions to the matching scene. Keep removals synchronous.
+    if p.s_status == 1 and p.hex and len(p.hex) > 0:
+        # A burst of single-cell additions has the same depth costs as a
+        # snapshot. Count only real additions in this synchronous dispatch.
+        batch = _global.__lcDispatch
+        burst = False
+        if batch:
+            if batch.bagLocation != this:
+                batch.bagLocation = this
+                batch.bagPackets = 0
+            batch.bagPackets = batch.bagPackets + 1
+            burst = batch.bagPackets >= 8
+        if burst or len(p.hex) >= 24:
+            scene = lol.core.SceneShifter.locationScreen.displayLoc
+            if scene and scene.currentLocation == this and not scene.__lcDisposed and not scene.__bagQueue:
+                return _global.__bagBatch(scene, this, obj, burst)
     this.__ownLootOrig(obj)
 
 def __ownBagsInit():
     if not this.currentLocation.__ownBags:
         this.currentLocation.__ownBags = {}
     this.currentLocation.addEventListener("markBag", this, _global.__ownBagMark)
-    this.__ownBagsInitOrig()
+    if not this.currentLocation.lootBagList or len(this.currentLocation.lootBagList) < 64:
+        return this.__ownBagsInitOrig()
+    return _global.__bagBatch(this, this.currentLocation, None, False)
+
+def __bagBatch(scene, location, packet, burst):
+    # Keep native handling until the scene has a usable depth list.
+    depth = scene.depthManager
+    rows = depth.objectList
+    sort = depth.sortDisplayList
+    if not rows or len(rows) == 0 or not sort or sort == _global.__bagDefer:
+        if packet:
+            return location.__ownLootOrig(packet)
+        return scene.__ownBagsInitOrig()
+    # Let the native location consume the packet immediately. Only creation
+    # of display clips can span frames, and only on a live, patched scene.
+    cells = location.lootBagList
+    if packet:
+        cells = packet.param.hex
+    if scene.__lcSceneFrameOrig and not scene.__lcDisposed and (burst or scene.__bagQueue or len(cells) >= 160):
+        if not scene.__bagQueue:
+            scene.__bagQueue = {"location":location, "cells":[], "next":0, "slots":{}, "burst":burst}
+        if packet:
+            return location.__ownLootOrig(packet)
+        return scene.__ownBagsInitOrig()
+    start = len(rows)
+    depth.sortDisplayList = _global.__bagDefer
+    try:
+        if packet:
+            location.__ownLootOrig(packet)
+        else:
+            scene.__ownBagsInitOrig()
+    finally:
+        depth.sortDisplayList = sort
+        if len(rows) > start:
+            _global.__bagOrder(depth, start)
+
+def __bagDefer(obj):
+    return
+
+def __bagRemoveObject(clip):
+    # Walkers and bags are added after the static grid is built. Only
+    # their display row needs removal. Check the live walker on ID reuse.
+    item = clip.scObj
+    rows = this.objectList
+    if item and rows and len(rows) >= 64 and clip.getDepth and (
+            item.__lootRow or (item.type == "dynamic" and this.target.playerList[clip.id] == clip)):
+        key = clip.getDepth()
+        # As in getIndex, try the current depth first. Gaps after splices
+        # and a pending redraw can invalidate it. Never trust depth alone.
+        if this.reservedDepthsNum:
+            index = key - this.reservedDepthsNum
+            if rows[index] == item and item.sprite == clip:
+                rows.splice(index, 1)
+                return
+        lo = 0
+        hi = len(rows)
+        while lo < hi:
+            mid = Math.floor((lo + hi) / 2)
+            row = rows[mid]
+            if row == item and row.sprite == clip:
+                rows.splice(mid, 1)
+                return
+            # SceneObject.sprite returns _sprite. Use the backing clip for
+            # probes only, never as proof that the removal target matches.
+            sprite = row._sprite or row.sprite
+            if not sprite or not sprite.getDepth:
+                break
+            if sprite.getDepth() < key:
+                lo = mid + 1
+            else:
+                hi = mid
+    return this.__bagRemoveObjectOrig(clip)
+
+def __bagOrder(depth, start):
+    rows = depth.objectList
+    # Reproduce getSimpleCollision using the first front cell at each x.
+    # Per-column links share one display node for each wide obstacle.
+    head = {}
+    tail = head
+    columns = {}
+    i = 0
+    while i < len(rows):
+        obj = rows[i]
+        node = {"row":obj}
+        if i < start:
+            tail.after = node
+            tail = node
+            # SceneObject.front sets left and right to its first and last
+            # cells. A single-cell bag shares the very same point.
+            cell = obj.left
+            if obj.__lootRow and cell and cell == obj.right:
+                x = cell.x
+                columns[x] = {"node":node, "y":cell.y, "prev":columns[x]}
+            elif obj.left and obj.right:
+                front = obj.front
+                if not front or len(front) == 0 or obj.left.x > obj.right.x or obj.right.x - obj.left.x > 128:
+                    break
+                j = 0
+                while j < len(front):
+                    cell = front[j]
+                    x = cell.x
+                    prev = columns[x]
+                    if not prev or prev.node != node:
+                        columns[x] = {"node":node, "y":cell.y, "prev":prev}
+                    j = j + 1
+            elif obj.left or obj.right:
+                break
+        else:
+            point = obj.point
+            if not point or obj.left.x != point.x or obj.right.x != point.x:
+                break
+            x = point.x
+            y = point.y
+            below = columns[x]
+            above = None
+            # Keep equal heights in native reverse insertion order.
+            while below and not (y > below.y):
+                above = below
+                below = below.prev
+            prev = head
+            if below:
+                prev = below.node
+            node.after = prev.after
+            prev.after = node
+            entry = {"node":node, "y":obj.left.y, "prev":below}
+            if above:
+                above.prev = entry
+            else:
+                columns[x] = entry
+        i = i + 1
+    if i < len(rows):
+        # Unexpected geometry: the input list has not been modified yet.
+        pending = rows.splice(start, len(rows) - start)
+        i = 0
+        while i < len(pending):
+            rows.push(pending[i])
+            depth.sortDisplayList(pending[i])
+            i = i + 1
+        return
+    node = head.after
+    i = 0
+    while node:
+        rows[i] = node.row
+        node = node.after
+        i = i + 1
+    depth.fromDepth = 0
+    depth.redrawSceneFlag = True
 
 def __ownBagAdded(obj):
+    queue = this.__bagQueue
+    if queue and queue.location == this.currentLocation:
+        if queue.slots[obj.pos] != None:
+            return
+        queue.slots[obj.pos] = len(queue.cells)
+        queue.cells.push(obj.pos)
+        return
+    _global.__bagDraw.apply(this, [obj])
+
+def __bagRemoveCell(pos):
+    # The model only appends and splices. Preserve insertion order across
+    # removals with numeric ranks, never references to clips or players.
+    cells = this.lootBagList
+    size = len(cells)
+    ranks = this.__bagRanks
+    if size < 96 or (not ranks and cells[0] == pos):
+        this.__bagRanks = None
+        return this.__bagRemoveCellOrig(pos)
+    if not ranks:
+        ranks = {"ids":{}, "last":0, "count":0}
+        this.__bagRanks = ranks
+    # Only the suffix appended since the previous removal is unindexed.
+    # A duplicate needs the native first-match rule.
+    ids = ranks.ids
+    i = ranks.count
+    while i < size:
+        cell = cells[i]
+        if ids[cell]:
+            this.__bagRanks = None
+            return this.__bagRemoveCellOrig(pos)
+        ranks.last = ranks.last + 1
+        ids[cell] = ranks.last
+        i = i + 1
+    ranks.count = size
+    rank = ids[pos]
+    if not rank:
+        # A second notification for a vanished cell must not rebuild the
+        # whole index. Keep native handling for unrecognised keys.
+        return this.__bagRemoveCellOrig(pos)
+    lo = 0
+    hi = size
+    while lo < hi:
+        mid = Math.floor((lo + hi) / 2)
+        cell = cells[mid]
+        if cell == pos:
+            ids[pos] = None
+            ranks.count = size - 1
+            cells.splice(mid, 1)
+            this.dispatchEvent({"type":"removeBag", "pos":pos, "__bagSlot":mid})
+            return
+        if ids[cell] < rank:
+            lo = mid + 1
+        else:
+            hi = mid
+    this.__bagRanks = None
+    return this.__bagRemoveCellOrig(pos)
+
+def __bagRemoved(obj):
+    # A cell can expire and be reused before it has ever been visible.
+    queue = this.__bagQueue
+    if queue:
+        slot = queue.slots[obj.pos]
+        if slot != None and slot >= queue.next and queue.cells[slot] == obj.pos:
+            queue.cells[slot] = None
+            queue.slots[obj.pos] = None
+            return
+    # Keep native cleanup order. Only reuse the model slot if the clip
+    # is already drawn and still represents this exact cell.
+    index = obj.__bagSlot
+    if index != None:
+        bag = this.lootBagList[index]
+        if bag and bag.pos == obj.pos:
+            this.depthManager.removeObject(bag)
+            this.cursorManager.removeFocus(bag)
+            bag.removeMovieClip()
+            this.lootBagList.splice(index, 1)
+            return
+    this.__bagRemovedOrig(obj)
+
+def __bagPaint(scene):
+    queue = scene.__bagQueue
+    if scene.__lcDisposed or scene.currentLocation != queue.location:
+        scene.__bagQueue = None
+        return
+    # Show the first batch immediately. A large snapshot can yield to
+    # pending commands for a single window, never on its final batch.
+    # A live burst retains its existing per-batch limit.
+    if queue.next and (queue.burst or len(queue.cells) - queue.next > 96):
+        commands = lol.server.SCMCommands.getInstance().sequence
+        elapsed = getTimer() - queue.painted
+        if commands and len(commands) >= 64 and elapsed >= 0 and elapsed < 400:
+            return
+    depth = scene.depthManager
+    rows = depth.objectList
+    sort = depth.sortDisplayList
+    if not rows or not sort or sort == _global.__bagDefer:
+        return
+    start = len(rows)
+    depth.sortDisplayList = _global.__bagDefer
+    try:
+        # Bound clip creation by time and count. The depth pass follows once.
+        started = getTimer()
+        end = queue.next + 96
+        active = True
+        while active and queue.next < len(queue.cells) and queue.next < end:
+            pos = queue.cells[queue.next]
+            queue.next = queue.next + 1
+            if pos != None:
+                queue.slots[pos] = None
+                _global.__bagDraw.apply(scene, [{"pos":pos}])
+            active = scene.__bagQueue == queue and getTimer() - started < 60
+    finally:
+        depth.sortDisplayList = sort
+        if not scene.__lcDisposed and len(rows) > start:
+            _global.__bagOrder(depth, start)
+        if queue.burst or queue.painted == None:
+            queue.painted = getTimer()
+    if queue.next == len(queue.cells) and scene.__bagQueue == queue:
+        scene.__bagQueue = None
+
+def __bagDraw(obj):
     this.__ownBagAddedOrig(obj)
     # DisplayLocScene.addBag appends the clip before registering its focus.
-    # Do not keep references beyond this call: cells and sprites are reused.
     bags = this.lootBagList
     if bags and bags.length > 0:
         bag = bags[bags.length - 1]
         if bag and bag.pos == obj.pos:
-            _global.__ownBagApply(this, bag)
+            if bag.scObj:
+                row = bag.scObj
+                row.__lootRow = True
+                if row.left and row.left == row.right:
+                    row.__lootColumn = row.left.x
+            focus = _global.__ownBagApply(this, bag)
+            if focus:
+                _global.__bagIndex(this, focus)
             return
     _global.__ownBagMark.apply(this, [obj])
 
 def __ownBagMark(obj):
+    # Pending clips read the latest ownership when they are drawn.
+    if this.__bagQueue and this.__bagQueue.slots[obj.pos] != None:
+        return
     i = 0
     while this.lootBagList and i < this.lootBagList.length:
         bag = this.lootBagList[i]
@@ -239,8 +532,100 @@ def __ownBagApply(scene, bag):
         focus = manager.getFocus(bag)
         if focus:
             focus.flare(own or manager.flared == focus)
+            return focus
+
+def __bagIndex(scene, focus):
+    # Only stationary, single-frame loot uses this path. All coordinates
+    # are in core_mc space so scrolling and zoom need no reindexing.
+    core = scene.core_mc
+    clip = focus.flareTarget
+    if not core or focus.runtime != False or not clip or clip._totalframes != 1 or not clip.getBounds or focus.__bagGrid:
+        return
+    box = clip.getBounds(core)
+    if not box or not (box.xMin < box.xMax and box.yMin < box.yMax) or box.xMax - box.xMin > 256:
+        return
+    grid = scene.__bagGrid
+    if not grid:
+        grid = {"core":core, "bins":{}, "over":[], "onMouseMove":_global.__bagSweep, "onMouseDown":_global.__bagPress}
+        scene.__bagGrid = grid
+        Mouse.addListener(grid)
+    focus.__bagGrid = grid
+    focus.__bagFirst = Math.floor((box.xMin - 2) / 96)
+    focus.__bagLast = Math.floor((box.xMax + 2) / 96)
+    i = focus.__bagFirst
+    while i <= focus.__bagLast:
+        if not grid.bins[i]:
+            grid.bins[i] = []
+        grid.bins[i].push(focus)
+        i = i + 1
+    Mouse.removeListener(focus)
+
+def __bagPress():
+    # Keep the native manager's flared/depth check, including overlapping bags.
+    over = this.over
+    i = 0
+    while i < len(over):
+        f = over[i]
+        i = i + 1
+        if f.__bagGrid == this and f.activated and f.mouseOvered and f.onMouseDown:
+            f.onMouseDown()
+
+def __bagSweep():
+    col = Math.floor(this.core._xmouse / 96)
+    # A jump across columns must send the native exit event first.
+    prev = this.over
+    over = []
+    this.over = over
+    i = 0
+    while i < len(prev):
+        f = prev[i]
+        i = i + 1
+        if f.__bagGrid == this and f.mouseOvered and (col < f.__bagFirst or col > f.__bagLast):
+            f.__onMouseMove()
+    rows = this.bins[col]
+    i = 0
+    while rows and i < len(rows):
+        f = rows[i]
+        i = i + 1
+        if f.activated and f.__bagGrid == this and f.onMouseMove:
+            f.onMouseMove()
+            if f.mouseOvered:
+                over.push(f)
+
+def __bagFocusKill():
+    grid = this.__bagGrid
+    if grid:
+        this.__bagGrid = None
+    if grid and grid.bins:
+        i = 0
+        while i < len(grid.over):
+            if grid.over[i] == this:
+                grid.over.splice(i, 1)
+                break
+            i = i + 1
+        i = this.__bagFirst
+        while grid.bins and i <= this.__bagLast:
+            rows = grid.bins[i]
+            j = 0
+            while rows and j < len(rows):
+                if rows[j] == this:
+                    rows.splice(j, 1)
+                    break
+                j = j + 1
+            i = i + 1
+    this.__bagFocusKillOrig()
 
 def __bagFocusActivate(active):
+    # Re-enabling a registered static bag would install the two native
+    # mouse handlers only to replace both immediately. Its first move
+    # still measures the clip, and deactivation still disposes its mask.
+    if active and this.__bagGrid and this.activated == False and this.target.__lcBagFocus:
+        clip = this.flareTarget
+        if clip and clip._totalframes == 1 and clip.getBounds:
+            this.activated = active
+            this.onMouseDown = _global.__bagFocusDown
+            this.onMouseMove = _global.__bagFocusMove
+            return
     this.__bagFocusActivateOrig(active)
     # DisplayLocScene supplies runtime=false for stationary loot only.
     if this.runtime == False and this.target and this.target.pos != None:
@@ -254,19 +639,30 @@ def __bagFocusActivate(active):
                 this.onMouseDown = _global.__bagFocusDown
             clip = this.flareTarget
             if clip and clip._totalframes == 1 and clip.getBounds and this.onMouseMove == this.__onMouseMove:
-                box = clip.getBounds(clip)
-                if box and box.xMin < box.xMax and box.yMin < box.yMax:
-                    box.xMin = box.xMin - 2
-                    box.xMax = box.xMax + 2
-                    box.yMin = box.yMin - 2
-                    box.yMax = box.yMax + 2
-                    this.__bagBounds = box
+                # A registered loot clip can be activated many times without
+                # ever seeing the cursor. Measure only in the first sweep
+                # that reaches it. Keep native handlers on unready fallbacks.
+                if this.target.__lcBagFocus or _global.__bagMeasure(this, clip):
                     this.onMouseMove = _global.__bagFocusMove
+
+def __bagMeasure(focus, clip):
+    box = clip.getBounds(clip)
+    if box and box.xMin < box.xMax and box.yMin < box.yMax:
+        box.xMin = box.xMin - 2
+        box.xMax = box.xMax + 2
+        box.yMin = box.yMin - 2
+        box.yMax = box.yMax + 2
+        focus.__bagBounds = box
+        return box
 
 def __bagFocusMove():
     # Keep coordinates local to the same static clip across camera pans.
     # Always deliver the native exit event, even on a large cursor jump.
     box = this.__bagBounds
+    if not box:
+        box = _global.__bagMeasure(this, this.flareTarget)
+        if not box:
+            this.onMouseMove = this.__onMouseMove
     if box and not this.mouseOvered:
         clip = this.flareTarget
         x = clip._xmouse
@@ -285,6 +681,11 @@ def __bagFocusDown():
 
 def __ownBagFlare(show):
     own = this.target.__ownMark == True
+    # Only indexed loot has a first column (zero is valid). The grid is
+    # already detached when native kill calls flare(false) twice, then
+    # clears the clip filters unconditionally.
+    if this.__bagFirst != None and not show and not own and this.__ownBagFlared == False:
+        return
     if own and this.__ownBagFlared == True:
         return
     visible = show or own
@@ -292,13 +693,23 @@ def __ownBagFlare(show):
     return this.__ownBagFlareOrig(visible)
 
 def __ownBagsKill():
+    this.__bagQueue = None
     this.currentLocation.removeEventListener("markBag", this, _global.__ownBagMark)
+    if this.__bagGrid:
+        Mouse.removeListener(this.__bagGrid)
+        this.__bagGrid.bins = None
+        this.__bagGrid.over = []
+        this.__bagGrid = None
     this.__ownBagsKillOrig()
 '''
 
 
 def patches(Asm, undef):
-    functions = Compiler(Asm, undef).functions(SOURCE)
+    functions = Compiler(Asm, undef).functions(SOURCE, register_locals=(
+        '__bagOrder', '__bagRemoveCell', '__bagRemoved', '__bagRemoveObject',
+        '__bagFocusKill', '__bagIndex', '__bagDraw', '__bagSweep',
+        '__bagFocusMove', '__bagMeasure',
+    ))
     bodies = {name: (params, body) for name, params, body in functions}
     wraps = []
     for path, method, keep, helper in (
@@ -311,10 +722,14 @@ def patches(Asm, undef):
         (('core', 'player', 'Loot'), 'addItem', '__lootAddItemOrig', '__lootAddItem'),
         (('core', 'player', 'Loot'), 'removeItem', '__lootRemoveItemOrig', '__lootRemoveItem'),
         (('core', 'player', 'PersEquip'), 'hItemUpdate', '__lootHealReadyOrig', '__lootHealReady'),
+        (('core', 'location', 'LDepthManager'), 'removeObject', '__bagRemoveObjectOrig', '__bagRemoveObject'),
+        (('core', 'location', 'Location'), 'removeLootBag', '__bagRemoveCellOrig', '__bagRemoveCell'),
         (('core', 'location', 'Location'), 'ss_loot', '__ownLootOrig', '__ownLoot'),
         (('core', 'location', 'DisplayLocScene'), 'initBags', '__ownBagsInitOrig', '__ownBagsInit'),
+        (('core', 'location', 'DisplayLocScene'), 'removeBag', '__bagRemovedOrig', '__bagRemoved'),
         (('core', 'location', 'DisplayLocScene'), 'addBag', '__ownBagAddedOrig', '__ownBagAdded'),
         (('core', 'location', 'DisplayLocScene'), 'kill', '__ownBagsKillOrig', '__ownBagsKill'),
+        (('display', 'SpriteFocus'), 'kill', '__bagFocusKillOrig', '__bagFocusKill'),
         (('display', 'SpriteFocus'), 'activate', '__bagFocusActivateOrig', '__bagFocusActivate'),
         (('display', 'SpriteFocus'), 'flare', '__ownBagFlareOrig', '__ownBagFlare'),
     ):

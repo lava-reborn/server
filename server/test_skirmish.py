@@ -54,6 +54,32 @@ class SkirmishLifecycle(unittest.TestCase):
         self.assertIsNone(self.owner.local_test_skirmish)
         self.assertIsNone(match.timer)
 
+    def test_expensive_load_turns_yield_and_resume_once_in_order(self):
+        match = skirmish.Skirmish(self.owner, 25, 1)
+        self.addCleanup(match.exit)
+        match.endurance = True
+        match.room._load_matches = {match}
+        match.loot_tag = 'test'
+        match.room.combat = None
+        self.enterContext(patch('training.load_profile.clear_packs'))
+        clock = self.enterContext(patch.object(skirmish.time, 'perf_counter', return_value=0.))
+        def expensive(actor):
+            clock.return_value += .010
+        self.turn.side_effect = expensive
+        for count in range(1, 51):
+            match.timer.cancel()
+            match.step()
+            self.assertEqual(self.turn.call_count, count)
+        self.assertEqual([call.args[0].index for call in self.turn.call_args_list], list(range(50)))
+        self.assertEqual(match._next_turn, 0)
+        match.timer.cancel()
+        match.step()
+        self.owner.closed = True
+        match.timer.cancel()
+        match.step()
+        self.assertEqual(self.turn.call_count, 51)
+        self.assertTrue(match.closed)
+
     def test_load_respawns_yield_without_extra_turns_or_reusing_dead_slots_twice(self):
         match = skirmish.Skirmish(self.owner, 2, 1)
         self.addCleanup(match.exit)
@@ -256,12 +282,22 @@ class NativeSkirmish(unittest.IsolatedAsyncioTestCase):
         self.s.cmd_userMsg(dict(group=0, entry='/test-load 2 5'))
         match = self.s.local_test_skirmish
         self.addCleanup(match.exit)
+        self.assertEqual(len(match.actors), 2)
+        match.timer.cancel()
+        match.step()
+        self.assertEqual(len(match.actors), 4)
         room = self.s.room
         first = match.actors[0]
         for actor in match.actors.values():
             self.assertEqual(len(actor.enemy.inv.rows(slots=(inventory.BANK,))), 600)
             self.assertGreaterEqual(len(actor.enemy.inv.rows(slots=(inventory.BAG,))), 120)
             self.assertEqual(actor.store.db.execute('SELECT count(*) FROM trophies').fetchone()[0], 300)
+        first.store.db.execute('UPDATE accounts SET banned=1')
+        first.store.db.commit()
+        def banned(actor):
+            return actor.store.db.execute('SELECT banned FROM accounts').fetchone()[0]
+        self.assertEqual(banned(first), 1)
+        self.assertEqual(banned(match.actors[1]), 0)
         self.assertIsNot(match.target(first), self.s.combat)
         rc.after_hostile(self.s.combat, first.enemy.combat)
         self.assertIs(match.target(first), self.s.combat)
@@ -276,6 +312,7 @@ class NativeSkirmish(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(match.closed)
         self.assertEqual(len(room.players), 4)
         self.assertEqual(match.actors[0].enemy.pid, first.enemy.pid)
+        self.assertEqual(banned(match.actors[0]), 0)
         self.s.cmd_userMsg(dict(group=0, entry='/test-load-stop'))
         self.assertFalse(room._load_matches)
         self.assertFalse(room.players)
@@ -382,6 +419,21 @@ class NativeSkirmish(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(match.timer)
         self.assertIsNone(self.s.local_test_skirmish)
 
+    async def test_stop_during_load_start_cancels_pending_pairs(self):
+        import server
+        self.location(128)
+        with patch.object(server, 'CHEATS', True):
+            self.s.admin_test_skirmish(25, 1, endurance=True)
+            match = self.s.local_test_skirmish
+            timer = match.timer
+            self.assertEqual(len(match.actors), 2)
+            self.s.cmd_userMsg(dict(group=0, entry='/test-load-stop'))
+            self.assertTrue(timer.cancelled())
+            self.assertIsNone(match._empty_store)
+            self.assertFalse(match.actors)
+            self.assertFalse(self.s.room._load_matches)
+            self.assertEqual(list(self.s.room.players), [self.s])
+
     async def test_load_chat_retries_blocked_edge_and_reports_setup_failure(self):
         import movement
         import server
@@ -398,6 +450,12 @@ class NativeSkirmish(unittest.IsolatedAsyncioTestCase):
             return native(origin)
         with patch.object(motion, 'free_cell', side_effect=blocked):
             self.s.cmd_userMsg(dict(group=0, entry='/test-load 25 5'))
+            match = self.s.local_test_skirmish
+            for count in range(2, 50, 2):
+                self.assertEqual(len(match.actors), count)
+                self.assertEqual(match.reserved_slots, 50)
+                match.timer.cancel()
+                match.step()
         match = self.s.local_test_skirmish
         self.addCleanup(match.exit)
         self.assertEqual(len(match.actors), 50)

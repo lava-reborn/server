@@ -695,8 +695,7 @@ class Session:
             for command, params, _ in parts:
                 self._send(command, params)
             return
-        for command, params, chunk in parts:
-            packetlog.outgoing(command, params, chunk)
+        packetlog.outgoing_shots(parts)
         self.writer.write(data)
         outbound.observe(self, len(data))
 
@@ -3470,7 +3469,7 @@ class Session:
                    if (match := getattr(actor, 'local_test_skirmish', None)) is not None
                    and getattr(match, 'room', self.room) is self.room}
         matches.update((id(m), m) for m in getattr(self.room, '_load_matches', ()))
-        reserved = sum(len(match.actors) for match in matches.values()
+        reserved = sum(getattr(match, 'reserved_slots', len(match.actors)) for match in matches.values()
                        if match is not previous and not match.closed)
         reserved += sum(getattr(actor, 'peer', None) == 'local-test-bot'
                         and getattr(getattr(actor, 'ground', None), 'controller', None) is None
@@ -5257,8 +5256,7 @@ class Session:
         a command that changed the bag is done."""
         if self.closed or not self.char_id:
             return
-        for cmd, params in quests.bring_progress(STORE, self.char_id,
-                                                 self.inv.bag_pieces()):
+        for cmd, params in quests.bring_progress(STORE, self.char_id, self.inv.bag_pieces):
             self.send(cmd, **params)
         # What a craft row asks of the bag beyond its things moves with it
         # (a salvage's broken gun, fee_ready).
@@ -7178,6 +7176,11 @@ async def main():
     # handler: a lazy load of the wiki tables once stalled the loop for two
     # seconds on whichever request touched an item first.
     items.preload()
+    if CHEATS:
+        try:
+            training_ground.preload_local_loadout()
+        except ValueError:
+            log.warning("Local load-test catalogue unavailable", exc_info=True)
     if training_ground.enabled():
         training_ground.preload()
     # A quest row naming a thing the game does not have, or handing over one

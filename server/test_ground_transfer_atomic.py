@@ -292,6 +292,23 @@ class GroundTransfers(unittest.TestCase):
         self.assertIsNotNone(self.store.trophy(ids[-1]))
         self.assertFalse(execute('SELECT 1 FROM ground').fetchone())
 
+    def test_viewed_expiry_batches_reads_and_preserves_removal_order(self):
+        self.room.loc.title = 'Test'
+        self.rc.fighters = lambda: [self.fighter]
+        rows = [self.ground() for _ in range(258)]
+        bag = self.rc.loot[0]
+        bag.uniqs.reverse()
+        for uid in bag.uniqs[:-1]:
+            bag.until[uid] = 0
+        expected = bag.uniqs[:-1]
+        with patch.object(self.store.db, 'execute', wraps=self.store.db.execute) as execute:
+            self.rc.expire_bag(0)
+        reads = [call for call in execute.call_args_list
+                 if call.args[0].startswith('SELECT * FROM items')]
+        self.assertEqual(len(reads), 2)
+        self.assertEqual([r['uniq'] for r in self.fighter.ran_out], expected)
+        self.assertEqual(bag.uniqs, [rows[0]['uniq']])
+
     def test_partial_expiry_keeps_original_bag_order(self):
         self.room.loc.title = 'Test'
         ids = [self.ground()['uniq'] for _ in range(80)]

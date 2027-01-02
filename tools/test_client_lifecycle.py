@@ -1,4 +1,5 @@
 """Execute cleanup AVM1: repeated transitions retain no retired timers/listeners."""
+import math
 import sys
 from pathlib import Path
 import unittest
@@ -33,6 +34,545 @@ class Publisher(dict):
 
 
 class Lifecycle(unittest.TestCase):
+    def button(self):
+        calls = []
+        def listen(*args):
+            calls.append(args)
+            return 17
+        native = dict(addEventListener=listen, dispatchEvent=object(), dispatchQueue=object())
+        click = object()
+        self.env['lol']['events']['LEventDispatcher'] = dict(prototype=native)
+        self.env['lol']['gpui'] = dict(controls=dict(GPUIButton=dict(
+            DOUBLE_CLICK='onDoubleClick', prototype=dict(doubleClick=click))))
+        button = dict(native, doubleClick=click, __lcButtonInitOrig=lambda: calls.append('mouse'))
+        return button, calls, listen
+
+    def test_idle_buttons_defer_only_global_double_click_registration(self):
+        button, calls, native = self.button()
+        owner, handler = object(), object()
+        for _ in range(141):
+            idle = button.copy()
+            self.call('__lcButtonInit', idle)
+            self.assertIs(idle['addEventListener'], self.functions['__lcButtonListen'])
+        self.assertEqual(calls, [])
+        self.call('__lcButtonInit', button)
+        listen = button['addEventListener']
+        for args in (['rollOver', owner], ['release', owner, handler]):
+            self.assertEqual(listen.invoke(button, args), 17)
+            self.assertIs(button['addEventListener'], listen)
+        self.assertEqual(calls, [('rollOver', owner), ('release', owner, handler)])
+        self.assertEqual(listen.invoke(button, ['onDoubleClick', owner, handler]), 17)
+        self.assertIs(button['addEventListener'], native)
+        button['addEventListener']('onDoubleClick', owner)
+        self.assertEqual(calls[2:], ['mouse', ('onDoubleClick', owner, handler), ('onDoubleClick', owner)])
+
+    def test_existing_double_click_and_nonstandard_buttons_keep_native_init(self):
+        for key in ('__q_onDoubleClick', 'onDoubleClickHandler', 'doubleClick',
+                    'dispatchEvent', 'dispatchQueue', 'addEventListener'):
+            with self.subTest(key=key):
+                button, calls, _ = self.button()
+                button[key] = object()
+                previous = button['addEventListener']
+                self.call('__lcButtonInit', button)
+                self.assertEqual(calls, ['mouse'])
+                self.assertIs(button['addEventListener'], previous)
+
+    def test_chat_roster_coalesces_only_adjacent_size_reads(self):
+        calls = []
+        def schedule(*args):
+            calls.append(args)
+            jobs.append(dict(obj=users, func=args[0], param=None))
+            users['onEnterFrame'] = dispatch
+        jobs = Arr()
+        dispatch = object()
+        users = dict(listItemLink='chatItem', doLater=schedule, methodTable=jobs,
+                     doLaterDispatcher=dispatch)
+        self.env['lol']['gpui'] = dict(GPUIObject=dict(prototype=dict(doLater=schedule)))
+        panel = dict(userList=users, __lcChatInitUsersOrig=lambda: 17)
+        for _ in range(2):
+            self.assertEqual(self.call('__lcChatInitUsers', panel), 17)
+        later = users['doLater']
+        self.assertIs(later, self.functions['__lcChatLater'])
+        self.assertIs(users['__lcChatLaterOrig'], schedule)
+        for _ in range(140):
+            later.invoke(users, ['chekSize'])
+        self.assertEqual(calls, [('chekSize',)])
+        later.invoke(users, ['resize'])
+        later.invoke(users, ['chekSize'])
+        later.invoke(users, ['chekSize', Arr([4])])
+        self.assertEqual(calls[1:], [('resize',), ('chekSize',), ('chekSize', [4])])
+        # A previous dispatch, a different owner or a replaced callback
+        # must not suppress the next native request.
+        jobs.clear()
+        later.invoke(users, ['chekSize'])
+        jobs[-1]['obj'] = {'other': True}
+        later.invoke(users, ['chekSize'])
+        jobs[-1]['param'] = Arr([5])
+        later.invoke(users, ['chekSize'])
+        users['onEnterFrame'] = object()
+        later.invoke(users, ['chekSize'])
+        self.assertEqual(calls[4:], [('chekSize',)] * 4)
+
+    def test_chat_roster_leaves_custom_schedulers_and_other_lists_alone(self):
+        native = lambda: None
+        self.env['lol']['gpui'] = dict(GPUIObject=dict(prototype=dict(doLater=native)))
+        for link, later in [('partyItem', native), ('chatItem', lambda: None)]:
+            users = dict(listItemLink=link, doLater=later)
+            self.call('__lcChatInitUsers', dict(userList=users, __lcChatInitUsersOrig=lambda: None))
+            self.assertIs(users['doLater'], later)
+            self.assertNotIn('__lcChatLaterOrig', users)
+
+    def test_first_label_registration_keeps_order_and_native_fallbacks(self):
+        calls = []
+        def native(*args):
+            calls.append(args)
+        self.env['lol']['events']['LEventDispatcher'] = dict(prototype=dict(addEventListener=native))
+        party, clan = [dict(addEventListener=native, __q_join=Arr([[i, i] for i in range(16)]))
+                       for _ in range(2)]
+        panel, other = {}, dict(id=19)
+        callback = lambda: None
+        def register(id):
+            for manager in (party, clan):
+                fn = manager['addEventListener']
+                for owner in (panel, panel, other):
+                    fn.invoke(manager, ['join', owner, callback])
+                fn.invoke(manager, ['empty', panel, callback])
+        panel['__lcInfoNickOrig'] = register
+        self.call('__lcInitLabel', panel, 18, party, clan)
+        for manager in (party, clan):
+            self.assertIs(manager['addEventListener'], native)
+            self.assertEqual(len(manager['__q_join']), 17)
+            self.assertEqual(manager['__q_join'][-1], [panel, callback])
+        self.assertEqual(calls, [('join', panel, callback), ('join', other, callback),
+                                 ('empty', panel, callback)] * 2)
+        def fail(id):
+            raise ValueError('failed registration')
+        panel['__lcInfoNickOrig'] = fail
+        with self.assertRaises(ValueError):
+            self.call('__lcInitLabel', panel, 18, party, clan)
+        for manager in (party, clan):
+            self.assertIs(manager['addEventListener'], native)
+            self.assertIsNone(manager.get('__lcNewLabel'))
+
+    def test_label_registration_preserves_existing_handlers_and_repeat_semantics(self):
+        for size in (0, 1, 3, 7, 12, 15, 16, 35, 500):
+            panel, other = dict(id=1), dict(id=2)
+            callback = lambda: None
+            initial = [[dict(id=100 + i), callback] for i in range(size)]
+            queue = Arr(initial)
+            def native(kind, owner, fn):
+                self.assertEqual(kind, 'join')
+                queue[:] = [pair for pair in queue
+                            if pair[0] is not owner or pair[1] is not fn]
+                queue.push([owner, fn])
+            manager = dict(__q_join=queue, __lcNewLabel=panel, __lcSeen={}, __lcAddOrig=native)
+            for owner in (panel, other, panel, other, panel):
+                self.call('__lcSubscribeLabel', manager, 'join', owner, callback)
+            self.assertIs(manager['__q_join'], queue)
+            self.assertEqual(queue, initial + [[other, callback], [panel, callback]])
+
+    def test_first_label_cleanup_is_stable_and_scene_local(self):
+        old, live = dict(retiring=True), dict(retiring=False)
+        for size in (0, 15, 16, 100, 500):
+            for step in (1, 2, 7):
+                listeners = Arr()
+                for i in range(size):
+                    owner = dict(__lcLabelScene=live if i % step else old)
+                    listeners.append([owner, i])
+                expected = [entry for entry in listeners if size < 16 or entry[0]['__lcLabelScene'] is live]
+                untouched = Arr(listeners)
+                manager = dict(__q_join=listeners, __q_other=untouched)
+                for _ in range(2):
+                    self.call('__lcDetachLabels', None, old, manager, Arr(['join', 'absent']))
+                    self.assertIs(manager['__q_join'], listeners)
+                    self.assertEqual(listeners, expected)
+                    self.assertEqual(len(untouched), size)
+
+    def test_location_completion_cannot_claim_next_weapon_ack(self):
+        calls = []
+        loader = dict(generatedLoc=None, __lcLoadedOrig=calls.append)
+        self.call('__lcLoaded', loader, 'late')
+        for tag in ('first', 'respawn'):
+            loader['generatedLoc'] = dict(id=128)
+            self.call('__lcLoaded', loader, tag)
+            self.call('__lcLoaded', loader, 'duplicate')
+            loader['generatedLoc'] = None
+            self.call('__lcLoaded', loader, 'closed')
+        self.assertEqual(calls, ['first', 'respawn'])
+
+    def test_new_location_load_releases_only_superseded_pending_scene(self):
+        calls = []
+        master = dict(currentLocation=None)
+        loader = dict(__lcLoadLocationOrig=lambda loc: calls.append(loc))
+        self.call('__lcLoadLocation', loader, 128)
+        scene = dict(master=master, kill=lambda: calls.append('kill'))
+        loader['generatedLoc'] = scene
+        self.call('__lcLoadLocation', loader, 128)
+        master['currentLocation'] = scene
+        self.call('__lcLoadLocation', loader, 129)
+        self.assertEqual(calls, [128, 'kill', 128, 129])
+
+    def test_only_retiring_large_location_skips_per_bag_removal(self):
+        for size in (0, 1, 63, 64, 400):
+            bags = dict(length=size)
+            calls = []
+            loc = dict(lootBagList=bags, __lcWorldKillOrig=lambda: calls.append(bags['length']))
+            self.call('__lcWorldKill', loc)
+            self.assertEqual(calls, [size if size < 64 else 0])
+
+    def test_walker_focus_hint_tracks_first_registration_and_rechecks_after_splice(self):
+        calls = []
+        entries = Arr([dict(target=dict(id=i)) for i in range(160)])
+        def lookup(target):
+            calls.append(target)
+            return next((i for i, f in enumerate(entries) if f['target'] is target), None)
+        manager = dict(sf_arr=entries, __lcFocusIndexOrig=lookup,
+                       __lcFocusOrig=lambda obj: calls.append(obj) or 'native')
+        manager['getIndex'] = lambda obj: self.call('__lcFocusIndex', manager, obj)
+        scene = dict(cursorManager=dict(sfManager=manager), playerList={})
+        parent = scene['core_mc'] = dict(_parent=scene)
+        actor = dict(id=0, _name='walker0', driver=True, cont_mc=True, _parent=parent)
+        self.assertFalse(self.call('__lcFocus', manager, actor))
+        focus = dict(target=actor)
+        entries.extend([focus, dict(target=dict(id=42))])
+        actor['scObj'] = True
+        scene['playerList'][0] = actor
+        self.assertIs(self.call('__lcFocus', manager, actor), focus)
+        self.assertEqual(manager['getIndex'](actor), 160)
+        self.assertFalse(calls)
+        entries.pop(0)
+        self.assertIs(self.call('__lcFocus', manager, actor), focus)
+        self.assertEqual(manager['getIndex'](actor), 159)
+        self.assertFalse(calls)
+        # Refilling the tail keeps the array large enough that the
+        # actor is no longer near either the old slot or the end.
+        del entries[:20]
+        entries.extend(dict(target=dict(id=i)) for i in range(20))
+        self.assertIs(self.call('__lcFocus', manager, actor), focus)
+        self.assertEqual(len(calls), 1)
+        entries[139] = dict(target=dict(id=0, _name='walker0'))
+        self.assertIsNone(manager['getIndex'](actor))
+        self.assertEqual(len(calls), 2)
+
+    def test_registration_hint_requires_the_owning_scene_and_a_new_clip(self):
+        manager = dict(sf_arr=Arr(), __lcFocusOrig=lambda obj: 'native')
+        scene = dict(cursorManager=dict(sfManager=manager), playerList={})
+        parent = scene['core_mc'] = dict(_parent=scene)
+        actor = dict(id=19, _name='walker19', driver=True, cont_mc=True, _parent=parent)
+        other = dict(sf_arr=Arr(), __lcFocusOrig=lambda obj: 'other')
+        self.assertEqual(self.call('__lcFocus', other, actor), 'other')
+        scene['playerList'][19] = actor
+        self.assertEqual(self.call('__lcFocus', manager, actor), 'native')
+        self.assertNotIn('__lcActorSlot', actor)
+        del scene['playerList']
+        self.assertEqual(self.call('__lcFocus', manager, actor), 'native')
+        scene['playerList'] = {}
+        self.assertFalse(self.call('__lcFocus', manager, actor))
+        self.assertEqual(actor['__lcActorSlot'], 0)
+        self.assertEqual(self.call('__lcFocus', manager, actor), 'native')
+
+    def test_actor_focus_survives_splices_replacements_and_new_scenes(self):
+        def walker():
+            return dict(id=0, _name='walker0', scObj=True)
+        actor, other = walker(), dict(id=7)
+        focus = dict(target=actor)
+        entries = Arr([dict(target=other), focus, dict(target=other)])
+        calls = []
+        def lookup(target):
+            calls.append(target)
+            return next((i for i, f in enumerate(entries) if f['target'] is target), None)
+        manager = dict(sf_arr=entries, getIndex=lookup, __lcFocusOrig=lambda obj: 'native')
+        for _ in range(30):
+            self.assertIs(self.call('__lcFocus', manager, actor), focus)
+        self.assertEqual(len(calls), 1)
+        entries.pop(0)
+        self.assertIs(self.call('__lcFocus', manager, actor), focus)
+        self.assertIs(self.call('__lcFocus', manager, actor), focus)
+        self.assertEqual(len(calls), 2)
+        replacement = walker()
+        entries[0] = dict(target=replacement)
+        self.assertFalse(self.call('__lcFocus', manager, actor))
+        self.assertIs(self.call('__lcFocus', manager, replacement), entries[0])
+        entries.clear()
+        entries.extend([dict(target=other), dict(target=actor), dict(target=other)])
+        self.assertIs(self.call('__lcFocus', manager, actor), entries[1])
+        self.assertEqual(self.call('__lcFocus', manager, dict(id=0, _name='walker0')), 'native')
+        self.assertEqual(self.call('__lcFocus', manager, dict(id=0, _name='panel', scObj=True)), 'native')
+
+    def test_loot_focus_index_rechecks_identity_after_removal_and_replacement(self):
+        calls = []
+        entries = Arr()
+        def native(target):
+            calls.append(target)
+            return next((i for i, f in enumerate(entries) if f['target'] is target), None)
+        manager = dict(sf_arr=entries, __lcFocusIndexOrig=native)
+        manager['getIndex'] = lambda target: self.call('__lcFocusIndex', manager, target)
+        for pos in range(80):
+            target = dict(_name='lootBag_' + str(pos), pos=pos, driver=True)
+            self.call('__lcFocus', manager, target)
+            entries.append(dict(target=target))
+            target['scObj'] = True
+        for i, entry in enumerate(entries):
+            self.assertIs(self.call('__lcFocus', manager, entry['target']), entry)
+            self.assertEqual(manager['getIndex'](entry['target']), i)
+        self.assertEqual(calls, [])
+        focus = entries[40]
+        bag = focus['target']
+        self.assertIs(self.call('__lcFocus', manager, bag), focus)
+        self.assertEqual(manager['getIndex'](bag), 40)
+        self.assertEqual(calls, [])
+        calls.clear()
+        entries.pop(0)
+        self.assertIs(self.call('__lcFocus', manager, bag), focus)
+        self.assertEqual(manager['getIndex'](bag), 39)
+        self.assertEqual(len(calls), 1)
+        # A new clip can have the same cell and name as the retired bag.
+        entries[39] = dict(target=dict(_name='lootBag_40', pos=40, scObj=True, driver=True))
+        self.assertFalse(self.call('__lcFocus', manager, bag))
+        self.assertEqual(len(calls), 2)
+        # Repeated removals shift the next bag into the same index.
+        calls.clear()
+        for _ in range(10):
+            target = entries[5]['target']
+            self.assertIs(self.call('__lcFocus', manager, target), entries[5])
+            self.assertEqual(manager['getIndex'](target), 5)
+            entries.pop(5)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(manager['getIndex'](entries[-1]['target']), len(entries) - 1)
+        self.assertEqual(len(calls), 1)
+        player = dict(id=1)
+        entries.insert(0, dict(target=player))
+        self.assertEqual(manager['getIndex'](player), 0)
+        self.assertEqual(len(calls), 2)
+
+    def test_sequential_focus_after_splice_rechecks_each_clip(self):
+        calls = []
+        targets = [dict(pos=i, __lcBagFocus=True, __lcFocusSlot=i) for i in range(50)]
+        entries = Arr(dict(target=t) for t in targets[1:])
+        def native(t):
+            calls.append(t)
+            return next((i for i, f in enumerate(entries) if f['target'] is t), None)
+        manager = dict(sf_arr=entries, __lcFocusIndexOrig=native)
+        for i, target in enumerate(targets[1:]):
+            self.assertEqual(self.call('__lcFocusIndex', manager, target), i)
+        self.assertEqual(len(calls), 1)
+        entries[20] = dict(target=dict(pos=21))
+        self.assertIsNone(self.call('__lcFocusIndex', manager, targets[21]))
+
+    def test_scattered_bag_removals_recheck_identity_after_shifts(self):
+        import math
+        self.env['Math']['floor'] = math.floor
+        entries, calls = Arr(), []
+        def native(target):
+            calls.append(target)
+            return next((i for i, f in enumerate(entries) if f['target'] is target), None)
+        manager = dict(sf_arr=entries, __lcFocusIndexOrig=native)
+        for i in range(256):
+            bag = dict(_name='lootBag_' + str(i), driver=True, pos=i)
+            self.call('__lcFocus', manager, bag)
+            entries.append(dict(target=bag))
+            bag['scObj'] = True
+        for i in (0, 130, 61, 190, 118, 43, 216):
+            target = entries[i]['target']
+            self.assertEqual(self.call('__lcFocusIndex', manager, target), i)
+            entries.pop(i)
+        self.assertFalse(calls)
+        target = entries[130]['target']
+        entries[130] = dict(target=dict(pos=target['pos'], __lcBagSerial=target['__lcBagSerial']))
+        self.assertIsNone(self.call('__lcFocusIndex', manager, target))
+        target = entries[170]['target']
+        entries[len(entries)//2] = dict(target=dict(id=5))
+        self.assertEqual(self.call('__lcFocusIndex', manager, target), 170)
+        self.assertEqual(len(calls), 1)
+
+    def test_mixed_focus_search_handles_player_runs_at_both_ends(self):
+        import math
+        self.env['Math']['floor'] = math.floor
+        calls = []
+        bags = [dict(__lcBagFocus=True, __lcBagSerial=i+1, pos=i) for i in range(120)]
+        entries = Arr(dict(target=dict(id=i)) for i in range(40))
+        entries.extend(dict(target=t) for t in bags[:60])
+        entries.extend(dict(target=dict(id=i)) for i in range(40, 100))
+        entries.extend(dict(target=t) for t in bags[60:])
+        entries.extend(dict(target=dict(id=i)) for i in range(100, 160))
+        manager = dict(sf_arr=entries, __lcFocusIndexOrig=calls.append)
+        for i in (0, 60, 59, 119, 43, 61):
+            index = self.call('__lcFocusIndex', manager, bags[i])
+            self.assertIs(entries[index]['target'], bags[i])
+            entries.pop(index)
+        self.assertFalse(calls)
+        self.assertIsNone(self.call('__lcFocusIndex', manager, bags[61]))
+        self.assertIs(calls[0], bags[61])
+
+    def test_new_bag_focus_shortcut_preserves_live_lookup_and_replacement(self):
+        calls = []
+        manager = dict(sf_arr=Arr(), __lcFocusOrig=lambda obj: calls.append(obj) or 'native')
+        for index in range(400):
+            target = dict(_name='lootBag_' + str(index), pos=index, driver=True)
+            self.call('__lcFocus', manager, target)
+            self.assertEqual(len(calls), index)
+            self.assertEqual(self.call('__lcFocus', manager, target), 'native')
+            focus = dict(target=target)
+            manager['sf_arr'].append(focus)
+            self.assertIs(self.call('__lcFocus', manager, target), focus)
+            target['scObj'] = True
+        existing = dict(_name='lootBag_3', pos=3, driver=True, scObj=True)
+        self.assertEqual(self.call('__lcFocus', manager, existing), 'native')
+        self.assertEqual(self.call('__lcFocus', manager, dict(_name='player', pos=3, driver=True)), 'native')
+
+    def test_short_walk_preserves_absolute_cells_and_search_bounds(self):
+        import math
+        self.env['Math'].update(abs=abs, min=min, max=max, floor=math.floor)
+        for start, end in (((0, 0), (2, 1)), ((15, 16), (12, 14)), ((28, 38), (29, 39))):
+            calls = []
+            def search(x, y, u, v, left, top, width, height):
+                calls.append((left, top, width, height))
+                self.assertEqual((left + x, top + y), (start[0] + 7, start[1] + 9))
+                self.assertEqual((left + u, top + v), (end[0] + 7, end[1] + 9))
+                self.assertGreaterEqual(min(left - 7, top - 9, x, y, u, v), 0)
+                self.assertLessEqual(left + width, 37)
+                self.assertLessEqual(top + height, 49)
+                self.assertLess(max(x, u), width)
+                self.assertLess(max(y, v), height)
+                self.assertLess(width * height, 1200)
+                return result
+            result = [[end[0] + 7, end[1] + 9]]
+            self.assertIs(self.call('__lcSearchWay', dict(__lcSearchWayOrig=search),
+                                    *start, *end, 7, 9, 30, 40), result)
+            self.assertEqual(len(calls), 1)
+
+    def test_walk_retries_original_grid_for_detours_or_incomplete_routes(self):
+        import math
+        self.env['Math'].update(abs=abs, min=min, max=max, floor=math.floor)
+        original = (5, 6, 8, 6, 0, 0, 64, 128)
+        for candidate in ([], [[7, 6]], [[8, 6]] * 7, None):
+            calls = []
+            def search(*args):
+                calls.append(args)
+                return fallback if args == original else candidate
+            fallback = [[6, 6], [7, 6], [8, 6]]
+            self.assertIs(self.call('__lcSearchWay', dict(__lcSearchWayOrig=search), *original), fallback)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(calls[-1], original)
+        for args in ((1, 1, 14, 1), (2, 2, 2, 2), (-1, 2, 2, 2), (63, 3, 64, 4)):
+            calls = []
+            self.call('__lcSearchWay', dict(__lcSearchWayOrig=lambda *a: calls.append(a)),
+                      *args, 0, 0, 64, 128)
+            self.assertEqual(calls, [args + (0, 0, 64, 128)])
+
+    def test_clan_labels_share_one_listener_per_scene_and_release_it(self):
+        inspector, party = Publisher(), Publisher()
+        kind = 'OTHER_CLAN_MEMBER_ARRIVED'
+        self.env['lol']['core'].update(
+            clans=dict(ClanInspector=dict(getInstance=lambda: inspector),
+                       ClanEvent=dict(OTHER_CLAN_MEMBER_ARRIVED=kind)),
+            player=dict(Gamer=dict(ID=0)))
+        scene = self.scene()
+        scene['helperObjects'] = {}
+        self.call('__lcSceneInit', scene)
+        calls = []
+
+        def add(i):
+            panel = self.info_panel(party, Publisher())
+            panel.update(id=i, _parent=dict(_parent=scene),
+                         clanNameUpdate=lambda event: calls.append(i))
+            scene['helperObjects'][i] = panel
+            inspector.addEventListener(kind, panel, panel['clanNameUpdate'])
+            self.call('__lcInfoNick', panel, i)
+            return panel
+
+        labels = [add(i) for i in range(100)]
+        self.assertEqual(len(inspector.listeners), 1)
+        event, target, fn = inspector.listeners[0]
+        self.assertEqual(event, kind)
+        self.assertIs(target, scene)
+
+        def notify(i):
+            fn.invoke(target, [dict(type=kind, body=dict(id=i))])
+
+        for i in range(1, 100):
+            notify(i)
+        self.assertEqual(calls, list(range(1, 100)))
+        calls.clear()
+        labels[42]['kill']()
+        notify(42)
+        self.assertFalse(calls)
+        add(42)
+        notify(42)
+        self.assertEqual(calls, [42])
+        calls.clear()
+        notify(0)
+        self.assertEqual(sorted(calls), list(range(100)))
+        self.call('__lcSceneKill', scene)
+        self.assertFalse(inspector.listeners)
+        self.assertIsNone(scene['__lcLabels'])
+        notify(0)
+        self.assertEqual(len(calls), 100)
+
+    def test_bottom_search_matches_native_for_ties_gaps_and_moving_rows(self):
+        import random
+        rng = random.Random(117)
+        actor = dict(point=dict(x=0, y=0))
+        rows = Arr()
+        for i in range(150):
+            x = rng.randrange(30)
+            rows.append(dict(left=dict(x=x), right=dict(x=x + rng.randrange(6)),
+                             y=rng.randrange(20), serial=i))
+        rows.insert(28, actor)
+        rows.append(dict(serial=151))
+
+        def collision(obj, row):
+            x = obj['point']['x']
+            if not row.get('left') or not row['left']['x'] <= x <= row['right']['x']:
+                return 0
+            return 1 if obj['point']['y'] > row['y'] else -1
+
+        dm = dict(objectList=rows, getSimpleCollision=collision)
+        for x in range(-1, 37):
+            for y in (0, 5, 10, 20):
+                actor['point'] = dict(x=x, y=y)
+                expected = next((i + 1 for i in reversed(range(len(rows)))
+                                 if rows[i] is not actor and collision(actor, rows[i]) == 1), 0)
+                self.assertEqual(self.call('__lcSearchBottom', dm, actor), expected)
+
+    def test_bottom_search_keeps_live_fronts_between_fixed_bags(self):
+        actor = dict(point=dict(x=0, y=4))
+        moving = dict(left=dict(x=2), right=dict(x=3))
+        rows = Arr([dict(__lootColumn=0), moving, actor, dict(__lootColumn=4)])
+        hits = []
+
+        def collide(obj, row):
+            hits.append(row)
+            return 1
+
+        dm = dict(objectList=rows, getSimpleCollision=collide)
+        self.assertEqual(self.call('__lcSearchBottom', dm, actor), 1)
+        self.assertEqual(hits, [rows[0]])
+        moving['left']['x'] = 0
+        self.assertEqual(self.call('__lcSearchBottom', dm, actor), 2)
+        actor['point']['x'] = 4
+        self.assertEqual(self.call('__lcSearchBottom', dm, actor), 4)
+        self.assertEqual(hits, [rows[0], moving, rows[3]])
+
+    def test_clan_appearance_refreshes_only_the_affected_label(self):
+        self.env['lol']['core']['player'] = dict(Gamer=dict(ID=0))
+        calls = []
+        labels = [dict(id=i, __lcClanNameOrig=lambda i=i: calls.append(i))
+                  for i in range(101000000, 101000050)]
+        for label in labels:
+            for other in labels:
+                self.call('__lcClanName', label, dict(type='OTHER_CLAN_MEMBER_ARRIVED',
+                                                      body=dict(id=other['id'])))
+        self.assertEqual(calls, [label['id'] for label in labels])
+        for event in (None, dict(type='OTHER_CLAN_MEMBER_ARRIVED', body=dict(id=0)),
+                      dict(type='OTHER_CLAN_MEMBER_ARRIVED', body={}),
+                      dict(type='CLAN_INVITE_ANSWER_SUCCES', body=dict(id=101000003)),
+                      dict(type='NEW_CLAN_MEMBER_ADDED', body=dict(id=101000003))):
+            calls.clear()
+            for label in labels:
+                self.call('__lcClanName', label, event)
+            self.assertEqual(calls, [label['id'] for label in labels])
+
     def test_camera_only_writes_corrections_and_stops_the_affected_slide(self):
         import math
         from avm_test import execute
@@ -279,6 +819,57 @@ class Lifecycle(unittest.TestCase):
         enter([])
         self.assertEqual(set(images), {'shared.png'})
 
+    def test_return_to_same_backdrop_reuses_only_live_static_pixels(self):
+        src = dict(status='loaded', cont_mc=dict(_totalframes=1))
+        self.env['lol']['display'] = dict(SourceLibrary=dict(_lib=dict(store_arr=dict(city=src))))
+        info = dict(locID=128, libraryID='city', back=dict(id='city.jpg', resType='lib', fx=''),
+                    bgDecorations=Arr())
+        location = dict(locInfo=info, locationGrid=dict(gridW=64, gridH=128, zone_arr=Arr([dict(num=7)])))
+        self.master['currentLocation'] = location
+        self.env['lol']['core'].update(Master=dict(getInstance=lambda: self.master),
+                                        location=dict(LocationGrid=dict(cellW=40, cellH=15)))
+        def native(name):
+            return dict(width=1024, height=1024)
+        src['__lcFromLibOrig'] = native
+        view = dict(attachBitmap=lambda *args: None)
+        def paint(_):
+            view['backgroundBM'] = dict(width=2560, height=1920, dispose=lambda: None)
+        view['__lcBackdropOrig'] = paint
+        seen = []
+        def build():
+            seen.append([self.call('__lcFromLib', src, str(i) + '.png') for i in range(5)])
+            self.call('__lcBackdrop', view, info)
+        builder = dict(currentLocation=location, __lcBuildOrig=build)
+        def visit():
+            self.call('__lcBuild', builder)
+            scene = self.scene()
+            scene['bg_mc'] = view
+            self.call('__lcSceneInit', scene)
+            self.call('__lcSceneKill', scene)
+            self.assertIsNone(src['__lcArt'])
+            self.assertEqual(self.global_['__lcBackdropCache']['artBytes'], 16777216)
+        visit()
+        visit()
+        for i in range(4):
+            self.assertIs(seen[0][i], seen[1][i])
+        self.assertIsNot(seen[0][4], seen[1][4])
+        seen[1][1]['width'] = -1
+        visit()
+        self.assertIsNot(seen[1][1], seen[2][1])
+        src['cont_mc'] = dict(_totalframes=1)
+        visit()
+        self.assertIsNot(seen[2][0], seen[3][0])
+        info['locID'] = 129
+        visit()
+        self.assertIsNot(seen[3][0], seen[4][0])
+        src['sourceURL'] = 'city.swf?v=2'
+        visit()
+        self.assertIsNot(seen[4][0], seen[5][0])
+        self.call('__lcDropBackdrop')
+        self.assertIsNone(self.global_['__lcBackdropCache'])
+        visit()
+        self.assertIsNot(seen[5][0], seen[6][0])
+
     def test_duplicate_static_art_shares_pixels_only_during_one_build(self):
         def draw(name):
             return dict(width=32 if name != 'big.png' else 50000, height=48)
@@ -501,6 +1092,44 @@ class Lifecycle(unittest.TestCase):
             self.call('__lcStatusDispatch', inspector, dict(param=dict(type=14)))
         self.assertIsNone(inspector['__lcReading'])
 
+    def test_scene_area_prunes_only_detached_display_entries(self):
+        def rectangle(*args):
+            return dict(contains=lambda x, y: True)
+        self.functions['__lcShowArea'].closure['flash'] = dict(geom=dict(Rectangle=rectangle))
+        active = []
+        actors = {0: dict(id=0), 1: dict(_parent=dict(name='scene')),
+                  2: dict(scObj=dict(id=2)), 3: dict(activate=active.append),
+                  4: dict(id=4), 5: dict(_x=0, _y=0, activate=active.append)}
+        for i in range(1000, 1200):
+            actors[i] = dict(id=i)
+        scene = dict(_parent=dict(_x=0, _y=0), viewArea=dict(width=100, height=100),
+                     leftRightIndention=0, topBottomIndention=0,
+                     playerList=actors, helperObjects={4: dict(_visible=True)})
+        self.call('__lcShowArea', scene)
+        self.assertEqual(set(actors), set(range(6)))
+        self.assertEqual(active, [True])
+        actors[1000] = dict(_x=0, _y=0, activate=active.append)
+        self.call('__lcShowArea', scene)
+        self.assertIn(1000, actors)
+        self.assertEqual(active, [True, True, True])
+
+    def test_scene_area_skips_detached_clips_but_accepts_reused_id_at_zero(self):
+        def rectangle(x, y, width, height):
+            return dict(contains=lambda a, b: 0 <= a < width and 0 <= b < height)
+        self.functions['__lcShowArea'].closure['flash'] = dict(geom=dict(Rectangle=rectangle))
+        changes = []
+        panel = dict(_visible=True)
+        scene = dict(_parent=dict(_x=0, _y=0), viewArea=dict(width=100, height=100),
+                     leftRightIndention=0, topBottomIndention=0,
+                     playerList={42: dict(activate=changes.append), 7: None},
+                     helperObjects={42: panel})
+        self.call('__lcShowArea', scene)
+        self.assertFalse(changes)
+        self.assertTrue(panel['_visible'])
+        scene['playerList'][42] = dict(_x=0, _y=0, isActive=False, activate=changes.append)
+        self.call('__lcShowArea', scene)
+        self.assertEqual(changes, [True])
+
     def test_scene_area_keeps_edge_rules_firing_and_labels_on_camera_return(self):
         def rectangle(x, y, width, height):
             return dict(contains=lambda a, b: x <= a < x + width and y <= b < y + height)
@@ -606,6 +1235,30 @@ class Lifecycle(unittest.TestCase):
             self.call('__lcSceneFrame', scene)
             self.assertIs(slots[10], a)
 
+    def test_loot_runs_separate_inverted_player_groups_at_both_ends(self):
+        calls = []
+        self.global_['__lcOrderRun'] = lambda rows, start, end: calls.append((start, end))
+        players = {}
+        rows = Arr()
+        def bags(n):
+            rows.extend(dict(type='dynamic', __lootRow=True) for _ in range(n))
+        def pair():
+            for y in (90, 30):
+                ident = len(players)
+                actor = dict(id=ident, _y=y, getDepth=lambda i=ident: i)
+                players[ident] = actor
+                rows.append(dict(type='dynamic', sprite=actor))
+        bags(10)
+        pair()
+        bags(1040)
+        pair()
+        rows.append(dict(type='static'))
+        pair()
+        bags(3)
+        pair()
+        self.call('__lcActors', {}, rows, players)
+        self.assertEqual(calls, [(10, 12), (1052, 1054), (1055, 1057), (1060, 1062)])
+
     def test_depth_preserves_scenery_bags_and_retired_players(self):
         for barrier in (dict(type='static'), dict(type='dynamic', sprite=dict(id=0)),
                         dict(type='dynamic', sprite=dict(bag=True))):
@@ -634,6 +1287,711 @@ class Lifecycle(unittest.TestCase):
         for name, args, body in patches(w.Asm, w.UNDEF)['globals']:
             fn = Function(args, body.assemble(), self.env)
             self.global_[name] = self.functions[name] = fn
+
+    def test_respawn_consumes_only_private_rows_and_completes_partial_grid(self):
+        def cell(n, x, y, rx, ry):
+            return dict(num=n, gx=x, gy=y, rx=rx, ry=ry, emptyDepth=100 * n + 10,
+                        zone=False, unreachable=False)
+        self.env['Math']['sqrt'] = math.sqrt
+        self.env['lol']['core']['location'] = dict(HexCell=cell)
+        clock = [0]
+        self.functions['__lcFillCells'].closure['getTimer'] = lambda: clock[0]
+        source = dict(gridW=64, gridH=19)
+        self.call('__lcCreateCells', source)
+        scene = dict(currentLocation=dict(locationGrid=source))
+        self.shifter['locationScreen'] = dict(displayLoc=scene)
+        for live in source['CellsNum']:
+            live.update(zone=True, unreachable=True, emptyDepth=-1)
+        for slices in (1, 3):
+            for _ in range(slices):
+                self.call('__lcPrepareCells', None, source)
+            rows = source['__lcFresh']['CellsGrid']
+            self.assertEqual(len(rows), min(19, slices * 8))
+            first = rows[0][0]
+            target = dict(gridW=64, gridH=19)
+            self.call('__lcCreateCells', target)
+            self.assertIsNone(source['__lcFresh'])
+            self.assertIs(first, target['CellsNum'][0])
+            self.assertEqual(len(target['CellsNum']), 64 * 19)
+            for n, obj in enumerate(target['CellsNum']):
+                y, x = divmod(n, 64)
+                self.assertIs(target['CellsGrid'][y][x], obj)
+                self.assertIsNot(source['CellsNum'][n], obj)
+                self.assertEqual(obj, cell(n, x, y, x + .5 * (y % 2), y * math.sqrt(3) / 2))
+            self.call('__lcCreateCells', target)
+            self.assertIsNot(first, target['CellsNum'][0])
+
+    def test_respawn_rows_stop_at_deadline_and_reject_wrong_shapes(self):
+        self.env['Math']['sqrt'] = math.sqrt
+        self.env['lol']['core']['location'] = dict(HexCell=lambda *args: dict(args=args))
+        self.functions['__lcFillCells'].closure['getTimer'] = iter(range(0, 100, 4)).__next__
+        source = dict(gridW=8, gridH=12)
+        scene = dict(currentLocation=dict(locationGrid=source))
+        self.shifter['locationScreen'] = dict(displayLoc=scene)
+        for w, h in ((4, 24), (8, 11)):
+            self.call('__lcPrepareCells', None, source)
+            rows = source['__lcFresh']['CellsGrid']
+            self.assertEqual(len(rows), 1)
+            target = dict(gridW=w, gridH=h)
+            self.call('__lcCreateCells', target)
+            self.assertIsNone(source['__lcFresh'])
+            self.assertIsNot(rows[0], target['CellsGrid'][0])
+            self.assertEqual(len(target['CellsNum']), w * h)
+        for w, h in ((0, 1), (64, 129), (129, 1)):
+            large = dict(gridW=w, gridH=h)
+            self.call('__lcPrepareCells', None, large)
+            self.assertNotIn('__lcFresh', large)
+
+    def test_only_the_current_dead_scene_prepares_rows_and_kill_releases_them(self):
+        self.env['Math']['sqrt'] = math.sqrt
+        self.env['lol']['core']['location'] = dict(HexCell=lambda *args: dict(args=args))
+        self.functions['__lcFillCells'].closure['getTimer'] = lambda: 0
+        scene = self.scene()
+        scene['__lcSceneFrameOrig'] = lambda: None
+        grid = dict(gridW=64, gridH=16)
+        scene['currentLocation']['locationGrid'] = grid
+        self.master.update(currentState='loc', currentLocation=scene['currentLocation'])
+        self.call('__lcSceneInit', scene)
+        self.call('__lcSceneFrame', scene)
+        self.assertNotIn('__lcFresh', grid)
+        self.master.update(currentState='dead', currentLocation=Publisher())
+        self.call('__lcSceneFrame', scene)
+        self.assertNotIn('__lcFresh', grid)
+        self.master['currentLocation'] = scene['currentLocation']
+        self.call('__lcSceneFrame', scene)
+        self.assertEqual(len(grid['__lcFresh']['CellsNum']), 512)
+        self.call('__lcSceneKill', scene)
+        self.assertIsNone(grid['__lcFresh'])
+        self.call('__lcSceneFrame', scene)
+        self.assertIsNone(grid['__lcFresh'])
+
+    def test_cells_match_native_indices_and_are_fresh_after_respawn(self):
+        def cell(n, x, y, rx, ry):
+            return dict(args=(n, x, y, rx, ry), zone=False, unreachable=False)
+        self.env['Math']['sqrt'] = math.sqrt
+        self.env['lol']['core']['location'] = dict(HexCell=cell)
+        for width, height in ((0, 0), (0, 3), (1, 1), (3, 5), (64, 8)):
+            grid = dict(gridW=width, gridH=height)
+            self.call('__lcCreateCells', grid)
+            old = grid['CellsNum']
+            for item in old:
+                item.update(zone=True, unreachable=True)
+            self.call('__lcCreateCells', grid)
+            self.assertEqual(len(grid['CellsNum']), width * height)
+            self.assertEqual(len(grid['CellsGrid']), height)
+            for y, row in enumerate(grid['CellsGrid']):
+                self.assertEqual(len(row), width)
+                for x, item in enumerate(row):
+                    n = y * width + x
+                    self.assertIs(grid['CellsNum'][n], item)
+                    self.assertIsNot(old[n], item)
+                    self.assertEqual(item, cell(n, x, y, x + .5 * (y % 2), y * 0.8660254037844386))
+
+    def test_map_points_are_private_and_keyed_by_full_data_and_stride(self):
+        calls = []
+        def decode(text, dx, dy, stride):
+            calls.append((text, dx, dy, stride))
+            return Arr([dict(x=12, y=15, x16='c', y16='f')])
+        parser = dict(__lcHexOrig=decode)
+        def read(text, stride=None):
+            return self.call('__lcHexCoord', parser, text, None, None, stride)
+        key = '0102' * 80
+        for stride in (None, 5):
+            first = read(key, stride)
+            first[0]['x'] = 999
+            first.append(None)
+        for stride in (None, 5):
+            self.assertEqual(read(key, stride), [dict(x=12, y=15, x16='c', y16='f')])
+        self.assertEqual(len(calls), 2)
+        read(key[:-1] + '3')
+        read(key, 5)
+        read(key)
+        self.assertEqual([c[0] for c in calls[2:]], [key[:-1] + '3', key])
+        for args in [(key, 1, 0, None), (key, 0, -1, 5), (key, None, None, 6),
+                     ('0102', None, None, None), ('abcd' * 8193, None, None, 5),
+                     (None, None, None, None)]:
+            before = len(calls)
+            for _ in range(2):
+                self.call('__lcHexCoord', parser, *args)
+            self.assertEqual(calls[before:], [args, args])
+        read(key)
+        self.assertEqual(len(calls), before + 2)
+
+    def test_sort_grid_uses_first_front_hit_and_native_numeric_order(self):
+        self.functions['__lcSortGrid'].closure['Array'] = dict(NUMERIC=16)
+        a = dict(front=[dict(x=1, y=12), dict(x=1, y=1)])
+        b = dict(front=[dict(x=0, y=9), dict(x=1, y=3)])
+        c = dict(front=[], currentFrontDepth=7)
+        columns = [Arr(), Arr([a, b, c])]
+        self.call('__lcSortGrid', dict(gridArr=columns))
+        self.assertEqual(columns[1], [b, c, a])
+        self.assertEqual([o['currentFrontDepth'] for o in columns[1]], [3, 7, 12])
+
+    def test_static_backdrop_paints_private_pixels_before_attaching(self):
+        grid = dict(gridW=64, gridH=128, zone_arr=Arr([dict(num=7)]))
+        self.master['currentLocation'] = dict(locationGrid=grid)
+        self.env['lol']['core'].update(Master=dict(getInstance=lambda: self.master),
+                                       location=dict(LocationGrid=dict(cellW=40, cellH=15)))
+        source = dict(status='loaded', cont_mc=dict(_totalframes=1))
+        self.env['lol']['display'] = dict(SourceLibrary=dict(_lib=dict(store_arr=dict(city=source))))
+        info = dict(locID=128, libraryID='city', back=dict(id='city.jpg', resType='lib', fx=''),
+                    bgDecorations=Arr())
+        events = []
+        def allocate(w, h, transparent, color):
+            events.append(('allocate', w, h, transparent, color))
+            def copy(src, rect, dest):
+                self.assertIs(src, fresh)
+                self.assertIs(rect, fresh['rectangle'])
+                events.append(dest)
+            return dict(width=w, height=h, copyPixels=copy)
+        self.functions['__lcBackdrop'].closure['flash'] = dict(
+            display=dict(BitmapData=allocate), geom=dict(Point=lambda x, y: (x, y)))
+        def load(link):
+            events.append(link)
+            return fresh
+        source['__lcFromLibOrig'] = load
+        def draw(data):
+            self.assertIs(data, info)
+            events.append(('zones', view['backgroundBM']))
+        def attach(image, depth):
+            self.assertIs(view['backgroundBM'], image)
+            events.append(('attach', depth))
+        for w, h, tiles in (
+            (2560, 1920, []), (2568, 1920, [(0, 0)]),
+            (1300, 1000, [(0, 0), (0, 1000), (1300, 0), (1300, 1000)]),
+        ):
+            events.clear()
+            fresh = dict(width=w, height=h, rectangle=object(), dispose=lambda: events.append('dispose'))
+            view = dict(drawZones=draw, attachBitmap=attach)
+            self.call('__lcBackdrop', view, info)
+            image = view['backgroundBM']
+            self.assertIs(self.global_['__lcBackdropCache']['image'], image)
+            expected = ['city.jpg']
+            if tiles:
+                self.assertIsNot(image, fresh)
+                expected += [('allocate', 2560, 1920, True, 0), *tiles, 'dispose']
+            else:
+                self.assertIs(image, fresh)
+            self.assertEqual(events, expected + [('zones', image), ('attach', 1)])
+            self.global_['__lcBackdropCache']['retired'] = True
+            events.clear()
+            self.call('__lcBackdrop', view, info)
+            self.assertEqual(events, [('attach', 1)])
+            self.assertIs(view['backgroundBM'], image)
+        fresh = None
+        events.clear()
+        view = dict(drawZones=draw, __lcBackdropOrig=lambda _: events.append('native'))
+        self.call('__lcBackdrop', view, info)
+        self.assertEqual(events, ['city.jpg', 'native'])
+        self.assertIsNone(self.global_['__lcBackdropCache'])
+
+    def test_static_backdrop_reuses_only_pixels_and_invalidates_changed_inputs(self):
+        zones = Arr([dict(num=7), dict(num=50)])
+        grid = dict(gridW=64, gridH=128, zone_arr=zones)
+        self.master['currentLocation'] = dict(locationGrid=grid)
+        self.env['lol']['core'].update(Master=dict(getInstance=lambda: self.master),
+                                        location=dict(LocationGrid=dict(cellW=40, cellH=15)))
+        source = dict(status='loaded', cont_mc=dict(_totalframes=1))
+        self.env['lol']['display'] = dict(SourceLibrary=dict(_lib=dict(store_arr=dict(city=source))))
+        info = dict(locID=128, libraryID='city', back=dict(id='city.jpg', resType='lib', fx=''),
+                    bgDecorations=Arr())
+        draws, hits, disposed = [], [], []
+        def render():
+            def native(data):
+                draws.append(data)
+                view['backgroundBM'] = dict(width=grid['gridW']*40, height=grid['gridH']*15,
+                                            dispose=lambda: disposed.append(True))
+            view = dict(__lcBackdropOrig=native, attachBitmap=lambda b, d: hits.append((b, d)))
+            self.call('__lcBackdrop', view, info)
+            image = view['backgroundBM']
+            scene = self.scene()
+            scene['bg_mc'] = view
+            self.call('__lcSceneInit', scene)
+            self.call('__lcSceneKill', scene)
+            self.assertIsNone(view['backgroundBM'])
+            return image
+        image = render()
+        grid['zone_arr'] = Arr([dict(num=7, busy=True), dict(num=50)])
+        self.assertIs(render(), image)
+        self.assertEqual(hits, [(image, 1)])
+        self.assertEqual(len(draws), 1)
+        self.assertFalse(disposed)
+        self.assertTrue(grid['zone_arr'][0]['busy'])
+        for target, key, value in (
+            (grid['zone_arr'][0], 'num', 9), (grid, 'gridH', 127),
+            (info, 'locID', 129), (info['back'], 'id', 'other.jpg'),
+            (source, 'cont_mc', dict(_totalframes=1))
+        ):
+            target[key] = value
+            fresh = render()
+            self.assertIsNot(fresh, image)
+            self.assertIs(render(), fresh)
+            image = fresh
+        image['width'] = -1
+        self.assertIsNot(render(), image)
+        for target, key, value in (
+            (info['back'], 'fx', 'water'), (info['back'], 'resType', 'ext'),
+            (info['back'], 'id', 'other.png'), (info, 'bgDecorations', Arr([1])),
+            (source, 'status', 'loading'), (source['cont_mc'], '_totalframes', 2),
+            (grid, 'gridH', 256)
+        ):
+            previous = target[key]
+            target[key] = value
+            self.assertIsNot(render(), render())
+            self.assertIsNone(self.global_.get('__lcBackdropCache'))
+            target[key] = previous
+            render()
+        self.call('__lcDropBackdrop')
+        self.call('__lcDropBackdrop')
+        self.assertEqual(len(disposed), len(draws))
+
+    def test_event_formatter_keeps_dynamic_values_and_adjacent_fields(self):
+        calls = []
+        def get_prop(key, data):
+            calls.append(key)
+            return data[key]
+        events = dict(getProp=get_prop, __lcFormatOrig=lambda template, data: 'fallback')
+        self.env['lol']['services'] = dict(GameEvents=events)
+        data = dict(nickname='A&B', health_damage='7', stamina_damage='')
+        template = '&nickname&: &health_damage&&stamina_damage&'
+        def render(text):
+            return self.call('__lcFormatEvent', events, text, data)
+        self.assertEqual(render(template), 'A&B: 7')
+        data.update(nickname='Другой', health_damage='', stamina_damage='3')
+        self.assertEqual(render(template), 'Другой: 3')
+        self.assertEqual(calls, ['nickname', 'health_damage', 'stamina_damage'] * 2)
+        self.assertEqual(render('Бой завершён'), 'Бой завершён')
+        self.assertEqual(render('&nickname'), 'fallback')
+        self.assertEqual(render(None), 'fallback')
+
+    def test_health_update_is_forwarded_once_per_xml_event(self):
+        channel, calls = dict(active=True), []
+        player = dict(XMC=channel, __lcUserUpdateOrig=lambda e: calls.append(e['param']['hcur']))
+        def update(event):
+            self.call('__lcUserUpdate', player, event)
+        values = [120, 74, 74, 107, 0, 120]
+        for health in values:
+            event = dict(type='usrUp', target=channel, param=dict(hcur=health, scur=20))
+            update(event)
+            update(event)
+            self.assertIsNone(event.get('__lcUpdatedEntity'))
+        self.assertEqual(calls, values)
+        # Direct updates and notifications on a different connection remain native.
+        for event in (dict(param=dict(hcur=16)), dict(type='usrUp', target={}, param=dict(hcur=27))):
+            update(event)
+            update(event)
+        self.assertEqual(calls[-4:], [16, 16, 27, 27])
+
+    def test_health_update_does_not_hide_failures_or_skip_a_replacement_player(self):
+        channel, calls = dict(active=True), []
+        event = dict(type='usrUp', target=channel, param=dict(hcur=30))
+        def fail(e):
+            raise RuntimeError('interrupted')
+        player = dict(XMC=channel, __lcUserUpdateOrig=fail)
+        with self.assertRaises(RuntimeError):
+            self.call('__lcUserUpdate', player, event)
+        self.assertIsNone(event.get('__lcUpdatedEntity'))
+        player['__lcUserUpdateOrig'] = lambda e: calls.append('first')
+        other = dict(XMC=channel, __lcUserUpdateOrig=lambda e: calls.append('second'))
+        self.call('__lcUserUpdate', player, event)
+        self.call('__lcUserUpdate', other, event)
+        self.assertEqual(calls, ['first', 'second'])
+
+    def chat_list(self):
+        rows, calls, items = [], [], []
+
+        def layout(name):
+            calls.append((name, tuple(rows)))
+
+        def append(name, style):
+            rows.append(name)
+            self.call_list_method(users, 'align')
+            self.call_list_method(users, 'chekSize')
+            if name == 'fail':
+                raise ValueError('failed append')
+            item = dict(name=name, style=style)
+            items.append(item)
+            return item
+
+        proto = dict(addItem=append, align=lambda: layout('align'), chekSize=lambda: layout('size'),
+                     checkItem=lambda item, style: item.update(visible=True))
+        users = dict(proto, items_arr=items, listItemLink='chatItem', doLater=lambda: None)
+        self.env['lol']['gpui'] = dict(GPUIObject=dict(prototype=dict(doLater=users['doLater'])),
+                                      controls=dict(GPUIList=dict(prototype=proto)))
+        self.shifter['chat'] = dict(userList=users, __lcChatInitUsersOrig=lambda: None)
+        self.call('__lcChatInitUsers', self.shifter['chat'])
+        self.functions['__lcDrain'].closure['getTimer'] = lambda: 0
+
+        def join(name, extra=''):
+            def execute():
+                item = users['addItem'].invoke(users, [name, True])
+                self.assertIs(item, items[-1])
+                self.assertEqual((item['name'], item['style']), (name, True))
+            return dict(messID='lch', _source=f'lch;newUser={name};{extra}', execute=execute)
+
+        return users, rows, calls, join
+
+    @staticmethod
+    def call_list_method(users, name):
+        method = users[name]
+        return method.invoke(users, []) if isinstance(method, Function) else method()
+
+    def test_room_snapshot_keeps_all_rows_and_finishes_layout_before_ack_and_leave(self):
+        users, rows, calls, join = self.chat_list()
+        status = dict(messID='usrUp', execute=lambda: calls.append('status'))
+        ack = dict(messID='cmdAck', execute=lambda: calls.append('ack'))
+        leave = dict(messID='lch', _source='lch;lostUser=a;', execute=lambda: calls.append('leave'))
+        queue = Arr([join('a'), status, join('b'), ack, join('c'), leave, join('d')])
+        self.call('__lcDrain', dict(sequence=queue, currentTime=0))
+        self.assertEqual(rows, list('abcd'))
+        self.assertEqual(calls, ['status', ('align', ('a', 'b')), ('size', ('a', 'b')), 'ack',
+                                 ('align', tuple('abc')), ('size', tuple('abc')), 'leave',
+                                 ('align', tuple('abcd')), ('size', tuple('abcd'))])
+        self.assertFalse(queue)
+
+    def test_room_layout_flushes_at_budget_and_restores_native_methods_on_failure(self):
+        users, rows, calls, join = self.chat_list()
+        align, check = users['align'], users['chekSize']
+        self.functions['__lcDrain'].closure['getTimer'] = lambda: 40
+        owner = dict(sequence=Arr([join('a'), join('fail'), join('b')]), currentTime=0)
+        self.call('__lcDrain', owner)
+        self.assertEqual(calls, [('align', ('a',)), ('size', ('a',))])
+        with self.assertRaises(ValueError):
+            self.call('__lcDrain', owner)
+        self.assertIs(users['align'], align)
+        self.assertIs(users['chekSize'], check)
+        self.assertEqual(calls[-2:], [('align', ('a', 'fail')), ('size', ('a', 'fail'))])
+        self.call('__lcDrain', owner)
+        self.assertEqual(rows, ['a', 'fail', 'b'])
+        self.assertEqual(len(calls), 6)
+
+    def test_room_layout_leaves_custom_methods_and_mixed_packets_immediate(self):
+        users, rows, calls, join = self.chat_list()
+        users['align'] = lambda: calls.append('custom')
+        owner = dict(sequence=Arr([join('a'), join('b')]), currentTime=0)
+        self.call('__lcDrain', owner)
+        self.assertEqual(calls, ['custom', ('size', ('a',)), 'custom', ('size', ('a', 'b'))])
+        users, rows, calls, join = self.chat_list()
+        owner['sequence'] = Arr([join('a', 'dead=0;'), join('b', 'lostUser=x;')])
+        self.call('__lcDrain', owner)
+        self.assertEqual(calls, [('align', ('a',)), ('size', ('a',)),
+                                 ('align', ('a', 'b')), ('size', ('a', 'b'))])
+
+    def test_room_layout_updates_final_row_after_load_but_ignores_retired_lists(self):
+        for retired in (False, True):
+            users, _, calls, join = self.chat_list()
+            self.call('__lcDrain', dict(sequence=Arr([join('a'), join('b')]), currentTime=0))
+            first, last = users['items_arr']
+            calls.clear()
+            users['checkItem'].invoke(users, [first, True])
+            self.assertTrue(first['visible'])
+            self.assertFalse(calls)
+            if retired:
+                self.shifter['chat']['userList'] = None
+            users['checkItem'].invoke(users, [last, True])
+            self.assertTrue(last['visible'])
+            self.assertEqual(calls, [] if retired else [('align', ('a', 'b')), ('size', ('a', 'b'))])
+
+    def test_death_position_follows_fifo_before_params_are_parsed(self):
+        queue, seen = Arr(), []
+        owner = dict(sequence=queue, currentTime=0, __lcEnqueueOrig=queue.append)
+        self.functions['__lcDrain'].closure['getTimer'] = lambda: 40
+        for wire, expected in [('lch;dead=10;', None), ('lch;newUser=1;', None),
+                               ('lch;dead=0;', 3), ('cmdAck;res=0;', 3)]:
+            cmd = dict(messID=wire.split(';')[0], _source=wire, params={},
+                       execute=lambda wire=wire: seen.append(wire))
+            self.call('__lcEnqueue', owner, cmd)
+            self.assertEqual(owner.get('__lcDeathAt'), expected)
+        for expected in [2, 1, None, None]:
+            self.call('__lcDrain', owner)
+            self.assertEqual(owner.get('__lcDeathAt'), expected)
+        self.assertEqual(seen, ['lch;dead=10;', 'lch;newUser=1;', 'lch;dead=0;', 'cmdAck;res=0;'])
+
+    def test_death_marker_clears_on_failed_dispatch(self):
+        def fail():
+            raise ValueError('failed command')
+        queue = Arr()
+        owner = dict(sequence=queue, currentTime=0, __lcEnqueueOrig=queue.append)
+        self.call('__lcEnqueue', owner, dict(messID='lch', _source='lch;dead=0;', execute=fail))
+        with self.assertRaises(ValueError):
+            self.call('__lcDrain', owner)
+        self.assertFalse(owner.get('__lcDeathAt'))
+        self.assertFalse(queue)
+
+    def test_retiring_chat_roster_removes_each_row_and_layouts_even_on_error(self):
+        calls = []
+        items = Arr(range(35))
+        def quick(index):
+            calls.append(items.pop(index))
+        def remove(index):
+            quick(index)
+            calls.append('immediate')
+        proto = dict(quickRemoveItem=quick, removeItem=remove,
+                     chekSize=lambda: calls.append('size'), align=lambda: calls.append('align'))
+        self.env['lol']['gpui'] = dict(controls=dict(GPUIList=dict(prototype=proto)))
+        users = dict(proto, items_arr=items, listItemLink='chatItem')
+        master = dict(lloaded=True, lgetted=True)
+        loc = dict(master=master)
+        self.shifter['chat'] = dict(location=loc, userList=users)
+        master['currentLocation'] = loc
+
+        def leave():
+            while items:
+                users['removeItem'](0)
+            return 9
+        loc['__lcWorldKillOrig'] = leave
+        self.assertEqual(self.call('__lcWorldKill', loc), 9)
+        self.assertEqual(calls, list(range(35)) + ['size', 'align'])
+        self.assertIs(users['removeItem'], remove)
+
+        def fail():
+            users['removeItem'](0)
+            raise ValueError('interrupted')
+        items.extend([55, 56, 57])
+        loc['__lcWorldKillOrig'] = fail
+        with self.assertRaises(ValueError):
+            self.call('__lcWorldKill', loc)
+        self.assertIs(users['removeItem'], remove)
+        self.assertEqual(calls[-3:], [55, 'size', 'align'])
+        self.assertEqual(items, [56, 57])
+
+        for key, custom in [('listItemLink', 'party'), ('quickRemoveItem', self.fail),
+                            ('align', self.fail), ('chekSize', self.fail)]:
+            items[:] = [1, 2]
+            users[key], old = custom, users[key]
+            loc['__lcWorldKillOrig'] = leave
+            self.call('__lcWorldKill', loc)
+            self.assertEqual(calls[-4:], [1, 'immediate', 2, 'immediate'])
+            users[key] = old
+
+    def test_dense_redraw_uses_live_depths_and_preserves_non_loot_calls(self):
+        import random
+        rng = random.Random(919)
+        for size in (159, 160, 1040):
+            for start in (0, 3, size // 2, size):
+                first = max(0, start - 2)
+                order = list(range(size))
+                shuffled = order[first:]
+                rng.shuffle(shuffled)
+                order[first:] = shuffled
+                depths = {tag: index + 10 for index, tag in enumerate(order)}
+                depths[order[-1]] = size + 27  # a hole after a removal
+                at = {depth: tag for tag, depth in depths.items()}
+                calls = []
+                def swap(tag, depth):
+                    calls.append(tag)
+                    old = depths[tag]
+                    self.assertTrue(depth != old or tag % 3 == 0)
+                    other = at.get(depth)
+                    del at[old]
+                    if other is not None:
+                        at[old], depths[other] = other, old
+                    at[depth], depths[tag] = tag, depth
+                rows = Arr()
+                for tag in range(size):
+                    clip = dict(getDepth=lambda t=tag: depths[t],
+                                swapDepths=lambda depth, t=tag: swap(t, depth))
+                    rows.append(dict(sprite=clip, _sprite=clip, __lootRow=tag % 3 != 0))
+                manager = dict(objectList=rows, reservedDepthsNum=10, fromDepth=start,
+                               __lcRedrawOrig=lambda: calls.append('native'))
+                self.call('__lcRedraw', manager)
+                if size < 160:
+                    self.assertEqual(calls, ['native'])
+                    continue
+                self.assertEqual(manager['fromDepth'], size)
+                self.assertEqual([depths[i] for i in range(size)], list(range(10, size + 10)))
+                self.assertEqual([i for i in calls if i % 3 == 0],
+                                 [i for i in range(first, size) if i % 3 == 0])
+
+    def test_bulk_retirement_only_during_immediate_replacement(self):
+        calls = []
+        master = dict(lloaded=False, lgetted=True)
+        loc = dict(master=master)
+        master['currentLocation'] = loc
+        scene = dict(currentLocation=loc, __lcRemoveCharacterOrig=calls.append)
+        def remove():
+            self.call('__lcRemoveCharacter', scene, 7)
+        loc['__lcWorldKillOrig'] = remove
+        self.call('__lcWorldKill', loc)
+        self.assertEqual(calls, [7])
+        master['lloaded'] = True
+        self.call('__lcWorldKill', loc)
+        self.assertEqual(calls, [7])
+        remove()
+        self.assertEqual(calls, [7, 7])
+        def fail():
+            raise ValueError('failed transition')
+        loc['__lcWorldKillOrig'] = fail
+        with self.assertRaises(ValueError):
+            self.call('__lcWorldKill', loc)
+        self.assertFalse(loc['__lcReplacing'])
+
+    def test_death_enqueued_during_failed_dispatch_keeps_its_fifo_position(self):
+        queue, seen = Arr(), []
+        owner = dict(sequence=queue, currentTime=0, __lcEnqueueOrig=queue.append)
+        self.functions['__lcDrain'].closure['getTimer'] = lambda: 40
+
+        def receive_then_fail():
+            self.call('__lcEnqueue', owner, dict(messID='lch', _source='lch;dead=0;',
+                                                  execute=lambda: seen.append('death')))
+            raise ValueError('failed command')
+
+        queue.extend([dict(execute=receive_then_fail), dict(execute=lambda: seen.append('ack'))])
+        with self.assertRaises(ValueError):
+            self.call('__lcDrain', owner)
+        self.assertEqual(owner['__lcDeathAt'], 2)
+        self.call('__lcDrain', owner)
+        self.assertEqual(seen, ['ack'])
+        self.assertEqual(owner['__lcDeathAt'], 1)
+        self.call('__lcDrain', owner)
+        self.assertEqual(seen, ['ack', 'death'])
+        self.assertFalse(owner.get('__lcDeathAt'))
+        self.assertFalse(queue)
+
+    def test_chat_roster_releases_only_departed_player_callback(self):
+        self.env['lol']['events']['PlayerEvent']['UPDATE_INFO'] = 'uiUpd'
+        player = Publisher()
+        other = Publisher()
+        items = Arr([dict(data=other)])
+        chat = dict(userList=dict(getList=lambda: items), userInfoUpdate=lambda: None)
+        party = lambda: None
+        panel = dict(id=45)
+        def remove(event):
+            self.assertIs(event['player'], player)
+            items.pop()
+            return 7
+        chat['__lcChatRemoveOrig'] = remove
+        player.addEventListener('uiUpd', chat, party)
+        player.addEventListener('uiUpd', panel, chat['userInfoUpdate'])
+        other.addEventListener('uiUpd', chat, chat['userInfoUpdate'])
+        for _ in range(50):
+            items.append(dict(data=player))
+            player.addEventListener('uiUpd', chat, chat['userInfoUpdate'])
+            self.assertEqual(self.call('__lcChatRemove', chat, dict(player=player)), 7)
+            self.assertEqual(player.listeners, [('uiUpd', chat, party),
+                                                ('uiUpd', panel, chat['userInfoUpdate'])])
+            self.assertEqual(len(other.listeners), 1)
+
+    def test_chat_roster_preserves_reentry_during_removal(self):
+        self.env['lol']['events']['PlayerEvent']['UPDATE_INFO'] = 'uiUpd'
+        player = Publisher()
+        items = Arr()
+        chat = dict(userList=dict(getList=lambda: items), userInfoUpdate=lambda: None)
+        def reenter(event):
+            items.append(dict(data=player))
+            player.addEventListener('uiUpd', chat, chat['userInfoUpdate'])
+        chat['__lcChatRemoveOrig'] = reenter
+        self.call('__lcChatRemove', chat, dict(player=player))
+        self.assertEqual(player.listeners, [('uiUpd', chat, chat['userInfoUpdate'])])
+
+    def test_local_chat_burst_paints_latest_once_per_dispatch_slice(self):
+        seen, paints = [], []
+        panel = dict(__lcShowChannelOrig=lambda e: paints.append(e['index']))
+        def deliver(index):
+            seen.append(index)
+            self.call('__lcShowChannel', panel, dict(group=0, index=index))
+        queue = Arr([dict(execute=lambda i=i: deliver(i)) for i in range(300)])
+        owner = dict(sequence=queue, currentTime=0)
+        self.functions['__lcDrain'].closure['getTimer'] = lambda: len(seen) // 5
+        self.call('__lcDrain', owner)
+        self.assertEqual(paints, [199])
+        owner['currentTime'] = 40
+        self.call('__lcDrain', owner)
+        self.assertEqual(seen, list(range(300)))
+        self.assertEqual(paints, [199, 299])
+        self.assertFalse(self.global_.get('__lcDispatch'))
+
+    def test_chat_switch_and_exception_flush_without_leaking_into_next_frame(self):
+        paints = []
+        panel = dict(__lcShowChannelOrig=lambda e: paints.append(e['group']))
+        def deliver(group):
+            self.call('__lcShowChannel', panel, dict(group=group))
+        def fail():
+            deliver(0)
+            deliver(-1)
+            self.assertEqual(paints, [0, -1])
+            deliver(0)
+            raise RuntimeError('interrupted')
+        queue = Arr([dict(execute=fail), dict(execute=lambda: deliver(1))])
+        with self.assertRaises(RuntimeError):
+            self.call('__lcDrain', dict(sequence=queue, currentTime=0))
+        self.assertEqual(paints, [0, -1, 0])
+        self.assertEqual(len(queue), 1)
+        self.assertFalse(self.global_.get('__lcDispatch'))
+        deliver(0)
+        self.assertEqual(paints[-2:], [0, 0])
+
+    def snapshot_labels(self, packets, existing=None, budget=0):
+        self.env['lol']['core']['player'] = dict(Gamer=dict(ID=0))
+        seen, labels = [], []
+        scene = dict(helperObjects=existing or {}, __lcAddNickOrig=lambda *args: labels.append(args))
+        queue = Arr()
+        def execute(wire):
+            seen.append(wire)
+            if wire.startswith('lch;newUser='):
+                pid = int(wire.split(';')[1].split('=')[1])
+                self.call('__lcAddNick', scene, pid, 17)
+        for wire in packets:
+            queue.append(dict(messID=wire.split(';')[0], _source=wire,
+                              execute=lambda s=wire: execute(s)))
+        self.functions['__lcDrain'].closure['getTimer'] = lambda: len(seen) * budget
+        while queue:
+            self.call('__lcDrain', dict(sequence=queue, currentTime=len(seen) * budget))
+        self.assertEqual(seen, packets)
+        self.assertIsNone(self.global_.get('__lcDispatch'))
+        return labels
+
+    def test_only_confirmed_snapshot_deaths_skip_transient_nameplates(self):
+        packets = ['lch;newUser=11;pos=17;rtype=-1;', 'usrUp;id=11;hcur=0;hmax=380;',
+                   'lch;newUser=12;pos=19;rtype=-1;', 'usrUp;id=12;hcur=380;',
+                   'lch;newUser=13;pos=20;rtype=-1;', 'usrUp;id=13;hcur=0;',
+                   'medCooldown', 'e_list', 'lch;dead=13;', 'lch;dead=11;', 'ss_loot',
+                   'lch;newUser=11;pos=17;rtype=-1;', 'usrUp;id=11;hcur=380;', 'cmdAck']
+        for budget in (0, 15, 40):
+            self.assertEqual(self.snapshot_labels(packets, budget=budget), [(12, 17), (11, 17)])
+
+    def test_uncertain_or_live_joins_keep_native_nameplates(self):
+        join, hp, death = 'lch;newUser=11;pos=17;rtype=-1;', 'usrUp;id=11;hcur=0;', 'lch;dead=11;'
+        tail = ['medCooldown', 'e_list', death]
+        for packets in ([join], [join, hp], [join, hp, death], [join, hp] + tail[:2],
+                        [join, hp, 'medCooldown', 'e_list', 'lch;dead=111;'],
+                        [join, hp.replace('11', '111')] + tail,
+                        [join, hp.replace('0;', '1;')] + tail,
+                        [join.replace('rtype=-1', 'rtype=0'), hp] + tail):
+            with self.subTest(packets=packets):
+                self.assertEqual(self.snapshot_labels(packets), [(11, 17)])
+        for barrier in ('lch;lostUser=11;', 'lenter', 'cmdAck', 'userMove', 'faAim'):
+            self.assertEqual(self.snapshot_labels([join, hp, barrier] + tail), [(11, 17)])
+        self.assertEqual(self.snapshot_labels([join, hp] + tail, {11: object()}), [(11, 17)])
+        self.assertEqual(self.snapshot_labels([s.replace('11', '0') for s in [join, hp] + tail]), [(0, 17)])
+
+    def test_command_burst_keeps_fifo_budget_and_appends(self):
+        seen = []
+        queue = Arr()
+        def run(i):
+            seen.append(i)
+            if i == 5:
+                queue.append(dict(execute=lambda: run(6000)))
+        queue.extend(dict(execute=lambda i=i: run(i)) for i in range(6000))
+        owner = dict(sequence=queue, currentTime=0)
+        self.functions['__lcDrain'].closure['getTimer'] = lambda: len(seen) // 10
+        self.call('__lcDrain', owner)
+        self.assertEqual(len(seen), 400)
+        while queue:
+            owner['currentTime'] = len(seen) // 10
+            before = len(queue)
+            self.call('__lcDrain', owner)
+            self.assertLess(len(queue), before)
+        self.assertEqual(seen, list(range(6001)))
+
+    def test_command_failure_consumes_only_attempted_prefix(self):
+        def fail():
+            raise ValueError('failed command')
+        last = dict(execute=lambda: None)
+        queue = Arr([dict(execute=fail), last])
+        with self.assertRaises(ValueError):
+            self.call('__lcDrain', dict(sequence=queue, currentTime=0))
+        self.assertEqual(queue, [last])
 
     def timer(self, owner):
         value = self.next_timer
@@ -909,6 +2267,23 @@ class Lifecycle(unittest.TestCase):
         self.assertIsNone(panel['timer_mc']['onEnterFrame'])
         for source, event, handler in events:
             self.assertFalse(source.listeners)
+
+    def test_repeated_daily_status_keeps_one_reset_and_the_latest_server_count(self):
+        inspector = {}
+        inspector['TimerForResetDailyes'] = self.timer(inspector)
+        unrelated = self.timer(dict(active=True))
+
+        def update(event):
+            self.assertIsNone(inspector['TimerForResetDailyes'])
+            inspector['daily_quest_count_available'] = event['param']['daily_available']
+            inspector['TimerForResetDailyes'] = self.timer(inspector)
+
+        inspector['__lcDailyStatusOrig'] = update
+        for count in (5, 5, 3, 0, 4) * 20:
+            self.call('__lcDailyStatus', inspector, dict(param=dict(daily_available=count)))
+            self.assertEqual(inspector['daily_quest_count_available'], count)
+            self.assertEqual(set(self.timers), {unrelated, inspector['TimerForResetDailyes']})
+        self.assertEqual(self.cleared, [0] + list(range(2, 101)))
 
     def test_cursor_kill_clears_its_exit_timer_including_handle_zero(self):
         native_calls = []
@@ -1264,6 +2639,41 @@ class Lifecycle(unittest.TestCase):
                 self.assertEqual(len(publisher.listeners), 1)
                 self.assertIs(publisher.listeners[0][1], live)
 
+    def test_returning_player_does_not_share_a_name_with_fading_clips(self):
+        core = dict(live=True)
+        helper = object()
+        players, panels = {}, {}
+        def leave(event):
+            self.assertEqual(players[7]['_name'], 'walker7')
+            panels[7] = None
+            return 42
+        scene = dict(core_mc=core, playerList=players, helperObjects=panels,
+                     __lcRemoveCharacterOrig=leave)
+        names = set()
+        for arg in (7, dict(player=dict(id=7))) * 12:
+            actor = players[7] = dict(_parent=core, _name='walker7', id=7)
+            panels[7] = helper
+            self.assertEqual(self.call('__lcRemoveCharacter', scene, arg), 42)
+            self.assertIs(players[7], actor)
+            self.assertNotEqual(actor['_name'], 'walker7')
+            self.assertNotIn(actor['_name'], names)
+            names.add(actor['_name'])
+
+        # Never rename an active actor, a custom clip or a reentrant replacement.
+        actor = players[7] = dict(_parent=core, _name='walker7', id=7)
+        panels[7] = helper
+        scene['__lcRemoveCharacterOrig'] = lambda _: None
+        self.call('__lcRemoveCharacter', scene, 7)
+        self.assertEqual(actor['_name'], 'walker7')
+        panels[7] = None
+        actor['_name'] = 'custom'
+        self.call('__lcRemoveCharacter', scene, 7)
+        self.assertEqual(actor['_name'], 'custom')
+        actor['_name'] = 'walker7'
+        scene['__lcRemoveCharacterOrig'] = lambda _: players.update({7: dict(actor, driver=object())})
+        self.call('__lcRemoveCharacter', scene, 7)
+        self.assertEqual((actor['_name'], players[7]['_name']), ('walker7', 'walker7'))
+
     def test_removal_detaches_equipment_before_native_fade_for_id_and_event(self):
         for arg in (0, dict(player=dict(id=0))):
             equipment = Publisher()
@@ -1351,6 +2761,32 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(peak, 60)
         self.assertEqual(len(delivered), 30000)
         self.assertEqual(len(set(delivered)), 30000)
+
+    def test_corpse_timeout_cannot_fade_a_replacement_at_the_same_path(self):
+        fired = []
+        def fade():
+            fired.append('fade')
+        def schedule(callback, delay, owner):
+            self.assertEqual(delay, 2000)
+            return self.timer(owner)
+        self.functions['__lcTimeout'].closure['setInterval'] = schedule
+        old = dict(_name='walker11', fadeDie=fade, scObj=object())
+        new = dict(_name='walker11', fadeDie=fade, scObj=object())
+        stale, current, other = {}, {}, {}
+        self.call('__lcTimeout', stale, old, fade, 2000)
+        self.call('__lcTimeout', current, new, fade, 2000)
+        self.call('__lcTimeout', other, new, fired.append, 2000, 'unrelated')
+        # After unloading a scene Flash can resolve a MovieClip by path.
+        stale['target'] = new
+        self.call('__lcTimeoutFire', None, stale)
+        self.assertEqual(fired, [])
+        self.call('__lcTimeoutFire', None, current)
+        self.call('__lcTimeoutFire', None, other)
+        self.assertEqual(fired, ['fade', 'unrelated'])
+        self.assertFalse(self.timers)
+        for timer in (stale, current, other):
+            self.assertIsNone(timer.get('__lcFadeOwner'))
+            self.assertIsNone(timer['target'])
 
     def test_timeout_clears_before_callback_and_clear_is_idempotent(self):
         pending = {}

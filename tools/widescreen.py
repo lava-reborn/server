@@ -424,6 +424,7 @@ class Asm:
     def __init__(self):
         self.parts = []            # bytes, or ("branch", op, label)
         self.labels = {}
+        self.registers = {}
 
     def op(self, name):
         self.parts.append(bytes([OPS[name]]))
@@ -435,7 +436,14 @@ class Asm:
         return self
 
     def var(self, name):
+        if name in self.registers:
+            return self.push(Reg(self.registers[name]))
         return self.push(name).op("getvar")
+
+    def store_register(self, name):
+        # StoreRegister copies the stack top without consuming it.
+        self.parts.append(struct.pack("<BHB", 0x87, 1, self.registers[name]))
+        return self.op("pop")
 
     def member(self, *names):
         for n in names:
@@ -460,13 +468,21 @@ class Asm:
         return self
 
     def function(self, params, body):
-        """DefineFunction (0x9B), anonymous: leaves the function on the stack."""
+        """Emit an anonymous function, using DefineFunction2 for local registers."""
         code = body.assemble()
         p = b"\x00" + struct.pack("<H", len(params))
+        count = len(body.registers)
+        if count:
+            # Register zero is reserved. Keep flags and parameter registers
+            # at zero so this, arguments and all parameters stay named.
+            p += struct.pack('<BH', count + 1, 0)
         for name in params:
+            if count:
+                p += b'\0'
             p += name.encode("utf-8") + b"\x00"
         p += struct.pack("<H", len(code))
-        self.parts.append(b"\x9B" + struct.pack("<H", len(p)) + p + code)
+        opcode = b'\x8E' if count else b'\x9B'
+        self.parts.append(opcode + struct.pack("<H", len(p)) + p + code)
         return self
 
     def assemble(self):
@@ -2079,8 +2095,21 @@ def fn_corpse_location():
     a.var("walker").member("__corpseCellReleased").iftrue("original")
     a.push(0).var("walker").push("clearMove").op("callmethod").op("pop")
     a.var("walker").push("__corpseCellReleased", True).op("setmember")
-    a.var("walker").member("numPos").push(1).var("this").push("getCellFromNumber")
-    a.op("callmethod").push("busy", False).op("setmember")
+    # On entry the snapshots of live walkers can precede the deaths of
+    # previous occupants. Enumerate sparse IDs, including the local gamer.
+    a.push("pos").var("walker").member("numPos").op("definelocal")
+    a.push("occupied", False).op("definelocal")
+    a.var("this").member("playerList").op("enumerate2").label("next")
+    a.push("key").op("stackswap").op("definelocal")
+    a.var("key").push(None).op("equals2").iftrue("done")
+    a.push("other").var("this").member("playerList").var("key").op("getmember")
+    a.member("walker").op("definelocal")
+    a.var("other").op("not").iftrue("next")
+    a.var("other").member("numPos").var("pos").op("equals2").op("not").iftrue("next")
+    a.var("other").member("__corpseCellReleased").iftrue("next")
+    a.push("occupied", True).op("definelocal").push(True).iftrue("next")
+    a.label("done").var("pos").push(1).var("this").push("getCellFromNumber")
+    a.op("callmethod").push("busy").var("occupied").op("setmember")
     a.label("original")
     a.var("obj").push(1).var("this").push("__corpseLocationOrig").op("callmethod").op("pop")
     return a
@@ -3229,6 +3258,13 @@ def injected(training=None):
     for name, params, body in lifecycle['globals']:
         a.var('_global').push(name).function(params, body).op('setmember')
     wraps += lifecycle['wraps']
+    # LDParser.getHexCoord is static, unlike LocationGrid's methods.
+    a.push("__wideCoords").var("lol").member("core", "location", "LDParser").op("definelocal")
+    a.var("__wideCoords").member("getHexCoord").op("not").iftrue("coords_done")
+    a.var("__wideCoords").member("__lcHexOrig").iftrue("coords_done")
+    a.var("__wideCoords").push("__lcHexOrig").var("__wideCoords").member("getHexCoord").op("setmember")
+    a.var("__wideCoords").push("getHexCoord").var("_global").member("__lcHexCoord").op("setmember")
+    a.label("coords_done")
     from cursor_controls_client import patches as cursor_patches
     cursor = cursor_patches(Asm, UNDEF)
     for name, params, body in cursor['globals']:
@@ -3499,11 +3535,30 @@ def modal_cleanup(tags):
         tags[i] = (code, join_tags(payload[:4], frames), long_header)
 
 
+def panel_timer_cleanup(tags):
+    # The two currency animations pause on their last frame. Their original
+    # playThis clears the interval only if the clip survives for 50 seconds.
+    signature = b"t\0clearInterval\0playThis\0setInterval\0"
+    stop = Asm()
+    stop.var("this").member("t").push(1, "clearInterval").op("callfunc").op("pop")
+    hook = Asm().var("this").push("onUnload").function((), stop).op("setmember").assemble()
+    for i, (code, payload, long_header) in enumerate(tags):
+        if code != 39 or signature not in payload or b"onUnload\0" in payload:
+            continue
+        frames = split_tags(b"\x08\0\0\0\0\0" + payload[4:])
+        for j, (kind, body, long_frame) in enumerate(frames):
+            if kind == 12 and len(body) == 104 and signature in body and body.endswith(b"\x3d\x3c\0"):
+                frames[j] = (kind, body[:-1] + hook + b"\0", long_frame)
+                tags[i] = (code, join_tags(payload[:4], frames), long_header)
+                break
+
+
 def inject(tags, training=None):
     """Put the DoAction before the first ShowFrame, replacing an earlier one."""
     tags = [t for t in tags if not (t[0] == 12 and MARK.encode() in t[1])]
     tags = without_online_art(tags)
     modal_cleanup(tags)
+    panel_timer_cleanup(tags)
     from reflash_art import without_artwork as without_reflash_artwork
     tags = without_reflash_artwork(tags)
     from chat_tabs import artwork as private_tab_artwork
@@ -3524,6 +3579,7 @@ def inject(tags, training=None):
 def disassemble(code):
     """Opcode names in order, descending into function bodies."""
     names = {v: k for k, v in OPS.items()}
+    names.update({0x87: "storeregister", 0x8E: "function2"})
     names.update({0x96: "push", 0x9B: "function", 0x9D: "iftrue", 0x83: "geturl"})
     out, i = [], 0
     while i < len(code):
