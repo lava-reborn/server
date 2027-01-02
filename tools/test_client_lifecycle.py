@@ -34,6 +34,54 @@ class Publisher(dict):
 
 
 class Lifecycle(unittest.TestCase):
+    def auction_row(self, ready=True):
+        calls = []
+        hints = dict(PAUSE_TIMER=dict(Clear=lambda: calls.append('timer')))
+        self.env['lol']['gpui'] = dict(AnnotationManager=hints)
+        layer = self.shifter['linkWindow'] = {}
+        parent = dict(removeEventListener=lambda event, icon: calls.append(event))
+        item = dict(inited=ready, getProp=lambda name: None)
+        def show():
+            layer['itemCont'] = row['itemCont'] = dict(
+                _parent=dict(_parent=dict(_parent=parent)), removeMovieClip=lambda: calls.append('icon'))
+            hints['annotation'] = dict(item=item) if ready else None
+            hints['_item'] = None if ready else item
+        def hide():
+            calls.append('hide')
+            layer.clear()
+            hints['annotation'] = None
+        row = dict(item=item, __lcAuctionShowOrig=show, __lcAuctionHideOrig=hide,
+                   deleteAnnotation=self.functions['__lcAuctionHide'], __lcAuctionKillOrig=lambda: calls.append('kill'))
+        self.call('__lcAuctionShow', row)
+        return row, hints, calls
+
+    def test_auction_close_disposes_preview_once_even_while_loading(self):
+        for ready in (True, False):
+            row, hints, calls = self.auction_row(ready)
+            self.call('__lcAuctionKill', row)
+            self.call('__lcAuctionHide', row)
+            self.assertEqual(calls, ['timer', 'hide', 'kill'])
+            self.assertIsNone(row['itemCont'])
+            self.assertIsNone(hints['annotation'])
+
+    def test_auction_rollout_then_close_and_late_item_update(self):
+        row, hints, calls = self.auction_row(False)
+        row['item']['inited'] = True
+        hints['annotation'] = dict(item=row['item'])
+        self.call('__lcAuctionHide', row)
+        self.call('__lcAuctionKill', row)
+        self.assertEqual(calls, ['timer', 'hide', 'kill'])
+
+    def test_auction_close_preserves_replacement_annotation_or_reused_clip(self):
+        row, hints, calls = self.auction_row()
+        hints['annotation'] = dict(item=row['item'])
+        self.call('__lcAuctionKill', row)
+        self.assertEqual(calls, ['enabledContent', 'icon', 'kill'])
+        row, hints, calls = self.auction_row()
+        row['itemCont']['__lcLot'] = dict(row='next')
+        self.call('__lcAuctionKill', row)
+        self.assertEqual(calls, ['kill'])
+
     def button(self):
         calls = []
         def listen(*args):

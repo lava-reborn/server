@@ -29,6 +29,52 @@ def __lcEnqueue(cmd):
     if cmd.messID == "lch" and cmd._source and cmd._source.indexOf(";dead=0;") >= 0:
         this.__lcDeathAt = len(this.sequence)
 
+def __lcAuctionShow():
+    # The preview lives in linkWindow, outside the list. MovieClip references
+    # can resolve to a replacement with the same name, even for the same item.
+    old = lol.core.SceneShifter.linkWindow.itemCont
+    if old and old.__lcLot and old.__lcLot.row:
+        old.__lcLot.row.deleteAnnotation()
+    this.__lcAuctionShowOrig()
+    token = {"row":this, "pending":not this.item.inited}
+    this.__lcLot = token
+    this.itemCont.__lcLot = token
+    if not token.pending:
+        lol.gpui.AnnotationManager.annotation.__lcLot = token
+
+def __lcAuctionHide():
+    token = this.__lcLot
+    this.__lcLot = None
+    icon = this.itemCont
+    if not token or not icon or icon.__lcLot != token:
+        return
+    icon.__lcLot = None
+    hints = lol.gpui.AnnotationManager
+    panel = hints.annotation
+    if ((panel and panel.__lcLot == token)
+            or (token.pending and hints._item == this.item and (not panel or panel.item == this.item))):
+        if hints.PAUSE_TIMER:
+            hints.PAUSE_TIMER.Clear()
+        if this.item.inited:
+            setID = this.item.getProp("setTypeID")
+            if setID:
+                outfit = lol.core.sets.SetManager.setList[setID]
+                if outfit and not outfit.inited:
+                    outfit.removeEventListener(lol.core.sets.SetObject.UPDATE_SET, hints, hints.setUpdate)
+        this.__lcAuctionHideOrig()
+    else:
+        # ItemContainer.kill also clears the shared annotation. Only detach
+        # this icon if a different window has already opened its own tooltip.
+        icon._parent._parent._parent.removeEventListener("enabledContent", icon)
+        icon.removeMovieClip()
+    this.itemCont = None
+
+def __lcAuctionKill():
+    # Removing a row while hovered need not send ROLL_OUT.
+    if this.__lcLot:
+        this.deleteAnnotation()
+    return this.__lcAuctionKillOrig()
+
 def __lcButtonInit():
     # Native init only subscribes to EMouse. It linearly scans every existing
     # subscriber, even for the three buttons per chat row and one per nameplate
@@ -2022,6 +2068,9 @@ def patches(Asm, undef):
         (('core', 'location', 'DisplayLocScene'), 'removePlayer', '__lcRemoveCharacterOrig', '__lcRemoveCharacter'),
         (('core', 'location', 'DisplayLocScene'), 'kill', '__lcSceneKillOrig', '__lcSceneKill'),
         (('core', 'location', 'DisplayLocScene'), 'addNick', '__lcAddNickOrig', '__lcAddNick'),
+        (('gpui', 'AuctionItem'), 'createAnnotation', '__lcAuctionShowOrig', '__lcAuctionShow'),
+        (('gpui', 'AuctionItem'), 'deleteAnnotation', '__lcAuctionHideOrig', '__lcAuctionHide'),
+        (('gpui', 'AuctionItem'), 'kill', '__lcAuctionKillOrig', '__lcAuctionKill'),
         (('gpui', 'controls', 'GPUIButton'), 'init', '__lcButtonInitOrig', '__lcButtonInit'),
         (('services', 'ChatPan'), 'initUsers', '__lcChatInitUsersOrig', '__lcChatInitUsers'),
         (('services', 'ChatPan'), 'removePlayer', '__lcChatRemoveOrig', '__lcChatRemove'),
