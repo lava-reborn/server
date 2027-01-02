@@ -4,6 +4,8 @@ The fixture triggers real Fighter.die/resurrect and native scene replacement;
 it does not alter production combat or install an admin command in the game.
 Set LAVA_DEATH_TRAVEL_AFTER=315, LAVA_DEATH_EVERY=33, LAVA_DEATH_CYCLES=8
 and LAVA_DEATH_PEERS=7 to exercise ten transitions after five minutes.
+LAVA_DEATH_SWAP_ON_RETURN=1 requests a swap on the first usable frame
+after each resurrection. LAVA_DEATH_IDLE_PEERS=1 isolates room entry cost.
 """
 import json
 import os
@@ -24,6 +26,14 @@ def __deathAdd(cmd):
         cmd.probeAhead = len(this.sequence)
         cmd.probeExecute = cmd.execute
         cmd.execute = _global.__deathAck
+    # Count commands seen by the client since this probe was installed.
+    # Server fire requests and network writes are not rendered shots.
+    if cmd.messID == "faShot":
+        _root.probeShots = (_root.probeShots or 0) + 1
+    elif cmd.messID == "faHit":
+        _root.probeHits = (_root.probeHits or 0) + 1
+    elif cmd.messID == "ss_obj_move":
+        _root.probeMoves = (_root.probeMoves or 0) + 1
     return this.probeAdd(cmd)
 
 def __deathAck():
@@ -39,6 +49,10 @@ def __deathProbe(url):
     _root.tick = _root.tick + 1
     master = lol.core.Master.getInstance()
     report = new(LoadVars)
+    report.faShot = _root.probeShots or 0
+    report.faHit = _root.probeHits or 0
+    report.ss_obj_move = _root.probeMoves or 0
+    report.queue = len(lol.server.SCMCommands.instance.sequence or [])
     report.tick = _root.tick
     report.state = master.currentState
     report.loc = master.currentLocation.locInfo.locID
@@ -66,14 +80,20 @@ def __deathProbe(url):
     report.transfers = len(master.gamer.equipment.transferStack or [])
     if not _root.probeActivated and master.gamer.playerInfo.name and master.persGen.xmlInfoLoaded:
         _root.probeActivated = True
+        # Install before joining the room so the initial volleys count too.
+        dispatcher = lol.server.SCMCommands.getInstance()
+        dispatcher.probeAdd = dispatcher.add
+        dispatcher.add = _global.__deathAdd
         master.persGen.activatePlayer(0)
     # A new scene may already be dead by the next one-second sample.
     # Suppress duplicate requests only for the same location instance.
-    if master.currentState == "dead" and master.currentLocation and not master.currentLocation.__probeResurrecting:
+    if (master.currentState == "dead" and master.currentLocation and not master.currentLocation.__probeResurrecting
+            and (not _global.__deathSwapOnReturn or _root.tick < _global.__deathLast - 2)):
         master.currentLocation.__probeResurrecting = True
         # Stray bullets can kill the observer between scripted deaths too.
         # Count each actual resurrection request once, not only /probe-death.
         _root.probeDeaths = (_root.probeDeaths or 0) + 1
+        _root.probeReturnSwap = _global.__deathSwapOnReturn
         master.resurrector.resurrect(0)
     if master.currentState == "loc" and master.currentLocation.locInfo.locID and _root.tick >= 14:
         master.currentLocation.__probeResurrecting = False
@@ -81,11 +101,11 @@ def __deathProbe(url):
             _root.probeWaiting = False
         if not _root.probeSwapInstalled:
             _root.probeSwapInstalled = True
-            dispatcher = lol.server.SCMCommands.getInstance()
-            dispatcher.probeAdd = dispatcher.add
-            dispatcher.add = _global.__deathAdd
             master.gamer.equipment.addEventListener("changePrimary", _global, _global.__deathSwapped)
-        if _root.tick % 3 == 2 and not _root.probeWaiting and len(master.gamer.equipment.transferStack) == 0:
+        # The sample is taken before issuing actions. A swap on the last
+        # tick would reach the server after the final client counters.
+        if (not _global.__deathSwapOnReturn and _root.tick < _global.__deathLast
+                and _root.tick % 3 == 2 and not _root.probeWaiting and len(master.gamer.equipment.transferStack) == 0):
             _root.probeSwapAt = getTimer()
             master.gamer.equipment.changePrimary()
         if _root.tick % _global.__deathEvery == 0 and not _root.probeWaiting and (_root.probeDeaths or 0) < _global.__deathExpected:
@@ -116,6 +136,12 @@ def __deathFrame():
         if not _root.probeFirstLoc:
             _root.probeStartupGap = Math.max(_root.probeStartupGap or 0, gap)
     _root.probeLastFrame = now
+    if _root.probeReturnSwap and _root.probeSwapInstalled and _root.tick < _global.__deathLast:
+        master = lol.core.Master.getInstance()
+        if master.currentState == "loc" and master.currentLocation.locInfo.locID and not len(master.gamer.equipment.transferStack):
+            _root.probeReturnSwap = False
+            _root.probeSwapAt = getTimer()
+            master.gamer.equipment.changePrimary()
     if not _root.probeFirstLoc:
         master = lol.core.Master.getInstance()
         if master.currentState == "loc" and master.currentLocation.locInfo.locID:
@@ -141,6 +167,8 @@ def probe(url):
     a = w.Asm()
     for name, args, body in Compiler(w.Asm, w.UNDEF).functions(SOURCE):
         a.var('_global').push(name).function(args, body).op('setmember')
+    a.var('_global').push('__deathSwapOnReturn', os.environ.get('LAVA_DEATH_SWAP_ON_RETURN') == '1').op('setmember')
+    a.var('_global').push('__deathLast', host.LAST).op('setmember')
     a.var('_global').push('__deathExpected', int(os.environ.get('LAVA_DEATH_CYCLES', '20'))).op('setmember')
     a.var('_global').push('__deathEvery', int(os.environ.get('LAVA_DEATH_EVERY', '3'))).op('setmember')
     a.var('_global').push('__travelAfter', int(os.environ.get('LAVA_DEATH_TRAVEL_AFTER', '0'))).op('setmember')
@@ -170,14 +198,6 @@ def server_fixture():
     original = server.Session.cmd_userMsg
     peers = []
     counts = Counter()
-    send = server.Session.send
-
-    def measured_send(self, command, **params):
-        if self.nick == 'Probe' and command in ('faHit','faShot','ss_obj_move'):
-            counts[command] += 1
-        return send(self, command, **params)
-
-    server.Session.send = measured_send
 
     class Sink:
         def write(self, data):
@@ -203,6 +223,20 @@ def server_fixture():
             if observer:
                 break
             await asyncio.sleep(.1)
+        # send() alone misses batched broadcasts and grouped shots. Observe
+        # only this receiver's complete frames, without changing fanout.
+        if os.environ.get('LAVA_DEATH_SERVER_REPORT'):
+            from protocol import TERM
+            write = observer.writer.write
+
+            def measured_write(data):
+                write(data)
+                for packet in data.split(TERM):
+                    name = packet.partition(b';')[0]
+                    if name in (b'faHit', b'faShot', b'ss_obj_move'):
+                        counts[name.decode('ascii')] += 1
+
+            observer.writer.write = measured_write
         store, loc = server.STORE, observer.loc
         free = sorted(set(range(loc.width * loc.height)) - loc.obstacles)
         kinds = (('gun', 25026, inventory.PRIMARY, 1), ('ammo', 6097, inventory.BAG, 100000))
@@ -229,15 +263,16 @@ def server_fixture():
             s.enter_room()
             s.probe_items = ids
             peers.append(s)
+        fighters = [] if os.environ.get('LAVA_DEATH_IDLE_PEERS') == '1' else peers
         turn = 0
         while True:
-            for s in peers:
+            for s in fighters:
                 if not s.combat.dead:
                     # Endurance only: prevent unscripted deaths from ending
                     # the load. Every scripted death uses native kill/respawn.
                     s.char.hp = s.char.sp = 1000000
                     s.combat.ap = s.combat.ap_max
-            for i, s in enumerate(peers):
+            for i, s in enumerate(fighters):
                 target = peers[(i + 1) % len(peers)]
                 gun = store.item(inventory.parse_oid(s.probe_items['gun'])[0])
                 if gun['ammo_count'] == 0:
@@ -247,12 +282,15 @@ def server_fixture():
                     s.cmd_ss_use(dict(type=16, obj=s.probe_items['gun'],
                                       target='1%08x' % target.pid))
                     counts['fire_requests'] += 1
-            if peers:
+            if fighters:
                 victim = peers[turn % len(peers)]
                 victim.combat.rc.kill(victim.combat, peers[(turn + 1) % len(peers)].combat)
                 victim.combat.resurrect(dict(res_type=0))
                 victim.cmd_lenter(dict(accept=1))
                 counts['peer_deaths'] += 1
+            present = sum(s.room is not None and s.loc is not None and s.loc.id == loc.id for s in peers)
+            counts['peers_min'] = min(counts.get('peers_min', len(peers)), present)
+            counts['peers_last'] = present
             turn += 1
             if os.environ.get('LAVA_DEATH_SERVER_REPORT'):
                 Path(os.environ['LAVA_DEATH_SERVER_REPORT']).write_text(json.dumps(dict(counts)), encoding='utf-8')
@@ -300,8 +338,15 @@ def main():
     assert settled and int(settled[-1]['deaths']) >= cycles, rows[-5:]
     counts = [int(r['primary_listeners']) for r in settled]
     assert max(counts) <= counts[0] + 1, ('retired weapon listeners accumulate', counts)
-    assert int(settled[-1]['swaps']) >= cycles // 2, ('weapon swaps stalled', settled[-1])
-    assert int(settled[-1]['transfers']) == 0, settled[-1]
+    last = settled[-1]
+    if os.environ.get('LAVA_DEATH_SWAP_ON_RETURN') == '1':
+        # A stray shot may kill the player between the ACK and the next
+        # sample. The final counters remain valid on the death screen.
+        last = max(rows, key=lambda row: int(row['tick']))
+        assert last['swaps'] == last['deaths'], ('missed return swap', last)
+    else:
+        assert int(last['swaps']) >= cycles // 2, ('weapon swaps stalled', last)
+    assert int(last['transfers']) == 0, last
     if travel:
         trips = [r for r in settled if 'trip' in r]
         assert [int(r['trip']) for r in trips] == list(range(1, 11)), trips
@@ -312,7 +357,7 @@ def main():
             assert visits and visits[-1].get('loc') == ('102' if i % 2 == 0 else '128'), (i, visits)
     for key in ('resize', 'chatResize', 'keys'):
         assert int(settled[-1][key]) <= int(settled[0][key]) + 1, (key, settled[0], settled[-1])
-    print(json.dumps(dict(cycles=cycles, first=settled[0], last=settled[-1],
+    print(json.dumps(dict(cycles=cycles, first=settled[0], last=last,
                           max_primary_listeners=max(counts)), ensure_ascii=False))
 
 

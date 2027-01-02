@@ -2095,8 +2095,21 @@ def fn_corpse_location():
     a.var("walker").member("__corpseCellReleased").iftrue("original")
     a.push(0).var("walker").push("clearMove").op("callmethod").op("pop")
     a.var("walker").push("__corpseCellReleased", True).op("setmember")
-    a.var("walker").member("numPos").push(1).var("this").push("getCellFromNumber")
-    a.op("callmethod").push("busy", False).op("setmember")
+    # On entry the snapshots of live walkers can precede the deaths of
+    # previous occupants. Enumerate sparse IDs, including the local gamer.
+    a.push("pos").var("walker").member("numPos").op("definelocal")
+    a.push("occupied", False).op("definelocal")
+    a.var("this").member("playerList").op("enumerate2").label("next")
+    a.push("key").op("stackswap").op("definelocal")
+    a.var("key").push(None).op("equals2").iftrue("done")
+    a.push("other").var("this").member("playerList").var("key").op("getmember")
+    a.member("walker").op("definelocal")
+    a.var("other").op("not").iftrue("next")
+    a.var("other").member("numPos").var("pos").op("equals2").op("not").iftrue("next")
+    a.var("other").member("__corpseCellReleased").iftrue("next")
+    a.push("occupied", True).op("definelocal").push(True).iftrue("next")
+    a.label("done").var("pos").push(1).var("this").push("getCellFromNumber")
+    a.op("callmethod").push("busy").var("occupied").op("setmember")
     a.label("original")
     a.var("obj").push(1).var("this").push("__corpseLocationOrig").op("callmethod").op("pop")
     return a

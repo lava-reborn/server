@@ -115,6 +115,12 @@ def execute(code, env):
         elif op == 0x3C:
             value, name = stack.pop(), stack.pop()
             env[name] = value
+        elif op == 0x55:  # Enumerate2 leaves a null terminator below the keys.
+            keys = list(stack.pop())
+            stack.append(None)
+            stack.extend(keys)
+        elif op == 0x4D:
+            stack[-1], stack[-2] = stack[-2], stack[-1]
         elif op == 0x4E:
             key, target = stack.pop(), stack.pop()
             stack.append(get(target, key))
@@ -457,6 +463,24 @@ class Location:
         walker.numPos = pos
         self.cells[pos].busy = True
 
+
+for live_id in (0, 1000002):
+    loc = Location()
+    loc.playerList[99999] = None
+    loc.playerList[400] = SimpleNamespace(walker=None)
+    loc.playerList[live_id] = SimpleNamespace(walker=Walker(10))
+    loc.lch(dict(param=dict(dead=215)))
+    check("snapshot death preserves the walker already on the same cell", loc.reachable(10), False)
+    loc.lch(dict(param=dict(lostUser=215)))
+    check("late corpse removal preserves shared occupancy", loc.reachable(10), False)
+    loc.arrive(live_id, 11)
+    check("the cell clears when its live occupant moves away", loc.reachable(10), True)
+
+loc = Location()
+loc.playerList[216] = SimpleNamespace(walker=Walker(10))
+loc.lch(dict(param=dict(dead=215)))
+loc.lch(dict(param=dict(dead=216)))
+check("two corpses on the same cell do not block a path", loc.reachable(10), True)
 
 loc = Location(patched=False)
 loc.lch(dict(param=dict(dead=215)))

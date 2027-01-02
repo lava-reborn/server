@@ -133,14 +133,16 @@ class EdenInventoryClientTests(unittest.TestCase):
         hooks = patches(w.Asm, w.UNDEF)['wraps']
         eden_ops = Counter(op for *_, body in hooks for op in w.disassemble(body.assemble()))
         self.assertEqual((eden_ops['enumerate2'], eden_ops['stackswap']), (1, 1))
+        corpse_ops = Counter(w.disassemble(w.fn_corpse_location().assemble()))
+        self.assertEqual((corpse_ops['enumerate2'], corpse_ops['stackswap']), (1, 1))
         for enabled in (False, True):
             # Use the complete assembled DoAction, not only our helper: this
             # is the same reader/whitelist that final SWF verify() runs.
             ops = Counter(w.disassemble(w.injected(training=enabled)))
             # Four original loops plus showArea (global and wrapper)
-            # and the detached-character cleanup.
-            self.assertEqual(ops['enumerate2'], 7)
-            self.assertEqual(ops['stackswap'], 7)
+            # plus detached-character cleanup and shared corpse cells.
+            self.assertEqual(ops['enumerate2'], 8)
+            self.assertEqual(ops['stackswap'], 8)
             self.assertFalse([op for op in ops if op.startswith('0x')])
 
 

@@ -34,7 +34,53 @@ def __lcChatInitUsers():
     if users and users.listItemLink == "chatItem" and users.doLater and users.doLater == lol.gpui.GPUIObject.prototype.doLater:
         users.__lcChatLaterOrig = users.doLater
         users.doLater = _global.__lcChatLater
+        proto = lol.gpui.controls.GPUIList.prototype
+        if users.addItem and users.addItem == proto.addItem and users.checkItem and users.checkItem == proto.checkItem:
+            users.__lcChatCheckOrig = users.checkItem
+            users.checkItem = _global.__lcChatCheck
+            users.__lcChatAppendOrig = users.addItem
+            users.addItem = _global.__lcChatAppend
     return this.__lcChatInitUsersOrig()
+
+def __lcChatCheck(row, style):
+    result = this.__lcChatCheckOrig.apply(this, arguments)
+    # A new clip can grow after attachMovie. Once the last row becomes
+    # visible, use its final metrics. A retired list must not be redrawn.
+    rows = this.items_arr
+    if row and row.__lcJoined and rows and row == rows[len(rows) - 1] and this == lol.core.SceneShifter.chat.userList:
+        row.__lcJoined = None
+        this.align()
+        this.chekSize()
+    return result
+
+def __lcRosterDirty():
+    _global.__lcDispatch.roster = this
+
+def __lcChatAppend():
+    # The native list hides each new row until checkItem. The row, its
+    # listeners and its original timeout must still be created immediately.
+    batch = _global.__lcDispatch
+    proto = lol.gpui.controls.GPUIList.prototype
+    if (not batch or not batch.joining or this != lol.core.SceneShifter.chat.userList
+            or this.listItemLink != "chatItem" or (batch.roster and batch.roster != this)
+            or not this.align or not this.chekSize or this.align != proto.align or this.chekSize != proto.chekSize):
+        return this.__lcChatAppendOrig.apply(this, arguments)
+    try:
+        this.align = _global.__lcRosterDirty
+        this.chekSize = _global.__lcRosterDirty
+        item = this.__lcChatAppendOrig.apply(this, arguments)
+        if item:
+            item.__lcJoined = True
+    finally:
+        this.align = proto.align
+        this.chekSize = proto.chekSize
+    return item
+
+def __lcFlushRoster(batch):
+    users = batch.roster
+    batch.roster = None
+    users.align()
+    users.chekSize()
 
 def __lcChatLater():
     # ScrollPan.content schedules a size check on every read. One chat
@@ -92,13 +138,25 @@ def __lcDrain():
     previous = _global.__lcDispatch
     batch = None
     if len(queue) > 1:
-        batch = {"panel":None, "event":None}
+        batch = {"panel":None, "event":None, "queue":queue}
     _global.__lcDispatch = batch
     i = 0
     active = True
     try:
         while active and i < len(queue):
             command = queue[i]
+            # Room snapshots interleave newUser and usrUp. Finish layout
+            # before any unrelated command, including an ACK, leave or death.
+            if batch and command and (batch.roster or batch.joining or command.messID == "lch"):
+                wire = command._source
+                batch.joining = (command.messID == "lch" and wire and wire.indexOf(";newUser=") >= 0
+                                 and wire.indexOf(";lostUser=") < 0 and wire.indexOf(";dead=") < 0)
+                if batch.joining:
+                    batch.index = i
+                elif command.messID != "usrUp":
+                    batch.dead = None
+                if batch.roster and not batch.joining and command.messID != "usrUp":
+                    _global.__lcFlushRoster(batch)
             i = i + 1
             if command:
                 command.execute()
@@ -115,12 +173,19 @@ def __lcDrain():
                 else:
                     this.__lcDeathAt = this.__lcDeathAt - i
 
+        if batch and batch.roster:
+            _global.__lcFlushRoster(batch)
         if batch and batch.panel:
             _global.__lcFlushChat(batch)
 
 def __lcTimeout(target, callback, delay):
     this.target = target
     this.callback = callback
+    # AVM1 can resolve a removed MovieClip reference to a replacement at
+    # the same path. A delayed corpse fade belongs to one clip only.
+    if callback and target and callback == target.fadeDie:
+        # DisplayLocScene creates a fresh SceneObject per actor.
+        this.__lcFadeOwner = target.scObj
     this.args = []
     i = 3
     while i < len(arguments):
@@ -133,13 +198,15 @@ def __lcTimeoutClear():
     this.target = None
     this.callback = None
     this.args = None
+    this.__lcFadeOwner = None
 
 def __lcTimeoutFire(timer):
     callback = timer.callback
     target = timer.target
     args = timer.args
+    owner = timer.__lcFadeOwner
     _global.__lcTimeoutClear.apply(timer, [])
-    if callback:
+    if callback and (not owner or (target and target.scObj == owner)):
         callback.apply(target, args)
 
 def __lcInstallTimeout():
@@ -225,6 +292,40 @@ def __lcInitLabel(id, party, clan):
             manager.__lcNewLabel = None
             manager.__lcSeen = None
             manager.__lcAddOrig = None
+
+def __lcSnapshotDeaths(queue, i):
+    # rooms.snapshot_for sends consecutive newUser/health pairs, then the
+    # local cooldown and effects before replaying existing deaths. A partial
+    # snapshot, movement or any unexpected packet takes the normal path.
+    dead = {}
+    while (queue[i] and queue[i].messID == "lch" and queue[i]._source
+           and queue[i]._source.indexOf("lch;newUser=") == 0
+           and queue[i + 1] and queue[i + 1].messID == "usrUp"):
+        i = i + 2
+    if (queue[i] and queue[i].messID == "medCooldown"
+            and queue[i + 1] and queue[i + 1].messID == "e_list"):
+        i = i + 2
+        while (queue[i] and queue[i].messID == "lch" and queue[i]._source
+               and queue[i]._source.indexOf("lch;dead=") == 0):
+            dead[queue[i]._source] = True
+            i = i + 1
+    return dead
+
+def __lcAddNick(id):
+    # Only skip a new, transient nameplate. The actor, collision, chat row
+    # and death animation still follow the native events in FIFO order.
+    batch = _global.__lcDispatch
+    if batch and batch.joining and id and id != lol.core.player.Gamer.ID and not this.helperObjects[id]:
+        join = batch.queue[batch.index]._source
+        status = batch.queue[batch.index + 1]
+        if (status and status.messID == "usrUp" and status._source
+                and status._source.indexOf("usrUp;id=" + id + ";hcur=0;") == 0
+                and join.indexOf("lch;newUser=" + id + ";") == 0 and join.indexOf(";rtype=-1;") >= 0):
+            if not batch.dead:
+                batch.dead = _global.__lcSnapshotDeaths(batch.queue, batch.index + 2)
+            if batch.dead["lch;dead=" + id + ";"]:
+                return
+    return this.__lcAddNickOrig.apply(this, arguments)
 
 def __lcInfoNick(id):
     this.__lcInfoDisposed = False
@@ -388,14 +489,46 @@ def __lcSceneInit():
         cursor.__lcMenu = lol.core.SceneShifter.contextMenuManager
 
 def __lcCreateCells():
-    width = this.gridW
-    height = this.gridH
-    cells = []
-    grid = []
+    # A previous scene may have prepared blank rows during regeneration.
+    # Consume them once, never the active grid (it carries game state).
+    previous = lol.core.SceneShifter.locationScreen.displayLoc.currentLocation.locationGrid
+    fresh = previous.__lcFresh
+    if fresh:
+        previous.__lcFresh = None
+    if fresh and fresh.gridW == this.gridW and fresh.gridH == this.gridH:
+        this.CellsNum = fresh.CellsNum
+        this.CellsGrid = fresh.CellsGrid
+    else:
+        this.CellsNum = []
+        this.CellsGrid = []
+    _global.__lcFillCells(this, False)
+
+def __lcPrepareCells(source):
+    width = source.gridW
+    height = source.gridH
+    # One blank grid at most, bounded to the size of Abu Hamed.
+    if not (width > 0 and height > 0 and width <= 128 and width * height <= 8192):
+        return
+    fresh = source.__lcFresh
+    if not fresh:
+        fresh = {"gridW":width, "gridH":height, "CellsGrid":[], "CellsNum":[]}
+        source.__lcFresh = fresh
+    if len(fresh.CellsGrid) < height:
+        _global.__lcFillCells(fresh, True)
+
+def __lcFillCells(target, sliceRows):
+    width = target.gridW
+    height = target.gridH
+    cells = target.CellsNum
+    grid = target.CellsGrid
     cls = lol.core.location
     scale = Math.sqrt(3) / 2
-    n = 0
-    y = 0
+    n = len(cells)
+    y = len(grid)
+    # Yield on a complete row. A coarse clock cannot bypass the cell cap.
+    if sliceRows:
+        deadline = getTimer() + 3
+        stop = n + 512
     while y < height:
         row = []
         grid[y] = row
@@ -409,8 +542,8 @@ def __lcCreateCells():
             n = n + 1
             x = x + 1
         y = y + 1
-    this.CellsGrid = grid
-    this.CellsNum = cells
+        if sliceRows and (n + width > stop or getTimer() >= deadline):
+            return
 
 def __lcHexCoord(text, offX, offY, stride):
     # Only the long, unshifted zone/obstacle strings. Keep the native
@@ -553,6 +686,8 @@ def __lcSceneFrame():
     if not this.__lcDisposed and (redraw or this.__lcActorsDirty) and this.depthManager.objectList and this.currentLocation == this.master.currentLocation:
         this.__lcActorsDirty = False
         _global.__lcActors(this.depthManager.objectList, this.playerList)
+    if not this.__lcDisposed and this.master.currentState == "dead" and this.currentLocation == this.master.currentLocation:
+        _global.__lcPrepareCells(this.currentLocation.locationGrid)
 
 def __lcProject():
     walker = this.__lcGamer.walker
@@ -638,6 +773,8 @@ def __lcSceneKill():
     if this.__lcDisposed:
         return
     this.__lcDisposed = True
+    if this.currentLocation.locationGrid.__lcFresh:
+        this.currentLocation.locationGrid.__lcFresh = None
     _global.__lcStopTimer(this, "areaInterval")
     _global.__lcStopTimer(this, "spt_int")
     if this.__lcInspector:
@@ -1022,7 +1159,31 @@ def __lcBackdrop(info):
         last.retired = False
         return
     _global.__lcDropBackdrop()
-    this.__lcBackdropOrig(info)
+    # SpriteSource.getFromLib draws into a new BitmapData each time. Use
+    # that private JPEG directly, never an image from the shared art cache.
+    image = None
+    if src.__lcFromLibOrig and this.drawZones:
+        image = src.__lcFromLibOrig(back.id)
+    if image and image.width > 0 and image.height > 0:
+        if image.width != w or image.height != h:
+            # Match fillBackground's tiling and edge clipping for other sizes.
+            canvas = new(flash.display.BitmapData, w, h, True, 0)
+            rect = image.rectangle
+            x = 0
+            while x < w:
+                y = 0
+                while y < h:
+                    canvas.copyPixels(image, rect, new(flash.geom.Point, x, y))
+                    y = y + image.height
+                x = x + image.width
+            image.dispose()
+            image = canvas
+        # Attaching first would invalidate the display on every zone draw.
+        this.backgroundBM = image
+        this.drawZones(info)
+        this.attachBitmap(image, 1)
+    else:
+        this.__lcBackdropOrig(info)
     if this.backgroundBM and this.backgroundBM.width == w and this.backgroundBM.height == h:
         src.cont_mc.__lcBackdropKey = {}
         saved = {"key":src.cont_mc.__lcBackdropKey, "url":src.sourceURL, "lib":info.libraryID, "image":this.backgroundBM, "loc":info.locID, "id":back.id, "zones":zones}
@@ -1715,7 +1876,7 @@ def unload_unused(Asm):
 
 def patches(Asm, undef):
     functions = Compiler(Asm, undef).functions(SOURCE, register_locals=(
-        '__lcRedraw', '__lcSortGrid', '__lcCreateCells', '__lcHexCoord',
+        '__lcRedraw', '__lcSortGrid', '__lcFillCells', '__lcHexCoord',
         '__lcFindBag', '__lcFocusIndex', '__lcSearchBottom', '__lcActors', '__lcOrderRun',
     ))
     functions.append(('__lcShowArea', (), show_area(Asm, undef)))
@@ -1765,6 +1926,7 @@ def patches(Asm, undef):
         (('core', 'location', 'DisplayLocScene'), 'onEnterFrame', '__lcSceneFrameOrig', '__lcSceneFrame'),
         (('core', 'location', 'DisplayLocScene'), 'removePlayer', '__lcRemoveCharacterOrig', '__lcRemoveCharacter'),
         (('core', 'location', 'DisplayLocScene'), 'kill', '__lcSceneKillOrig', '__lcSceneKill'),
+        (('core', 'location', 'DisplayLocScene'), 'addNick', '__lcAddNickOrig', '__lcAddNick'),
         (('services', 'ChatPan'), 'initUsers', '__lcChatInitUsersOrig', '__lcChatInitUsers'),
         (('services', 'ChatPan'), 'removePlayer', '__lcChatRemoveOrig', '__lcChatRemove'),
         (('services', 'ChatPan'), 'showChannel', '__lcShowChannelOrig', '__lcShowChannel'),
