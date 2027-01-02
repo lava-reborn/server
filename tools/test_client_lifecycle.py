@@ -113,10 +113,16 @@ class Lifecycle(unittest.TestCase):
 
     def test_auction_replaced_while_loading_cancels_only_its_listener(self):
         row, hints, calls = self.auction_row(False)
+        icon = row['itemCont']
+        icon.update(item=row['item'], itemUpdate=lambda: None, attachAmmoMode=lambda: None)
+        row['item'].addEventListener('itemUpdate', icon)
+        row['item'].addEventListener('itemUpdate', icon, icon['attachAmmoMode'])
         first = hints['__lcPendingHint']
         self.call('__lcHintCreate', hints, row['item'], 0, 0, 0)
         self.assertIsNot(first, hints['__lcPendingHint'])
         self.call('__lcAuctionKill', row)
+        self.assertEqual(len(row['item'].listeners), 1)
+        self.assertIs(row['item'].listeners[0][1], hints['__lcPendingHint'])
         self.finish_auction_item(row)
         self.assertIs(hints['annotation']['item'], row['item'])
         self.assertEqual(calls, ['enabledContent', 'icon', 'kill'])

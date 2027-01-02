@@ -110,6 +110,9 @@ def __lcAuctionHide():
     else:
         # ItemContainer.kill also clears the shared annotation. Only detach
         # this icon if a different window has already opened its own tooltip.
+        if icon.item:
+            icon.item.removeEventListener("itemUpdate", icon)
+            icon.item.removeEventListener("itemUpdate", icon, icon.attachAmmoMode)
         icon._parent._parent._parent.removeEventListener("enabledContent", icon)
         icon.removeMovieClip()
     this.itemCont = None
