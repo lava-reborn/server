@@ -44,6 +44,41 @@ class PaidExamCaps(unittest.TestCase):
     def snap(self):
         return copy.deepcopy((self.store.money(self.cid),[dict(r)for r in self.s.inv.rows()],[dict(r)for r in self.store.load_stats(self.cid)],self.s.char.rows(),[dict(r)for r in self.store.quests(self.cid)]))
     def history(self):return self.store.quests_done_since(self.cid,0,[self.q.type])
+    def test_manual_uses_effective_shooting_like_the_trainer(self):
+        self.select(386)
+        for skill in range(progression.SKILLS):
+            self.s.char.set_skill(skill, 0)
+        self.s.char.set_skill(progression.SHOOTING, 12)
+        self.s.char.set_spec(6, 2)
+        self.assertFalse(self.s.quest_available(self.q))
+        self.s.char.bonus_skills[progression.SHOOTING] = 1
+        self.assertTrue(self.s.quest_available(self.q))
+
+    def test_saved_second_level_specs_at_learning_threshold(self):
+        for t in (382, 393, 386, 397):
+            with self.subTest(exam=t):
+                self.select(t)
+                spec = self.q.requires_spec[0]
+                minimum = progression.SPEC_MIN_SKILL[spec]
+                for skill in range(progression.SKILLS):
+                    self.s.char.set_skill(skill, 0)
+                self.s.char.set_skill(progression.SHOOTING, minimum)
+                self.s.char.set_spec(spec, 2)
+                self.s.char.spec[spec][1] = 123
+                self.s.char.save(self.store)
+                self.s.char = progression.Character.load(self.store, self.cid)
+                self.assertEqual(self.s.skill_level(), minimum)
+                self.s.cmd_q_status(dict(q_type=t))
+                self.assertEqual(self.frames[-1][1]['status'], 1)
+                self.assertEqual(self.q.si_frame()[1]['level'], minimum)
+                self.give(self.q.objs[0][0])
+                self.assertEqual(self.request_take(), [0])
+                qid = self.store.quests(self.cid)[0]['q_id']
+                self.assertEqual(self.finish(qid), [0])
+                xp = 123 + self.q.rew_spec_xp[0][1]
+                levels, remainder = divmod(xp, progression.spec_xp_max(2))
+                self.assertEqual(self.s.char.spec[spec][:2], [2 + levels, remainder])
+
     def test_firearm_exams_recheck_shooting_on_offer_and_saved_handin_at_both_schools(self):
         for t in scope['changed_types']:
             self.select(t)
