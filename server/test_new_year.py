@@ -231,6 +231,25 @@ class Doses(unittest.IsolatedAsyncioTestCase):
         _, timer = decode(self.s.writer.frames[-1][:-1])
         self.assertEqual(ny.DOSES[60119].minutes * 60000 - timer['time'], 27000)
 
+    async def test_war_dose_is_charged_once_and_family_cooldown_still_applies(self):
+        import inventory
+        manager = self.manager()
+        fighter = self.s.combat
+        fighter.rc.room.ws = True
+        fighter.ap = fighter.ap_max
+        before = fighter.ap
+        tid = 60113
+        cost = items.params_of(tid)['heal_cost']
+        self.assertGreater(cost, 0)
+        first, second = (self.s.inv.create(tid) for _ in range(2))
+        family = effects.definition(tid)['family']
+        for row in (first, first, second):
+            self.s.cmd_ss_use(dict(type=inventory.USE_IDLE, obj=inventory.oid_of(row)))
+            self.assertIsNone(self.store.item(first['uniq']))
+            self.assertIsNotNone(self.store.item(second['uniq']))
+            self.assertEqual(fighter.ap, before - cost)
+            self.assertEqual(manager.active[family].source, tid)
+
     async def test_seasonal_doses_usable_at_every_level(self):
         self.manager()
         fighter = self.s.combat
@@ -706,7 +725,7 @@ class Doses(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(items.params_of(i)['g_cost'], d.gold)
             self.assertEqual(items.params_of(i)['effects'], [effects.FIRST + i])
             self.assertFalse(items.heapable(i))
-            self.assertTrue(items.no_combat(i))
+            self.assertFalse(items.no_combat(i))
 
 
 class Loot(unittest.TestCase):
