@@ -103,7 +103,13 @@ class BankQueryBatching(unittest.TestCase):
 
         def traced(sql, args=()):
             sqls.append(sql)
-            return orig(sql, args)
+            result = orig(sql, args)
+            db = self.store.db
+            if storage.using_postgres(db) and 'FOR UPDATE' in sql:
+                # psycopg may open this transaction implicitly.
+                self.assertGreater(db._atomic_depth, 0)
+                self.assertEqual(db.raw.info.transaction_status.name, 'INTRANS')
+            return result
 
         with patch.object(self.store.db, 'execute', side_effect=traced):
             result = fn()
@@ -291,7 +297,7 @@ class BankQueryBatching(unittest.TestCase):
 
         # 2. Event-loop yield mid-burst clears prefetch and reads fresh state after yield.
         async def run_with_mid_yield():
-            loop = asyncio.get_running_loop()
+            loop = NS(time=lambda: len(self.raw_out))
             fr = protocol.FrameReader(policy=True, max_frame_bytes=server.MAX_COMMAND_FRAME_BYTES)
             chunk = (
                 protocol.frame('ss_get_di', obj=inventory.BigUInt(oid_stack))
@@ -303,15 +309,16 @@ class BankQueryBatching(unittest.TestCase):
             async def mutate_on_yield(delay):
                 nonlocal mutated
                 self.assertIsNone(self.s.inv._di_batch)
+                self.assertEqual(len(self.raw_out), 1)
                 if not mutated:
                     mutated = True
                     self.store.update_item(other['uniq'], count=42)
                 await orig_sleep(delay)
 
             with patch.object(asyncio, 'sleep', side_effect=mutate_on_yield):
-                # Force yield_at in the past so step 1 yields before handling oid_other.
+                # The first response advances the clock, forcing a yield inside the batch.
                 await server._dispatch_raw_frames(
-                    self.s, self.writer, fr.feed(chunk), loop, loop.time() - 1.0)
+                    self.s, self.writer, fr.feed(chunk), loop, server.COMMAND_TIME_SLICE)
             self.assertTrue(mutated)
 
         self.raw_out.clear()
@@ -355,6 +362,31 @@ class BankQueryBatching(unittest.TestCase):
                          [('ss_di_heap', 6), ('ss_di_heap', 42)])
         self.assertIsNone(self.s.inv._di_batch)
 
+    def test_slow_burst_bounds_rereads_and_keeps_wire_order(self):
+        rows = [self.make(2258, count=i + 1) for i in range(16)]
+        chunk = b''.join(protocol.frame('ss_get_di', obj=inventory.BigUInt(inventory.oid_of(row)))
+                         for row in rows)
+        for stride in (1, 3, 8):
+            self.raw_out.clear()
+            # A deterministic clock makes the slice expire every stride commands.
+            clock = NS(time=lambda: len(self.raw_out) // stride)
+            fr = protocol.FrameReader(policy=True, max_frame_bytes=server.MAX_COMMAND_FRAME_BYTES)
+            with patch.object(self.store, 'items_by_uniq', wraps=self.store.items_by_uniq) as reads:
+                asyncio.run(server._dispatch_raw_frames(
+                    self.s, self.writer, fr.feed(chunk), clock, server.COMMAND_TIME_SLICE))
+            sizes = [int(protocol.decode(f[:-1])[1]['size']) for f in self.raw_out]
+            self.assertEqual(sizes, list(range(1, 17)))
+            self.assertEqual(len(reads.call_args_list[0].args[0]), len(rows))
+            self.assertLessEqual(sum(len(call.args[0]) for call in reads.call_args_list), 2 * len(rows))
+            self.assertIsNone(self.s.inv._di_batch)
+
+    def test_consolidate_reuses_type_filter_for_locked_read(self):
+        self.make(2258, count=7)
+        self.make(2258, count=3)
+        rows = bank_storage.consolidate(self.store, self.owner, inventory.BANK,
+                                        type_ids=iter([2258]))
+        self.assertEqual([r['count'] for r in rows], [10])
+
     def test_consolidate_uses_unlocked_read_when_clean_and_locks_when_merging(self):
         for _ in range(25):
             self.make(inventory.STARTER_PISTOL)
@@ -377,9 +409,10 @@ class BankQueryBatching(unittest.TestCase):
         self.raw_out.clear()
         _, dirty_sqls = self.trace_sql(lambda: self.s.inv.open_bank({'target': 1}))
         dirty_upper = [s.lstrip().upper() for s in dirty_sqls]
-        self.assertTrue(any(s.startswith('BEGIN') for s in dirty_upper), dirty_sqls)
         if storage.using_postgres(self.store.db):
             self.assertTrue(any('FOR UPDATE' in s for s in dirty_upper), dirty_sqls)
+        else:
+            self.assertIn('BEGIN IMMEDIATE', dirty_upper)
         stacks = self.store.items_of(self.owner, type_id=2258, slots=(inventory.BANK,))
         self.assertEqual([r['count'] for r in stacks], [20])
         self.s.inv.bank_upd({'s_status': inventory.BANK_CLOSE})

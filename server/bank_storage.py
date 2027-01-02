@@ -76,6 +76,9 @@ def consolidate(store, char_id, slot, *, type_ids=None, limit=MAX_COUNT, locked=
     """
     if not 1 <= limit <= MAX_COUNT:
         raise ValueError('Invalid heap limit')
+    # The unlocked and locked reads must see the same filter, even for an iterator.
+    if type_ids is not None:
+        type_ids = tuple(type_ids)
     # Avoid locking the character and every item row FOR UPDATE when an
     # unlocked snapshot already has no compatible stacks to merge.
     if not getattr(store.db, '_atomic_depth', 0):

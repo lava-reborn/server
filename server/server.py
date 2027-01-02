@@ -7185,33 +7185,32 @@ async def _dispatch_raw_frames(sess, writer, raw_frames, loop, yield_at):
                 if n_name == "ss_get_di":
                     di_count += 1
                 idx += 1
-            oids = _di_prefetch_oids(sess, run) if di_count >= 2 else []
-            prefetched_inv = sess.inv if len(oids) >= 2 else None
-            if prefetched_inv is not None:
-                try:
-                    prefetched_inv.prefetch_di(oids)
-                except Exception:
-                    log.exception("  !!    ss_get_di prefetch failed; falling back to per-item reads")
-                    prefetched_inv.clear_di_prefetch()
+            slice_start = 0
+            window = len(run)
+            prefetched_inv = None
             try:
                 for step, (r_name, r_params) in enumerate(run):
-                    if step > 0 and loop.time() >= yield_at:
+                    if step and loop.time() >= yield_at:
                         if prefetched_inv is not None:
                             prefetched_inv.clear_di_prefetch()
+                            prefetched_inv = None
                         await asyncio.sleep(0)
                         yield_at = loop.time() + COMMAND_TIME_SLICE
-                        if sess.closed or sess.writer is not writer:
-                            break
-                        rest_oids = _di_prefetch_oids(sess, run[step:])
-                        if len(rest_oids) >= 2:
+                        # Read only as far ahead as the previous slice progressed.
+                        # Re-reading the entire tail on every yield costs O(n²).
+                        window = step - slice_start
+                        slice_start = step
+                    if sess.closed or sess.writer is not writer:
+                        break
+                    if step == slice_start and di_count >= 2 and window >= 2:
+                        oids = _di_prefetch_oids(sess, run[step:step + window])
+                        if len(oids) >= 2:
                             prefetched_inv = sess.inv
                             try:
-                                prefetched_inv.prefetch_di(rest_oids)
+                                prefetched_inv.prefetch_di(oids)
                             except Exception:
                                 log.exception("  !!    ss_get_di prefetch failed; falling back to per-item reads")
                                 prefetched_inv.clear_di_prefetch()
-                    if sess.closed or sess.writer is not writer:
-                        break
                     sess.handle(r_name, r_params)
                     if sess.resumed is not None:
                         SESSIONS.discard(sess)
