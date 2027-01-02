@@ -563,7 +563,9 @@ def activate(fighter, uniq, target, ap_cost, peace_damage=None):
     fighter.healing = None
     row = fighter.store.item(uniq)
     if (row is None or row['char_id'] != fighter.sess.char_id or row['use_count'] <= 0 or fighter.dead
-            or target.dead or not target.present(fighter.rc) or not target.is_player
+            or target.dead or not target.is_player
+            # Only self-buffs may reach a player during interception protection.
+            or not target.present(fighter.rc, allow_preparing=target is fighter)
             or target.sess.room is not fighter.sess.room or fighter.ap < ap_cost
             or target is not fighter and not progression.within_reach(
                 fighter.cell, target.cell, fighter.sess.loc.width, fighter.sess.loc.height)):

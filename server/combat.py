@@ -1343,8 +1343,9 @@ class Fighter:
         active = getattr(self.sess, 'effects', None)
         return progression.armor_class(self.character(), worn, active.bonus['armor'] if active else 0)
 
-    def present(self, rc):
-        if self.dead or self.preparing() or self.sess not in rc.room.players:
+    def present(self, rc, *, allow_preparing=False):
+        if (self.dead or rc is None or (not allow_preparing and self.preparing())
+                or self.sess not in rc.room.players):
             return False
         import event_access
         if event_access.configured(getattr(rc.room.loc, 'id', None)) is None:

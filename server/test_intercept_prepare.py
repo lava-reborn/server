@@ -22,6 +22,7 @@ sys.path.insert(0, HERE)
 import server  # noqa: E402
 import combat  # noqa: E402
 import mobs  # noqa: E402
+import new_year  # noqa: E402
 from protocol import decode  # noqa: E402
 from testkit import check, fails  # noqa: E402
 
@@ -120,6 +121,12 @@ async def main():
                   {(p["id"], p["time"]) for p in frames(c, "prepare")},
                   {(a.pid, 14), (b.pid, 14)})
             rc = a.combat.rc
+            with patch.object(new_year.time, "time", lambda: new_year.OPEN + 60):
+                dose = a.inv.create(60113)
+                a.cmd_ss_use(dict(type=server.inventory.USE_IDLE, obj=server.inventory.oid_of(dose)))
+                check("a self buff commits during preparation without ending immunity",
+                      (server.STORE.item(dose["uniq"]), [v.source for v in a.effects.active.values()],
+                       a.combat.interception is grace, a.combat.present(rc)), (None, [60113], True, False))
             # Three adjacent cells on an unobstructed row for deterministic shots.
             base = next(i for i in range(a.loc.width * 3, a.loc.width * 4 - 3)
                         if not any(j in a.loc.obstacles for j in (i, i+1, i+2)))

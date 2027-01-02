@@ -825,7 +825,7 @@ def no_combat(type_id):
     look at the war state (PersEquip.useHealItem), 1035-1380 health for
     0 AP among them."""
     entry = catalogue().get(item_templates.source_type(type_id))
-    return type_id in new_year.DOSES or bool(entry and entry[0] == HEAL and entry[1].startswith("Med_Pacific_"))
+    return bool(entry and entry[0] == HEAL and entry[1].startswith("Med_Pacific_"))
 
 
 # TODO(buff-effects): remove this temporary gate only after timed effects
