@@ -352,7 +352,10 @@ STARTER_KIT = ((STARTER_PISTOL, 1), (STARTER_AMMO, items.AMMO_PACK))
 STARTER_SLOT = {STARTER_PISTOL: PRIMARY}
 
 
-def di_params(row, store=None):
+_UNSET = object()
+
+
+def di_params(row, store=None, *, trophy=_UNSET):
     """The dynamic fields of one instance, keyed as the client reads them.
 
     updateProperties copies every key onto the object as is, except "break",
@@ -373,7 +376,9 @@ def di_params(row, store=None):
         p["size"] = row["count"]
     elif root == items.TROPHY:
         p["count"] = row["count"]
-        if store is not None:
+        if trophy is not _UNSET:
+            p.update(trophies.fields_of(trophy) if trophy is not None else dict(trophies.BLANK))
+        elif store is not None:
             p.update(trophies.di_fields(store, row["uniq"]))
     else:
         p["break"] = row["brk"]
@@ -1188,6 +1193,8 @@ class Inventory:
         # of a change to it (bag_changed): once per command, however many
         # things it moved.
         self._count_due = False
+        # Ephemeral read-only batch for one synchronous ss_get_di burst.
+        self._di_batch = None
         # What the login took off for the level (over_level_to_bag), said in
         # chat once the character stands somewhere (taken_off_lines).
         self.level_notes = []
@@ -1305,6 +1312,7 @@ class Inventory:
             self.sess.close(force=True)
             return False
         if changed:
+            self.clear_di_prefetch()
             rows[:] = [changed.get(row['uniq'], row) for row in rows] + added
             if notify:
                 for row in added:
@@ -2054,6 +2062,46 @@ class Inventory:
                 self.show_look(target, rows)
 
     # --- ss_get_di ---------------------------------------------------------
+    def clear_di_prefetch(self):
+        self._di_batch = None
+
+    def prefetch_di(self, parsed_oids):
+        """Prefetch DB rows for one synchronous read-only ss_get_di burst.
+
+        Never retained past the burst: callers clear this before any await or
+        mutating command, and normalize_magazines clears it on any DB write.
+        """
+        if not hasattr(self.store, "items_by_uniq"):
+            return
+        valid = [p for p in parsed_oids if 0 < p[0] < (1 << 63)]
+        if len(valid) < 2:
+            return
+        uniqs = list(dict.fromkeys(u for u, _, _ in valid))
+        items_map = self.store.items_by_uniq(uniqs)
+        missing = []
+        for uniq, type_id, root in valid:
+            row = items_map.get(uniq)
+            if not (row and (row["type_id"], row["root"]) == (type_id, root)):
+                missing.append(uniq)
+        lots_map = self.store.auction_lots_by_item(missing) if missing else {}
+        trophy_uniqs = list(dict.fromkeys(
+            u for u, _, root in valid if root == items.TROPHY))
+        trophies_map = self.store.trophies_by_uniq(trophy_uniqs) if trophy_uniqs else {}
+        self._di_batch = {
+            "items": {u: items_map.get(u) for u in uniqs},
+            "lots": {u: lots_map.get(u) for u in missing},
+            "trophies": {u: trophies_map.get(u) for u in trophy_uniqs},
+        }
+
+    def _emit_di_row(self, row, batch):
+        if row["root"] == items.TROPHY and row["uniq"] in batch["trophies"]:
+            self.send(DI_COMMAND.get(row["root"], "ss_di_heap"),
+                      **di_params(row, self.store, trophy=batch["trophies"][row["uniq"]]))
+            if items.heapable(row["type_id"]):
+                self.bag_changed()
+            return
+        self.push_di(row)
+
     def ss_get_di(self, p):
         """One instance's dynamic fields.
 
@@ -2068,6 +2116,40 @@ class Inventory:
             self.send("ss_di_heap", obj=BigUInt(str(text or "0")), size=0)
             return
         uniq, type_id, root = parsed
+        batch = getattr(self, "_di_batch", None)
+        if batch is not None and uniq in batch["items"]:
+            row = batch["items"][uniq]
+            if row and (row["type_id"], row["root"]) == (type_id, root):
+                if row['char_id'] == self.char_id and row['slot'] != BANK:
+                    owned = [row]
+                    if not self.normalize_magazines(owned, notify=True):
+                        return
+                    row = owned[0]
+                self._emit_di_row(row, batch)
+                return
+            lot = batch["lots"].get(uniq)
+            if lot and (lot["type_id"], lot["root"]) == (type_id, root):
+                self._emit_di_row(json.loads(lot["item_json"]), batch)
+                return
+            if root == items.TROPHY:
+                rec = batch["trophies"].get(uniq)
+                if (rec is not None and rec["registered_at"] is not None
+                        and rec["owner"] and rec["type_id"] == type_id):
+                    kept = dict(uniq=uniq, type_id=type_id, root=root,
+                                count=rec["kills"], slot=0)
+                    self.send(DI_COMMAND.get(root, "ss_di_heap"),
+                              **di_params(kept, self.store, trophy=rec))
+                    return
+            log.warning("  ??    ss_get_di for unknown item %s", text)
+            ghost = dict(uniq=uniq, type_id=type_id, root=root, count=0, brk=0,
+                         max_break_cur=0, ammo_count=0, ammo_type=0, cur_mode=0,
+                         use_count=0)
+            trophy = (batch["trophies"][uniq]
+                      if root == items.TROPHY and uniq in batch["trophies"]
+                      else _UNSET)
+            self.send(DI_COMMAND.get(root, "ss_di_heap"),
+                      **di_params(ghost, self.store, trophy=trophy))
+            return
         kept_di = trophies.registered_di(self.store, uniq, type_id, root)
         if kept_di is not None:
             self.send(DI_COMMAND.get(root, "ss_di_heap"), **kept_di)

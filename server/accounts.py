@@ -2802,6 +2802,17 @@ class Store:
                               (uniq,)).fetchone()
         return dict(row) if row else None
 
+    def items_by_uniq(self, uniqs):
+        """Current item rows keyed by uniq, fetched in bounded batches."""
+        ids = list(dict.fromkeys(int(u) for u in uniqs))
+        found = {}
+        for offset in range(0, len(ids), 200):
+            batch = ids[offset:offset + 200]
+            marks = ", ".join("?" for _ in batch)
+            found.update((r["uniq"], dict(r)) for r in self.db.execute(
+                "SELECT * FROM items WHERE uniq IN (%s)" % marks, batch).fetchall())
+        return found
+
     def create_item(self, char_id, type_id, root, **fields):
         """Insert an instance; returns its row. Unset fields take the defaults."""
         unknown = set(fields) - set(ITEM_FIELDS)
@@ -3722,6 +3733,18 @@ class Store:
                               (uniq,)).fetchone()
         return dict(row) if row else None
 
+    def auction_lots_by_item(self, uniqs):
+        """Current auction lots keyed by item_uniq, fetched in bounded batches."""
+        ids = list(dict.fromkeys(int(u) for u in uniqs))
+        found = {}
+        for offset in range(0, len(ids), 200):
+            batch = ids[offset:offset + 200]
+            marks = ", ".join("?" for _ in batch)
+            found.update((r["item_uniq"], dict(r)) for r in self.db.execute(
+                "SELECT * FROM auction_lots WHERE item_uniq IN (%s)" % marks,
+                batch).fetchall())
+        return found
+
     def auction_active(self, now):
         return [dict(r) for r in self.db.execute(
             "SELECT * FROM auction_lots WHERE ends_at > ? ORDER BY id",
@@ -3969,6 +3992,18 @@ class Store:
         row = self.db.execute("SELECT * FROM trophies WHERE uniq = ?",
                               (int(uniq),)).fetchone()
         return dict(row) if row else None
+
+    def trophies_by_uniq(self, uniqs):
+        """Current trophy rows keyed by uniq, fetched in bounded batches."""
+        ids = list(dict.fromkeys(int(u) for u in uniqs))
+        found = {}
+        for offset in range(0, len(ids), 200):
+            batch = ids[offset:offset + 200]
+            marks = ", ".join("?" for _ in batch)
+            found.update((r["uniq"], dict(r)) for r in self.db.execute(
+                "SELECT * FROM trophies WHERE uniq IN (%s)" % marks,
+                batch).fetchall())
+        return found
 
     def create_trophy(self, char_id, slot, type_id, root, rec):
         """A new trophy: its items row and its words in one transaction, so
